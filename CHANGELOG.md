@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+### Security
+
+- **Server dependencies patched against newly published advisories.** The migration
+  runner (`node-pg-migrate`) moves to version 9 and the `minimatch` copy it uses is pinned
+  to a fixed release, and `systeminformation` and the Google client libraries' file helpers
+  are updated. Nothing changes in how migrations run.
+
 ## [0.15.3] - 2026-10-07
 
 ### Added
