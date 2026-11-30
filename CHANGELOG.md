@@ -21,14 +21,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read today's overview, the calendar, chores, the grocery list and other lists, the meal
   plan, goals (counted the way the Goals page counts them), reward balances, the family and
   the recipe library; and it can add an event, a list item, a chore or a planned meal,
+  write a new recipe into the library, combine recipes you already have into a saved meal
+  (and plan that meal on a day), put a recipe's or a meal's ingredients on the grocery list,
   complete or reassign a chore, check off or remove a list item, move or cancel an event
   (one occurrence of a repeating event, never the series), log goal progress and redeem a
   reward. Each tool needs the matching API-key scope, is hidden when its module is off, and
   is held to the same permissions as the person who made the key, so a kid's key can't do
   what the kid can't. Every change an agent makes is recorded with the key that made it.
-  Sign-in through the normal Waffled login (for claude.ai connectors) is on the way.
+- **Connect Claude with your Waffled login.** Waffled can now be added as a custom connector
+  in claude.ai, Claude Desktop and the Claude mobile app: Claude sends you to Waffled to sign
+  in the usual way (password or SSO), then a consent screen shows which app is asking, where
+  it will send you back to, which household it gets, and what it may do — reading is on,
+  changing things is off until you switch it on. Settings → Connected apps lists every app
+  you approved and revokes one, effective on its next request. A new **Connect AI apps**
+  permission decides who may connect one (adults yes, teens and kids no, adjustable per
+  role). Connectors need Waffled on public HTTPS with an IPv4 address; LAN-only installs can
+  keep using Claude Code with an API key. See "Connect Claude to Waffled" in the docs.
+- **AI agents that call too fast are told to slow down.** An agent connected over MCP may
+  make up to 120 tool calls a minute per API key or connection; past that it gets a "too
+  many requests, retry in N seconds" answer instead of a result, and the connector sign-in
+  endpoint is throttled the same way. Operators can change the limits with
+  `RATE_LIMIT_MCP_CALL_MAX`, `RATE_LIMIT_OAUTH_TOKEN_MAX` and `RATE_LIMIT_OAUTH_TOKEN_IP_MAX`,
+  in `.env` or, on a Mac, in `config.env`.
+- **"What's new" for AI agents.** A connected agent can ask what changed in the household
+  since a time (up to two weeks back): events added, moved or cancelled, chores finished and
+  by whom, list items added, checked off or removed, goal progress, stars earned or spent,
+  and meal plan changes. It is made for agents that check in on their own every few hours,
+  like Claude Duet, and only ever shows what that person could already see: someone else's
+  personal events and goals in private lists stay out, and each part needs the matching
+  permission granted at sign-in.
 
 ### Changed
+
+- **Signing in with SSO returns you to the page you started from** instead of the home
+  screen.
 
 ### Fixed
 

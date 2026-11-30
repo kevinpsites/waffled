@@ -1,5 +1,7 @@
 import {
   addItemFromInput,
+  addMealToGrocery,
+  addRecipeToGrocery,
   getList,
   getOrCreateGroceryList,
   groceryBoard,
@@ -114,5 +116,39 @@ defineTool({
       ...(priority !== undefined ? { priority } : {}),
     })
     return { data: { item: presentItemForAgent(presentListItem(item)) }, summary: `Added "${item.name}".`, createdId: item.id }
+  },
+})
+
+defineTool({
+  name: 'add_recipe_to_grocery_list',
+  description:
+    "Put a recipe's ingredients, or a whole meal's (every dish), on the grocery list for a household week (default this week), skipping pantry staples. Give exactly one of recipeId (from search_recipes) or mealId (from search_meals). For a single item use add_list_item." +
+    DATA_NOTE,
+  scope: 'lists:write',
+  module: 'lists',
+  // It reads recipes, so it needs what search_recipes needs too: one scope never widens a grant.
+  alsoNeeds: { scope: 'meals:read', module: 'meals' },
+  annotations: { title: 'Add a recipe to the grocery list', ...WRITE },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      recipeId: { ...ID_SCHEMA, description: 'A recipe id from search_recipes' },
+      mealId: { ...ID_SCHEMA, description: 'A meal id from search_meals' },
+      week: { ...DATE_SCHEMA, description: 'Any day in the week to shop for, YYYY-MM-DD (default this week)' },
+    },
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const recipeId = optUuid(args, 'recipeId')
+    const mealId = optUuid(args, 'mealId')
+    if (!recipeId === !mealId) throw new ToolInputError('give exactly one of recipeId or mealId')
+    const week = optDate(args, 'week')
+    const weekStart = week ? await householdWeekStartFor(tenant.householdId, week) : await householdWeekStart(tenant.householdId)
+    const added = recipeId ? await addRecipeToGrocery(tenant, recipeId, weekStart) : await addMealToGrocery(tenant, mealId!, weekStart)
+    if (added === null) throw new ToolInputError(recipeId ? 'recipe not found' : 'meal not found')
+    return {
+      data: { weekStart, added: added.length, items: added.map((i) => presentItemForAgent(presentListItem(i))) },
+      summary: `Added ${added.length} item(s) to the grocery list for the week of ${weekStart}.`,
+    }
   },
 })

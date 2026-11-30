@@ -29,6 +29,8 @@ export interface ToolDef {
   scope: string
   // 'rewards' is not a module of its own: it is the chores module's rewards sub-toggle.
   module?: ModuleKey | 'rewards'
+  // A second scope + module the tool reads through, e.g. a list write built from recipes.
+  alsoNeeds?: { scope: string; module?: ModuleKey }
   annotations?: ToolAnnotations
   inputSchema: { type: 'object'; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown }
   run: (tenant: Tenant, args: Record<string, unknown>, ctx: ToolContext) => Promise<ToolOutput>
@@ -48,7 +50,8 @@ export class ToolInputError extends Error {
   }
 }
 
-// `null` = a user session, which carries the person's full rights; a key's scopes otherwise.
+// `null` = a user session, which carries the person's full rights; a key's or a connector
+// grant's scopes otherwise.
 export type CallerScopes = string[] | null
 
 export interface ToolContext {
@@ -60,6 +63,14 @@ export interface ToolContext {
 // Does the caller's grant cover `scope`? A user session (null) covers everything.
 export function callerHas(ctx: ToolContext, scope: string): boolean {
   return ctx.scopes === null || keyHasScope(ctx.scopes, scope)
+}
+
+// A section of a composite read (get_today, whats_new): the caller's grant must cover the
+// section's own scope and its module must be on, so a family:read tool never widens a grant.
+export function sectionOn(ctx: ToolContext, scope: string, module?: ToolDef['module']): boolean {
+  if (!callerHas(ctx, scope)) return false
+  if (module === 'rewards') return rewardsEnabled(ctx.householdSettings)
+  return !module || moduleEnabled(ctx.householdSettings, module)
 }
 
 const tools = new Map<string, ToolDef>()
@@ -86,12 +97,20 @@ export function unregisterToolForTest(name: string): void {
 export function denialFor(tool: ToolDef, ctx: ToolContext): string | null {
   if (!ALL_SCOPES.includes(tool.scope)) return `Tool ${tool.name} declares no valid scope`
   if (ctx.scopes !== null && !keyHasScope(ctx.scopes, tool.scope)) {
-    return `API key is missing the required scope: ${tool.scope}`
+    return `This connection is missing the required scope: ${tool.scope}`
   }
   if (tool.module === 'rewards') {
     if (!rewardsEnabled(ctx.householdSettings)) return 'Rewards are turned off'
   } else if (tool.module && !moduleEnabled(ctx.householdSettings, tool.module)) {
     return `The ${tool.module} module is not enabled`
+  }
+  const also = tool.alsoNeeds
+  if (also) {
+    if (!ALL_SCOPES.includes(also.scope)) return `Tool ${tool.name} declares no valid scope`
+    if (ctx.scopes !== null && !keyHasScope(ctx.scopes, also.scope)) {
+      return `This connection is missing the required scope: ${also.scope}`
+    }
+    if (also.module && !moduleEnabled(ctx.householdSettings, also.module)) return `The ${also.module} module is not enabled`
   }
   return null
 }
