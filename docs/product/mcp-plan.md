@@ -118,6 +118,7 @@ truncated }`, and the summary says when it cut). Arguments are checked by hand i
 | `get_reward_balances` | `rewards:read` | rewards | `balancesSummary` |
 | `list_family` | `family:read` | — | `listPersons` (no account emails) |
 | `search_recipes(query, limit?)` | `meals:read` | meals | `listRecipes` ranked by `rankCandidates` |
+| `search_meals(query?, limit?)` | `meals:read` | meals | `listMeals` (saved meals; name or any dish's title) |
 | `whats_new(since)` | `family:read` + each section's own | per section | §6 tier A |
 
 `get_today`'s sections are events (`calendar:read`), chores (`chores:read`, chores on),
@@ -152,11 +153,15 @@ both call, so validation, capability checks and side effects cannot drift:
 |---|---|---|---|
 | `add_event` | `calendar:write` | — | `createEventFromInput` (`POST /api/events`) |
 | `add_list_item(listId?)` | `lists:write` | lists | `addItemFromInput` (`POST /api/lists/:id/items`); grocery list by default |
-| `plan_meal` | `meals:write` | meals | `planMealSlot` (`POST /api/meals/plan`), calendar mirroring included; destructive (replaces the slot) |
+| `plan_meal` | `meals:write` | meals | one of: `recipeId` → `planMealSlot` (`POST /api/meals/plan`); `mealId` → `scheduleMeal` (`POST /api/meals/:id/schedule`, copies a saved meal first); free-text `title`. Calendar mirroring included; destructive (replaces the slot) |
 | `create_chore` | `chores:write` | chores | `createChoreFromInput` (`POST /api/chores`), `chore.manage` for someone else |
+| `create_recipe` | `meals:write` | meals | `createRecipeFromInput` (`POST /api/recipes`): title, ingredients, steps, times, tags. No URL import — the agent reads the page and passes the recipe |
+| `create_meal(name, recipeIds)` | `meals:write` | meals | `createMealFromInput` (`POST /api/meals`); every recipe id checked before the meal exists; saved to the library unless `save: false` |
+| `add_recipe_to_grocery_list(recipeId \| mealId, week?)` | `lists:write` | lists | `addRecipeToGrocery` / `addMealToGrocery`; also needs `meals:read` and the meals module, since it reads recipes; skips pantry staples |
 
 `add_event` reads a time without an offset as household-local. Events still have three
-write paths; the tool uses the REST one.
+write paths; the tool uses the REST one. `create_meal` takes a flat `recipeIds` array (no
+per-dish roles) so the audit row records every recipe it used.
 
 **Natural-language questions need no LLM on our side** — the agent reads with the tools
 and answers. `platform/llm.ts` is not involved.
@@ -409,3 +414,4 @@ Each PR is based on the previous one and ships its own tests, changelog line and
 | 3 | §4 | OAuth 2.1: metadata, CIMD + DCR, authorize/token, `mintMcpAccess` + the `/mcp` verify path, `oauth_grants` / `oauth_refresh_tokens`, `ai.connect`, web consent route, Settings → Connected apps, the "Connect Claude" how-to. | ~2 weeks |
 | 4 | §5 | Rate limits, the secrets-in-output guard test. (Audit rows already carry `grant_id`, from PR 3.) | ~2–3 days |
 | 5 | §6 A | `whats_new(since)`, filtered through each module's read rules; roadmap item → Done. | ~2–3 days |
+| 6 | §3 | Meal authoring: `create_recipe`, `create_meal`, `search_meals`, `plan_meal` taking a saved meal, `add_recipe_to_grocery_list`. Added after live testing showed recipes and combined meals were a first use case. | ~1 day |

@@ -105,6 +105,7 @@ function readArgs(today: string): Record<string, Record<string, unknown>> {
     list_lists: { listId: groceryListId },
     get_meal_plan: {},
     search_recipes: { query: 'tacos' },
+    search_meals: {},
     list_goals: {},
     get_reward_balances: {},
     find_chores: { description: 'feed the cat' },

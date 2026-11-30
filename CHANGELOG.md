@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read today's overview, the calendar, chores, the grocery list and other lists, the meal
   plan, goals (counted the way the Goals page counts them), reward balances, the family and
   the recipe library; and it can add an event, a list item, a chore or a planned meal,
+  write a new recipe into the library, combine recipes you already have into a saved meal
+  (and plan that meal on a day), put a recipe's or a meal's ingredients on the grocery list,
   complete or reassign a chore, check off or remove a list item, move or cancel an event
   (one occurrence of a repeating event, never the series), log goal progress and redeem a
   reward. Each tool needs the matching API-key scope, is hidden when its module is off, and

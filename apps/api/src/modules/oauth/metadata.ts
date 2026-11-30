@@ -44,7 +44,7 @@ export function mcpScopes(): string[] {
 export const SCOPE_DESCRIPTIONS: Record<string, string> = {
   'family:read': 'See your household and its members',
   'lists:read': 'See the grocery list and your other lists',
-  'lists:write': 'Add, check off and remove list items',
+  'lists:write': "Add, check off and remove list items, including a recipe's ingredients",
   'pantry:read': 'See what is in the pantry',
   'pantry:write': 'Change what is in the pantry',
   'chores:read': 'See chores and who has done them',
@@ -52,7 +52,7 @@ export const SCOPE_DESCRIPTIONS: Record<string, string> = {
   'rewards:read': 'See reward balances',
   'rewards:write': 'Redeem rewards',
   'meals:read': 'See the meal plan and recipes',
-  'meals:write': 'Plan meals',
+  'meals:write': 'Add recipes, build meals from them and plan meals',
   'calendar:read': 'See the family calendar',
   'calendar:write': 'Add, move and cancel calendar events',
   'goals:read': 'See goals and progress',

@@ -60,7 +60,11 @@ Approve, and the browser returns to Claude, which can now use Waffled.
 
 Claude can read today's overview, the calendar, chores, the grocery list and your other
 lists, the meal plan, goals, reward balances, the family and the recipe library. With the
-matching switches on, it can add an event, a list item, a chore or a planned meal; complete
+matching switches on, it can add an event, a list item, a chore or a planned meal; write a
+new recipe into your library ("save this recipe" — paste it, or point Claude at a page and
+it reads the page for you); combine recipes you already have into a meal like "Taco
+Tuesday" and plan it on a day; put a recipe's or a meal's ingredients on the grocery list
+(pantry staples like salt and rice are skipped, as they are in the app); complete
 or reassign a chore; check off or remove a list item; move or cancel an event; log goal
 progress; and redeem a reward. It can also ask **what's new since** a time — handy for an
 agent that checks in on its own every few hours. The full list is in the
