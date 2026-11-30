@@ -5,6 +5,7 @@ import { Client } from 'pg'
 import jwt from 'jsonwebtoken'
 import { readFileSync } from 'node:fs'
 import { runMigrations } from '../src/migrate'
+import { localYmd } from '../src/modules/capture/tz'
 
 const SECRET = 'waffled-local-dev-secret-change-me'
 
@@ -761,11 +762,12 @@ describe('remove a recipe from the grocery list', () => {
   })
 })
 
+// The household's current week start (Sunday), taken in its zone (America/Chicago), not the
+// test machine's: a UTC runner is a day ahead of Chicago every Saturday evening.
 function thisSunday(): string {
-  const d = new Date()
-  d.setHours(0, 0, 0, 0)
-  d.setDate(d.getDate() - d.getDay())
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const d = new Date(`${localYmd(new Date(), 'America/Chicago')}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - d.getUTCDay())
+  return d.toISOString().slice(0, 10)
 }
 
 // Runs last so its auto-built items don't pollute the earlier "empty grocery" test.
@@ -863,6 +865,8 @@ describe('off-plan grocery items vs the weekly rebuild', () => {
   const board = async () => JSON.parse((await call('GET', `/api/lists/grocery/board?weekStart=${week}`, kevin)).body)
 
   it('keeps off-plan items (and their deletions) through a rebuild', async () => {
+    // Every assertion below reads the current list against `week`; they must be one week.
+    expect(JSON.parse((await call('GET', '/api/lists/grocery/board', kevin)).body).weekStart).toBe(week)
     const curry = await makeRecipe('Weeknight Curry', [
       { name: 'Coconut milk', amount: 1, unit: 'can' },
       { name: 'Curry paste', amount: 2, unit: 'Tbsp' },

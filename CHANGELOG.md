@@ -61,6 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quick-add no longer offers goals from a private goal list you aren't in.** "Log 20
   minutes on my reading goal" could match a goal in another member's private list; those
   goals are now left out of the matches, as they are everywhere else.
+### Security
+
+- **Server dependencies patched against newly published advisories.** The migration
+  runner (`node-pg-migrate`) moves to version 9 and the `minimatch` copy it uses is pinned
+  to a fixed release, and `systeminformation` and the Google client libraries' file helpers
+  are updated. Nothing changes in how migrations run.
 
 ## [0.15.3] - 2026-10-07
 

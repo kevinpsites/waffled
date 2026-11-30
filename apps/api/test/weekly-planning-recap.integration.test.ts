@@ -8,6 +8,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from './helpers/pg'
 import jwt from 'jsonwebtoken'
 import { runMigrations } from '../src/migrate'
+import { zonedToUtc } from '../src/modules/capture/tz'
 
 const SECRET = 'waffled-local-dev-secret-change-me'
 
@@ -50,9 +51,9 @@ const setModules = (mods: Record<string, boolean>) => call('PATCH', '/api/househ
 const addDays = (iso: string, n: number): string =>
   new Date(new Date(`${iso}T00:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10)
 
-// The household is America/Chicago; spelling the offset out keeps a fixture on the day
-// it says it is on however the test machine is set.
-const at = (day: string, time: string) => `${day}T${time}:00-05:00`
+// The household is America/Chicago; see weekly-planning-calendar's `at` for why the zone,
+// not a fixed offset.
+const at = (day: string, time: string) => zonedToUtc(`${day}T${time}`, 'America/Chicago')
 
 interface Group { key: string; label: string; headline: string; detail: string; count: number; stepKey: string | null }
 // The event carries the COLOUR INPUTS, never a resolved colour: `eventColor` is the
