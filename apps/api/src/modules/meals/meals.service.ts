@@ -80,9 +80,6 @@ async function insertSteps(
   }
 }
 
-// Create a recipe + its ingredients/steps in one transaction. In-app recipes are
-// `source_type='manual'` (the column default) so the dev/seed importer never touches
-// them.
 // The checks POST /api/recipes and the create_recipe tool share.
 export async function createRecipeFromInput(tenant: Tenant, body: Partial<CreateRecipeInput>): Promise<RecipeRow> {
   if (typeof body.title !== 'string' || !body.title.trim()) throw badRequest('title is required')
@@ -95,6 +92,9 @@ export async function createRecipeFromInput(tenant: Tenant, body: Partial<Create
   return createRecipe(tenant, { ...body, title: body.title.trim() } as CreateRecipeInput)
 }
 
+// Create a recipe + its ingredients/steps in one transaction. In-app recipes are
+// `source_type='manual'` (the column default) so the dev/seed importer never touches
+// them.
 export async function createRecipe(tenant: Tenant, input: CreateRecipeInput): Promise<RecipeRow> {
   const client = await getPool().connect()
   try {
