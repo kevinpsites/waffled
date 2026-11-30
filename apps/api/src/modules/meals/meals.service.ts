@@ -5,7 +5,7 @@ import { getPool, query } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { completeJson } from '../../platform/llm'
 import { aisleFor, isStaple } from '../lists/aisles'
-import { getBlobStore, mediaUrl } from '../../platform/storage'
+import { getBlobStore, mediaKeyBelongsToHousehold, mediaUrl } from '../../platform/storage'
 import { badRequest } from '../../platform/http-error'
 import { assertMealInHousehold, assertPersonInHousehold, assertRecipeInHousehold } from '../../platform/household-refs'
 import { syncMealEventForEntry, syncPrepReminderForEntry } from './meal-events'
@@ -83,6 +83,18 @@ async function insertSteps(
 // Create a recipe + its ingredients/steps in one transaction. In-app recipes are
 // `source_type='manual'` (the column default) so the dev/seed importer never touches
 // them.
+// The checks POST /api/recipes and the create_recipe tool share.
+export async function createRecipeFromInput(tenant: Tenant, body: Partial<CreateRecipeInput>): Promise<RecipeRow> {
+  if (typeof body.title !== 'string' || !body.title.trim()) throw badRequest('title is required')
+  if (body.storageKey != null && !mediaKeyBelongsToHousehold(body.storageKey, tenant.householdId)) {
+    throw badRequest('invalid uploaded image key')
+  }
+  if (Array.isArray(body.ingredients) && body.ingredients.some((it) => !it?.name || !String(it.name).trim())) {
+    throw badRequest('every ingredient needs a name')
+  }
+  return createRecipe(tenant, { ...body, title: body.title.trim() } as CreateRecipeInput)
+}
+
 export async function createRecipe(tenant: Tenant, input: CreateRecipeInput): Promise<RecipeRow> {
   const client = await getPool().connect()
   try {
