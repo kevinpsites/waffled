@@ -29,6 +29,8 @@ export interface ToolDef {
   scope: string
   // 'rewards' is not a module of its own: it is the chores module's rewards sub-toggle.
   module?: ModuleKey | 'rewards'
+  // A second scope + module the tool reads through, e.g. a list write built from recipes.
+  alsoNeeds?: { scope: string; module?: ModuleKey }
   annotations?: ToolAnnotations
   inputSchema: { type: 'object'; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown }
   run: (tenant: Tenant, args: Record<string, unknown>, ctx: ToolContext) => Promise<ToolOutput>
@@ -101,6 +103,14 @@ export function denialFor(tool: ToolDef, ctx: ToolContext): string | null {
     if (!rewardsEnabled(ctx.householdSettings)) return 'Rewards are turned off'
   } else if (tool.module && !moduleEnabled(ctx.householdSettings, tool.module)) {
     return `The ${tool.module} module is not enabled`
+  }
+  const also = tool.alsoNeeds
+  if (also) {
+    if (!ALL_SCOPES.includes(also.scope)) return `Tool ${tool.name} declares no valid scope`
+    if (ctx.scopes !== null && !keyHasScope(ctx.scopes, also.scope)) {
+      return `This connection is missing the required scope: ${also.scope}`
+    }
+    if (also.module && !moduleEnabled(ctx.householdSettings, also.module)) return `The ${also.module} module is not enabled`
   }
   return null
 }

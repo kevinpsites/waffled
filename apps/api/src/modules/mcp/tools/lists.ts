@@ -11,8 +11,7 @@ import {
   listLists,
   presentListItem,
 } from '../../lists/lists.service'
-import { moduleEnabled } from '../../../platform/modules'
-import { callerHas, defineTool, ToolInputError } from '../registry'
+import { defineTool, ToolInputError } from '../registry'
 import { capped, DATE_SCHEMA, ID_SCHEMA, optDate, optNumber, optString, optUuid, reqString, truncNote } from '../args'
 import { DATA_NOTE, READ, WRITE } from './shared'
 
@@ -127,6 +126,8 @@ defineTool({
     DATA_NOTE,
   scope: 'lists:write',
   module: 'lists',
+  // It reads recipes, so it needs what search_recipes needs too: one scope never widens a grant.
+  alsoNeeds: { scope: 'meals:read', module: 'meals' },
   annotations: { title: 'Add a recipe to the grocery list', ...WRITE },
   inputSchema: {
     type: 'object',
@@ -137,10 +138,7 @@ defineTool({
     },
     additionalProperties: false,
   },
-  run: async (tenant, args, ctx) => {
-    // It reads recipes, so it needs what search_recipes needs too: one scope never widens a grant.
-    if (!callerHas(ctx, 'meals:read')) throw new ToolInputError('This connection is missing the required scope: meals:read')
-    if (!moduleEnabled(ctx.householdSettings, 'meals')) throw new ToolInputError('The meals module is not enabled')
+  run: async (tenant, args) => {
     const recipeId = optUuid(args, 'recipeId')
     const mealId = optUuid(args, 'mealId')
     if (!recipeId === !mealId) throw new ToolInputError('give exactly one of recipeId or mealId')

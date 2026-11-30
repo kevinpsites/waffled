@@ -181,14 +181,17 @@ describe('add_recipe_to_grocery_list', () => {
     expect((await h.tool(bearer(kevin), 'add_recipe_to_grocery_list', { recipeId: '11111111-2222-4333-8444-555555555555' })).isError).toBe(true)
   })
 
-  it('reads recipes, so a grant with lists:write but not meals:read is refused', async () => {
+  it('reads recipes, so a grant with lists:write but not meals:read neither sees nor can call it', async () => {
     const key = await h.mintKey(kevin, 'lists-only', ['lists:read', 'lists:write'])
+    const listed = (json(await h.rpc(keyed(key), 'tools/list')).result.tools as Array<{ name: string }>).map((t) => t.name)
+    expect(listed).toContain('add_list_item')
+    expect(listed).not.toContain('add_recipe_to_grocery_list')
     const res = await h.tool(keyed(key), 'add_recipe_to_grocery_list', { recipeId: rice })
     expect(res.isError).toBe(true)
     expect(res.content[0].text).toMatch(/meals:read/)
   })
 
-  it('is hidden with the lists module off, and refused with the meals module off', async () => {
+  it('is hidden with either the lists or the meals module off', async () => {
     const names = async () => (json(await h.rpc(bearer(kevin), 'tools/list')).result.tools as Array<{ name: string }>).map((t) => t.name)
     await setModule('lists', false)
     try {
@@ -201,7 +204,10 @@ describe('add_recipe_to_grocery_list', () => {
       const res = await h.tool(bearer(kevin), 'add_recipe_to_grocery_list', { recipeId: rice })
       expect(res.isError).toBe(true)
       expect(res.content[0].text).toMatch(/meals/)
-      expect(await names()).not.toContain('create_meal')
+      const visible = await names()
+      expect(visible).not.toContain('create_meal')
+      expect(visible).not.toContain('add_recipe_to_grocery_list')
+      expect(visible).toContain('add_list_item')
     } finally {
       await setModule('meals', true)
     }
