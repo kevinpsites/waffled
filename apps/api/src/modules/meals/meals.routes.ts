@@ -4,9 +4,7 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import { query } from '../../platform/db'
 import { moduleRoutes, requireModule } from '../../platform/route-guards'
 import {
-  syncMealEventForEntry,
   removeMealEventForEntry,
-  syncPrepReminderForEntry,
   removePrepReminderForEntry,
   getMealSettings,
   setMealSettings,
@@ -14,7 +12,7 @@ import {
 } from './meal-events'
 import type { RecipeRow, CreateRecipeInput, UpdateRecipeInput, IngredientInput } from './meals.types'
 import {
-  createRecipe,
+  createRecipeFromInput,
   updateRecipe,
   softDeleteRecipe,
   suggestRecipeMetadata,
@@ -28,8 +26,6 @@ import {
   listSteps,
   getOverrides,
   presentRecipe,
-  getOrCreateActivePlan,
-  upsertEntry,
   planMealSlot,
   type PlanSlotBody,
   clearEntry,
@@ -57,11 +53,13 @@ import { getAiConfig, availability, visionAvailable } from '../../platform/llm'
 import {
   assertPersonInHousehold,
   assertPersonsInHousehold,
-  assertRecipeInHousehold,
   assertMealInHousehold,
 } from '../../platform/household-refs'
 import {
-  createMeal,
+  createMealFromInput,
+  scheduleMeal,
+  readDish,
+  type CreateMealBody,
   getMeal,
   updateMeal,
   softDeleteMeal,
@@ -70,10 +68,8 @@ import {
   removeMealRecipe,
   reorderMealRecipes,
   flattenMealInto,
-  copyMeal,
   presentMeal,
   listMeals,
-  type MealRecipeInput,
 } from './meal-builder.service'
 import { onHandForRecipe } from '../pantry/on-hand'
 import { pantryHitsForNames } from '../pantry/presence'
@@ -89,17 +85,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export function registerMealRoutes(api: Api): void {
   api.post('/api/recipes', tenantRoute(async (tenant, req: Request, res: Response) => {
-    const body = (req.body ?? {}) as Partial<CreateRecipeInput>
-    if (!body.title || !body.title.trim()) {
-      return res.status(400).json({ error: 'BadRequest', message: 'title is required' })
-    }
-    if (body.storageKey != null && !mediaKeyBelongsToHousehold(body.storageKey, tenant.householdId)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'invalid uploaded image key' })
-    }
-    if (Array.isArray(body.ingredients) && body.ingredients.some((it) => !it?.name || !String(it.name).trim())) {
-      return res.status(400).json({ error: 'BadRequest', message: 'every ingredient needs a name' })
-    }
-    const recipe = await createRecipe(tenant, { ...body, title: body.title.trim() } as CreateRecipeInput)
+    const recipe = await createRecipeFromInput(tenant, (req.body ?? {}) as Partial<CreateRecipeInput>)
     return res.status(201).json({ recipe: presentRecipe(recipe) })
   }))
 
@@ -615,32 +601,6 @@ export function registerMealRoutes(api: Api): void {
   // over /api/meals/:id — lambda-api prefers a literal segment over a path variable,
   // but keeping these together is the readable guarantee.
 
-  // Validate + normalise one dish from a request body.
-  async function readDish(householdId: string, raw: unknown): Promise<MealRecipeInput> {
-    const d = (raw ?? {}) as { recipeId?: string; role?: unknown; sortOrder?: unknown; cookPersonId?: unknown }
-    const recipeId = typeof d.recipeId === 'string' ? d.recipeId : ''
-    await assertRecipeInHousehold(householdId, recipeId)
-    // `undefined` means "the caller didn't mention this", `null` means "clear it".
-    // Collapsing the two made a bare re-add of an existing dish reset everything it
-    // didn't name — see setMealRecipe.
-    let cookPersonId: string | null | undefined
-    if ('cookPersonId' in d) {
-      if (typeof d.cookPersonId === 'string' && d.cookPersonId) {
-        await assertPersonInHousehold(householdId, d.cookPersonId)
-        cookPersonId = d.cookPersonId
-      } else {
-        cookPersonId = null
-      }
-    }
-    const role = typeof d.role === 'string' && d.role.trim() ? d.role.trim().slice(0, 40) : undefined
-    return {
-      recipeId,
-      role,
-      sortOrder: typeof d.sortOrder === 'number' ? Math.trunc(d.sortOrder) : undefined,
-      cookPersonId,
-    }
-  }
-
   // Load a plate or answer 404 — every :id route starts here, so another
   // household's plate is indistinguishable from a missing one.
   async function loadMeal(tenant: { householdId: string }, req: Request, res: Response) {
@@ -659,20 +619,7 @@ export function registerMealRoutes(api: Api): void {
 
   // Create a plate. `recipes` seeds the dishes in the given order.
   api.post('/api/meals', tenantRoute(async (tenant, req: Request, res: Response) => {
-    const b = (req.body ?? {}) as { name?: string; servings?: unknown; isSaved?: unknown; recipes?: unknown }
-    if (typeof b.name !== 'string' || !b.name.trim()) {
-      return res.status(400).json({ error: 'BadRequest', message: 'name is required' })
-    }
-    const dishes: MealRecipeInput[] = []
-    if (Array.isArray(b.recipes)) {
-      for (const raw of b.recipes) dishes.push(await readDish(tenant.householdId, raw))
-    }
-    const meal = await createMeal(tenant, {
-      name: b.name,
-      servings: typeof b.servings === 'number' && b.servings > 0 ? Math.trunc(b.servings) : null,
-      isSaved: typeof b.isSaved === 'boolean' ? b.isSaved : false,
-    })
-    for (const [i, d] of dishes.entries()) await setMealRecipe(meal.id, { ...d, sortOrder: d.sortOrder ?? i })
+    const meal = await createMealFromInput(tenant, (req.body ?? {}) as CreateMealBody)
     return res.status(201).json({ meal: await presentMeal(tenant.householdId, meal) })
   }))
 
@@ -768,37 +715,11 @@ export function registerMealRoutes(api: Api): void {
     return res.status(200).json({ meal: await presentMeal(tenant.householdId, meal) })
   }))
 
-  // Schedule a plate into a (date, meal_type) slot. Writes a meal_plan_entries row
-  // with meal_id set and recipe_id NULL, honouring the existing
-  // (meal_plan_id, date, meal_type) unique index — so it replaces whatever was there.
-  //
-  // Scheduling a SAVED plate COPIES it: editing next week's BBQ Sunday must not
-  // rewrite the plate that already went out last week. A one-off (unsaved) plate is
-  // scheduled as itself.
+  // Schedule a plate into a slot (a saved plate is copied first — see scheduleMeal).
   api.post('/api/meals/:id/schedule', tenantRoute(async (tenant, req: Request, res: Response) => {
     const meal = await loadMeal(tenant, req, res)
     if (!meal) return
-    const b = (req.body ?? {}) as { date?: string; mealType?: string; cookPersonId?: unknown }
-    if (!b.date || !DATE_RE.test(b.date) || !b.mealType || !MEAL_TYPES.has(b.mealType)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'date (YYYY-MM-DD) and mealType are required' })
-    }
-    let cookPersonId: string | null = null
-    if (typeof b.cookPersonId === 'string' && b.cookPersonId) {
-      await assertPersonInHousehold(tenant.householdId, b.cookPersonId)
-      cookPersonId = b.cookPersonId
-    }
-    const scheduled = meal.is_saved ? await copyMeal(tenant, meal.id) : meal
-    const plan = await getOrCreateActivePlan(tenant)
-    const entry = await upsertEntry(plan.id, tenant, {
-      date: b.date,
-      mealType: b.mealType,
-      recipeId: null,
-      mealId: scheduled.id,
-      title: scheduled.name,
-      cookPersonId,
-    })
-    await syncMealEventForEntry(tenant, entry.id).catch((err) => console.error('meal event sync failed', err))
-    await syncPrepReminderForEntry(tenant, entry.id).catch((err) => console.error('prep reminder sync failed', err))
+    const { entry, scheduled } = await scheduleMeal(tenant, meal, (req.body ?? {}) as Record<string, unknown>)
     return res.status(200).json({ entry: presentEntry(entry), meal: await presentMeal(tenant.householdId, scheduled) })
   }))
 

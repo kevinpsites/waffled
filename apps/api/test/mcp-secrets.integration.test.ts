@@ -105,6 +105,7 @@ function readArgs(today: string): Record<string, Record<string, unknown>> {
     list_lists: { listId: groceryListId },
     get_meal_plan: {},
     search_recipes: { query: 'tacos' },
+    search_meals: {},
     list_goals: {},
     get_reward_balances: {},
     find_chores: { description: 'feed the cat' },
@@ -112,6 +113,7 @@ function readArgs(today: string): Record<string, Record<string, unknown>> {
     find_events: { description: 'soccer' },
     find_goals: { description: 'reading' },
     find_rewards: { description: 'ice cream' },
+    whats_new: { since: new Date(Date.now() - 86_400_000).toISOString() },
   }
 }
 
