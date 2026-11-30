@@ -32,7 +32,7 @@
     "jwks-rsa": "^3.1.0",
     "lambda-api": "^1.4.0",
     "luxon": "^3.7.2",
-    "node-pg-migrate": "^8.0.4",
+    "node-pg-migrate": "^9.0.0",
     "pg": "^8.13.0",
     "rrule": "^2.8.1"
   },
@@ -51,6 +51,6 @@
   },
   "overrides": {
     "brace-expansion": "5.0.12",
-    "minimatch": "10.2.5"
+    "minimatch": "11.0.10"
   }
 }
