@@ -122,6 +122,9 @@ describe('create_meal + search_meals', () => {
     expect((await h.tool(bearer(kevin), 'create_meal', { name: 'Empty', recipeIds: [] })).isError).toBe(true)
     expect((await h.tool(bearer(kevin), 'create_meal', { name: ' ', recipeIds: [tacos] })).isError).toBe(true)
     expect((await h.tool(bearer(kevin), 'create_meal', { name: 'Dup', recipeIds: [tacos, tacos] })).isError).toBe(true)
+    const malformed = await h.tool(bearer(kevin), 'create_meal', { name: 'Typo', recipeIds: [tacos, 'tacos-recipe'] })
+    expect(malformed.isError).toBe(true)
+    expect(malformed.content[0].text).toMatch(/recipeIds\[1\].*tacos-recipe/)
   })
 })
 

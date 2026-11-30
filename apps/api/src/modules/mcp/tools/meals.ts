@@ -153,9 +153,11 @@ defineTool({
   run: async (tenant, args) => {
     const name = reqString(args, 'name', 120)
     const ids = args.recipeIds
-    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_MEAL_DISHES || !ids.every(isUuid)) {
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_MEAL_DISHES) {
       throw new ToolInputError(`recipeIds must list 1–${MAX_MEAL_DISHES} recipe ids`)
     }
+    const bad = ids.findIndex((id) => !isUuid(id))
+    if (bad >= 0) throw new ToolInputError(`recipeIds[${bad}] (${JSON.stringify(ids[bad]).slice(0, 60)}) is not a recipe id; use an id from search_recipes`)
     if (new Set(ids).size !== ids.length) throw new ToolInputError('recipeIds lists the same recipe twice')
     const servings = optNumber(args, 'servings')
     if (servings !== undefined && (!Number.isInteger(servings) || servings < 1 || servings > 100)) {
