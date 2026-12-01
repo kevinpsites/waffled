@@ -1,5 +1,5 @@
 // Calendar (Waffled-native events) — migration + api. Shares one PG container + app.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from './helpers/pg'
 import { Client } from 'pg'
 import jwt from 'jsonwebtoken'
@@ -370,6 +370,17 @@ describe('events api', () => {
 })
 
 describe('recurring events api', () => {
+  // The fixtures below are fixed Sep–Dec 2026 dates, and occurrences are only kept
+  // PAST_MONTHS back from the JS clock (expansion.service.ts). Pin that clock (Date
+  // only; timers stay real) so the series never age out of the window.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-09-15T12:00:00Z'))
+  })
+  afterAll(() => {
+    vi.useRealTimers()
+  })
+
   // Sep 1 2026 is a Tuesday. Weekly, bounded so the count is deterministic.
   const WEEKLY = 'FREQ=WEEKLY;BYDAY=TU'
   let seriesId = ''
