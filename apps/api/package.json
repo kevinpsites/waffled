@@ -51,6 +51,9 @@
   },
   "overrides": {
     "brace-expansion": "5.0.12",
-    "minimatch": "11.0.10"
+    "minimatch": "11.0.10",
+    "node-pg-migrate": {
+      "glob": "14.0.6"
+    }
   }
 }

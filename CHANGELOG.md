@@ -64,9 +64,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **Server dependencies patched against newly published advisories.** The migration
-  runner (`node-pg-migrate`) moves to version 9 and the `minimatch` copy it uses is pinned
-  to a fixed release, and `systeminformation` and the Google client libraries' file helpers
-  are updated. Nothing changes in how migrations run.
+  runner (`node-pg-migrate`) moves to version 9 and the `minimatch` and `glob` copies it
+  uses are pinned to fixed releases, and `systeminformation` and the Google client libraries'
+  file helpers are updated. Nothing changes in how migrations run.
+- **Web app's router updated.** `react-router` moves to 8.5.3, which closes three advisories
+  published against 8.0–8.5.0.
 
 ## [0.15.3] - 2026-10-07
 
