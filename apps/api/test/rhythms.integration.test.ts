@@ -1575,9 +1575,12 @@ describe('when a booked period is actually booked', () => {
   })
 
   it('carries the time and all-day flag of the event that settles it', async () => {
+    // The 10th of the household's current month, not the database's: on a month's last
+    // evening in Chicago, UTC is already in the next month.
     const start = await withClient(async (c) => {
       const { rows } = await c.query<{ s: Date }>(
-        `select (date_trunc('month', now()) + interval '9 days 14 hours') as s`
+        `select (date_trunc('month', now() at time zone 'America/Chicago') + interval '9 days 14 hours')
+                  at time zone 'America/Chicago' as s`
       )
       return rows[0]!.s.toISOString()
     })
