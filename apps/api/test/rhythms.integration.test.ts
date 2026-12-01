@@ -1083,12 +1083,16 @@ describe('completing the same rhythm twice in a day', () => {
     expect(res.statusCode).toBe(200)
   })
 
+  // Counted relative to before: run within a minute of local midnight, the skew test
+  // above lands on tomorrow and is rightly its own day.
   it('keeps a completion logged for a different day', async () => {
+    const count = async () =>
+      JSON.parse((await call('GET', `/api/rhythms/${brushId}/completions`, kevin)).body).completions.length
+    const before = await count()
     expect((await call('POST', `/api/rhythms/${brushId}/complete`, kevin, {
       completedAt: '2026-05-04T15:00:00Z',
     })).statusCode).toBe(200)
-    const res = await call('GET', `/api/rhythms/${brushId}/completions`, kevin)
-    expect(JSON.parse(res.body).completions).toHaveLength(2)
+    expect(await count()).toBe(before + 1)
   })
 })
 
