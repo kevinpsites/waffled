@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.16.0] - 2026-11-30
+
+### Added
+
 - **MCP endpoint (preview).** The api now answers the Model Context Protocol at `/mcp`, so an
   AI agent such as Claude Code can connect to your Waffled server with an API key (sent as
   `x-api-key` or `Authorization: Bearer waffled_…`) and work with your household. It can
@@ -3139,7 +3147,8 @@ fixes bump **PATCH**. Pre-1.0, expect **MINOR** to carry the weight of feature w
 \* Most `chore`/`refactor`/`test`/`docs` commits are omitted; include one only when a
 user or operator would notice the result.
 
-[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.15.3...HEAD
+[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/kevinpsites/waffled/compare/v0.15.3...v0.16.0
 [0.15.3]: https://github.com/kevinpsites/waffled/compare/v0.15.2...v0.15.3
 [0.15.2]: https://github.com/kevinpsites/waffled/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/kevinpsites/waffled/compare/v0.15.0...v0.15.1
