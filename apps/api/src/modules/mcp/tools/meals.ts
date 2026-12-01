@@ -1,0 +1,324 @@
+import { createRecipeFromInput, listRecipes, planMealSlot, presentEntry, presentRecipe, weekEntries } from '../../meals/meals.service'
+import { createMealFromInput, getMeal, listMeals, presentMeal, scheduleMeal } from '../../meals/meal-builder.service'
+import type { IngredientInput, StepInput } from '../../meals/meals.types'
+import { householdWeekStart, householdWeekStartFor } from '../../lists/lists.service'
+import { rankCandidates } from '../../capture/candidate-match'
+import { defineTool, ToolInputError } from '../registry'
+import { capped, DATE_SCHEMA, ID_SCHEMA, isUuid, optBool, optDate, optEnum, optNumber, optString, optUuid, reqString, truncNote } from '../args'
+import { DATA_NOTE, DESTRUCTIVE, READ, WRITE } from './shared'
+
+const DEFAULT_RECIPES = 10
+const MAX_RECIPES = 25
+
+type Entry = Awaited<ReturnType<typeof weekEntries>>[number]
+
+export function presentEntryForAgent(e: Entry) {
+  return {
+    id: e.id,
+    date: e.date,
+    mealType: e.mealType,
+    title: e.recipe?.title ?? e.meal?.name ?? e.title,
+    recipeId: e.recipeId,
+    mealId: e.mealId,
+    dishes: e.meal ? e.meal.recipes.map((r) => ({ recipeId: r.recipeId, title: r.title })) : [],
+    cook: e.cook ? { id: e.cook.personId, name: e.cook.name } : null,
+  }
+}
+
+defineTool({
+  name: 'get_meal_plan',
+  description:
+    "The meal plan for one household week (breakfast, lunch, dinner, snack per day). week is any date in it (default this week); weekStart in the result is the server's key for that week." +
+    DATA_NOTE,
+  scope: 'meals:read',
+  module: 'meals',
+  annotations: { title: 'Get the meal plan', ...READ },
+  inputSchema: {
+    type: 'object',
+    properties: { week: { ...DATE_SCHEMA, description: 'Any day in the week, YYYY-MM-DD (default this week)' } },
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const week = optDate(args, 'week')
+    const weekStart = week ? await householdWeekStartFor(tenant.householdId, week) : await householdWeekStart(tenant.householdId)
+    const entries = (await weekEntries(tenant.householdId, weekStart, 7)).map(presentEntryForAgent)
+    return { data: { weekStart, entries }, summary: `${entries.length} planned meal(s) in the week of ${weekStart}.` }
+  },
+})
+
+const MEAL_TYPE_LIST = ['breakfast', 'lunch', 'dinner', 'snack'] as const
+
+defineTool({
+  name: 'plan_meal',
+  description:
+    'Put a meal in a slot of the meal plan (replacing whatever was planned there). Give exactly one of: a recipeId from search_recipes, a mealId from search_meals or create_meal (a combination of recipes; the plan gets its own copy), or a free-text title such as "Leftovers" or "Pizza night". The meal also appears on the calendar.' +
+    DATA_NOTE,
+  scope: 'meals:write',
+  module: 'meals',
+  annotations: { title: 'Plan a meal', ...DESTRUCTIVE },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      date: { ...DATE_SCHEMA, description: 'The day, YYYY-MM-DD' },
+      mealType: { type: 'string', enum: [...MEAL_TYPE_LIST] },
+      recipeId: { ...ID_SCHEMA, description: 'A recipe id from search_recipes' },
+      mealId: { ...ID_SCHEMA, description: 'A meal id from search_meals or create_meal' },
+      title: { type: 'string', description: 'What to show when there is no recipe or meal' },
+      cookPersonId: { ...ID_SCHEMA, description: "Who's cooking (from list_family)" },
+    },
+    required: ['date', 'mealType'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const date = optDate(args, 'date')
+    const mealType = optEnum(args, 'mealType', MEAL_TYPE_LIST)
+    if (!date || !mealType) throw new ToolInputError('date (YYYY-MM-DD) and mealType are required')
+    const recipeId = optUuid(args, 'recipeId')
+    const mealId = optUuid(args, 'mealId')
+    const title = optString(args, 'title', 200)
+    if ([recipeId, mealId, title].filter(Boolean).length !== 1) throw new ToolInputError('give exactly one of recipeId, mealId or title')
+    const cookPersonId = optUuid(args, 'cookPersonId')
+    if (mealId) {
+      const meal = await getMeal(tenant.householdId, mealId)
+      if (!meal) throw new ToolInputError('meal not found')
+      const { entry } = await scheduleMeal(tenant, meal, { date, mealType, cookPersonId })
+      return { data: { entry: presentEntry(entry) }, summary: `Planned ${meal.name} for ${mealType} on ${date}.`, createdId: entry.id }
+    }
+    const entry = await planMealSlot(tenant, { date, mealType, recipeId, title, cookPersonId })
+    return { data: { entry: presentEntry(entry) }, summary: `Planned ${mealType} on ${date}.`, createdId: entry.id }
+  },
+})
+
+const MAX_MEAL_DISHES = 12
+
+function presentMealForAgent(m: Awaited<ReturnType<typeof presentMeal>>) {
+  return {
+    id: m.id,
+    name: m.name,
+    servings: m.servings,
+    isSaved: m.isSaved,
+    dishes: m.recipes.map((r) => ({ recipeId: r.recipeId, title: r.title })),
+  }
+}
+
+defineTool({
+  name: 'search_meals',
+  description:
+    "Search the household's saved meals — named combinations of recipes, such as \"Taco Tuesday\" = tacos + rice + salad — by the meal's name or any dish's title. A meal id works with plan_meal and add_recipe_to_grocery_list." +
+    DATA_NOTE,
+  scope: 'meals:read',
+  module: 'meals',
+  annotations: { title: 'Search saved meals', ...READ },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: { type: 'string', description: 'Words to look for; leave out to list the newest meals' },
+      limit: { type: 'integer', minimum: 1, maximum: MAX_RECIPES, description: `Default ${DEFAULT_RECIPES}` },
+    },
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const q = optString(args, 'query', 200) ?? ''
+    const limit = optNumber(args, 'limit') ?? DEFAULT_RECIPES
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_RECIPES) throw new ToolInputError(`limit must be 1–${MAX_RECIPES}`)
+    const meals = await listMeals(tenant.householdId, { q, limit: limit + 1 })
+    const items = meals.slice(0, limit).map(presentMealForAgent)
+    const truncated = meals.length > limit
+    return {
+      data: { query: q, items, truncated },
+      summary: `${items.length} saved meal(s)${q ? ` match "${q}"` : ''}${truncated ? ' (more exist; narrow the query)' : ''}.`,
+    }
+  },
+})
+
+defineTool({
+  name: 'create_meal',
+  description:
+    "Combine recipes already in the library (ids from search_recipes, in serving order) into a named meal, such as \"Taco Tuesday\". It is saved to the meal library unless save is false. Plan it with plan_meal, or shop for it with add_recipe_to_grocery_list." +
+    DATA_NOTE,
+  scope: 'meals:write',
+  module: 'meals',
+  annotations: { title: 'Create a meal from recipes', ...WRITE },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      name: { type: 'string', description: 'What the meal is called' },
+      recipeIds: { type: 'array', items: ID_SCHEMA, minItems: 1, maxItems: MAX_MEAL_DISHES, description: 'Recipe ids, in order' },
+      servings: { type: 'integer', minimum: 1, maximum: 100 },
+      save: { type: 'boolean', description: 'Keep it in the meal library (default true)' },
+    },
+    required: ['name', 'recipeIds'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const name = reqString(args, 'name', 120)
+    const ids = args.recipeIds
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_MEAL_DISHES) {
+      throw new ToolInputError(`recipeIds must list 1–${MAX_MEAL_DISHES} recipe ids`)
+    }
+    const bad = ids.findIndex((id) => !isUuid(id))
+    if (bad >= 0) throw new ToolInputError(`recipeIds[${bad}] (${JSON.stringify(ids[bad]).slice(0, 60)}) is not a recipe id; use an id from search_recipes`)
+    if (new Set(ids).size !== ids.length) throw new ToolInputError('recipeIds lists the same recipe twice')
+    const servings = optNumber(args, 'servings')
+    if (servings !== undefined && (!Number.isInteger(servings) || servings < 1 || servings > 100)) {
+      throw new ToolInputError('servings must be a whole number from 1 to 100')
+    }
+    const meal = await createMealFromInput(tenant, {
+      name,
+      servings,
+      isSaved: optBool(args, 'save') ?? true,
+      recipes: ids.map((recipeId) => ({ recipeId })),
+    })
+    const presented = presentMealForAgent(await presentMeal(tenant.householdId, meal))
+    return { data: { meal: presented }, summary: `Created the meal ${presented.name} with ${presented.dishes.length} dish(es).`, createdId: meal.id }
+  },
+})
+
+const MAX_INGREDIENTS = 100
+const MAX_STEPS = 100
+const MAX_TAGS = 20
+
+function optWholeNumber(args: Record<string, unknown>, key: string, min: number, max: number): number | undefined {
+  const v = optNumber(args, key)
+  if (v !== undefined && (!Number.isInteger(v) || v < min || v > max)) {
+    throw new ToolInputError(`${key} must be a whole number from ${min} to ${max}`)
+  }
+  return v
+}
+
+function readIngredients(raw: unknown): IngredientInput[] | undefined {
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw) || raw.length > MAX_INGREDIENTS) throw new ToolInputError(`ingredients must be a list of at most ${MAX_INGREDIENTS}`)
+  return raw.map((it, i) => {
+    if (!it || typeof it !== 'object' || Array.isArray(it)) throw new ToolInputError(`ingredient ${i + 1} must be an object`)
+    const o = it as Record<string, unknown>
+    if (typeof o.name !== 'string') throw new ToolInputError(`ingredient ${i + 1} needs a name`)
+    const amount = optNumber(o, 'amount')
+    if (amount !== undefined && !(amount > 0)) throw new ToolInputError(`ingredient ${i + 1}: amount must be positive`)
+    return {
+      name: o.name.trim().slice(0, 200),
+      amount: amount ?? null,
+      unit: optString(o, 'unit', 40) ?? null,
+      prepNote: optString(o, 'prepNote', 200) ?? null,
+      section: optString(o, 'section', 80) ?? null,
+    }
+  })
+}
+
+function readSteps(raw: unknown): StepInput[] | undefined {
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw) || raw.length > MAX_STEPS || !raw.every((s) => typeof s === 'string' && s.trim())) {
+    throw new ToolInputError(`steps must be a list of at most ${MAX_STEPS} non-empty strings`)
+  }
+  return raw.map((s: string) => ({ instruction: s.trim().slice(0, 2000) }))
+}
+
+function readTags(raw: unknown): string[] | undefined {
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw) || raw.length > MAX_TAGS || !raw.every((t) => typeof t === 'string')) {
+    throw new ToolInputError(`tags must be a list of at most ${MAX_TAGS} strings`)
+  }
+  return raw.map((t: string) => t.trim().slice(0, 40)).filter(Boolean)
+}
+
+defineTool({
+  name: 'create_recipe',
+  description:
+    'Add a new recipe to the household library: a title plus, ideally, ingredients (name, amount, unit) and steps. To save a recipe from a web page, read the page yourself and pass its contents here. The new recipe id works with plan_meal, create_meal and add_recipe_to_grocery_list.' +
+    DATA_NOTE,
+  scope: 'meals:write',
+  module: 'meals',
+  annotations: { title: 'Create a recipe', ...WRITE },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      title: { type: 'string' },
+      description: { type: 'string', description: 'A sentence or two about the dish' },
+      servings: { type: 'integer', minimum: 1, maximum: 100 },
+      prepTimeMinutes: { type: 'integer', minimum: 0, maximum: 1440 },
+      cookTimeMinutes: { type: 'integer', minimum: 0, maximum: 1440 },
+      cuisine: { type: 'string', description: 'e.g. Mexican, Italian' },
+      tags: { type: 'array', items: { type: 'string' }, maxItems: MAX_TAGS },
+      ingredients: {
+        type: 'array',
+        maxItems: MAX_INGREDIENTS,
+        items: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'e.g. "yellow onion"' },
+            amount: { type: 'number', description: 'e.g. 1.5' },
+            unit: { type: 'string', description: 'e.g. "cup", "lb"' },
+            prepNote: { type: 'string', description: 'e.g. "diced"' },
+            section: { type: 'string', description: 'A group within the recipe, e.g. "Sauce"' },
+          },
+          required: ['name'],
+          additionalProperties: false,
+        },
+      },
+      steps: { type: 'array', items: { type: 'string' }, maxItems: MAX_STEPS, description: 'One instruction per step, in order' },
+      notes: { type: 'string' },
+      sourceName: { type: 'string', description: 'Where it came from, e.g. a cookbook or a site name' },
+    },
+    required: ['title'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const recipe = await createRecipeFromInput(tenant, {
+      title: reqString(args, 'title', 200),
+      description: optString(args, 'description', 1000) ?? null,
+      servings: optWholeNumber(args, 'servings', 1, 100),
+      prepTimeMinutes: optWholeNumber(args, 'prepTimeMinutes', 0, 1440) ?? null,
+      cookTimeMinutes: optWholeNumber(args, 'cookTimeMinutes', 0, 1440) ?? null,
+      cuisine: optString(args, 'cuisine', 60) ?? null,
+      tags: readTags(args.tags),
+      ingredients: readIngredients(args.ingredients),
+      steps: readSteps(args.steps),
+      notes: optString(args, 'notes', 4000) ?? null,
+      sourceName: optString(args, 'sourceName', 200) ?? null,
+    })
+    const r = presentRecipe(recipe)
+    return {
+      data: { recipe: { id: r.id, title: r.title, servings: r.servings, prepTimeMinutes: r.prepTimeMinutes, cookTimeMinutes: r.cookTimeMinutes, tags: r.tags } },
+      summary: `Added the recipe ${r.title}.`,
+      createdId: r.id,
+    }
+  },
+})
+
+defineTool({
+  name: 'search_recipes',
+  description:
+    "Search the household's recipe library by words in the title, tags, cuisine or protein. Returns the best matches first; a recipe id works with plan_meal, create_meal and add_recipe_to_grocery_list. For combinations of recipes, use search_meals." +
+    DATA_NOTE,
+  scope: 'meals:read',
+  module: 'meals',
+  annotations: { title: 'Search recipes', ...READ },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: { type: 'string', description: 'Words to look for, e.g. "chicken tacos"' },
+      limit: { type: 'integer', minimum: 1, maximum: MAX_RECIPES, description: `Default ${DEFAULT_RECIPES}` },
+    },
+    required: ['query'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const q = reqString(args, 'query', 200)
+    const limit = optNumber(args, 'limit') ?? DEFAULT_RECIPES
+    if (!Number.isInteger(limit) || limit < 1 || limit > MAX_RECIPES) throw new ToolInputError(`limit must be 1–${MAX_RECIPES}`)
+    const recipes = (await listRecipes(tenant.householdId)).map(presentRecipe)
+    const byId = new Map(recipes.map((r) => [r.id, r]))
+    const ranked = rankCandidates(
+      q,
+      recipes.map((r) => ({ id: r.id, title: r.title, keywords: [...r.tags, r.cuisine, r.protein, r.category].filter((k): k is string => !!k) }))
+    )
+    const c = capped(
+      ranked.map((m) => {
+        const r = byId.get(m.id)!
+        return { id: r.id, title: r.title, tags: r.tags, cuisine: r.cuisine, prepTimeMinutes: r.prepTimeMinutes, cookTimeMinutes: r.cookTimeMinutes, servings: r.servings, isFavorite: r.isFavorite }
+      }),
+      limit
+    )
+    return { data: { query: q, ...c }, summary: `${c.total} recipe(s) match "${q}"${truncNote(c)}.` }
+  },
+})

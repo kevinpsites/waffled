@@ -71,13 +71,46 @@ listed in their own right rather than inherited from `/api/chores`, `/api/goals`
 part of the grocery board and the route sits behind the `lists` module gate.
 
 Everything else always 403s for a key — auth and self-service account, household creation and
-invites, api-keys, `/api/kiosk`, `/api/waffled-bites`, permissions,
+invites, api-keys, OAuth (`/api/oauth`, `/.well-known`), `/api/kiosk`, `/api/waffled-bites`, permissions,
 powersync, capture, media, countdowns, family-night, goal-calendar, the rest of `/api/calendar`
 (Google, Outlook and ICS feeds), today-layout, rhythms, weekly-planning, health and updates. Writes under a read-only
 resource are refused too, so `POST /api/persons/:id/award` and
 `/saving-toward` stay session-only even though they belong to the rewards feature. In-route
 capability **and** module checks still apply on top of the scope, so a key can never do more
 than its owner person can.
+
+**One exception: `/mcp` (preview).** The [MCP](https://modelcontextprotocol.io) endpoint for AI
+agents is key-reachable but not scoped by path: each MCP tool declares one of the scopes above,
+and a key only sees and calls the tools its scopes cover (a user session sees all of them). On
+`/mcp` a key may also be sent as `Authorization: Bearer waffled_…`. Only that exact path is
+excepted — anything under it still 403s for a key. A tool that changes something is also held
+to the key owner's own permissions (a kid's key can't do what the kid can't), and every such
+call is recorded with the key that made it. The tool list is in the
+[feature matrix](/reference/features/#modules--extensibility).
+
+**Signing in instead of a key.** MCP clients such as claude.ai connectors sign in through the
+normal Waffled login (OAuth 2.1 with PKCE; see [Connect Claude](/guides/connect-claude/)). A
+`/mcp` request without credentials answers **401** with
+`WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp"`,
+which leads the client to the metadata, registration, consent and token endpoints below. The
+access token it ends up with is bound to `<origin>/mcp` and **401s on every other route**; its
+scopes bound the tools exactly as a key's do. A tool outside them is hidden from `tools/list`
+and answers an `isError` result if called (no `403 insufficient_scope` step-up: the scopes
+are fixed at consent). Revoking the connection, or the person losing the `ai.connect`
+permission, ends it on its next request.
+
+**Rate limits.** `tools/call` is limited per API key, connection or signed-in member: 120 a
+minute by default (`RATE_LIMIT_MCP_CALL_MAX`). Over it, `/mcp` answers **HTTP 429** with a
+`Retry-After` header and a JSON-RPC error (`code: -32000`, `data.retryAfter` in seconds);
+`initialize`, `ping` and `tools/list` are not counted. `POST /api/oauth/token` is limited per
+client and address (30 per 10 minutes, `RATE_LIMIT_OAUTH_TOKEN_MAX`) and per address (300,
+`RATE_LIMIT_OAUTH_TOKEN_IP_MAX`), answering 429 with `Retry-After` and
+`{"error":"temporarily_unavailable"}`; registration has its own per-address limit
+(`RATE_LIMIT_OAUTH_REGISTER_MAX`). See [environment variables](/install/environment-variables/#rate-limits).
+
+**No secrets in tool output.** No tool returns a token, key, hash, invite, pairing code, SSO
+setting or any member's sign-in email; a test runs every read tool against a household
+holding each of them.
 
 ---
 
@@ -346,6 +379,21 @@ it at `/device/token` for a token each time it needs one. The device routes auth
 that token alone. A kid can have one paired Bite at a
 time; pairing a second returns 409. The device can start and end a timer but not pause it, add
 time, or touch quiet time — those stay with the parent routes.
+
+### MCP & OAuth for connectors
+
+| Method | Path | Purpose | Auth |
+|---|---|---|---|
+| POST | `/mcp` | MCP Streamable HTTP (JSON-RPC, stateless) | tenant · key · connector token |
+| GET | `/.well-known/oauth-protected-resource` · `/…/mcp` | Protected-resource metadata (RFC 9728) | public |
+| GET | `/.well-known/oauth-authorization-server` | Authorization-server metadata (RFC 8414) | public |
+| POST | `/api/oauth/register` | Dynamic client registration (RFC 7591), public clients only | public |
+| GET | `/api/oauth/authorize/info` | Validate an authorization request for the consent screen | tenant |
+| POST | `/api/oauth/authorize` | Approve or decline; answers the redirect URL | tenant · cap:ai.connect |
+| POST | `/api/oauth/token` | `authorization_code` / `refresh_token` (form-encoded) | public |
+| GET · DELETE | `/api/oauth/grants[/:id]` | Your connected apps / revoke one | tenant |
+
+The consent page itself is the web route `/oauth/authorize`.
 
 ### Layout, sync, health, updates
 

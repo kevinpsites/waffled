@@ -13,6 +13,10 @@ import { query } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { mediaUrl } from '../../platform/storage'
 import { onHandForRecipes, loadOnHandContext, countOnHand, type OnHandCount, type OnHandContext } from '../pantry/on-hand'
+import { badRequest } from '../../platform/http-error'
+import { assertPersonInHousehold, assertRecipeInHousehold } from '../../platform/household-refs'
+import { DATE_RE, MEAL_TYPES, getOrCreateActivePlan, upsertEntry, type EntryRow } from './meals.service'
+import { syncMealEventForEntry, syncPrepReminderForEntry } from './meal-events'
 
 export interface MealRow extends QueryResultRow {
   id: string
@@ -349,4 +353,86 @@ export async function listMeals(householdId: string, opts: { q?: string; limit?:
   const dishesByMeal = await listMealRecipesFor(householdId, rows.map((m) => m.id))
   const ctx = await loadOnHandContext(householdId, [...dishesByMeal.values()].flat().map((d) => d.recipe_id))
   return Promise.all(rows.map((m) => presentMeal(householdId, m, dishesByMeal.get(m.id), ctx)))
+}
+
+// Validate + normalise one dish from a request body.
+export async function readDish(householdId: string, raw: unknown): Promise<MealRecipeInput> {
+  const d = (raw ?? {}) as { recipeId?: string; role?: unknown; sortOrder?: unknown; cookPersonId?: unknown }
+  const recipeId = typeof d.recipeId === 'string' ? d.recipeId : ''
+  await assertRecipeInHousehold(householdId, recipeId)
+  // `undefined` means "the caller didn't mention this", `null` means "clear it".
+  // Collapsing the two made a bare re-add of an existing dish reset everything it
+  // didn't name — see setMealRecipe.
+  let cookPersonId: string | null | undefined
+  if ('cookPersonId' in d) {
+    if (typeof d.cookPersonId === 'string' && d.cookPersonId) {
+      await assertPersonInHousehold(householdId, d.cookPersonId)
+      cookPersonId = d.cookPersonId
+    } else {
+      cookPersonId = null
+    }
+  }
+  const role = typeof d.role === 'string' && d.role.trim() ? d.role.trim().slice(0, 40) : undefined
+  return {
+    recipeId,
+    role,
+    sortOrder: typeof d.sortOrder === 'number' ? Math.trunc(d.sortOrder) : undefined,
+    cookPersonId,
+  }
+}
+
+export interface CreateMealBody {
+  name?: unknown
+  servings?: unknown
+  isSaved?: unknown
+  recipes?: unknown
+}
+
+// Create a plate; `recipes` seeds the dishes in the given order. Every dish is checked
+// before the plate exists, so a bad id leaves nothing half-built.
+export async function createMealFromInput(tenant: Tenant, b: CreateMealBody): Promise<MealRow> {
+  if (typeof b.name !== 'string' || !b.name.trim()) throw badRequest('name is required')
+  const dishes: MealRecipeInput[] = []
+  if (Array.isArray(b.recipes)) {
+    for (const raw of b.recipes) dishes.push(await readDish(tenant.householdId, raw))
+  }
+  const meal = await createMeal(tenant, {
+    name: b.name,
+    servings: typeof b.servings === 'number' && b.servings > 0 ? Math.trunc(b.servings) : null,
+    isSaved: typeof b.isSaved === 'boolean' ? b.isSaved : false,
+  })
+  for (const [i, d] of dishes.entries()) await setMealRecipe(meal.id, { ...d, sortOrder: d.sortOrder ?? i })
+  return meal
+}
+
+// Schedule a plate into a (date, meal_type) slot, replacing whatever was there. A SAVED
+// plate is COPIED first: editing next week's BBQ Sunday must not rewrite the plate that
+// already went out last week. A one-off (unsaved) plate is scheduled as itself.
+export async function scheduleMeal(
+  tenant: Tenant,
+  meal: MealRow,
+  slot: { date?: unknown; mealType?: unknown; cookPersonId?: unknown }
+): Promise<{ entry: EntryRow; scheduled: MealRow }> {
+  const { date, mealType } = slot
+  if (typeof date !== 'string' || !DATE_RE.test(date) || typeof mealType !== 'string' || !MEAL_TYPES.has(mealType)) {
+    throw badRequest('date (YYYY-MM-DD) and mealType are required')
+  }
+  let cookPersonId: string | null = null
+  if (typeof slot.cookPersonId === 'string' && slot.cookPersonId) {
+    await assertPersonInHousehold(tenant.householdId, slot.cookPersonId)
+    cookPersonId = slot.cookPersonId
+  }
+  const scheduled = meal.is_saved ? await copyMeal(tenant, meal.id) : meal
+  const plan = await getOrCreateActivePlan(tenant)
+  const entry = await upsertEntry(plan.id, tenant, {
+    date,
+    mealType,
+    recipeId: null,
+    mealId: scheduled.id,
+    title: scheduled.name,
+    cookPersonId,
+  })
+  await syncMealEventForEntry(tenant, entry.id).catch((err) => console.error('meal event sync failed', err))
+  await syncPrepReminderForEntry(tenant, entry.id).catch((err) => console.error('prep reminder sync failed', err))
+  return { entry, scheduled }
 }
