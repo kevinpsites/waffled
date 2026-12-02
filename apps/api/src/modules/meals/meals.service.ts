@@ -9,6 +9,8 @@ import { getBlobStore, mediaKeyBelongsToHousehold, mediaUrl } from '../../platfo
 import { badRequest } from '../../platform/http-error'
 import { assertMealInHousehold, assertPersonInHousehold, assertRecipeInHousehold } from '../../platform/household-refs'
 import { syncMealEventForEntry, syncPrepReminderForEntry } from './meal-events'
+import { joinNamedCollection } from '../cookbook/collection-join'
+import { fillPicks } from '../cookbook/meal-pools'
 import type {
   RecipeRow,
   CreateRecipeInput,
@@ -89,7 +91,16 @@ export async function createRecipeFromInput(tenant: Tenant, body: Partial<Create
   if (Array.isArray(body.ingredients) && body.ingredients.some((it) => !it?.name || !String(it.name).trim())) {
     throw badRequest('every ingredient needs a name')
   }
+  assertCourse(body.course)
   return createRecipe(tenant, { ...body, title: body.title.trim() } as CreateRecipeInput)
+}
+
+export const COURSES = new Set(['main', 'side', 'dessert', 'snack'])
+
+function assertCourse(course: unknown): void {
+  if (course != null && (typeof course !== 'string' || !COURSES.has(course))) {
+    throw badRequest('course must be main, side, dessert or snack')
+  }
 }
 
 // Create a recipe + its ingredients/steps in one transaction. In-app recipes are
@@ -103,9 +114,10 @@ export async function createRecipe(tenant: Tenant, input: CreateRecipeInput): Pr
       `insert into recipes
          (household_id, title, emoji, description, category, tags,
           prep_time_minutes, cook_time_minutes, servings, image_url, storage_key, content_type, source_name, source_url, notes,
-          meal_type, protein, base, cuisine, effort, cook_method, flavor_profile, dietary, vegetables, collection)
+          meal_type, protein, base, cuisine, effort, cook_method, flavor_profile, dietary, vegetables, collection,
+          course, to_try)
        values ($1,$2,$3,$4,$5,$6,$7,$8, coalesce($9,4), $10,$11,$12,$13,$14,$15,
-               $16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+               $16,$17,$18,$19,$20,$21,$22,$23,$24,$25, coalesce($26,'main'), coalesce($27,false))
        returning *`,
       [
         tenant.householdId,
@@ -133,9 +145,12 @@ export async function createRecipe(tenant: Tenant, input: CreateRecipeInput): Pr
         input.dietary ?? null,
         input.vegetables ?? null,
         input.collection ?? null,
+        input.course ?? null,
+        input.toTry ?? null,
       ]
     )
     const recipe = rows[0]
+    await joinNamedCollection(client, tenant.householdId, recipe.id, input.collection)
     if (input.ingredients?.length) await insertIngredients(client, tenant.householdId, recipe.id, input.ingredients)
     if (input.steps?.length) await insertSteps(client, tenant.householdId, recipe.id, input.steps)
     await client.query('commit')
@@ -160,7 +175,8 @@ const RECIPE_UPDATE_COLUMNS: Array<[keyof UpdateRecipeInput, string]> = [
   ['sourceName', 'source_name'],
   ['notes', 'notes'],
   ['tags', 'tags'],
-  ['rating', 'rating'],
+  ['course', 'course'],
+  ['toTry', 'to_try'],
   ['prepTimeMinutes', 'prep_time_minutes'],
   ['cookTimeMinutes', 'cook_time_minutes'],
   ['mealType', 'meal_type'],
@@ -188,6 +204,8 @@ export async function updateRecipe(
   const cols: string[] = []
   const vals: unknown[] = []
   const set = (col: string, val: unknown) => { cols.push(`${col} = $${cols.length + 1}`); vals.push(val) }
+  assertCourse(patch.course)
+  if (patch.toTry !== undefined && typeof patch.toTry !== 'boolean') throw badRequest('toTry must be true or false')
 
   if (typeof patch.isFavorite === 'boolean') set('is_favorite', patch.isFavorite)
   if (typeof patch.title === 'string' && patch.title.trim()) set('title', patch.title.trim())
@@ -243,6 +261,7 @@ export async function updateRecipe(
       await client.query(`delete from recipe_steps where household_id = $1 and recipe_id = $2`, [tenant.householdId, id])
       await insertSteps(client, tenant.householdId, id, patch.steps!)
     }
+    if (typeof patch.collection === 'string') await joinNamedCollection(client, tenant.householdId, id, patch.collection)
     await client.query('commit')
 
     // Best-effort: drop the replaced blob (only when the key actually changed).
@@ -457,6 +476,8 @@ export function presentRecipe(r: RecipeRow) {
     storageKey: (src.storage_key as string | null) ?? null,
     sourceName: r.source_name,
     isFavorite: r.is_favorite,
+    course: (src.course as string | null) ?? 'main',
+    toTry: !!src.to_try,
     cookedCount: r.cooked_count,
     lastCookedAt: (src.last_cooked_at as string | null) ?? null,
     // metadata: override ?? markdown source
@@ -626,27 +647,64 @@ export interface EntryRow extends QueryResultRow {
   recipe_id: string | null
   meal_id: string | null
   title: string | null
+  kind: EntryKind
+  detail: string | null
   cook_person_id: string | null
+}
+
+export const ENTRY_KINDS = ['recipe', 'meal', 'leftovers', 'eating_out', 'try_new', 'note'] as const
+export type EntryKind = (typeof ENTRY_KINDS)[number]
+
+// A client that doesn't send a kind (older apps, MCP) gets it from the title, with the
+// same patterns as the web's MealsColumn.tsx and migration 0110.
+export function inferEntryKind(e: { recipeId: string | null; mealId?: string | null; title: string | null }): EntryKind {
+  if (e.recipeId) return 'recipe'
+  if (e.mealId) return 'meal'
+  const t = e.title ?? ''
+  if (/^\s*leftovers\s*$/i.test(t)) return 'leftovers'
+  if (/\b(eating|eat|dining|going)\s*out|take\s*-?out|order(ing)?\s+in|delivery|takeaway\b/i.test(t)) return 'eating_out'
+  if (/try something new|try new/i.test(t)) return 'try_new'
+  return 'note'
 }
 
 // A slot holds EITHER a recipe or a Meal Builder plate — never both — so the upsert
 // always writes both columns and one of them is NULL. (Leaving the loser behind would
 // make a slot that flipped type still look like the old one to the grocery build and
-// the calendar.)
+// the calendar.) A write that doesn't mention `detail` keeps it while the kind is unchanged.
 export async function upsertEntry(
   planId: string,
   tenant: Tenant,
-  input: { date: string; mealType: string; recipeId: string | null; mealId?: string | null; title: string | null; cookPersonId: string | null }
+  input: {
+    date: string
+    mealType: string
+    recipeId: string | null
+    mealId?: string | null
+    title: string | null
+    cookPersonId: string | null
+    kind?: EntryKind
+    detail?: string | null
+  }
 ): Promise<EntryRow> {
+  const kind = input.recipeId ? 'recipe' : input.mealId ? 'meal' : (input.kind ?? inferEntryKind(input))
   const { rows } = await query<EntryRow>(
-    `insert into meal_plan_entries (household_id, meal_plan_id, date, meal_type, recipe_id, meal_id, title, cook_person_id)
-     values ($1,$2,$3,$4,$5,$8,$6,$7)
+    `insert into meal_plan_entries (household_id, meal_plan_id, date, meal_type, recipe_id, meal_id, title, cook_person_id, kind, detail)
+     values ($1,$2,$3,$4,$5,$8,$6,$7,$9,$11)
      on conflict (meal_plan_id, date, meal_type)
      do update set recipe_id = excluded.recipe_id, meal_id = excluded.meal_id, title = excluded.title,
-                   cook_person_id = excluded.cook_person_id, deleted_at = null
-     returning id, to_char(date,'YYYY-MM-DD') as date, meal_type, recipe_id, meal_id, title, cook_person_id`,
-    [tenant.householdId, planId, input.date, input.mealType, input.recipeId, input.title, input.cookPersonId, input.mealId ?? null]
+                   cook_person_id = excluded.cook_person_id, deleted_at = null, kind = excluded.kind,
+                   detail = case when $10::boolean then excluded.detail
+                                 when meal_plan_entries.kind = excluded.kind and meal_plan_entries.deleted_at is null
+                                   then meal_plan_entries.detail
+                                 else null end
+     returning id, to_char(date,'YYYY-MM-DD') as date, meal_type, recipe_id, meal_id, title, kind, detail, cook_person_id`,
+    [
+      tenant.householdId, planId, input.date, input.mealType, input.recipeId, input.title, input.cookPersonId,
+      input.mealId ?? null, kind, input.detail !== undefined, input.detail ?? null,
+    ]
   )
+  // Every writer (plan slot, schedule, Weekly Planning, MCP) passes through here, so this
+  // is where a planned meal's pool slots get their picks. Existing picks are kept.
+  if (input.mealId) await fillPicks(tenant.householdId, input.mealId)
   return rows[0]
 }
 
@@ -656,6 +714,8 @@ export interface PlanSlotBody {
   recipeId?: string
   mealId?: string
   title?: string
+  kind?: string
+  detail?: string | null
   cookPersonId?: string
 }
 
@@ -689,6 +749,10 @@ export async function planMealSlot(tenant: Tenant, body: PlanSlotBody): Promise<
     cookPersonId = body.cookPersonId
     await assertPersonInHousehold(tenant.householdId, cookPersonId)
   }
+  if (body.kind != null && !(ENTRY_KINDS as readonly string[]).includes(body.kind)) {
+    throw badRequest(`kind must be one of ${ENTRY_KINDS.join(', ')}`)
+  }
+  if (body.detail != null && typeof body.detail !== 'string') throw badRequest('detail must be text')
   const plan = await getOrCreateActivePlan(tenant)
   const entry = await upsertEntry(plan.id, tenant, {
     date: body.date,
@@ -697,6 +761,8 @@ export async function planMealSlot(tenant: Tenant, body: PlanSlotBody): Promise<
     mealId,
     title: body.title ?? null,
     cookPersonId,
+    kind: (body.kind as EntryKind | undefined) ?? undefined,
+    detail: body.detail === undefined ? undefined : body.detail?.trim().slice(0, 200) || null,
   })
   // Never fail the plan write if the calendar sync hiccups.
   await syncMealEventForEntry(tenant, entry.id).catch((err) => console.error('meal event sync failed', err))
@@ -723,6 +789,10 @@ interface WeekEntryRow extends QueryResultRow {
   meal_id: string | null
   meal_name: string | null
   meal_servings: number | null
+  meal_template_id: string | null
+  kind: EntryKind
+  detail: string | null
+  status: string
   recipe_title: string | null
   recipe_emoji: string | null
   prep_time_minutes: number | null
@@ -737,13 +807,62 @@ interface WeekEntryRow extends QueryResultRow {
   cook_color: string | null
 }
 
+export interface EntryDish {
+  recipeId: string
+  title: string | null
+  emoji: string | null
+  imageUrl: string | null
+  course: string | null
+  role: string
+  source: 'recipe' | 'fixed' | 'pick'
+  slotId: string | null
+  pickIndex: number | null
+  locked: boolean
+}
+
+// meal_plan_entry_dishes, joined to the recipes, keyed by entry.
+export async function entryDishes(entryIds: string[]): Promise<Map<string, EntryDish[]>> {
+  const out = new Map<string, EntryDish[]>()
+  if (!entryIds.length) return out
+  const { rows } = await query<{
+    entry_id: string; recipe_id: string; role: string; source: EntryDish['source']; slot_id: string | null
+    pick_index: number | null; locked: boolean; title: string | null; emoji: string | null
+    image_url: string | null; storage_key: string | null; course: string | null
+  }>(
+    `select d.entry_id, d.recipe_id, d.role, d.source, d.slot_id, d.pick_index, d.locked,
+            r.title, r.emoji, r.image_url, r.storage_key, r.course
+       from meal_plan_entry_dishes d
+       left join recipes r on r.id = d.recipe_id and r.deleted_at is null
+      where d.entry_id = any($1::uuid[])
+      order by d.entry_id, d.sort_order, d.source, d.pick_index nulls first`,
+    [entryIds]
+  )
+  for (const d of rows) {
+    const list = out.get(d.entry_id) ?? out.set(d.entry_id, []).get(d.entry_id)!
+    list.push({
+      recipeId: d.recipe_id,
+      title: d.title,
+      emoji: d.emoji,
+      imageUrl: mediaUrl(d.storage_key) ?? d.image_url,
+      course: d.course,
+      role: d.role,
+      source: d.source,
+      slotId: d.slot_id,
+      pickIndex: d.pick_index,
+      locked: d.locked,
+    })
+  }
+  return out
+}
+
 // `days` (default 7) is the window length — the month grid asks for ~42 days at
 // once so it doesn't fan out a request per week.
 export async function weekEntries(householdId: string, start: string, days = 7) {
   const span = Math.max(1, Math.min(45, Math.floor(days)))
   const { rows } = await query<WeekEntryRow>(
     `select mpe.id, to_char(mpe.date,'YYYY-MM-DD') as date, mpe.meal_type, mpe.title, mpe.recipe_id,
-            mpe.meal_id, ml.name as meal_name, ml.servings as meal_servings,
+            mpe.kind, mpe.detail, mpe.status,
+            mpe.meal_id, ml.name as meal_name, ml.servings as meal_servings, ml.template_id as meal_template_id,
             r.title as recipe_title, r.emoji as recipe_emoji, r.category,
             r.prep_time_minutes, r.cook_time_minutes, r.servings, r.image_url, r.storage_key,
             mpe.cook_person_id, p.name as cook_name, p.avatar_emoji as cook_avatar, p.color_hex as cook_color
@@ -774,11 +893,15 @@ export async function weekEntries(householdId: string, start: string, days = 7) 
       list.push({ recipeId: d.recipe_id, title: d.title, emoji: d.emoji, role: d.role, sortOrder: d.sort_order })
     }
   }
+  const expanded = await entryDishes(rows.map((r) => r.id))
   return rows.map((e) => ({
     id: e.id,
     date: e.date,
     mealType: e.meal_type,
     title: e.title,
+    kind: e.kind,
+    detail: e.detail,
+    status: e.status,
     recipeId: e.recipe_id,
     mealId: e.meal_id,
     meal: e.meal_id
@@ -786,9 +909,12 @@ export async function weekEntries(householdId: string, start: string, days = 7) 
           id: e.meal_id,
           name: e.meal_name,
           servings: e.meal_servings,
+          templateId: e.meal_template_id,
           recipes: dishesByMeal.get(e.meal_id) ?? [],
         }
       : null,
+    // The night expanded into recipes: a direct recipe, or the meal's fixed dishes + picks.
+    dishes: expanded.get(e.id) ?? [],
     cook: e.cook_person_id
       ? { personId: e.cook_person_id, name: e.cook_name, avatarEmoji: e.cook_avatar, colorHex: e.cook_color }
       : null,
@@ -832,6 +958,8 @@ export function presentEntry(e: EntryRow) {
     // A Meal Builder plate in this slot (mutually exclusive with recipeId).
     mealId: e.meal_id ?? null,
     title: e.title,
+    kind: e.kind,
+    detail: e.detail,
     cookPersonId: e.cook_person_id,
   }
 }

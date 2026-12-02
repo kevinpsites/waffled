@@ -740,14 +740,8 @@ export async function removeMealFromGrocery(
     // scheduled plate. Same union the rebuild uses.
     const weekEnd = isoAddDays(weekStart, 6)
     const { rows: planned } = await query<{ recipe_id: string }>(
-      `select e.recipe_id from meal_plan_entries e
-        where e.household_id=$1 and e.recipe_id is not null
-          and e.deleted_at is null and e.date >= $2 and e.date <= $3
-        union
-       select mr.recipe_id from meal_plan_entries e
-         join meal_recipes mr on mr.meal_id = e.meal_id
-        where e.household_id=$1 and e.meal_id is not null
-          and e.deleted_at is null and e.date >= $2 and e.date <= $3`,
+      `select distinct d.recipe_id from meal_plan_entry_dishes d
+        where d.household_id=$1 and d.date >= $2 and d.date <= $3`,
       [tenant.householdId, weekStart, weekEnd]
     )
     const plannedIds = planned.map((p) => p.recipe_id)
@@ -926,22 +920,14 @@ export async function rebuildGroceryFromWeek(tenant: Tenant, weekStart: string):
   // Matches this week's rows, plus legacy NULL rows when rebuilding the current week.
   const weekClause = absorbLegacy ? '(week_start = $3 or week_start is null)' : 'week_start = $3'
   const weekEnd = isoAddDays(weekStart, 6)
-  // A slot holds EITHER a recipe or a Meal Builder plate, so the week's shopping is
-  // the union of both: the planned recipes plus every dish on the planned plates.
-  // (Miss the plate half and a meal-backed slot contributes nothing to the list.)
+  // The week's shopping is every recipe its nights expand to: planned recipes, plus each
+  // planned meal's fixed dishes and that night's picks (meal_plan_entry_dishes).
   const dinners = await query<{ recipe_id: string; overrides: unknown }>(
     `select r.id as recipe_id, r.overrides from recipes r
       where r.household_id = $1 and r.deleted_at is null
         and r.id in (
-          select e.recipe_id from meal_plan_entries e
-           where e.household_id=$1 and e.recipe_id is not null
-             and e.deleted_at is null and e.date >= $2 and e.date <= $3
-          union
-          select mr.recipe_id from meal_plan_entries e
-            join meals m on m.id = e.meal_id and m.deleted_at is null
-            join meal_recipes mr on mr.meal_id = e.meal_id
-           where e.household_id=$1 and e.meal_id is not null
-             and e.deleted_at is null and e.date >= $2 and e.date <= $3
+          select d.recipe_id from meal_plan_entry_dishes d
+           where d.household_id=$1 and d.date >= $2 and d.date <= $3
         )`,
     [tenant.householdId, weekStart, weekEnd]
   )

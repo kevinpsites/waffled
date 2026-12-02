@@ -15,6 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Cookbook foundations: cook log, collections, pairings and To try.** Marking a recipe cooked
+  can now record the date, a note and taste / filling / cost ratings, and the recipe shows your
+  latest ratings and its cook history. Recipes can be grouped into collections (a recipe can be in
+  several; existing recipe folders become collections automatically), note what they pair well
+  with, carry a course (main, side, dessert, snack), and wait in a To try shelf until you decide to
+  keep them.
+- **Meals that change a little every week.** A saved meal can have "pick one from a pool" slots,
+  such as one green veg from a tag or a collection, beside its fixed dishes. The pick is made when
+  the meal is planned, can be rerolled or locked for that night, and the grocery list follows it.
+  Plan entries also know whether a night is leftovers, eating out or a note.
+
 ### Changed
 
 ### Fixed

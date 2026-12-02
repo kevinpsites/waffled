@@ -26,6 +26,7 @@ import {
   listSteps,
   getOverrides,
   presentRecipe,
+  entryDishes,
   planMealSlot,
   type PlanSlotBody,
   clearEntry,
@@ -75,6 +76,7 @@ import { onHandForRecipe } from '../pantry/on-hand'
 import { pantryHitsForNames } from '../pantry/presence'
 import { addMealToGrocery, removeMealFromGrocery, householdWeekStart, householdWeekStartFor, parseWeekStartParam, presentListItem } from '../lists/lists.service'
 import { mediaKeyBelongsToHousehold } from '../../platform/storage'
+import { markRecipeCooked, recipeExtras } from '../cookbook/cookbook.service'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -164,7 +166,7 @@ export function registerMealRoutes(api: Api): void {
     // `toBuyNames` is what makes the count actionable: with the pantry ON the count
     // is the *unmatched* subset, which the client cannot derive from `ingredients`.
     const { onHand, toBuy, toBuyNames } = await onHandForRecipe(tenant.householdId, id)
-    return { recipe: presentRecipe(recipe), ingredients, steps, onHand, toBuy, toBuyNames }
+    return { recipe: { ...presentRecipe(recipe), ...(await recipeExtras(tenant.householdId, id)) }, ingredients, steps, onHand, toBuy, toBuyNames }
   }))
 
   // Compile a recipe into the blessed Markdown format (docs/RECIPE_FORMAT.md) for
@@ -336,17 +338,13 @@ export function registerMealRoutes(api: Api): void {
     return res.status(204).send('')
   }))
 
-  // Mark a recipe cooked — bumps cooked_count + last_cooked_at (powers "recently
-  // cooked" sort + the "cooked N×" badge).
+  // Mark a recipe cooked — logs a cook (optional date, note, ratings) and bumps
+  // cooked_count + last_cooked_at (powers "recently cooked" sort + "cooked N×").
   api.post('/api/recipes/:id/cooked', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
-    const { rows } = await query<RecipeRow>(
-      `update recipes set cooked_count = cooked_count + 1, last_cooked_at = now()
-         where household_id = $1 and id = $2 and deleted_at is null returning *`,
-      [tenant.householdId, id]
-    )
-    if (!rows[0]) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
+    const result = await markRecipeCooked(tenant, id, req.body)
+    if (!result) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     // Best-effort: if this recipe is on today's plan, reflect reality by marking that
     // slot cooked. Silent — cooking a recipe you never planned is fine.
     await query(
@@ -355,7 +353,7 @@ export function registerMealRoutes(api: Api): void {
            and status = 'planned' and deleted_at is null`,
       [tenant.householdId, id]
     )
-    return { recipe: presentRecipe(rows[0]) }
+    return result
   }))
 
   // Add ingredients to a recipe (bulk).
@@ -455,18 +453,11 @@ export function registerMealRoutes(api: Api): void {
       [tenant.householdId, id]
     )
     if (!rows[0]) return res.status(404).json({ error: 'NotFound', message: 'entry not found' })
-    // A Meal Builder plate in the slot resolves to every recipe on the plate, so the
-    // calendar can open the plate (or any one dish) instead of a single recipe.
+    // A Meal Builder plate in the slot resolves to every recipe on the plate (fixed dishes
+    // plus that night's picks), so the calendar can open the plate or any one dish.
     const mealId = rows[0].meal_id
-    const dishes = mealId
-      ? (await query<{ recipe_id: string }>(
-          `select mr.recipe_id from meal_recipes mr where mr.meal_id = $1 order by mr.sort_order`,
-          [mealId]
-        )).rows.map((r) => r.recipe_id)
-      : rows[0].recipe_id
-        ? [rows[0].recipe_id]
-        : []
-    return { recipeId: rows[0].recipe_id, mealId, recipeIds: dishes, title: rows[0].title }
+    const dishes = (await entryDishes([id])).get(id) ?? []
+    return { recipeId: rows[0].recipe_id, mealId, recipeIds: dishes.map((d) => d.recipeId), title: rows[0].title }
   }))
 
   // The planned week (entries joined to recipes) — powers the kiosk meal card.

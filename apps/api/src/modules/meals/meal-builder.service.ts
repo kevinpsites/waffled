@@ -17,6 +17,8 @@ import { badRequest } from '../../platform/http-error'
 import { assertPersonInHousehold, assertRecipeInHousehold } from '../../platform/household-refs'
 import { DATE_RE, MEAL_TYPES, getOrCreateActivePlan, upsertEntry, type EntryRow } from './meals.service'
 import { syncMealEventForEntry, syncPrepReminderForEntry } from './meal-events'
+import { copyPoolSlots, listPoolSlots, nextSlotOrder, poolOf, poolRecipeIds } from '../cookbook/meal-pools'
+import { mealCookStats } from '../cookbook/cards'
 
 export interface MealRow extends QueryResultRow {
   id: string
@@ -24,6 +26,7 @@ export interface MealRow extends QueryResultRow {
   name: string
   servings: number
   is_saved: boolean
+  template_id: string | null
   created_by: string | null
   created_at: Date | string
 }
@@ -160,13 +163,8 @@ export async function listMealRecipesFor(
   return out
 }
 
-async function nextSortOrder(mealId: string): Promise<number> {
-  const { rows } = await query<{ next: number }>(
-    `select coalesce(max(sort_order) + 1, 0) as next from meal_recipes where meal_id = $1`,
-    [mealId]
-  )
-  return Number(rows[0]?.next ?? 0)
-}
+// Fixed dishes and pool slots share one order, so a new dish lands after both.
+const nextSortOrder = nextSlotOrder
 
 // Add a dish (or update it in place — (meal_id, recipe_id) is the primary key, so a
 // plate holds a recipe at most once; re-adding just re-roles/re-orders it).
@@ -271,6 +269,14 @@ export async function copyMeal(tenant: Tenant, sourceMealId: string): Promise<Me
   if (!src) throw new Error('meal not found')
   const copy = await createMeal(tenant, { name: src.name, servings: src.servings, isSaved: false })
   await flattenMealInto(tenant.householdId, copy.id, sourceMealId)
+  // The copy is that night's instance of the template: it keeps the pool slots (picks are
+  // drawn when it is planned) and remembers where it came from.
+  await copyPoolSlots(sourceMealId, copy.id)
+  const templateId = src.is_saved ? src.id : (src.template_id ?? null)
+  if (templateId) {
+    await query(`update meals set template_id = $2 where id = $1`, [copy.id, templateId])
+    copy.template_id = templateId
+  }
   return copy
 }
 
@@ -305,6 +311,41 @@ export function presentMealRecipe(r: MealRecipeRow, onHand?: { onHand: OnHandCou
   }
 }
 
+// The template view of a meal: fixed and pool slots in one order, the tags inherited
+// from its fixed recipes, and how often nights planned from it were cooked.
+async function mealTemplateFields(householdId: string, meal: MealRow, rows: MealRecipeRow[]) {
+  const pools = await listPoolSlots([meal.id])
+  const previews = await Promise.all(pools.map((s) => poolRecipeIds(householdId, s)))
+  const previewIds = [...new Set(previews.flat())]
+  const { rows: recipes } = await query<{ id: string; title: string; emoji: string | null; tags: string[] }>(
+    `select id, title, emoji, recipe_effective_tags(tags, overrides) as tags from recipes
+      where household_id = $1 and id = any($2::uuid[])`,
+    [householdId, [...new Set([...previewIds, ...rows.map((r) => r.recipe_id)])]]
+  )
+  const byId = new Map(recipes.map((r) => [r.id, r]))
+  const slots = [
+    ...rows.map((r) => ({ kind: 'fixed' as const, id: r.recipe_id, role: r.role, sortOrder: r.sort_order, recipeId: r.recipe_id, title: r.title, emoji: r.emoji })),
+    ...pools.map((s, i) => ({
+      kind: 'pool' as const,
+      id: s.id,
+      role: s.role,
+      sortOrder: s.sort_order,
+      pickCount: s.pick_count,
+      pool: poolOf(s),
+      avoidLastPick: s.avoid_last_pick,
+      poolRecipes: previews[i].map((id) => ({ id, title: byId.get(id)?.title ?? null, emoji: byId.get(id)?.emoji ?? null })),
+    })),
+  ].sort((a, b) => a.sortOrder - b.sortOrder)
+  const stats = (await mealCookStats([meal.id])).get(meal.id)
+  return {
+    templateId: meal.template_id ?? null,
+    slots,
+    tags: [...new Set(rows.flatMap((r) => byId.get(r.recipe_id)?.tags ?? []))],
+    cookedCount: stats?.count ?? 0,
+    lastCookedOn: stats?.last ?? null,
+  }
+}
+
 // The full plate DTO — the builder screen, the meal detail and the library card all
 // read this shape (the library list just carries fewer dish fields).
 export async function presentMeal(householdId: string, meal: MealRow, dishes?: MealRecipeRow[], ctx?: OnHandContext) {
@@ -319,6 +360,7 @@ export async function presentMeal(householdId: string, meal: MealRow, dishes?: M
     name: meal.name,
     servings: meal.servings,
     isSaved: meal.is_saved,
+    ...(await mealTemplateFields(householdId, meal, rows)),
     createdBy: meal.created_by,
     createdAt: meal.created_at,
     recipeCount: rows.length,

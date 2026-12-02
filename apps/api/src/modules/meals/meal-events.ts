@@ -97,13 +97,18 @@ const ENTRY_SQL = `select mpe.id, to_char(mpe.date,'YYYY-MM-DD') as date, mpe.me
                      left join meals ml on ml.id = mpe.meal_id and ml.deleted_at is null
                     where mpe.household_id = $1 and mpe.id = $2 and mpe.deleted_at is null`
 
-// The dishes on a plate, in plate order — the calendar event names them all.
+// The dishes on a plate, in plate order (fixed dishes and the night's picks) — the
+// calendar event names them all.
 async function mealDishes(mealId: string): Promise<Array<{ title: string; emoji: string | null }>> {
   const { rows } = await query<{ title: string | null; emoji: string | null }>(
-    `select r.title, r.emoji from meal_recipes mr
-       join recipes r on r.id = mr.recipe_id and r.deleted_at is null
-      where mr.meal_id = $1
-      order by mr.sort_order, r.title`,
+    `select r.title, r.emoji from (
+         select mr.recipe_id, mr.sort_order, 0 as pick_order from meal_recipes mr where mr.meal_id = $1
+         union all
+         select p.recipe_id, s.sort_order, p.pick_index + 1 from meal_pool_slots s
+           join meal_pool_picks p on p.slot_id = s.id where s.meal_id = $1
+       ) d
+       join recipes r on r.id = d.recipe_id and r.deleted_at is null
+      order by d.sort_order, d.pick_order, r.title`,
     [mealId]
   )
   return rows.filter((r): r is { title: string; emoji: string | null } => !!r.title)

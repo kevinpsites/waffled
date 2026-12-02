@@ -28,6 +28,7 @@ import { registerChoreRoutes } from './modules/chores/chores.routes'
 import { registerRewardRoutes } from './modules/rewards/rewards'
 import { registerCurrencyRoutes } from './modules/currencies/currencies'
 import { registerMealRoutes } from './modules/meals/meals.routes'
+import { registerCookbookRoutes } from './modules/cookbook/cookbook.routes'
 import { registerEventRoutes } from './modules/events/events'
 import { registerCountdownRoutes } from './modules/countdowns/countdowns'
 import { registerFamilyNightRoutes } from './modules/familyNight/familyNight.routes'
@@ -245,6 +246,7 @@ registerRewardRoutes(api)
 registerCurrencyRoutes(api)
 
 registerMealRoutes(api)
+registerCookbookRoutes(api)
 
 registerEventRoutes(api)
 
