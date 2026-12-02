@@ -158,6 +158,29 @@ function applyPrefs<T extends { key: string }>(sources: T[], prefs: RowPref[]): 
     .map(({ s }) => ({ ...s, hidden: hidden.has(s.key) }))
 }
 
+const COURSE_ORDER = ['main', 'side', 'dessert', 'snack']
+
+// The values the filter pills offer, across the whole library: clients may not hold every
+// recipe, so they can't derive the list themselves.
+export async function filterOptions(householdId: string) {
+  const { rows } = await query<{ courses: string[] | null; cuisines: string[] | null; tags: string[] | null }>(
+    `select array_agg(distinct course) as courses,
+            array_agg(distinct cuisine) filter (where cuisine is not null) as cuisines,
+            (select array_agg(distinct t) from recipes r2, unnest(recipe_effective_tags(r2.tags, r2.overrides)) t
+              where r2.household_id = $1 and r2.deleted_at is null and btrim(t) <> '') as tags
+       from (select course, nullif(btrim(coalesce(overrides->'meta'->>'cuisine', cuisine)), '') as cuisine
+               from recipes where household_id = $1 and deleted_at is null) r`,
+    [householdId]
+  )
+  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base' })
+  const r = rows[0]
+  return {
+    courses: COURSE_ORDER.filter((c) => (r?.courses ?? []).includes(c)),
+    cuisines: [...(r?.cuisines ?? [])].sort(byName),
+    tags: [...(r?.tags ?? [])].sort(byName),
+  }
+}
+
 export async function cookbookHome(tenant: Tenant, q: Record<string, unknown> | undefined) {
   const today = await householdToday(tenant.householdId, q?.date)
   const f = readFilters(q)
@@ -185,6 +208,7 @@ export async function cookbookHome(tenant: Tenant, q: Record<string, unknown> | 
     hero,
     rows,
     rowOptions: ordered.map((r) => ({ key: r.key, title: r.title, kind: r.kind, hidden: r.hidden })),
+    filterOptions: await filterOptions(tenant.householdId),
   }
 }
 
@@ -270,7 +294,7 @@ export async function cookbookBrowse(tenant: Tenant, q: Record<string, unknown> 
     )
   }
   if (sort) items = sortCards(items, sort)
-  return { set, label, title, rule, collectionId, count: items.length, items }
+  return { set, label, title, rule, collectionId, count: items.length, items, filterOptions: await filterOptions(tenant.householdId) }
 }
 
 // The recipe detail's extra cookbook fields, for GET /api/recipes/:id and Mark cooked.
