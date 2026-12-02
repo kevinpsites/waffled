@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { PlanWeek } from './PlanWeek'
 import { TopbarSlotProvider } from '../topbar-slot'
 
@@ -100,5 +101,74 @@ describe('PlanWeek — tapping a suggested new recipe', () => {
     const link = screen.getByRole('link', { name: /search the web/i })
     expect(link.getAttribute('href')).toContain('google.com/search')
     expect(link.getAttribute('href')).toContain(encodeURIComponent('Thai Green Curry recipe'))
+  })
+})
+
+describe('PlanWeek — choosing a saved meal yourself', () => {
+  const PLATE = {
+    id: 'm1', name: 'BBQ Sunday', servings: 6, isSaved: true, createdBy: null, createdAt: '2026-07-01T00:00:00.000Z',
+    recipeCount: 2, emojis: ['🍗', '🥔'], totalMinutes: 90, onHand: null, toBuy: 0, toBuyNames: [], recipes: [],
+  }
+  const calls: { method: string; url: string; body: unknown }[] = []
+
+  function mockApiWithPlate() {
+    calls.length = 0
+    globalThis.fetch = vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      const u = String(url)
+      const method = init?.method ?? 'GET'
+      calls.push({ method, url: u, body: init?.body ? JSON.parse(init.body) : null })
+      if (u.includes('/api/meals/plan-week') && method === 'POST') {
+        return {
+          ok: true,
+          json: async () => ({
+            start: '', mealType: 'dinner', via: 'test',
+            suggestions: [{ date: '2026-06-08', mealType: 'dinner', title: 'Tacos', recipeId: 'r9', emoji: '🌮', minutes: 20, servings: 4, note: null }],
+          }),
+        }
+      }
+      if (method === 'GET' && /\/api\/meals(\?|$)/.test(u)) return { ok: true, json: async () => ({ meals: [PLATE] }) }
+      if (u.includes('/api/meals/m1/schedule')) {
+        return { ok: true, json: async () => ({ entry: { id: 'e1', date: '2026-06-08', mealType: 'dinner', mealId: 'm1-copy' }, meal: PLATE }) }
+      }
+      return { ok: true, json: async () => ({ persons: [], recipes: [] }) }
+    }) as unknown as typeof fetch
+  }
+
+  async function pickPlateForMonday(onApply?: (cards: unknown[]) => void) {
+    const sunday = new Date(2026, 5, 7)
+    render(
+      <MemoryRouter>
+        <TopbarSlotProvider>
+          <PlanWeek startStr="2026-06-07" days={weekFrom(sunday)} onClose={() => {}} onApplied={() => {}} onApply={onApply} />
+        </TopbarSlotProvider>
+      </MemoryRouter>
+    )
+    fireEvent.click(await screen.findByRole('button', { name: /plan my week/i }))
+    await screen.findByText('Tacos')
+    fireEvent.click(screen.getByTitle(/choose a recipe or meal yourself/i))
+    const card = (await screen.findByText('BBQ Sunday')).closest('.mp-card') as HTMLElement
+    fireEvent.click(within(card).getByRole('button', { name: /use this/i }))
+    await waitFor(() => expect(screen.queryByText('Tacos')).not.toBeInTheDocument())
+    expect(screen.getByText('BBQ Sunday')).toBeInTheDocument()
+  }
+
+  it('offers saved meals in the manual picker and schedules the picked plate on apply', async () => {
+    mockApiWithPlate()
+    await pickPlateForMonday()
+    fireEvent.click(screen.getByRole('button', { name: /add week & build list/i }))
+    await waitFor(() => expect(calls.some((c) => c.url.includes('/api/meals/m1/schedule'))).toBe(true))
+    const sched = calls.find((c) => c.url.includes('/api/meals/m1/schedule'))!
+    expect(sched.body).toMatchObject({ date: '2026-06-08', mealType: 'dinner' })
+    // The plate never goes out as a bare title through the slot endpoint.
+    expect(calls.some((c) => c.url.endsWith('/api/meals/plan') && c.method === 'POST')).toBe(false)
+  })
+
+  it('hands a caller that owns the write a card naming the plate', async () => {
+    mockApiWithPlate()
+    const onApply = vi.fn()
+    await pickPlateForMonday(onApply)
+    fireEvent.click(screen.getByRole('button', { name: /add week & build list/i }))
+    await waitFor(() => expect(onApply).toHaveBeenCalled())
+    expect(onApply.mock.calls[0][0]).toEqual([expect.objectContaining({ date: '2026-06-08', mealId: 'm1', recipeId: null, title: 'BBQ Sunday' })])
   })
 })

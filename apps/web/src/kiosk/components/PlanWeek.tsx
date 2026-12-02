@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
-import { api, usePersons, useRecipes, type PlanCard, type Recipe } from '../../lib/api'
+import { api, usePersons, useRecipes, type Meal, type PlanCard, type Recipe } from '../../lib/api'
 import { useTopbarFull } from '../topbar-slot'
 import { Icon } from '../icons'
 import { RecipeModal } from './RecipeModal'
 import { RecipeBrowser, type MealType } from './RecipeBrowser'
+import { applyPlanCard, plateCard } from './planCard'
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MEAL_TYPES = ['breakfast', 'lunch', 'dinner'] as const
@@ -150,6 +151,12 @@ export function PlanWeek({ startStr, days, onClose, onApplied, initialUseUp, mea
     )
     setPickForDate(null)
   }
+  function pickMeal(date: string, m: Meal) {
+    const old = cards.find((c) => c.date === date)
+    if (old) rejected.current.add(old.title)
+    setCards((prev) => prev.map((c) => (c.date === date ? plateCard(date, mealType, m, c.servings) : c)))
+    setPickForDate(null)
+  }
   function toggleLock(date: string) {
     setLocked((s) => {
       const n = new Set(s)
@@ -187,9 +194,7 @@ export function PlanWeek({ startStr, days, onClose, onApplied, initialUseUp, mea
       if (onApply) {
         await onApply(shown)
       } else {
-        for (const c of shown) {
-          await api.planSlot(c.recipeId ? { date: c.date, mealType: c.mealType, recipeId: c.recipeId } : { date: c.date, mealType: c.mealType, title: c.title })
-        }
+        for (const c of shown) await applyPlanCard(c)
         // "& build list": rebuild the grocery so items are linked to the planned recipes.
         await api.rebuildGrocery(startStr).catch(() => {})
       }
@@ -358,24 +363,24 @@ export function PlanWeek({ startStr, days, onClose, onApplied, initialUseUp, mea
                   <div className="pd-dt">{lab.dt}</div>
                 </div>
                 <div
-                  className="pd-main clickable"
-                  onClick={() => (c.recipeId ? setViewRecipeId(c.recipeId) : setNewInfo(c))}
-                  role="button"
-                  title={c.recipeId ? 'View recipe' : 'New recipe — tap for details'}
+                  className={`pd-main${c.mealId ? '' : ' clickable'}`}
+                  onClick={c.mealId ? undefined : () => (c.recipeId ? setViewRecipeId(c.recipeId) : setNewInfo(c))}
+                  role={c.mealId ? undefined : 'button'}
+                  title={c.mealId ? 'A saved meal' : c.recipeId ? 'View recipe' : 'New recipe — tap for details'}
                 >
                   <div className="pd-img">{c.emoji ?? '🍽️'}</div>
                   <div className="pd-b">
                     <div className="pd-t">{c.title}</div>
                     <div className="pd-m">
                       {[c.minutes ? `${c.minutes} min` : null, `Serves ${c.servings}`].filter(Boolean).join(' · ')}
-                      {c.recipeId ? ' · from your recipes' : ' · new recipe'}
+                      {c.mealId ? ' · your saved meal' : c.recipeId ? ' · from your recipes' : ' · new recipe'}
                     </div>
                     {c.note && <div className="reason"><Icon name="spark" />{c.note}</div>}
                   </div>
                 </div>
                 <div className="pd-act">
                   <button type="button" className="pd-icon" title="Swap — let AI pick another" onClick={() => swap(c)} disabled={loading}>⟳</button>
-                  <button type="button" className="pd-icon" title="Choose a recipe yourself" onClick={() => setPickForDate(c.date)}>
+                  <button type="button" className="pd-icon" title="Choose a recipe or meal yourself" onClick={() => setPickForDate(c.date)}>
                     <Icon name="recipes" />
                   </button>
                   <button type="button" className={`pd-icon ${isLocked ? 'on' : ''}`} title={isLocked ? 'Locked — won’t reshuffle' : 'Lock this night'} onClick={() => toggleLock(c.date)}>
@@ -439,7 +444,7 @@ export function PlanWeek({ startStr, days, onClose, onApplied, initialUseUp, mea
               <Icon name="cl" /> Back
             </button>
             <div className="wf-serif" style={{ fontSize: 20, fontWeight: 600, marginLeft: 14 }}>
-              Choose a recipe · {labelFor(pickForDate).dow} {labelFor(pickForDate).dt}
+              Choose a recipe or meal · {labelFor(pickForDate).dow} {labelFor(pickForDate).dt}
             </div>
           </div>
           <RecipeBrowser
@@ -447,6 +452,7 @@ export function PlanWeek({ startStr, days, onClose, onApplied, initialUseUp, mea
             loading={false}
             slot={mealType as MealType}
             onPick={(r) => pickRecipe(pickForDate, r)}
+            onPickMeal={(m) => pickMeal(pickForDate, m)}
             selectLabel="Use this"
           />
         </div>

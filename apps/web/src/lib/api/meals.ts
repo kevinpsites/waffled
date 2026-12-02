@@ -236,6 +236,8 @@ export interface PlanCard {
   mealType: string
   title: string
   recipeId: string | null
+  // A saved plate picked for this night instead of a recipe — see planCard.ts for how it's written.
+  mealId?: string | null
   emoji: string | null
   minutes: number | null
   servings: number
