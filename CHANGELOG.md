@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.16.1] - 2026-12-01
+
+### Added
+
 - **Pick a saved meal anywhere you can pick a recipe.** The iPhone and iPad meal calendar's
   week and month "plan a dinner" sheet now lists your saved meals beside your recipes (with
   ＋ New meal), and so does **Choose a recipe or meal yourself** in Plan my week and Plan my
@@ -3159,7 +3167,8 @@ fixes bump **PATCH**. Pre-1.0, expect **MINOR** to carry the weight of feature w
 \* Most `chore`/`refactor`/`test`/`docs` commits are omitted; include one only when a
 user or operator would notice the result.
 
-[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.16.1...HEAD
+[0.16.1]: https://github.com/kevinpsites/waffled/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/kevinpsites/waffled/compare/v0.15.3...v0.16.0
 [0.15.3]: https://github.com/kevinpsites/waffled/compare/v0.15.2...v0.15.3
 [0.15.2]: https://github.com/kevinpsites/waffled/compare/v0.15.1...v0.15.2
