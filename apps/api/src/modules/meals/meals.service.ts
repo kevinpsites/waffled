@@ -237,6 +237,16 @@ export async function updateRecipe(
       )
       oldStorageKey = rows[0]?.storage_key ?? null
     }
+    // Join the named collection only when the name changes, so an edit that echoes the
+    // same string doesn't undo removing the recipe from that collection.
+    let joinCollection: string | null = null
+    if (typeof patch.collection === 'string') {
+      const { rows } = await client.query<{ collection: string | null }>(
+        `select collection from recipes where household_id = $1 and id = $2 and deleted_at is null`,
+        [tenant.householdId, id]
+      )
+      if ((rows[0]?.collection ?? '').trim().toLowerCase() !== patch.collection.trim().toLowerCase()) joinCollection = patch.collection
+    }
     let recipe: RecipeRow | undefined
     if (cols.length > 0) {
       const { rows } = await client.query<RecipeRow>(
@@ -261,7 +271,7 @@ export async function updateRecipe(
       await client.query(`delete from recipe_steps where household_id = $1 and recipe_id = $2`, [tenant.householdId, id])
       await insertSteps(client, tenant.householdId, id, patch.steps!)
     }
-    if (typeof patch.collection === 'string') await joinNamedCollection(client, tenant.householdId, id, patch.collection)
+    if (joinCollection) await joinNamedCollection(client, tenant.householdId, id, joinCollection)
     await client.query('commit')
 
     // Best-effort: drop the replaced blob (only when the key actually changed).
