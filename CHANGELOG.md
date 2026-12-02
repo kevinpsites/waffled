@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such as one green veg from a tag or a collection, beside its fixed dishes. The pick is made when
   the meal is planned, can be rerolled or locked for that night, and the grocery list follows it.
   Plan entries also know whether a night is leftovers, eating out or a note.
+- **A Cookbook to browse, beside the Plan.** Meals now opens on a Plan | Cookbook switch (web,
+  iPad and iPhone). The Cookbook home shows tonight's planned meal up top with Start cooking and a
+  reroll for its shuffled side, then rows of big photo cards: Recently viewed, your saved meals,
+  To try, one row per collection, Haven't made lately and Never cooked. Filters (recipes or meals,
+  course, cuisine, tag, rating) narrow every row at once, Edit rows reorders or hides rows for the
+  whole household, and See all / Browse all open the same set as a searchable, sortable grid whose
+  title switches between every shelf and collection. New collections and adding recipes to one
+  happen right on the page.
 
 ### Changed
 
