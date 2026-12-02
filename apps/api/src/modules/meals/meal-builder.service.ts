@@ -316,7 +316,12 @@ export function presentMealRecipe(r: MealRecipeRow, onHand?: { onHand: OnHandCou
 async function mealTemplateFields(householdId: string, meal: MealRow, rows: MealRecipeRow[]) {
   const pools = await listPoolSlots([meal.id])
   const previews = await Promise.all(pools.map((s) => poolRecipeIds(householdId, s)))
-  const previewIds = [...new Set(previews.flat())]
+  // A planned night's copy carries its picks; a template has none.
+  const { rows: pickRows } = await query<{ slot_id: string; pick_index: number; recipe_id: string; locked: boolean }>(
+    `select slot_id, pick_index, recipe_id, locked from meal_pool_picks where slot_id = any($1::uuid[]) order by slot_id, pick_index`,
+    [pools.map((s) => s.id)]
+  )
+  const previewIds = [...new Set([...previews.flat(), ...pickRows.map((p) => p.recipe_id)])]
   const { rows: recipes } = await query<{ id: string; title: string; emoji: string | null; tags: string[] }>(
     `select id, title, emoji, recipe_effective_tags(tags, overrides) as tags from recipes
       where household_id = $1 and id = any($2::uuid[])`,
@@ -334,6 +339,9 @@ async function mealTemplateFields(householdId: string, meal: MealRow, rows: Meal
       pool: poolOf(s),
       avoidLastPick: s.avoid_last_pick,
       poolRecipes: previews[i].map((id) => ({ id, title: byId.get(id)?.title ?? null, emoji: byId.get(id)?.emoji ?? null })),
+      picks: pickRows
+        .filter((p) => p.slot_id === s.id)
+        .map((p) => ({ index: p.pick_index, recipeId: p.recipe_id, title: byId.get(p.recipe_id)?.title ?? null, emoji: byId.get(p.recipe_id)?.emoji ?? null, locked: p.locked })),
     })),
   ].sort((a, b) => a.sortOrder - b.sortOrder)
   const stats = (await mealCookStats([meal.id])).get(meal.id)

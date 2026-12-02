@@ -108,6 +108,14 @@ describe('planning a meal makes its picks', () => {
     expect(picks(e)[0].locked).toBe(false)
   })
 
+  it("the night's meal lists its picks on each pool slot, so Cook mode cooks the whole plate", async () => {
+    const e = await entryOn(isoDay(1))
+    const meal = json(await h.call('GET', `/api/meals/${e.mealId}`)).meal
+    const pool = meal.slots.find((s: { kind: string }) => s.kind === 'pool')
+    expect(pool.picks).toEqual([expect.objectContaining({ index: 0, recipeId: picks(e)[0].recipeId, locked: false })])
+    expect(pool.picks[0].title).toEqual(expect.any(String))
+  })
+
   it('re-saving the same night (a cook change) does not reroll', async () => {
     const before = await entryOn(isoDay(1))
     await h.call('POST', '/api/meals/plan', { date: isoDay(1), mealType: 'dinner', mealId: before.mealId, cookPersonId: h.personId })
