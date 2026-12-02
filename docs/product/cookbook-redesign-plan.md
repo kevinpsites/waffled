@@ -1,0 +1,117 @@
+# Cookbook + Plan redesign — plan
+
+Status: **in progress** — PR A (data + API) underway; PRs B–E stacked on it and merged together.
+Design source: the `cookbook-redesign-handoff` package (README + hi-fi/lo-fi mocks for iPad,
+iPhone and, by extension, desktop web), handed off 2026-12-02.
+
+## The idea in one paragraph
+
+The recipes + meal planning area becomes two destinations, **Plan** and **Cookbook**. The
+Cookbook browses like a streaming app (a hero for tonight, then horizontal shelves of photo
+cards); a recipe or meal opens full screen. A **meal** stops being a fixed plate and becomes a
+**template** of slots, some fixed and some "pick N from a pool", and a **planned night** is an
+instance of it whose picks can be rerolled, locked or swapped for that night only. Recipes gain
+a cook log with ratings, "pairs well with" notes, real many-to-many collections and a "To try"
+inbox for captured recipes.
+
+## Decisions
+
+Locked with the product owner on 2026-12-02.
+
+| # | Decision |
+|---|---|
+| 1 | Develop against the `:8081` demo stack ("The Seinfelds"). |
+| 2 | Five **stacked** PRs (A data+API → B Cookbook → C recipe detail → D Plan → E lo-fi screens), merged together; none ships alone. |
+| 3 | Screens the handoff did not design are designed in house style and **listed in each PR** for review (see *Screens designed without a mock*). |
+| 4 | **Course** is `main` / `side` / `dessert` / `snack`. "Base" (rice, noodles, bread) is a **tag**, not a course; "extra" (sauce, dressing, bread) is a **slot role** only. Backfilled from `meal_type` (full-meal → main), then `category` (snack, dessert), else main. |
+| 5 | The free-text `recipes.collection` (source folder) seeds real collections; the column stays as ingest provenance. |
+| 6 | The old single `recipes.rating` was never settable in any UI, so it is dropped. Ratings now live on the cook log. **`cooked_count` is kept** (the log starts from now, it does not backfill history). |
+| 7 | Existing meal-builder plates become meals with all-fixed slots, with no change in behavior. |
+| 8 | Leftovers / eating out / notes become a typed `kind` on plan entries, backfilled by the same title patterns the web uses today. |
+| 9 | Existing recipes count as kept. New captures default to **To try**, with an option to skip it when adding. |
+| 10 | Pool picks happen **when the meal is planned**, so the grocery list is always complete. "Reroll unlocked" re-picks everything not locked. |
+| 11 | The "In rotation" shelf is replaced by the existing **Recently viewed** (`recipe_views`, per person). "Haven't made lately" and "Never cooked" stay. |
+| 12 | Pairings have no Base/Side role menu; the slot is inferred from the paired recipe's course. |
+| 13 | The coral button reads **Start cooking**; the experience is still Cook mode. |
+| 14 | Week grid: empty Breakfast / Lunch / Snack rows collapse to a thin strip. |
+| 15 | No grocery shortcut in the Cookbook header. The recipe page's add-to-grocery cart stays. |
+| 16 | Grocery stays in Lists; Plan gains a "Grocery list · N" button. |
+| 17 | iPhone: Plan / Cookbook is a switch at the top of the Meals tab; Week / Month move inside Plan. |
+| 18 | Weekly Planning's meals step keeps reusing the library picker (`RecipeBrowser` / `RecipesLibraryView` pick mode). The new grid must keep pick mode. |
+| 19 | Cookbook row order + hidden rows are **per household** (`households.settings.cookbook.rows`). |
+
+## Data model (PR A, migration `0110_cookbook.sql`)
+
+Everything is additive except dropping `recipes.rating`; existing readers of `meal_recipes`
+keep working.
+
+- **`recipes.course`** (`main|side|dessert|snack`, nullable) and **`recipes.to_try`** (bool,
+  default false). A To-try recipe that has been cooked shows "Keep it?"; Keep clears the
+  flag, Discard deletes the recipe.
+- **`recipe_cooks`**: the cook log. One row per "Mark cooked": `cooked_on`, optional `note`,
+  `taste` / `filling` / `cost` (1–5, each optional), the plan entry it came from, who logged
+  it. The recipe's displayed rating is the **most recent cook that carried that rating**
+  (one set per household, history kept).
+- **`recipe_pairings`**: a recipe pairs with another recipe *or* a tag (exactly one).
+  "Cooked with it before" suggestions are derived from nights the two shared a planned meal.
+- **`collections`** + **`collection_items`**: user-made groupings holding recipes and/or
+  meals. A meal also *inherits* the collections and tags of its fixed recipes.
+- **Template vs night.** Scheduling a saved meal already **copies** it (meal-builder
+  decision: next week's edit must not rewrite last week), so the copy *is* the planned
+  night's instance. New **`meals.template_id`** points a copy back at its template (backfilled
+  by name for existing copies); it drives "avoid last pick", the template's cook count and
+  past nights. "Swap once" is an edit of the copy's dishes, which never reaches the template.
+- **Meal slots.** `meal_recipes` stays as the **fixed** slots. **`meal_pool_slots`** adds
+  "pick N from a pool" slots: `role`, `pick_count`, a pool (a tag, a collection, or a
+  hand-picked recipe list) and `avoid_last_pick`; a copy's slots carry `source_slot_id`.
+  Pools leave out deleted and To-try recipes; an empty pool yields no pick, not an error.
+- **`meal_pool_picks`**: a slot's chosen recipes (`pick_index`, `recipe_id`, `locked`). Picks
+  live on the instance meal, so they move with it when a night is dragged elsewhere.
+- **`meal_plan_entry_dishes`** (view): the one expansion of a planned night into recipes:
+  a direct recipe, or its meal's fixed recipes plus its picks. The week grid, grocery
+  rebuild, calendar title, the entry lookup and cook logging all read it.
+- **`meal_plan_entries.kind`** (`recipe|meal|leftovers|eating_out|try_new|note`) and
+  **`detail`** (the subtitle: "From Mon dinner", "The Thai place downtown"). Clients that
+  omit `kind` get it inferred from the old title conventions.
+
+**Pick lifecycle.** Whenever a plan entry is written with a meal, any pool slot short of its
+`pick_count` is filled, so every writer (plan slot, schedule a meal, Weekly Planning, MCP)
+gets picks and re-saving a night never rerolls it. Reroll re-picks unlocked picks, avoiding
+the current pick and the template's previous night where the pool allows; lock pins one.
+Template edits do not reach nights already planned (same rule as fixed dishes today).
+Reroll and lock rebuild that week's grocery when the week already has a generated list. The
+picker takes an injectable random source.
+
+## API (PR A)
+
+- Recipes: `course`, `toTry` and `ratings` on the recipe; `POST /api/recipes/:id/cooked` takes
+  an optional `{ date, note, taste, filling, cost }` and returns the logged cook;
+  `GET|PATCH|DELETE /api/recipes/:id/cooks[/:cookId]`.
+- Pairings: `GET /api/recipes/:id/pairings` → `{ pairings, suggestions }`;
+  `PUT /api/recipes/:id/pairings` replaces the list (the sheet's Done).
+- Collections: `GET|POST /api/collections`, `GET|PATCH|DELETE /api/collections/:id`,
+  `POST|DELETE /api/collections/:id/items` (`{ recipeIds?, mealIds? }`).
+- Meal slots: meals carry `slots` (fixed + pool, in order), `tags`, `collectionIds`;
+  `POST|PATCH|DELETE /api/meals/:id/pool-slots[/:slotId]`.
+- Planned nights: week entries carry `kind`, `detail`, `status` and `dishes`;
+  `POST /api/meals/entries/:id/reroll`, `PATCH /api/meals/entries/:id/picks`,
+  `POST /api/meals/entries/:id/cooked`, `POST /api/meals/plan/reroll` (Reroll unlocked).
+  Drag keeps using the existing two plan writes; picks travel with the meal.
+- Cookbook: `GET /api/cookbook/home` (tonight's hero in the household timezone, the rows,
+  filters applied server-side), `GET /api/cookbook/browse` (one set as a grid: all recipes,
+  all meals, a shelf or a collection, with search/sort), `PUT /api/cookbook/rows`.
+
+## PR stack
+
+| PR | Scope |
+|---|---|
+| A | Migration, services, routes and integration tests above; demo seed gains cooks, collections, pool slots. |
+| B | Cookbook home + Browse/See-all grid on web, iPad, iPhone; Plan/Cookbook switch. |
+| C | Recipe detail (photo header, title band, servings + US/Metric, method chips, notes + cook log, pairings, meals that include this) and Edit pairings. |
+| D | Plan week + month (dinner cards with picks, reroll/lock, kinds, today marker, Grocery button, collapsed empty rows, Reroll unlocked beside Plan my week). |
+| E | Meal template editor, Cook mode refresh + rate-and-note, To try shelf, grocery grouped by aisle/recipe. |
+
+## Screens designed without a mock
+
+Filled in per PR for review: recipe edit form, rate-and-note after Mark cooked, empty
+states (no recipes, nothing planned, empty collection), iPhone Edit pairings, iPhone month.
