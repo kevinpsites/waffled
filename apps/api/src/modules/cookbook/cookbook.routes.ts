@@ -2,7 +2,7 @@
 // browse grid, collections, pairings, the cook log, pool slots and planned-night picks.
 // Gated by the `meals` module like the rest of recipes and meal planning.
 import createAPI, { type Request, type Response } from 'lambda-api'
-import { query } from '../../platform/db'
+import { getPool, query } from '../../platform/db'
 import { badRequest } from '../../platform/http-error'
 import { moduleRoutes } from '../../platform/route-guards'
 import { assertRecipeInHousehold } from '../../platform/household-refs'
@@ -26,7 +26,7 @@ import {
   updateCollection,
 } from './collections'
 import { getPairings, readPairingItems, setPairings } from './pairings'
-import { deleteCook, listCooks, logCook, presentCook, readCookInput, updateCook } from './cook-log'
+import { COOK_COLS, deleteCook, listCooks, logCook, presentCook, readCookInput, updateCook, type CookRow } from './cook-log'
 import {
   createPoolSlot,
   deletePoolSlot,
@@ -225,17 +225,35 @@ export function registerCookbookRoutes(api: Api): void {
     const entry = await loadEntry(tenant.householdId, req.params.id ?? '')
     if (!entry) return notFound(res, 'entry')
     const input = readCookInput(req.body)
-    const { rows: dishes } = await query<{ recipe_id: string }>(
-      `select distinct on (recipe_id) recipe_id from meal_plan_entry_dishes where entry_id = $1 order by recipe_id`,
-      [entry.id]
-    )
-    const cooks = []
-    for (const d of dishes) {
-      const cook = await logCook(tenant, d.recipe_id, { ...input, date: input.date ?? entry.date }, entry.id)
-      if (cook) cooks.push(presentCook(cook))
+    const today = await householdToday(tenant.householdId)
+    // Idempotent: a dish already logged for this night (a retry, a double tap) is skipped,
+    // and the reply lists every cook tied to the night.
+    const client = await getPool().connect()
+    try {
+      await client.query('begin')
+      await client.query(`select 1 from meal_plan_entries where id = $1 for update`, [entry.id])
+      const { rows: dishes } = await client.query<{ recipe_id: string }>(
+        `select distinct d.recipe_id from meal_plan_entry_dishes d
+          where d.entry_id = $1
+            and not exists (select 1 from recipe_cooks c where c.entry_id = d.entry_id and c.recipe_id = d.recipe_id)`,
+        [entry.id]
+      )
+      for (const d of dishes) {
+        await logCook(tenant, d.recipe_id, { ...input, date: input.date ?? entry.date }, { today, entryId: entry.id, client })
+      }
+      await client.query(`update meal_plan_entries set status = 'cooked' where id = $1`, [entry.id])
+      await client.query('commit')
+    } catch (err) {
+      await client.query('rollback')
+      throw err
+    } finally {
+      client.release()
     }
-    await query(`update meal_plan_entries set status = 'cooked' where id = $1`, [entry.id])
-    return { cooks, entry: await presentEntryById(tenant.householdId, entry) }
+    const { rows: cooks } = await query<CookRow>(
+      `select ${COOK_COLS} from recipe_cooks where household_id = $1 and entry_id = $2 order by created_at`,
+      [tenant.householdId, entry.id]
+    )
+    return { cooks: cooks.map(presentCook), entry: await presentEntryById(tenant.householdId, entry) }
   }))
 
   // "Reroll unlocked": every unlocked pick on the nights in [start, start + days).

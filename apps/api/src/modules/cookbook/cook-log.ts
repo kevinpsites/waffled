@@ -35,7 +35,7 @@ export interface CookInput {
   cost?: number | null
 }
 
-const COOK_COLS = `id, recipe_id, to_char(cooked_on, 'YYYY-MM-DD') as cooked_on, note, taste, filling, cost, entry_id, created_by, created_at`
+export const COOK_COLS = `id, recipe_id, to_char(cooked_on, 'YYYY-MM-DD') as cooked_on, note, taste, filling, cost, entry_id, created_by, created_at`
 
 export function presentCook(c: CookRow) {
   return {
@@ -85,30 +85,32 @@ async function run<T extends QueryResultRow>(client: Runner, text: string, param
 }
 
 // Log one cook and bump the recipe's counter. Returns null when the recipe isn't this
-// household's. `entryId` ties the cook to the planned night it came from.
+// household's. `today` is the household-local date (a cook with no date lands on it);
+// `entryId` ties the cook to the planned night it came from.
 export async function logCook(
   tenant: Tenant,
   recipeId: string,
   input: CookInput,
-  entryId: string | null = null,
-  client: Runner = null
+  opts: { today: string; entryId?: string | null; client?: Runner }
 ): Promise<CookRow | null> {
+  const date = input.date ?? opts.today
+  const client = opts.client ?? null
   const { rows: bumped } = await run<{ id: string }>(
     client,
     `update recipes set cooked_count = cooked_count + 1,
             last_cooked_at = case
-              when $3::date is null or $3::date >= current_date then now()
+              when $4::boolean then now()
               else greatest(coalesce(last_cooked_at, $3::date::timestamptz), $3::date::timestamptz) end
       where household_id = $1 and id = $2 and deleted_at is null returning id`,
-    [tenant.householdId, recipeId, input.date ?? null]
+    [tenant.householdId, recipeId, date, date >= opts.today]
   )
   if (!bumped[0]) return null
   const { rows } = await run<CookRow>(
     client,
     `insert into recipe_cooks (household_id, recipe_id, cooked_on, note, taste, filling, cost, entry_id, created_by)
-     values ($1, $2, coalesce($3::date, current_date), $4, $5, $6, $7, $8, $9)
+     values ($1, $2, $3::date, $4, $5, $6, $7, $8, $9)
      returning ${COOK_COLS}`,
-    [tenant.householdId, recipeId, input.date ?? null, input.note ?? null, input.taste ?? null, input.filling ?? null, input.cost ?? null, entryId, tenant.personId]
+    [tenant.householdId, recipeId, date, input.note ?? null, input.taste ?? null, input.filling ?? null, input.cost ?? null, opts.entryId ?? null, tenant.personId]
   )
   return rows[0]
 }

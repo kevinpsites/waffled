@@ -281,7 +281,7 @@ export async function recipeExtras(householdId: string, recipeId: string) {
 
 // Mark cooked from the recipe page: logs the cook and returns the recipe with its ratings.
 export async function markRecipeCooked(tenant: Tenant, recipeId: string, body: unknown) {
-  const cook = await logCook(tenant, recipeId, readCookInput(body))
+  const cook = await logCook(tenant, recipeId, readCookInput(body), { today: await householdToday(tenant.householdId) })
   if (!cook) return null
   const recipe = await getRecipe(tenant.householdId, recipeId)
   return { recipe: { ...presentRecipe(recipe!), ...(await recipeExtras(tenant.householdId, recipeId)) }, cook: presentCook(cook) }
