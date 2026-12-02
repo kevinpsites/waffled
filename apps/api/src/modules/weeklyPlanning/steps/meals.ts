@@ -26,6 +26,7 @@ import { rangeEvents } from '../../events/events'
 import { createChore, updateChore, softDeleteChore } from '../../chores/chores.service'
 import { groceryBoard, rebuildGroceryFromWeek } from '../../lists/lists.service'
 import type { PlanCard } from '../../meals/meals.types'
+import { copyMeal, getMeal } from '../../meals/meal-builder.service'
 
 // The step plans DINNERS; a step asking about twenty-one slots would be a spreadsheet.
 const MEAL_TYPE = 'dinner'
@@ -323,6 +324,16 @@ export async function fillEmptyDinners(tenant: Tenant, weekStart: string, chosen
     if (card.mealType && card.mealType !== MEAL_TYPE) continue
     targets.delete(card.date) // one dish per night, however many the model offered
 
+    // A saved plate is copied first, exactly as POST /api/meals/:id/schedule does, so editing
+    // this night never rewrites the library plate. The receipt names the COPY.
+    const plate = card.mealId && UUID_RE.test(card.mealId) ? await getMeal(tenant.householdId, card.mealId) : null
+    if (plate) {
+      if (await plannedDinner(tenant.householdId, card.date)) continue
+      const scheduled = plate.is_saved ? await copyMeal(tenant, plate.id) : plate
+      filled.push(await writeNight(tenant, plan.id, card.date, { recipeId: null, mealId: scheduled.id, title: scheduled.name }))
+      continue
+    }
+
     // A bogus recipe id degrades to its title rather than 400ing the whole fill.
     let recipeId: string | null = card.recipeId ?? null
     if (recipeId) {
@@ -336,24 +347,25 @@ export async function fillEmptyDinners(tenant: Tenant, weekStart: string, chosen
     const title = recipeId ? null : (card.title ?? '').trim() || null
     if (!recipeId && !title) continue
     if (await plannedDinner(tenant.householdId, card.date)) continue
-
-    const entry = await upsertEntry(plan.id, tenant, {
-      date: card.date,
-      mealType: MEAL_TYPE,
-      recipeId,
-      mealId: null,
-      title,
-      cookPersonId: null,
-    })
-    // The same mirroring POST /api/meals/plan does, or the night goes missing from the calendar.
-    await syncMealEventForEntry(tenant, entry.id).catch((err) => console.error('meal event sync failed', err))
-    await syncPrepReminderForEntry(tenant, entry.id).catch((err) => console.error('prep reminder sync failed', err))
-    filled.push({ date: entry.date, entryId: entry.id, recipeId: entry.recipe_id, mealId: entry.meal_id, title: entry.title })
+    filled.push(await writeNight(tenant, plan.id, card.date, { recipeId, mealId: null, title }))
   }
 
   if (filled.length) await rebuildGroceries(tenant, weekStart)
   filled.sort((a, b) => a.date.localeCompare(b.date))
   return { weekStart, filled, view: await mealsStepView(tenant, weekStart) }
+}
+
+async function writeNight(
+  tenant: Tenant,
+  planId: string,
+  date: string,
+  dish: { recipeId: string | null; mealId: string | null; title: string | null }
+): Promise<FilledNight> {
+  const entry = await upsertEntry(planId, tenant, { date, mealType: MEAL_TYPE, ...dish, cookPersonId: null })
+  // The same mirroring POST /api/meals/plan does, or the night goes missing from the calendar.
+  await syncMealEventForEntry(tenant, entry.id).catch((err) => console.error('meal event sync failed', err))
+  await syncPrepReminderForEntry(tenant, entry.id).catch((err) => console.error('prep reminder sync failed', err))
+  return { date: entry.date, entryId: entry.id, recipeId: entry.recipe_id, mealId: entry.meal_id, title: entry.title }
 }
 
 export interface UndoResult {
@@ -490,6 +502,7 @@ export function parsePlanCards(raw: unknown): PlanCard[] | null {
       mealType: typeof c.mealType === 'string' ? c.mealType : MEAL_TYPE,
       title: typeof c.title === 'string' ? c.title : '',
       recipeId: typeof c.recipeId === 'string' && c.recipeId ? c.recipeId : null,
+      mealId: typeof c.mealId === 'string' && c.mealId ? c.mealId : null,
       emoji: null,
       minutes: null,
       servings: 0,

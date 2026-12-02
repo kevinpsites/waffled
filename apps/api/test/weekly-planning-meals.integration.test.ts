@@ -457,6 +457,39 @@ describe('weekly planning · meals · a night can be a plate', () => {
     expect((await stepView()).emptyDates).toEqual([days[3], days[5], days[6]])
   })
 
+  it('fills a night with a plate the family picked, as a COPY the receipt names', async () => {
+    const cards = [{ date: days[6], mealType: 'dinner', title: 'BBQ Sunday', recipeId: null, mealId: plate }]
+    const fill = await call('POST', '/api/weekly-planning/meals/fill', kevin, { weekStart, cards })
+    expect(fill.statusCode).toBe(200)
+    const wrote: Filled[] = json(fill).filled
+    expect(wrote).toHaveLength(1)
+    expect(wrote[0]).toMatchObject({ date: days[6], recipeId: null, title: 'BBQ Sunday' })
+    // Saved plates are copied, exactly as POST /api/meals/:id/schedule does.
+    expect(wrote[0].mealId).toBeTruthy()
+    expect(wrote[0].mealId).not.toBe(plate)
+    const night = (await stepView()).nights.find((n) => n.date === days[6])!.dinner!
+    expect(night.mealId).toBe(wrote[0].mealId)
+
+    const undo = await call('POST', '/api/weekly-planning/meals/undo', kevin, { weekStart, filled: wrote })
+    expect(json(undo).cleared).toEqual([days[6]])
+    expect(json(undo).kept).toEqual([])
+    expect((await stepView()).emptyDates).toEqual([days[3], days[5], days[6]])
+  })
+
+  it('degrades a plate card naming someone else’s plate to its title, as a bogus recipe does', async () => {
+    const cards = [{ date: days[6], mealType: 'dinner', title: 'Mystery plate', recipeId: null, mealId: '00000000-0000-4000-8000-000000000000' }]
+    const fill = await call('POST', '/api/weekly-planning/meals/fill', kevin, { weekStart, cards })
+    expect(fill.statusCode).toBe(200)
+    const wrote: Filled[] = json(fill).filled
+    expect(wrote[0]).toMatchObject({ title: 'Mystery plate', mealId: null, recipeId: null })
+    await call('POST', '/api/weekly-planning/meals/undo', kevin, { weekStart, filled: wrote })
+
+    const malformed = [{ date: days[6], mealType: 'dinner', title: 'Odd plate', recipeId: null, mealId: 'not-a-uuid' }]
+    const again = await call('POST', '/api/weekly-planning/meals/fill', kevin, { weekStart, cards: malformed })
+    expect(again.statusCode).toBe(200)
+    await call('POST', '/api/weekly-planning/meals/undo', kevin, { weekStart, filled: json(again).filled })
+  })
+
   it('undoes a night that really is the plate the receipt names', async () => {
     // The mirror image of `kept`: when the receipt's meal_id IS the row's, clearing it is right.
     const sched = await schedulePlate(plate, days[5])
