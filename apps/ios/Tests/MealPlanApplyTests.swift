@@ -51,7 +51,7 @@ import Testing
         )
         let firstRebuild = ops.firstIndex { if case .rebuild = $0 { return true } else { return false } }
         let lastMutation = ops.lastIndex {
-            switch $0 { case .set, .clear: return true; case .rebuild: return false }
+            switch $0 { case .set, .schedulePlate, .clear: return true; case .rebuild: return false }
         }
         #expect(firstRebuild != nil && lastMutation != nil)
         #expect(lastMutation! < firstRebuild!)

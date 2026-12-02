@@ -54,13 +54,9 @@ struct WeekPlannerView: View {
         .onChange(of: weekOffset) { _, _ in if gate.shouldReloadNow() { Task { await load() } } }
         .onChange(of: sync.mealsRev) { _, _ in if gate.shouldReloadNow() { Task { await load() } } }
         .sheet(item: $picking) { target in
-            RecipePickerSheet(model: recipes) { recipe in
-                Task {
-                    _ = await sync.setMealPlan(date: target.date, mealType: target.mealType,
-                                               recipeId: recipe.id, title: nil)
-                    await load()
-                }
-            }
+            RecipePickerSheet(model: recipes,
+                              onPick: { recipe in plan(.recipe(recipe.id), target) },
+                              onPickMeal: { meal in plan(.plate(meal.id), target) })
         }
         .sheet(isPresented: $planningWeek) {
             PlanWeekSheet(start: ymd(weekStart), weekLabel: weekTitle,
@@ -543,22 +539,34 @@ struct WeekPlannerView: View {
         let date: String; let mealType: String
         var id: String { "\(date)|\(mealType)" }
     }
+
+    private func plan(_ choice: MealPlanApply.Pick, _ target: PlanTarget) {
+        Task {
+            await sync.perform(MealPlanApply.pick(choice, date: target.date, mealType: target.mealType))
+            await load()
+        }
+    }
 }
 
-/// The "Choose a recipe" sheet for planning a slot. Reuses the full Recipes
+/// The "Choose a recipe or meal" sheet for planning a slot. Reuses the full Recipes
 /// library (search · sort · facet filters · card grid) in pick mode, so browsing
-/// to plan feels identical to browsing to view.
+/// to plan feels identical to browsing to view. Saved plates appear beside the recipes
+/// when the caller passes `onPickMeal` — every planner does; only a caller with nowhere to
+/// put a plate leaves it out.
 struct RecipePickerSheet: View {
     let model: RecipesModel
     let onPick: (WaffledAPI.RecipeSummary) -> Void
+    var onPickMeal: ((WaffledAPI.MealDTO) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            RecipesLibraryView(model: model) { recipe in
-                onPick(recipe); dismiss()
-            }
-            .navigationTitle("Choose a recipe").navigationBarTitleDisplayMode(.inline)
+            RecipesLibraryView(
+                model: model,
+                onPick: { recipe in onPick(recipe); dismiss() },
+                onPickMeal: onPickMeal.map { pick in { meal in pick(meal); dismiss() } })
+            .navigationTitle(onPickMeal == nil ? "Choose a recipe" : "Choose a recipe or meal")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }

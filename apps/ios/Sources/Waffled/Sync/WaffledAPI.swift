@@ -406,6 +406,10 @@ struct WaffledAPI: Sendable {
         let minutes: Int?
         let servings: Int?
         let note: String?
+        /// A saved plate the family picked for this night instead of a recipe (never AI-drafted).
+        /// Written through `MealPlanApply.Op.schedulePlate`. Last, so the memberwise init keeps
+        /// its existing call sites.
+        var mealId: String? = nil
         var id: String { "\(date)|\(mealType)|\(title)" }
     }
 

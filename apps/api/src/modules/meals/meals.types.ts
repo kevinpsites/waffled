@@ -120,6 +120,8 @@ export interface PlanCard {
   mealType: string
   title: string
   recipeId: string | null
+  // A saved plate the family picked for this night, in place of a recipe. Never set by the AI.
+  mealId?: string | null
   emoji: string | null
   minutes: number | null
   servings: number

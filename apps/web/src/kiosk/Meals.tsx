@@ -12,7 +12,9 @@ import {
   useMealsWeek,
   useRecipes,
   localToday,
+  dishTitle,
   type Meal,
+  type PlanSlot,
   type Recipe,
   type WeekEntry,
 } from '../lib/api'
@@ -46,7 +48,7 @@ function addDays(d: Date, n: number): Date {
 }
 
 function PlannedCell({ entry, mealType, slotKey, onOpen, onRemove }: { entry: WeekEntry; mealType: MealType; slotKey: string; onOpen: () => void; onRemove: () => void }) {
-  const title = entry.recipe?.title ?? entry.title ?? 'Planned'
+  const title = dishTitle(entry) ?? 'Planned'
   return (
     <div className={`meals-cell ${mealType}`} data-slot={slotKey} data-planned="1" onClick={onOpen} role="button" tabIndex={0} aria-label={`${MEAL_LABEL[mealType]}: ${title}`}>
       {entry.cook && (
@@ -159,6 +161,15 @@ function MealPicker({
 // First day of the month containing `d`.
 function monthStartOf(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), 1)
+}
+
+// The write that puts `entry`'s dish on another slot — the drag-swap's half. A plate moves as
+// itself (already a scheduled copy, so no second copy), named so every client can show it.
+export function slotFor(date: string, mealType: string, entry: WeekEntry): PlanSlot {
+  const cookPersonId = entry.cook?.personId ?? null
+  if (entry.recipeId) return { date, mealType, recipeId: entry.recipeId, cookPersonId }
+  if (entry.mealId) return { date, mealType, mealId: entry.mealId, title: dishTitle(entry) ?? 'Planned', cookPersonId }
+  return { date, mealType, title: entry.title ?? 'Planned', cookPersonId }
 }
 
 export function Meals() {
@@ -290,10 +301,7 @@ export function Meals() {
   // writes so the half-swapped state never flashes).
   async function putSlot(date: string, mealType: string, entry: WeekEntry | undefined, quiet = false) {
     if (entry) {
-      const slot = entry.recipeId
-        ? { date, mealType, recipeId: entry.recipeId, cookPersonId: entry.cook?.personId ?? null }
-        : { date, mealType, title: entry.title ?? 'Planned', cookPersonId: entry.cook?.personId ?? null }
-      await (quiet ? api.planSlotQuiet : api.planSlot)(slot)
+      await (quiet ? api.planSlotQuiet : api.planSlot)(slotFor(date, mealType, entry))
     } else {
       await (quiet ? api.clearSlotQuiet : api.clearSlot)(date, mealType)
     }
@@ -313,7 +321,7 @@ export function Meals() {
     // Stash the label for the ghost (only shown once a drag actually starts).
     pendingLabel.current = {
       emoji: entry.recipe?.emoji ?? (out ? '🍴' : left ? '🥡' : tryNew ? '✨' : '🍽️'),
-      title: out ? 'Eating out' : left ? 'Leftovers' : tryNew ? 'Try something new' : entry.recipe?.title ?? entry.title ?? 'Planned',
+      title: out ? 'Eating out' : left ? 'Leftovers' : tryNew ? 'Try something new' : dishTitle(entry) ?? 'Planned',
     }
   }
 
@@ -563,7 +571,7 @@ function MonthCell({
   const out = entry ? isEatingOut(entry) : false
   const left = entry ? isLeftovers(entry) : false
   const tryNew = entry ? isTryNew(entry) : false
-  const title = out ? 'Eating out' : tryNew ? 'Try something new' : entry?.recipe?.title ?? entry?.title ?? null
+  const title = out ? 'Eating out' : tryNew ? 'Try something new' : entry ? dishTitle(entry) : null
   const emoji = entry?.recipe?.emoji ?? (out ? '🍴' : left ? '🥡' : tryNew ? '✨' : '🍽️')
   return (
     <div className={`mm-cell ${inMonth ? '' : 'mm-out'} ${isToday ? 'mm-today' : ''}`} data-slot={slotKey} data-planned={entry ? '1' : undefined} onClick={entry ? onOpen : onAdd} role="button" tabIndex={0}>

@@ -806,6 +806,23 @@ export async function weekEntries(householdId: string, start: string, days = 7) 
   }))
 }
 
+// A month's already-planned night as a read-only review card. A plate night keeps its
+// mealId, or a client re-writing an edited card would flatten the plate into a bare title.
+type WeekEntry = Awaited<ReturnType<typeof weekEntries>>[number]
+function existingCard(e: WeekEntry, mealType: string, cookingFor: number | null | undefined): PlanCard {
+  return {
+    date: e.date,
+    mealType,
+    title: e.recipe?.title ?? e.meal?.name ?? e.title ?? 'Planned',
+    recipeId: e.recipeId,
+    mealId: e.mealId ?? null,
+    emoji: e.recipe?.emoji ?? null,
+    minutes: e.recipe?.cookTimeMinutes ?? null,
+    servings: e.recipe?.servings ?? (cookingFor && cookingFor > 0 ? cookingFor : 4),
+    note: null,
+  }
+}
+
 export function presentEntry(e: EntryRow) {
   return {
     id: e.id,
@@ -1147,16 +1164,7 @@ export async function planMonth(tenant: Tenant, input: PlanMonthInput): Promise<
   // month (existing nights read-only) instead of just the newly-drafted ones.
   const existing: PlanCard[] = entries
     .filter((e) => e.mealType === mealType)
-    .map((e) => ({
-      date: e.date,
-      mealType,
-      title: e.recipe?.title ?? e.title ?? 'Planned',
-      recipeId: e.recipeId,
-      emoji: e.recipe?.emoji ?? null,
-      minutes: e.recipe?.cookTimeMinutes ?? null,
-      servings: e.recipe?.servings ?? (input.cookingFor && input.cookingFor > 0 ? input.cookingFor : 4),
-      note: null,
-    }))
+    .map((e) => existingCard(e, mealType, input.cookingFor))
     .sort((a, b) => (a.date < b.date ? -1 : 1))
 
   const weekdays = new Set(input.weekdays && input.weekdays.length ? input.weekdays : [1, 2, 3, 4, 5])
@@ -1410,16 +1418,7 @@ export async function shuffleMonth(tenant: Tenant, input: PlanMonthInput): Promi
   }
   const existing: PlanCard[] = entries
     .filter((e) => e.mealType === mealType)
-    .map((e) => ({
-      date: e.date,
-      mealType,
-      title: e.recipe?.title ?? e.title ?? 'Planned',
-      recipeId: e.recipeId,
-      emoji: e.recipe?.emoji ?? null,
-      minutes: e.recipe?.cookTimeMinutes ?? null,
-      servings: e.recipe?.servings ?? (input.cookingFor && input.cookingFor > 0 ? input.cookingFor : 4),
-      note: null,
-    }))
+    .map((e) => existingCard(e, mealType, input.cookingFor))
     .sort((a, b) => (a.date < b.date ? -1 : 1))
 
   // Target nights (mirrors planMonth): explicit dates in this month, or the chosen

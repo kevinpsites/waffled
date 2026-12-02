@@ -236,6 +236,22 @@ describe('shuffle month (no AI provider)', () => {
     expect(body.existing.some((s: { date: string }) => s.date === '2026-11-11')).toBe(true)
   })
 
+  // A planned plate surfaces as an existing card that still names the plate, or a client that
+  // re-writes the card (an edited night) turns the plate into a bare title.
+  it('surfaces a planned plate night as an existing card carrying its mealId', async () => {
+    const dish = await makeRecipe('Mo Plate Main')
+    const made = await call('POST', '/api/meals', kevin, { name: 'Mo BBQ Sunday', isSaved: true, recipes: [{ recipeId: dish.id, role: 'main' }] })
+    expect(made.statusCode).toBe(201)
+    const sched = await call('POST', `/api/meals/${JSON.parse(made.body).meal.id}/schedule`, kevin, { date: '2026-11-12', mealType: 'dinner' })
+    expect(sched.statusCode).toBe(200)
+    const scheduledId = JSON.parse(sched.body).entry.mealId
+
+    const res = await call('POST', '/api/meals/plan-month', kevin, { start: '2026-11-01' })
+    expect(res.statusCode).toBe(200)
+    const card = JSON.parse(res.body).existing.find((s: { date: string }) => s.date === '2026-11-12')
+    expect(card).toMatchObject({ title: 'Mo BBQ Sunday', recipeId: null, mealId: scheduledId })
+  })
+
   // Covers "graceful when eligible pool < empty slots (fills what it can)".
   it('degrades gracefully when the eligible pool is smaller than the nights', async () => {
     // The library is far smaller than a 30-night month → it fills what it can, no crash.

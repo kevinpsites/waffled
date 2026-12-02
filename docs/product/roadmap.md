@@ -165,7 +165,9 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
   dishes with one shared timer dock, each dish keeping its own step and every timer
   naming the pan that's beeping (on mobile, a jump leaves a "back to step N" pill).
   Shipped on web, iPhone and iPad — add a dish by tapping the role's ＋, and drag a dish
-  between roles once it's on the plate.
+  between roles once it's on the plate. A saved meal can be picked anywhere a recipe can:
+  the week and month planners, the manual pick in Plan my week / month, and Weekly
+  Planning's Meals step.
 - **Meals & recipes** — week/month planners, recipe library, in-app editor (with
   **ingredient sections** + dividers and cross-section drag-drop), paste-markdown
   import **and share-as-markdown export** (a Share action compiles a recipe to the

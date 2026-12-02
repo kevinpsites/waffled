@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { api, useHousehold, usePersons, useRecipes, type PlanCard, type Recipe } from '../../lib/api'
+import { api, useHousehold, usePersons, useRecipes, type Meal, type PlanCard, type Recipe } from '../../lib/api'
 import { useTopbarFull } from '../topbar-slot'
 import { Icon } from '../icons'
 import { RecipeModal } from './RecipeModal'
 import { RecipeBrowser, type MealType } from './RecipeBrowser'
+import { applyPlanCard, plateCard } from './planCard'
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const DOW1 = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
@@ -224,25 +225,23 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
     setCards((prev) =>
       prev.map((c) =>
         c.date === date
-          ? { ...c, title: r.title, recipeId: r.id, emoji: r.emoji, minutes: r.cookTimeMinutes, note: 'Your pick' }
+          ? { ...c, title: r.title, recipeId: r.id, mealId: null, emoji: r.emoji, minutes: r.cookTimeMinutes, note: 'Your pick' }
           : c
       )
     )
     markDirty(date)
     setPickForDate(null)
   }
+  function pickMeal(date: string, m: Meal) {
+    const old = cards.find((c) => c.date === date)
+    if (old) rejected.current.add(old.title)
+    setCards((prev) => prev.map((c) => (c.date === date ? { ...c, ...plateCard(date, 'dinner', m, c.servings) } : c)))
+    markDirty(date)
+    setPickForDate(null)
+  }
   // Exchange the dishes on two nights (dates stay put) — the drag-to-swap drop.
   function swapNights(a: string, b: string) {
-    setCards((prev) => {
-      const ca = prev.find((c) => c.date === a)
-      const cb = prev.find((c) => c.date === b)
-      if (!ca || !cb) return prev
-      return prev.map((c) => {
-        if (c.date === a) return { ...c, title: cb.title, recipeId: cb.recipeId, emoji: cb.emoji, minutes: cb.minutes, note: cb.note }
-        if (c.date === b) return { ...c, title: ca.title, recipeId: ca.recipeId, emoji: ca.emoji, minutes: ca.minutes, note: ca.note }
-        return c
-      })
-    })
+    setCards((prev) => swapDishes(prev, a, b))
     markDirty(a, b)
   }
   function toggleLock(date: string) {
@@ -325,9 +324,7 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
       // button without a word — the user sees a no-op and tries again.
       const unsaved: string[] = []
       for (const c of toApply) {
-        await api
-          .planSlot(c.recipeId ? { date: c.date, mealType: 'dinner', recipeId: c.recipeId } : { date: c.date, mealType: 'dinner', title: c.title })
-          .catch(() => unsaved.push(c.date))
+        await applyPlanCard({ ...c, mealType: 'dinner' }).catch(() => unsaved.push(c.date))
       }
       // Clear nights that were planned before but the user skipped.
       const cleared: string[] = []
@@ -585,7 +582,7 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
                       className="pd-main clickable"
                       onClick={() => (c.recipeId ? setViewRecipeId(c.recipeId) : setPickForDate(c.date))}
                       role="button"
-                      title={c.recipeId ? 'View recipe' : 'Choose a recipe'}
+                      title={c.recipeId ? 'View recipe' : 'Choose a recipe or meal'}
                     >
                       <div className="pd-img">{c.emoji ?? '🍽️'}</div>
                       <div className="pd-b">
@@ -595,14 +592,14 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
                         </div>
                         <div className="pd-m">
                           {[c.minutes ? `${c.minutes} min` : null, `Serves ${c.servings}`].filter(Boolean).join(' · ')}
-                          {c.recipeId ? ' · from your recipes' : ''}
+                          {c.mealId ? ' · your saved meal' : c.recipeId ? ' · from your recipes' : ''}
                         </div>
                         {c.note && <div className="reason"><Icon name="spark" />{c.note}</div>}
                       </div>
                     </div>
                     <div className="pd-act">
                       <button type="button" className="pd-icon" title="Swap — let AI pick another" onClick={() => swap(c)} disabled={loading}>⟳</button>
-                      <button type="button" className="pd-icon" title="Choose a recipe yourself" onClick={() => setPickForDate(c.date)}>
+                      <button type="button" className="pd-icon" title="Choose a recipe or meal yourself" onClick={() => setPickForDate(c.date)}>
                         <Icon name="recipes" />
                       </button>
                       <button type="button" className={`pd-icon ${isLocked ? 'on' : ''}`} title={isLocked ? 'Locked — won’t reshuffle' : 'Lock this night'} onClick={() => toggleLock(c.date)}>
@@ -646,12 +643,22 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
               <Icon name="cl" /> Back
             </button>
             <div className="wf-serif" style={{ fontSize: 20, fontWeight: 600, marginLeft: 14 }}>
-              Choose a recipe · {labelFor(pickForDate).dow} {labelFor(pickForDate).dt}
+              Choose a recipe or meal · {labelFor(pickForDate).dow} {labelFor(pickForDate).dt}
             </div>
           </div>
-          <RecipeBrowser recipes={recipes} loading={false} slot={'dinner' as MealType} onPick={(r) => pickRecipe(pickForDate, r)} selectLabel="Use this" />
+          <RecipeBrowser recipes={recipes} loading={false} slot={'dinner' as MealType} onPick={(r) => pickRecipe(pickForDate, r)} onPickMeal={(m) => pickMeal(pickForDate, m)} selectLabel="Use this" />
         </div>
       )}
     </div>
   )
+}
+
+// Exchange the dishes on two nights; the dates stay put. Every field naming the dish moves
+// together, or a plate's id stays behind on the old night under the new night's title.
+export function swapDishes<T extends PlanCard>(cards: T[], a: string, b: string): T[] {
+  const ca = cards.find((c) => c.date === a)
+  const cb = cards.find((c) => c.date === b)
+  if (!ca || !cb) return cards
+  const dish = (c: T) => ({ title: c.title, recipeId: c.recipeId, mealId: c.mealId ?? null, emoji: c.emoji, minutes: c.minutes, note: c.note })
+  return cards.map((c) => (c.date === a ? { ...c, ...dish(cb) } : c.date === b ? { ...c, ...dish(ca) } : c))
 }

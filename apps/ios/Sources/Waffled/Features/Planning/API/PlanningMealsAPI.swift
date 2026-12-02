@@ -238,14 +238,18 @@ extension WaffledAPI {
         var mealType: String = "dinner"
         var title: String = ""
         var recipeId: String?
+        /// A saved plate; the fill copies it the way the schedule endpoint does.
+        var mealId: String? = nil
 
         var json: JSONValue {
-            .object([
+            var o: [String: JSONValue] = [
                 "date": .string(date),
                 "mealType": .string(mealType),
                 "title": .string(title),
                 "recipeId": recipeId.map(JSONValue.string) ?? .null,
-            ])
+            ]
+            if let mealId { o["mealId"] = .string(mealId) }
+            return .object(o)
         }
     }
 }

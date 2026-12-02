@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router'
-import { useMealsWeek, localToday, type WeekEntry } from '../../lib/api'
+import { useMealsWeek, localToday, dishTitle, type WeekEntry } from '../../lib/api'
 
 function dayAbbrev(dateStr: string): string {
   return new Date(`${dateStr}T00:00:00`).toLocaleDateString('en-US', { weekday: 'short' })
@@ -26,7 +26,7 @@ function TonightCard({ entry }: { entry: WeekEntry }) {
   const navigate = useNavigate()
   const recipe = entry.recipe
   const recipeId = entry.recipeId
-  const title = recipe?.title ?? entry.title ?? 'Dinner'
+  const title = dishTitle(entry) ?? 'Dinner'
   const eatingOut = isEatingOut(entry)
   const tryNew = isTryNew(entry)
   const emoji = recipe?.emoji ?? (eatingOut ? '🍴' : tryNew ? '✨' : '🍽️')
@@ -141,7 +141,7 @@ export function WeekDinnersCard() {
               {dayAbbrev(e.date)}
             </div>
             <div style={{ fontSize: 16, width: 22, textAlign: 'center' }}>{e.recipe?.emoji ?? (out ? '🍴' : tryNew ? '✨' : '🍽️')}</div>
-            <div style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{out ? 'Eating out' : tryNew ? 'Try something new' : e.recipe?.title ?? e.title ?? 'Planned'}</div>
+            <div style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{out ? 'Eating out' : tryNew ? 'Try something new' : dishTitle(e) ?? 'Planned'}</div>
             {clickable && <div className="tiny muted" style={{ fontSize: 16 }}>›</div>}
           </div>
         )

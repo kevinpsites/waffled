@@ -132,6 +132,12 @@ export interface WeekEntry {
   meal: WeekEntryMeal | null
 }
 
+// What a planned slot is called: its recipe, else its plate (a plate moved by iOS carries no
+// title of its own), else the free-text title.
+export function dishTitle(e: Pick<WeekEntry, 'recipe' | 'meal' | 'title'>): string | null {
+  return e.recipe?.title ?? e.meal?.name ?? e.title ?? null
+}
+
 // Rich frontmatter metadata shared by the list + detail shapes.
 export interface RecipeMeta {
   mealType: string | null
@@ -169,6 +175,7 @@ export interface PlanSlot {
   date: string
   mealType: string
   recipeId?: string | null
+  mealId?: string | null
   title?: string | null
   cookPersonId?: string | null
 }
@@ -236,6 +243,8 @@ export interface PlanCard {
   mealType: string
   title: string
   recipeId: string | null
+  // A saved plate picked for this night instead of a recipe — see planCard.ts for how it's written.
+  mealId?: string | null
   emoji: string | null
   minutes: number | null
   servings: number

@@ -15,9 +15,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Pick a saved meal anywhere you can pick a recipe.** The iPhone and iPad meal calendar's
+  week and month "plan a dinner" sheet now lists your saved meals beside your recipes (with
+  ＋ New meal), and so does **Choose a recipe or meal yourself** in Plan my week and Plan my
+  month on the web and on iOS. Weekly Planning's "Plan the rest" fills a picked meal too. A
+  meal picked for a night is scheduled as its own copy, so changing that night never edits
+  the meal in your library.
+
 ### Changed
 
 ### Fixed
+
+- **A planned meal stays a meal.** On the web, dragging a meal night to another day used to
+  leave a bare title behind, and a meal planned without a title showed as "Planned". Plan my
+  month also listed nights already planned with a meal as plain text and saved them that
+  way. All three now keep the meal and show its name.
 
 ## [0.16.0] - 2026-11-30
 
