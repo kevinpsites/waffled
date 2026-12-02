@@ -20,7 +20,7 @@ Meals is your recipe library and your planner in one — pick what's for dinner 
 - 👨‍🍳 **Cook mode** — step-by-step with the screen kept awake, the step's ingredients in a tick-off column on the left (under the step on a phone), a recipe overview to jump between steps and ingredients, and **finish → mark cooked**.
 - ⏲️ **Per-step timers** — set them in the editor; in cook mode they ride along in a floating dock with a looping alarm (and a local-notification fallback). Need one on a timer-less step? Spin up an on-the-spot timer with wheel pickers — it's ephemeral.
 - 🧺 **Auto-built groceries** — the week's dinners become a shopping list that honors your substitutions (see [Lists & groceries](/features/lists/)).
-- ✨ **AI "Plan my week/month"** — draws only from your library, works to a theme, and fills the gaps; **"Try New Recipe"** (a "Try something new" toggle plus "Dishes to try" chips) nudges the plan toward novelty, and AI metadata auto-fill guesses cuisine, protein, vegetables, and tags.
+- ✨ **AI "Plan my week/month"** — draws only from your library, works to a theme, and fills the gaps; on any night you can **choose a recipe or a saved meal yourself** instead; **"Try New Recipe"** (a "Try something new" toggle plus "Dishes to try" chips) nudges the plan toward novelty, and AI metadata auto-fill guesses cuisine, protein, vegetables, and tags.
 - 🍽️ **Meal Builder** — build one meal out of several recipes (a "plate"), then schedule it or shop for it. See [Building a meal](#building-a-meal).
 - 🍳 **Meal types & placeholders** — breakfast / lunch / dinner / snack (default dinner), plus placeholder entries; the month planner drafts a rotation pool spread across nights, filling only the empty slots.
 
@@ -71,6 +71,12 @@ Two different things, and you can do either or both:
   the weekly rebuild never wipes them. Changed your mind? Take it back off with the ×
   next to the meal in the grocery week rail, or **Remove** in its By-meal section.
   Anything the week's actual plan still needs stays on the list.
+
+You can also start from the night instead of the meal. Anywhere you'd pick a recipe for a
+dinner, your saved meals are listed beside your recipes: the week and month planner's
+"plan a dinner" sheet, **Choose a recipe or meal yourself** in Plan my week / month, and
+Weekly Planning's Meals step. This works on the web, iPhone and iPad. Picking one schedules
+a copy, so tweaking that night never changes the meal in your library.
 
 In the grocery list's **By meal** view a meal's items group under its name, badged
 **Unscheduled** when it isn't on a night, with a dot on each row in the meal's colour. An

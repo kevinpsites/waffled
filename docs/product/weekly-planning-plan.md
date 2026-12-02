@@ -130,14 +130,12 @@ from the planned week**, not the calendar month (late in a month most of it has 
 happened): iOS feeds the grid `PhoneCalendar.weekRows`, web passes `MonthView` a `range`.
 The arrows step four weeks; back is floored at the planned week.
 
-**Known debt found beside it (pre-existing, not the port's):** iOS's `RecipePickerSheet` —
-the Meals tab's own night picker, and the planner's manual pick — supplies no `onPickMeal`,
-because those slots write through `SyncManager.setMealPlan(recipeId:)`, which cannot take a
-plate. So on iOS that picker shows neither saved plates nor **＋ New meal**, while the web's
-equivalent (`Meals.tsx`'s `onPickMeal={pickMeal}`) shows both. The planning step already has
-the answer — a plate goes through `POST /api/meals/:id/schedule`, not `/api/meals/plan`,
-which is why it needs its own `planNightAsPlate` — so closing this is a matter of teaching
-that one sheet the same two-way pick.
+**Debt found beside it, since closed:** iOS's `RecipePickerSheet` (the Meals tab's own
+night picker, and the planner's manual pick) used to supply no `onPickMeal`, so it showed
+neither saved plates nor **＋ New meal**. It now takes the same two-way pick: a plate goes
+through `MealPlanApply.Op.schedulePlate` → `POST /api/meals/:id/schedule`. Plan my week /
+month carry the plate on the card as `mealId`, which the "Plan the rest" fill copies
+server-side.
 
 ### Changes outside the step seams, carried to both clients
 

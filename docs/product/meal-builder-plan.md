@@ -373,6 +373,14 @@ green run on a UI change.
       roles with nothing anywhere to drag. Gated on the plate holding a dish.
 - [x] **A fired timer stole your place with no way back** — see the "back to step N"
       pill. Worst on the dish you were *already* reading, where no tab could rescue you.
+- [x] **A saved meal could only be planned from the meal itself or the planning step.**
+      The Meals tab's week and month "plan a dinner" sheet on iOS, and the manual pick in
+      Plan my week / month on both clients, offered recipes only. They now offer plates
+      too. One write rule everywhere: a library plate goes through
+      `POST /api/meals/:id/schedule`, which copies it. Planner cards carry `mealId`
+      (never AI-drafted), and the weekly-planning fill copies a plate card the same way.
+      Plan my month's already-planned nights came back without their `mealId`, and a
+      swapped plate night lost it too, so both were fixed in the same pass.
 
 ## Execution strategy — fan-out and integration
 
