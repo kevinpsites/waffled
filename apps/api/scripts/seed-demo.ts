@@ -32,7 +32,7 @@ import { query, closePool } from '../src/platform/db'
 import { provisionHousehold } from '../src/modules/households/households'
 import { hashPassword } from '../src/modules/auth/auth'
 import type { Tenant } from '../src/modules/households/households'
-import { scheduleMeal, createMealFromInput } from '../src/modules/meals/meal-builder.service'
+import { scheduleMeal, createMealFromInput, type MealRow } from '../src/modules/meals/meal-builder.service'
 import { createPoolSlot } from '../src/modules/cookbook/meal-pools'
 import { getOrCreateActivePlan, upsertEntry } from '../src/modules/meals/meals.service'
 
@@ -438,8 +438,11 @@ async function seedCookbook() {
   const like = (re: RegExp) => all.filter((r) => re.test(r.title))
 
   // Courses + a "green veg" tag on vegetable sides, so a pool has something to draw from.
-  const sides = like(/rice|salad|slaw|broccoli|beans|potato|bread|roll|asparagus|spinach|carrot|corn|veg|fries|squash/i)
-  const greens = like(/broccoli|beans|asparagus|spinach|bok choy|brussels|kale|peas|zucchini|salad/i)
+  // A title naming a protein or "over"/"with" a base is a main, whatever else it mentions.
+  const isMain = (t: string) => /\b(over|with|chicken|beef|pork|shrimp|salmon|turkey|sausage|steak|tofu|bowls?|tacos?)\b/i.test(t)
+  const sides = like(/rice|salad|slaw|broccoli|beans|potato|bread|roll|asparagus|spinach|carrot|corn|veg|fries|squash/i).filter((r) => !isMain(r.title))
+  const greens = like(/broccoli|beans|asparagus|spinach|bok choy|brussels|kale|peas|zucchini|salad/i).filter((r) => !isMain(r.title))
+  await query(`update recipes set course='main' where household_id=$1 and course='side'`, [hh])
   await query(`update recipes set course='side' where id = any($1::uuid[])`, [sides.map((r) => r.id)])
   await query(`update recipes set course='dessert' where household_id=$1 and title ~* 'cookie|cake|pie|brownie|cobbler|crisp|pudding|bars'`, [hh])
   await query(
@@ -495,6 +498,9 @@ async function seedCookbook() {
   const base = sides.find((r) => /rice|potato|bread|roll/i.test(r.title)) ?? sides[0]
   const templates = []
   for (const m of mains.slice(0, 3)) {
+    const existing = await query<MealRow>(
+      `select * from meals where household_id=$1 and is_saved and deleted_at is null and name=$2`, [hh, `${m.title} night`])
+    if (existing.rows[0]) { templates.push(existing.rows[0]); continue }
     const meal = await createMealFromInput(tenant, {
       name: `${m.title} night`, isSaved: true,
       recipes: [{ recipeId: m.id, role: 'main' }, ...(base ? [{ recipeId: base.id, role: 'side' }] : [])],
