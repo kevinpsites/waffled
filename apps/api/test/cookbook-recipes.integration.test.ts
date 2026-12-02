@@ -113,6 +113,28 @@ describe('cook log', () => {
     expect(json(await h.call('GET', `/api/recipes/${shrimp}/cooks`)).cooks).toHaveLength(2)
   })
 
+  it('deleting the latest cook rolls last-cooked back to the newest remaining cook', async () => {
+    const r = (await recipe('Rollback stew')).id
+    await h.call('POST', `/api/recipes/${r}/cooked`, { date: isoDay(-10) })
+    const mistake = json(await h.call('POST', `/api/recipes/${r}/cooked`)).cook
+    await h.call('DELETE', `/api/recipes/${r}/cooks/${mistake.id}`)
+    const after = json(await h.call('GET', `/api/recipes/${r}`)).recipe
+    expect(after.lastCookedAt.slice(0, 10)).toBe(isoDay(-10))
+  })
+
+  it("a cook with no date lands on the household's today", async () => {
+    const tz = 'Pacific/Kiritimati'
+    await h.sql(`update households set timezone = $1 where id = $2`, [tz, h.householdId])
+    try {
+      const r = (await recipe('Timezone toast')).id
+      const cook = json(await h.call('POST', `/api/recipes/${r}/cooked`)).cook
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+      expect(cook.cookedOn).toBe(today)
+    } finally {
+      await h.sql(`update households set timezone = 'UTC' where id = $1`, [h.householdId])
+    }
+  })
+
   it("another household's recipe is not found", async () => {
     expect((await h.call('POST', `/api/recipes/${foreignRecipeId}/cooked`)).statusCode).toBe(404)
     expect((await h.call('GET', `/api/recipes/${foreignRecipeId}/cooks`)).statusCode).toBe(404)
@@ -140,6 +162,12 @@ describe('pairings', () => {
     await h.call('PUT', `/api/recipes/${main}/pairings`, { items: [{ tag: 'Green veg' }] })
     const body = json(await h.call('GET', `/api/recipes/${main}/pairings`))
     expect(body.pairings.map((p: { tag: string | null }) => p.tag)).toEqual(['Green veg'])
+  })
+
+  it('a repeated recipe or tag is saved once', async () => {
+    await h.call('PUT', `/api/recipes/${main}/pairings`, { items: [{ recipeId: rice }, { recipeId: rice }, { tag: 'Green veg' }, { tag: 'green veg' }] })
+    const body = json(await h.call('GET', `/api/recipes/${main}/pairings`))
+    expect(body.pairings).toHaveLength(2)
   })
 
   it('refuses pairing a recipe with itself or with a foreign recipe', async () => {
@@ -214,6 +242,14 @@ describe('collections', () => {
     const c = json(await h.call('POST', '/api/collections', { name: 'Seafood' })).collection
     expect((await h.call('POST', `/api/collections/${c.id}/items`, { recipeIds: [foreignRecipeId] })).statusCode).toBe(404)
     expect((await h.call('POST', '/api/collections', { name: '  ' })).statusCode).toBe(400)
+  })
+
+  it('an edit that repeats the same collection string does not undo a removal', async () => {
+    const r = await recipe('Folder soup', { collection: 'Soups' })
+    const soups = (json(await h.call('GET', '/api/collections')).collections as Array<{ id: string; name: string }>).find((c) => c.name === 'Soups')!
+    await h.call('DELETE', `/api/collections/${soups.id}/items`, { recipeIds: [r.id] })
+    await h.call('PATCH', `/api/recipes/${r.id}`, { title: 'Folder soup II', collection: 'Soups' })
+    expect(json(await h.call('GET', `/api/collections/${soups.id}`)).recipes).toHaveLength(0)
   })
 
   it('a new recipe carrying a collection string joins that collection', async () => {

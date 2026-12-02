@@ -257,6 +257,17 @@ describe('the rest of the app reads the expanded night', () => {
     expect(status[0].status).toBe('cooked')
   })
 
+  it('marking the same night cooked again changes nothing', async () => {
+    const e = await entryOn(isoDay(6))
+    const before = json(await h.call('GET', `/api/recipes/${shrimp}`)).recipe.cookedCount
+    const res = await h.call('POST', `/api/meals/entries/${e.id}/cooked`, { note: 'double tap' })
+    expect(res.statusCode).toBe(200)
+    expect(json(res).cooks).toHaveLength(e.dishes.length)
+    expect(json(await h.call('GET', `/api/recipes/${shrimp}`)).recipe.cookedCount).toBe(before)
+    const notes = json(await h.call('GET', `/api/recipes/${shrimp}/cooks`)).cooks.map((c: { note: string }) => c.note)
+    expect(notes).not.toContain('double tap')
+  })
+
   it('the template reports how often its nights were cooked', async () => {
     const meal = json(await h.call('GET', `/api/meals/${templateId}`)).meal
     expect(meal.cookedCount).toBe(1)
