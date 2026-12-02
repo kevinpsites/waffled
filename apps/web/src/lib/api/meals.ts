@@ -130,6 +130,27 @@ export interface WeekEntry {
   cook: MealCook | null
   recipe: MealRecipe | null
   meal: WeekEntryMeal | null
+  // Optional: older fixtures and payloads predate the typed kind and expanded dishes.
+  kind?: PlanEntryKind
+  detail?: string | null
+  status?: string | null
+  dishes?: EntryDish[]
+}
+
+export type PlanEntryKind = 'recipe' | 'meal' | 'leftovers' | 'eating_out' | 'try_new' | 'note'
+
+// A planned night expanded into recipes: a direct recipe, or a meal's fixed dishes plus its pool picks.
+export interface EntryDish {
+  recipeId: string
+  title: string | null
+  emoji: string | null
+  imageUrl: string | null
+  course: string | null
+  role: string
+  source: 'recipe' | 'fixed' | 'pick'
+  slotId: string | null
+  pickIndex: number | null
+  locked: boolean
 }
 
 // What a planned slot is called: its recipe, else its plate (a plate moved by iOS carries no

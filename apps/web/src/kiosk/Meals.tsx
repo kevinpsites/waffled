@@ -5,6 +5,7 @@ import { PlanWeek } from './components/PlanWeek'
 import { PlanMonth } from './components/PlanMonth'
 import { RecipeBrowser, MEALS, MEAL_LABEL, type MealType } from './components/RecipeBrowser'
 import { useTopbarFull } from './topbar-slot'
+import { MealsSwitch } from './components/MealsSwitch'
 import {
   api,
   mealBuilderApi,
@@ -446,6 +447,9 @@ export function Meals() {
 
   return (
     <div className="meals-screen">
+      <div className="meals-switch-bar">
+        <MealsSwitch current="plan" />
+      </div>
       <div className="meals-head">
         <div className="card-h wf-serif" style={{ fontSize: 20 }}>{view === 'month' ? monthLabel : 'Meal plan'}</div>
         <div className="seg">

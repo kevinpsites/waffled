@@ -26,6 +26,8 @@ const Meals = lazy(() => import('./Meals').then((m) => ({ default: m.Meals })))
 const RecipeDetail = lazy(() => import('./RecipeDetail').then((m) => ({ default: m.RecipeDetail })))
 const RecipeEditor = lazy(() => import('./RecipeEditor').then((m) => ({ default: m.RecipeEditor })))
 const CookMode = lazy(() => import('./CookMode').then((m) => ({ default: m.CookMode })))
+const Cookbook = lazy(() => import('./Cookbook').then((m) => ({ default: m.Cookbook })))
+const CookbookBrowse = lazy(() => import('./CookbookBrowse').then((m) => ({ default: m.CookbookBrowse })))
 const RecipesLibrary = lazy(() => import('./RecipesLibrary').then((m) => ({ default: m.RecipesLibrary })))
 const MealBuilder = lazy(() => import('./MealBuilder').then((m) => ({ default: m.MealBuilder })))
 const Lists = lazy(() => import('./Lists').then((m) => ({ default: m.Lists })))
@@ -76,6 +78,10 @@ export function KioskRoutes() {
         <Route path="person/:id/waffled-bite" element={<WaffledBiteDevice />} />
         <Route element={<ModuleGate module="meals" />}>
           <Route path="meals" element={<Meals />} />
+          {/* Plan | Cookbook: /meals is Plan; the Cookbook home and its See-all grid live here.
+              /meals/recipes stays as the old library, which recipe chips still link into. */}
+          <Route path="meals/cookbook" element={<Cookbook />} />
+          <Route path="meals/cookbook/browse" element={<CookbookBrowse />} />
           <Route path="meals/recipes" element={<RecipesLibrary />} />
           {/* Meal Builder. /meals/build starts an empty plate; /meals/build/:id edits
               an existing one. Gated with the rest of meals — a plate is meaningless
