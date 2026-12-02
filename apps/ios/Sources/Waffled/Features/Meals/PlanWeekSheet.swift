@@ -77,7 +77,9 @@ struct PlanWeekSheet: View {
         .modifier(KioskSheetPresentation(kiosk: isKiosk))
         .task { seedDaysIfNeeded() }
         .sheet(item: $pickTarget) { target in
-            RecipePickerSheet(model: recipes) { recipe in pickRecipe(date: target.date, recipe) }
+            RecipePickerSheet(model: recipes,
+                              onPick: { recipe in pickRecipe(date: target.date, recipe) },
+                              onPickMeal: { meal in pickMeal(date: target.date, meal) })
         }
         .sheet(item: $previewRecipe) { r in
             NavigationStack { RecipeDetailView(summary: r, model: recipes) }
@@ -337,7 +339,7 @@ struct PlanWeekSheet: View {
         let isLocked = locked.contains(card.date)
         var tags: [String] = []
         if let m = card.minutes { tags.append("🕐 \(m)m") }
-        tags.append(card.recipeId != nil ? "📖 From library" : "✨ New dish")
+        tags.append(card.mealId != nil ? "🍽️ Saved meal" : card.recipeId != nil ? "📖 From library" : "✨ New dish")
         // `cardNote`, not `note` — this sheet now has a `note` PROPERTY (the host's
         // narrowing line), and a local of the same name would shadow it silently.
         let cardNote = card.note.flatMap { $0.isEmpty ? nil : $0 }
@@ -373,13 +375,9 @@ struct PlanWeekSheet: View {
     private func swapCards(_ srcDate: String, _ tgtDate: String) {
         guard srcDate != tgtDate,
               !locked.contains(srcDate), !locked.contains(tgtDate),   // locked nights don't move
-              let i = suggestions.firstIndex(where: { $0.date == srcDate }),
-              let j = suggestions.firstIndex(where: { $0.date == tgtDate }) else { return }
-        let a = suggestions[i], b = suggestions[j]
-        suggestions[i] = WaffledAPI.PlanCardDTO(date: a.date, mealType: a.mealType, title: b.title, recipeId: b.recipeId,
-                                             emoji: b.emoji, minutes: b.minutes, servings: b.servings, note: b.note)
-        suggestions[j] = WaffledAPI.PlanCardDTO(date: b.date, mealType: b.mealType, title: a.title, recipeId: a.recipeId,
-                                             emoji: a.emoji, minutes: a.minutes, servings: a.servings, note: a.note)
+              suggestions.contains(where: { $0.date == srcDate }),
+              suggestions.contains(where: { $0.date == tgtDate }) else { return }
+        suggestions = MealPlanApply.swapDishes(suggestions, srcDate, tgtDate)
     }
 
     private var applyBar: some View {
@@ -491,6 +489,15 @@ struct PlanWeekSheet: View {
         let card = WaffledAPI.PlanCardDTO(
             date: date, mealType: mealType, title: r.title, recipeId: r.id, emoji: r.emoji,
             minutes: r.cookTimeMinutes, servings: cookingFor > 0 ? cookingFor : familySize, note: "Your pick")
+        suggestions = suggestions.map { $0.date == date ? card : $0 }.sorted { $0.date < $1.date }
+        notice = nil
+        pickTarget = nil
+    }
+
+    private func pickMeal(date: String, _ m: WaffledAPI.MealDTO) {
+        if let old = suggestions.first(where: { $0.date == date }) { rejected.insert(old.title) }
+        let card = MealPlanApply.plateCard(date: date, mealType: mealType, meal: m,
+                                           servings: cookingFor > 0 ? cookingFor : familySize)
         suggestions = suggestions.map { $0.date == date ? card : $0 }.sorted { $0.date < $1.date }
         notice = nil
         pickTarget = nil

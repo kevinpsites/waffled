@@ -62,13 +62,9 @@ struct MonthPlannerView: View {
         .onChange(of: anchor) { _, _ in Task { await load() } }
         .onChange(of: sync.mealsRev) { _, _ in Task { await load() } }
         .sheet(item: $picking) { target in
-            RecipePickerSheet(model: recipes) { recipe in
-                Task {
-                    _ = await sync.setMealPlan(date: target.date, mealType: target.mealType,
-                                               recipeId: recipe.id, title: nil)
-                    await load()
-                }
-            }
+            RecipePickerSheet(model: recipes,
+                              onPick: { recipe in plan(.recipe(recipe.id), target.date, target.mealType) },
+                              onPickMeal: { meal in plan(.plate(meal.id), target.date, target.mealType) })
         }
         .sheet(isPresented: $planningMonth) {
             PlanMonthSheet(monthStart: ymd(monthStart), monthLabel: fmt(monthStart, "MMMM"),
@@ -316,6 +312,13 @@ struct MonthPlannerView: View {
 
     // MARK: actions
 
+
+    private func plan(_ choice: MealPlanApply.Pick, _ date: String, _ mealType: String) {
+        Task {
+            await sync.perform(MealPlanApply.pick(choice, date: date, mealType: mealType))
+            await load()
+        }
+    }
 
     private func load() async {
         let all = (try? await WaffledAPI().mealsWeek(start: ymd(gridStart), days: 42)) ?? []

@@ -842,6 +842,13 @@ final class SyncManager {
         return ok
     }
 
+    /// Schedule a plate into a slot (a saved plate is copied server-side); bumps `mealsRev`.
+    func scheduleMealPlan(mealId: String, date: String, mealType: String) async -> Bool {
+        let ok = await restCommit { _ = try await api.scheduleMeal(id: mealId, date: date, mealType: mealType) }
+        if ok { mealsRev += 1 }
+        return ok
+    }
+
     /// Clear a planned meal slot; bumps `mealsRev`.
     func clearMealPlan(date: String, mealType: String) async -> Bool {
         let ok = await restCommit { try await api.clearMeal(date: date, mealType: mealType) }
@@ -863,6 +870,8 @@ final class SyncManager {
         switch op {
         case let .set(date, mealType, recipeId, title):
             _ = await setMealPlan(date: date, mealType: mealType, recipeId: recipeId, title: title)
+        case let .schedulePlate(mealId, date, mealType):
+            _ = await scheduleMealPlan(mealId: mealId, date: date, mealType: mealType)
         case let .clear(date, mealType):
             _ = await clearMealPlan(date: date, mealType: mealType)
         case let .rebuild(weekStart):
