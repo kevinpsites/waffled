@@ -11,14 +11,21 @@ export type PairingInput = { recipeId: string; tag?: undefined } | { tag: string
 export function readPairingItems(raw: unknown, selfId: string): PairingInput[] {
   const items = (raw as { items?: unknown })?.items
   if (!Array.isArray(items)) throw badRequest('items must be a list')
-  return items.map((it) => {
+  const seen = new Set<string>()
+  const out: PairingInput[] = []
+  for (const it of items) {
     const i = (it ?? {}) as { recipeId?: unknown; tag?: unknown }
     const hasRecipe = typeof i.recipeId === 'string' && i.recipeId !== ''
     const tag = typeof i.tag === 'string' ? i.tag.trim() : ''
     if (hasRecipe === !!tag) throw badRequest('each pairing is a recipeId or a tag')
     if (hasRecipe && i.recipeId === selfId) throw badRequest('a recipe cannot pair with itself')
-    return hasRecipe ? { recipeId: i.recipeId as string } : { tag: tag.slice(0, 60) }
-  })
+    const item: PairingInput = hasRecipe ? { recipeId: i.recipeId as string } : { tag: tag.slice(0, 60) }
+    const key = item.recipeId ? `r:${item.recipeId}` : `t:${item.tag!.toLowerCase()}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(item)
+  }
+  return out
 }
 
 export async function setPairings(householdId: string, recipeId: string, items: PairingInput[]): Promise<void> {
