@@ -56,7 +56,8 @@ export function recipeCard(r: RecipeRow, ratings: Ratings | null, plannedOn: str
     tags: p.tags,
     totalMinutes: r.prep_time_minutes == null && r.cook_time_minutes == null ? null : mins,
     cookedCount: r.cooked_count ?? 0,
-    lastCookedAt: p.lastCookedAt,
+    // pg hands timestamptz back as a Date; cards sort and compare on the ISO string.
+    lastCookedAt: p.lastCookedAt == null ? null : new Date(p.lastCookedAt).toISOString(),
     toTry,
     isFavorite: !!r.is_favorite,
     ratings,

@@ -33,6 +33,7 @@ beforeAll(async () => {
   h = await startHarness()
   id.viewed = await recipe('Spaghetti and meatballs', { cuisine: 'Italian', tags: ['Pasta'] })
   id.lately = await recipe('Chicken curry', { cuisine: 'Indian' })
+  id.longAgo = await recipe('Pot roast', { cuisine: 'American' })
   id.recent = await recipe('Taco meat', { cuisine: 'Mexican' })
   id.never = await recipe('Roasted squash', { course: 'side' })
   id.keepIt = await recipe('Miso glazed salmon', { toTry: true })
@@ -41,7 +42,9 @@ beforeAll(async () => {
   await h.call('POST', `/api/recipes/${id.lately}/cooked`)
   await h.call('POST', `/api/recipes/${id.recent}/cooked`)
   await h.call('POST', `/api/recipes/${id.keepIt}/cooked`)
+  await h.call('POST', `/api/recipes/${id.longAgo}/cooked`)
   await h.sql(`update recipes set last_cooked_at = now() - interval '70 days' where id = $1`, [id.lately])
+  await h.sql(`update recipes set last_cooked_at = now() - interval '200 days' where id = $1`, [id.longAgo])
   await h.call('POST', '/api/meals/plan', { date: isoDay(4), mealType: 'dinner', recipeId: id.planned })
   id.meal = json(await h.call('POST', '/api/meals', { name: 'Taco night', isSaved: true, recipes: [{ recipeId: id.recent, role: 'main' }] })).meal.id
   id.coll = json(await h.call('POST', '/api/collections', { name: 'Weeknight' })).collection.id
@@ -65,7 +68,8 @@ describe('rows', () => {
     const { rows } = await home()
     expect(ids(row(rows, 'recently_viewed'))).toEqual([id.viewed])
     expect(ids(row(rows, 'meals'))).toEqual([id.meal])
-    expect(ids(row(rows, 'not_lately'))).toEqual([id.lately])
+    // longest-ago first
+    expect(ids(row(rows, 'not_lately'))).toEqual([id.longAgo, id.lately])
     expect(ids(row(rows, 'never_cooked'))).toEqual(expect.arrayContaining([id.viewed, id.never]))
     expect(ids(row(rows, 'never_cooked'))).not.toContain(id.planned)
   })
@@ -147,7 +151,7 @@ describe('browse', () => {
     const body = json(await h.call('GET', '/api/cookbook/browse?set=shelf:not_lately'))
     expect(body).toMatchObject({ label: 'Smart shelf', title: "Haven't made lately" })
     expect(body.rule).toMatch(/60 days/)
-    expect(body.items.map((c: Card) => c.id)).toEqual([id.lately])
+    expect(body.items.map((c: Card) => c.id)).toEqual([id.longAgo, id.lately])
   })
 
   it('a collection and all meals', async () => {
