@@ -1,0 +1,375 @@
+import SwiftUI
+
+/// The Cookbook home: a filter row, tonight's hero, then one horizontal shelf per row in
+/// the household's order. Cards open the existing recipe / meal detail.
+struct CookbookHomeView: View {
+    let model: CookbookModel
+    let recipes: RecipesModel
+    @Binding var path: [MealsRoute]
+
+    @Environment(SyncManager.self) private var sync
+    @Environment(CookSessionStore.self) private var cook
+
+    @State private var width: CGFloat = 390
+    @State private var editingRows: CookbookRowEditor?
+    @State private var namingCollection = false
+    @State private var newCollectionName = ""
+    @State private var addingTo: String?
+    @State private var starting = false
+    @State private var rerolling = false
+    @State private var creatingRecipe = false
+    @State private var buildingMeal: MealBuilderStart?
+    @State private var message: String?
+
+    private var compact: Bool { width < CookbookLayout.compactLimit }
+    private var edge: CGFloat { CookbookLayout.edge(for: width) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: compact ? 22 : 28) {
+                filterRow
+                if let message {
+                    DismissibleErrorBanner(message: message) { self.message = nil }.padding(.horizontal, edge)
+                }
+                if let hero = model.hero { heroCard(hero).padding(.horizontal, edge) }
+                content
+            }
+            .padding(.top, compact ? 8 : 4)
+            .padding(.bottom, WF.bottomBarClearance + 24)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .background(WF.canvas)
+        .refreshable { await model.load() }
+        .onAppear { Task { await model.load() } }
+        .onChange(of: model.filters) { _, _ in Task { await model.load() } }
+        .onChange(of: sync.mealsRev) { _, _ in Task { await model.load() } }
+        .onChange(of: recipes.recipes, initial: true) { _, list in model.libraryLoaded(list) }
+        .sheet(item: $editingRows) { draft in
+            CookbookEditRowsSheet(draft: draft) { saved in try await model.saveRows(saved) }
+        }
+        .sheet(item: Binding(get: { addingTo.map(CollectionTarget.init) }, set: { addingTo = $0?.id })) { target in
+            RecipePickerSheet(model: recipes,
+                              onPick: { r in add(recipeId: r.id, to: target.id) },
+                              onPickMeal: { m in add(mealId: m.id, to: target.id) })
+        }
+        .alert("New collection", isPresented: $namingCollection) {
+            TextField("Rice dishes", text: $newCollectionName)
+            Button("Cancel", role: .cancel) { newCollectionName = "" }
+            Button("Create") { createCollection() }
+        } message: {
+            Text("Group recipes and meals your way. Add to it from any collection row.")
+        }
+        .fullScreenCover(isPresented: $creatingRecipe) {
+            RecipeEditorView(mode: .create) { _ in Task { await recipes.load(); await model.load() } }
+        }
+        .fullScreenCover(item: $buildingMeal) { start in
+            NavigationStack { MealBuilderView(start: start, recipes: recipes) }
+                .onDisappear { Task { await recipes.load(); await model.load() } }
+        }
+    }
+
+    // MARK: filter row
+
+    @ViewBuilder private var filterRow: some View {
+        @Bindable var model = model
+        if compact {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    CookbookTypePicker(type: $model.filters.type)
+                    newMenu
+                }
+                .padding(.horizontal, edge)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        browseAllButton
+                        CookbookFilterMenus(filters: $model.filters, facets: model.facets)
+                        clearButton
+                        editRowsButton
+                    }
+                    .padding(.horizontal, edge)
+                }
+            }
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    CookbookTypePicker(type: $model.filters.type).frame(width: 270)
+                    CookbookFilterMenus(filters: $model.filters, facets: model.facets)
+                    clearButton
+                    Spacer(minLength: 16)
+                    browseAllButton
+                    editRowsButton
+                    newMenu
+                }
+                .padding(.horizontal, edge)
+                .frame(minWidth: width)
+            }
+        }
+    }
+
+    private var browseAllButton: some View {
+        Button { path.append(.browse(.recipes)) } label: {
+            WaffledFilterPill(text: model.counts["recipes"].map { "Browse all \($0)" } ?? "Browse all",
+                              systemImage: "square.grid.2x2", chevron: false)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var clearButton: some View {
+        if model.filters.isActive {
+            Button { model.filters = CookbookFilters() } label: {
+                WaffledFilterPill(text: "Clear", systemImage: "xmark", chevron: false)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var editRowsButton: some View {
+        Button { editingRows = CookbookRowEditor(options: model.rowOptions) } label: {
+            WaffledFilterPill(text: "Edit rows", chevron: false)
+        }
+        .buttonStyle(.plain)
+        .disabled(model.rowOptions.isEmpty)
+    }
+
+    /// Creating stays reachable now the library isn't the tab's browsing surface.
+    private var newMenu: some View {
+        Menu {
+            Button { creatingRecipe = true } label: { Label("New recipe", systemImage: "book") }
+            Button { buildingMeal = .fresh } label: { Label("New meal", systemImage: "square.stack.3d.up") }
+            Button { namingCollection = true } label: { Label("New collection", systemImage: "folder.badge.plus") }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 16, weight: .semibold)).foregroundStyle(WF.ink)
+                .frame(width: 44, height: 44).background(WF.card).clipShape(Circle())
+                .overlay(Circle().strokeBorder(WF.hair, lineWidth: 1))
+        }
+        .accessibilityLabel("New recipe, meal or collection")
+    }
+
+    // MARK: hero
+
+    private func heroCard(_ hero: CookbookHeroContent) -> some View {
+        HeroCard(stacked: compact, mediaHeight: compact ? 190 : 300) {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel(text: hero.eyebrow)
+                Text(hero.title).font(WF.serif(compact ? 24 : 32)).foregroundStyle(WF.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let line = hero.dishLine, !line.isEmpty {
+                    Text(line).font(.system(size: 15)).foregroundStyle(WF.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let meta = hero.meta {
+                    Text(meta).font(.system(size: 13)).foregroundStyle(WF.ink3)
+                }
+                heroActions(hero).padding(.top, 8)
+            }
+        } media: {
+            // The collage also opens the night: on iPhone there is no room for a third button.
+            Button { if let open = hero.open { openHero(open) } } label: {
+                MealCollage(tiles: hero.tiles.isEmpty ? [CollageTile(emoji: "🍽️", course: "main")] : hero.tiles,
+                            mainEmojiSize: compact ? 64 : 84)
+            }
+            .buttonStyle(.plain)
+            .allowsHitTesting(hero.open != nil)
+            .accessibilityLabel(hero.open?.isMeal == true ? "Open meal" : "Open recipe")
+        }
+    }
+
+    private func heroActions(_ hero: CookbookHeroContent) -> some View {
+        HStack(spacing: 10) {
+            if hero.canCook {
+                Button { startCooking() } label: {
+                    HStack(spacing: 7) {
+                        if starting { ProgressView().controlSize(.small).tint(.white) }
+                        else { Image(systemName: "play.fill").font(.system(size: 12)) }
+                        Text("Start cooking")
+                    }
+                    .font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 20).frame(minHeight: 46)
+                    .background(WF.primary).clipShape(Capsule())
+                }
+                .buttonStyle(.plain).disabled(starting)
+            }
+            if hero.canReroll {
+                ghostButton(rerolling ? "Rerolling…" : "Reroll", systemImage: "shuffle") { reroll() }
+                    .disabled(rerolling)
+            }
+            if let open = hero.open, !(compact && hero.canReroll) {
+                ghostButton(open.isMeal ? "Open meal" : "Open recipe") { openHero(open) }
+            }
+        }
+    }
+
+    private func ghostButton(_ title: String, systemImage: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let systemImage { Image(systemName: systemImage).font(.system(size: 13, weight: .semibold)) }
+                Text(title)
+            }
+            .font(.system(size: 15, weight: .semibold)).foregroundStyle(WF.ink)
+            .padding(.horizontal, 18).frame(minHeight: 46)
+            .background(WF.panel).clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: rows
+
+    @ViewBuilder private var content: some View {
+        if model.loading && model.home == nil {
+            WaffledLoading()
+        } else if model.error {
+            WaffledEmptyState(emoji: "📡", title: "Couldn’t load your cookbook", message: "Pull down to try again.")
+        } else if model.rows.isEmpty {
+            emptyState
+        } else {
+            ForEach(model.rows) { row in shelf(row) }
+            footer.padding(.horizontal, edge)
+        }
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if model.filters.isActive {
+            VStack(spacing: 14) {
+                WaffledEmptyState(emoji: "🔍", title: "Nothing matches", message: "No recipe or meal fits these filters.")
+                WaffledPillButton(label: "Clear filters") { model.filters = CookbookFilters() }
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            VStack(spacing: 14) {
+                WaffledEmptyState(emoji: "📖", title: "Your cookbook is empty",
+                                  message: "Add a recipe and it shows up here, along with shelves like To try and Never cooked.")
+                WaffledPillButton(label: "New recipe") { creatingRecipe = true }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func eyebrow(_ kind: String) -> String {
+        switch kind {
+        case "meals": return "Meal templates"
+        case "collection": return "Your collection"
+        default: return "Smart shelf"
+        }
+    }
+
+    private func shelf(_ row: WaffledAPI.CookbookRow) -> some View {
+        let recipeW = CookbookLayout.recipeCardWidth(width: width)
+        let mealW = CookbookLayout.mealCardWidth(width: width)
+        let imageH: CGFloat = compact ? 110 : 128
+        return VStack(alignment: .leading, spacing: 10) {
+            ShelfRowHeader(eyebrow: eyebrow(row.kind), title: row.title, count: row.count,
+                           onSeeAll: row.set.map { set in { path.append(.browse(set)) } })
+                .padding(.horizontal, edge)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: CookbookLayout.gap) {
+                    ForEach(row.items) { card in
+                        CookbookCardLink(card: card, imageHeight: imageH)
+                            .frame(width: card.isMeal ? mealW : recipeW)
+                    }
+                    if let id = row.collectionId {
+                        DashedAddTile(label: "Add to collection") { addingTo = id }
+                            .frame(width: recipeW, height: imageH + 110)
+                    }
+                    if row.items.isEmpty && row.collectionId == nil {
+                        Text("Nothing here yet.").font(.system(size: 13)).foregroundStyle(WF.ink3)
+                    }
+                }
+                .padding(.horizontal, edge).padding(.vertical, 4)
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack(alignment: .center, spacing: 12) {
+            if !model.hiddenRowTitles.isEmpty {
+                Text("Hidden rows: \(model.hiddenRowTitles.joined(separator: " · "))")
+                    .font(.system(size: 13)).foregroundStyle(WF.ink3).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            Button { namingCollection = true } label: {
+                WaffledFilterPill(text: "New collection", systemImage: "plus", chevron: false)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: actions
+
+    private func summary(for id: String, fallback: WaffledAPI.CookbookRecipeCard? = nil) -> WaffledAPI.RecipeSummary {
+        if let r = recipes.recipes.first(where: { $0.id == id }) { return r }
+        if let fallback { return fallback.summary }
+        return .placeholder(id: id, title: "Recipe", emoji: nil, category: nil, cookTimeMinutes: nil, servings: nil)
+    }
+
+    private func startCooking() {
+        switch model.home?.hero {
+        case .tonight(let entry)?:
+            if let plate = CookbookHeroContent.nightPlate(entry) {
+                starting = true
+                Task { await cook.startPlate(plate); starting = false }
+            } else if let id = entry.recipeId ?? entry.dishes?.first?.recipeId {
+                path.append(.recipeCook(summary(for: id)))
+            }
+        case .suggestion(let r)?:
+            path.append(.recipeCook(summary(for: r.id, fallback: r)))
+        case nil:
+            break
+        }
+    }
+
+    private func openHero(_ open: CookbookHeroContent.Open) {
+        switch open {
+        case .meal(let id):
+            if case .tonight(let e)? = model.home?.hero, let plate = e.platePlaceholder {
+                path.append(.meal(plate))
+            } else {
+                path.append(.meal(.placeholder(id: id, name: model.hero?.title ?? "Meal")))
+            }
+        case .recipe(let id):
+            if case .suggestion(let r)? = model.home?.hero { path.append(.recipe(summary(for: id, fallback: r))) }
+            else { path.append(.recipe(summary(for: id))) }
+        }
+    }
+
+    private func reroll() {
+        rerolling = true
+        Task {
+            if !(await model.reroll()) { message = "Couldn’t reroll tonight’s picks." }
+            rerolling = false
+        }
+    }
+
+    private func createCollection() {
+        let name = newCollectionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        newCollectionName = ""
+        guard !name.isEmpty else { return }
+        Task {
+            do { _ = try await model.createCollection(name: name) }
+            catch { message = "Couldn’t create that collection. Is the name already taken?" }
+        }
+    }
+
+    private func add(recipeId: String? = nil, mealId: String? = nil, to collectionId: String) {
+        Task {
+            do { try await model.add(recipeId: recipeId, mealId: mealId, to: collectionId) }
+            catch { message = "Couldn’t add that to the collection." }
+        }
+    }
+}
+
+/// `sheet(item:)` needs an Identifiable; a collection id is all the picker needs.
+struct CollectionTarget: Identifiable {
+    let id: String
+}
+
+extension CookbookHeroContent.Open {
+    var isMeal: Bool { if case .meal = self { return true } else { return false } }
+}
+
+extension WaffledAPI.CookbookCard {
+    var isMeal: Bool { if case .meal = self { return true } else { return false } }
+}
+
+extension CookbookRowEditor: Identifiable {
+    var id: String { "rows" }
+}

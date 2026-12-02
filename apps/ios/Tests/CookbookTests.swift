@@ -1,0 +1,388 @@
+import Foundation
+import Testing
+@testable import Waffled
+
+// The Cookbook home + browse grid (docs/product/cookbook-redesign-plan.md, PR B). The
+// payloads below mirror apps/api/src/modules/cookbook/{cards,cookbook.service}.ts.
+
+private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+    try WaffledAPI.decoder.decode(T.self, from: Data(json.utf8))
+}
+
+private let recipeCardJSON = """
+{"type":"recipe","id":"r1","title":"Miso glazed salmon","emoji":"🐟","imageUrl":null,
+ "course":"main","cuisine":"japanese","tags":["Seafood","Main"],"totalMinutes":30,
+ "cookedCount":1,"lastCookedAt":"2026-11-20T00:00:00.000Z","toTry":true,"isFavorite":false,
+ "ratings":{"taste":4,"filling":null,"cost":null},"badge":"keep","plannedOn":null}
+"""
+
+private let mealCardJSON = """
+{"type":"meal","id":"m1","title":"Honey Walnut Shrimp night",
+ "dishes":[{"recipeId":"r2","title":"Honey walnut shrimp","emoji":"🍤","imageUrl":null,"role":"main"},
+           {"recipeId":"r3","title":"White rice","emoji":"🍚","imageUrl":"/media/rice.jpg","role":"side"}],
+ "pools":[{"role":"side","label":"Green veg"}],"tags":["Seafood"],"cuisines":["chinese"],
+ "totalMinutes":45,"cookedCount":3,"lastCookedOn":"2026-11-02"}
+"""
+
+@Suite struct CookbookDecodingTests {
+    @Test func decodesARecipeCard() throws {
+        let card = try decode(WaffledAPI.CookbookCard.self, recipeCardJSON)
+        guard case .recipe(let r) = card else { Issue.record("expected a recipe card"); return }
+        #expect(r.title == "Miso glazed salmon")
+        #expect(r.course == "main")
+        #expect(r.tags == ["Seafood", "Main"])
+        #expect(r.ratings?.taste == 4)
+        #expect(r.toTry)
+        #expect(r.badgeText == "Keep it?")
+        #expect(card.id == "recipe:r1")
+    }
+
+    @Test func decodesAMealCardWithItsPools() throws {
+        let card = try decode(WaffledAPI.CookbookCard.self, mealCardJSON)
+        guard case .meal(let m) = card else { Issue.record("expected a meal card"); return }
+        #expect(m.dishes.count == 2)
+        #expect(m.pools.first?.label == "Green veg")
+        #expect(m.lastCookedOn == "2026-11-02")
+        #expect(card.id == "meal:m1")
+    }
+
+    /// Every nullable field the server can send as null or leave out decodes, so one
+    /// sparse recipe can't blank the whole home ("couldn't reach server").
+    @Test func aSparseRecipeCardStillDecodes() throws {
+        let card = try decode(WaffledAPI.CookbookCard.self, """
+        {"type":"recipe","id":"r9","title":"Toast","cookedCount":0,"toTry":false,"isFavorite":false}
+        """)
+        guard case .recipe(let r) = card else { Issue.record("expected a recipe card"); return }
+        #expect(r.tags.isEmpty)
+        #expect(r.emoji == nil)
+        #expect(r.totalMinutes == nil)
+        #expect(r.badgeText == nil)
+    }
+
+    @Test func plannedBadgeNamesTheWeekday() throws {
+        // 2026-12-04 is a Friday, whatever the device's time zone.
+        let r = try decode(WaffledAPI.CookbookRecipeCard.self, """
+        {"type":"recipe","id":"r4","title":"Birria tacos","cookedCount":0,"toTry":true,
+         "isFavorite":false,"badge":"planned","plannedOn":"2026-12-04"}
+        """)
+        #expect(r.badgeText == "Planned Fri")
+    }
+
+    /// A card type this build doesn't know is dropped; the rest of the row survives.
+    @Test func anUnknownCardTypeDropsOnlyThatItem() throws {
+        let row = try decode(WaffledAPI.CookbookRow.self, """
+        {"key":"to_try","kind":"shelf","title":"To try","rule":"Captured recipes","collectionId":null,
+         "count":3,"items":[\(recipeCardJSON),{"type":"video","id":"v1"},\(mealCardJSON)]}
+        """)
+        #expect(row.items.map(\.id) == ["recipe:r1", "meal:m1"])
+        #expect(row.count == 3)
+    }
+
+    @Test func decodesTheHomeWithTonightsHero() throws {
+        let home = try decode(WaffledAPI.CookbookHome.self, """
+        {"today":"2026-12-02",
+         "hero":{"kind":"tonight","entry":{"id":"e1","date":"2026-12-02","mealType":"dinner",
+           "title":null,"kind":"meal","detail":null,"status":"planned","recipeId":null,"mealId":"m7",
+           "meal":{"id":"m7","name":"Honey Walnut Shrimp night","servings":4,"templateId":"m1","recipes":[]},
+           "dishes":[{"recipeId":"r2","title":"Honey walnut shrimp","emoji":"🍤","imageUrl":null,"course":"main",
+                      "role":"main","source":"fixed","slotId":null,"pickIndex":null,"locked":false},
+                     {"recipeId":"r5","title":"Bok choy with garlic","emoji":"🥬","imageUrl":null,"course":"side",
+                      "role":"side","source":"pick","slotId":"s1","pickIndex":0,"locked":false}],
+           "cook":null,"recipe":null}},
+         "rows":[{"key":"recently_viewed","kind":"shelf","title":"Recently viewed","rule":"Recipes you opened most recently",
+                  "collectionId":null,"count":1,"items":[\(recipeCardJSON)]}],
+         "rowOptions":[{"key":"recently_viewed","title":"Recently viewed","kind":"shelf","hidden":false},
+                       {"key":"never_cooked","title":"Never cooked","kind":"shelf","hidden":true}]}
+        """)
+        guard case .tonight(let entry) = home.hero else { Issue.record("expected tonight"); return }
+        #expect(entry.kind == "meal")
+        #expect(entry.dishes?.count == 2)
+        #expect(entry.dishes?.last?.source == "pick")
+        #expect(home.rows.first?.rule == "Recipes you opened most recently")
+        #expect(home.rowOptions.last?.hidden == true)
+    }
+
+    @Test func decodesASuggestionHeroAndANullHero() throws {
+        let suggested = try decode(WaffledAPI.CookbookHome.self, """
+        {"today":"2026-12-02","hero":{"kind":"suggestion","recipe":\(recipeCardJSON)},"rows":[],"rowOptions":[]}
+        """)
+        if case .suggestion(let r) = suggested.hero { #expect(r.id == "r1") } else { Issue.record("expected suggestion") }
+
+        let none = try decode(WaffledAPI.CookbookHome.self, """
+        {"today":"2026-12-02","hero":null,"rows":[],"rowOptions":[]}
+        """)
+        #expect(none.hero == nil)
+    }
+
+    @Test func decodesABrowseResult() throws {
+        let b = try decode(WaffledAPI.CookbookBrowseResult.self, """
+        {"set":"shelf:not_lately","label":"Smart shelf","title":"Haven't made lately",
+         "rule":"Cooked before, but not in the last 60 days","collectionId":null,"count":1,"items":[\(recipeCardJSON)]}
+        """)
+        #expect(b.label == "Smart shelf")
+        #expect(b.set == .shelf("not_lately"))
+        #expect(b.items.count == 1)
+    }
+
+    /// A week entry from a server predating the redesign (no kind/dishes) still decodes.
+    @Test func aWeekEntryWithoutTheNewFieldsStillDecodes() throws {
+        let e = try decode(WaffledAPI.WeekEntryDTO.self, """
+        {"id":"e2","date":"2026-12-02","mealType":"dinner","title":"Tacos","recipeId":"r1","recipe":null,"cook":null}
+        """)
+        #expect(e.kind == nil)
+        #expect(e.dishes == nil)
+    }
+}
+
+@Suite struct CookbookRequestTests {
+    @Test func homeWithoutFiltersHasNoQuery() {
+        #expect(CookbookRequest.homePath(filters: CookbookFilters()) == "/api/cookbook/home")
+    }
+
+    @Test func homeCarriesEveryFilter() {
+        var f = CookbookFilters()
+        f.type = .recipes
+        f.course = "side"
+        f.cuisine = "mexican"
+        f.tag = "Green veg"
+        f.minTaste = 4
+        #expect(CookbookRequest.homePath(filters: f)
+                == "/api/cookbook/home?type=recipes&course=side&cuisine=mexican&tag=Green%20veg&minTaste=4")
+    }
+
+    /// `.urlQueryAllowed` leaves `&` and `+` alone, which would split or mangle a tag.
+    @Test func aTagWithAnAmpersandOrPlusIsEncoded() {
+        var f = CookbookFilters()
+        f.tag = "mac & cheese+"
+        #expect(CookbookRequest.homePath(filters: f) == "/api/cookbook/home?tag=mac%20%26%20cheese%2B")
+    }
+
+    @Test func browseCarriesSetSearchSortAndFilters() {
+        var f = CookbookFilters()
+        f.type = .meals
+        let path = CookbookRequest.browsePath(set: .collection("c1"), query: "rice", sort: .cooked, filters: f)
+        #expect(path == "/api/cookbook/browse?set=collection%3Ac1&q=rice&sort=cooked&type=meals")
+    }
+
+    /// No sort until the user picks one: a shelf keeps its server order (Recently viewed).
+    @Test func browseOmitsAnUnchosenSortAndABlankSearch() {
+        let path = CookbookRequest.browsePath(set: .shelf("recently_viewed"), query: "  ", sort: nil, filters: CookbookFilters())
+        #expect(path == "/api/cookbook/browse?set=shelf%3Arecently_viewed")
+    }
+
+    @Test func filtersReportWhetherAnyIsActive() {
+        var f = CookbookFilters()
+        #expect(!f.isActive)
+        f.minTaste = 3
+        #expect(f.isActive)
+    }
+}
+
+@Suite struct CookbookSetTests {
+    /// Row keys are not browse sets: shelves are bare on the home but `shelf:`-prefixed in browse.
+    @Test func mapsEachRowKindToItsBrowseSet() {
+        #expect(CookbookSet.forRow(key: "recently_viewed", kind: "shelf") == .shelf("recently_viewed"))
+        #expect(CookbookSet.forRow(key: "meals", kind: "meals") == .meals)
+        #expect(CookbookSet.forRow(key: "collection:c1", kind: "collection") == .collection("c1"))
+        #expect(CookbookSet.forRow(key: "mystery", kind: "other") == nil)
+    }
+
+    @Test func roundTripsTheQueryValue() {
+        for s in [CookbookSet.recipes, .meals, .shelf("to_try"), .collection("c9")] {
+            #expect(CookbookSet(queryValue: s.queryValue) == s)
+        }
+        #expect(CookbookSet(queryValue: "nonsense") == nil)
+    }
+
+    @Test func defaultSortFollowsTheSet() {
+        #expect(CookbookSet.recipes.defaultSortLabel == "A to Z")
+        #expect(CookbookSet.shelf("not_lately").defaultSortLabel == "Shelf order")
+    }
+}
+
+@Suite struct CookbookBrowseMenuTests {
+    private let options: [WaffledAPI.CookbookRowOption] = [
+        .init(key: "recently_viewed", title: "Recently viewed", kind: "shelf", hidden: false),
+        .init(key: "meals", title: "Your meals", kind: "meals", hidden: false),
+        .init(key: "to_try", title: "To try", kind: "shelf", hidden: false),
+        .init(key: "collection:c1", title: "Rice dishes", kind: "collection", hidden: true),
+        .init(key: "not_lately", title: "Haven't made lately", kind: "shelf", hidden: false),
+    ]
+
+    @Test func listsAllRecipesMealsEveryShelfAndEveryCollection() {
+        let sections = CookbookBrowseMenu.sections(rowOptions: options, counts: [:])
+        #expect(sections.map(\.title) == [nil, "Smart shelves", "Your collections"])
+        #expect(sections[0].items.map(\.set) == [.recipes, .meals])
+        #expect(sections[1].items.map(\.title) == ["Recently viewed", "To try", "Haven't made lately"])
+        // A hidden row is hidden on the home only; the menu still reaches it.
+        #expect(sections[2].items.map(\.set) == [.collection("c1")])
+    }
+
+    @Test func dropsAnEmptyCollectionsSection() {
+        let sections = CookbookBrowseMenu.sections(rowOptions: Array(options.prefix(3)), counts: [:])
+        #expect(sections.map(\.title) == [nil, "Smart shelves"])
+    }
+
+    @Test func carriesKnownCounts() {
+        let sections = CookbookBrowseMenu.sections(rowOptions: options, counts: ["to_try": 6])
+        #expect(sections[1].items.first { $0.title == "To try" }?.count == 6)
+        #expect(sections[1].items.first { $0.title == "Recently viewed" }?.count == nil)
+    }
+}
+
+@Suite struct CookbookRowEditorTests {
+    private var editor: CookbookRowEditor {
+        CookbookRowEditor(options: [
+            .init(key: "recently_viewed", title: "Recently viewed", kind: "shelf", hidden: false),
+            .init(key: "meals", title: "Your meals", kind: "meals", hidden: false),
+            .init(key: "never_cooked", title: "Never cooked", kind: "shelf", hidden: true),
+        ])
+    }
+
+    @Test func savesEveryRowInOrderWithItsHiddenFlag() {
+        #expect(editor.body == ["rows": .array([
+            .object(["key": .string("recently_viewed"), "hidden": .bool(false)]),
+            .object(["key": .string("meals"), "hidden": .bool(false)]),
+            .object(["key": .string("never_cooked"), "hidden": .bool(true)]),
+        ])])
+    }
+
+    @Test func movingAndHidingChangeTheBody() {
+        var e = editor
+        e.move(from: IndexSet(integer: 2), to: 0)
+        e.toggleHidden("meals")
+        #expect(e.rows.map(\.key) == ["never_cooked", "recently_viewed", "meals"])
+        #expect(e.rows.map(\.hidden) == [true, false, true])
+    }
+}
+
+@Suite struct CookbookHeroTests {
+    private func entry(kind: String?, dishes: [WaffledAPI.WeekEntryDTO.NightDish]?, mealId: String? = "m7",
+                       recipeId: String? = nil, detail: String? = nil) -> WaffledAPI.WeekEntryDTO {
+        var e = WaffledAPI.WeekEntryDTO(
+            id: "e1", date: "2026-12-02", mealType: "dinner", title: kind == "leftovers" ? "Leftovers" : nil,
+            recipeId: recipeId, mealId: mealId,
+            meal: mealId.map { .init(id: $0, name: "Honey Walnut Shrimp night", servings: 4, recipes: []) },
+            recipe: nil, cook: nil)
+        e.kind = kind
+        e.detail = detail
+        e.dishes = dishes
+        return e
+    }
+
+    private func dish(_ id: String, _ title: String, source: String, role: String = "side") -> WaffledAPI.WeekEntryDTO.NightDish {
+        .init(recipeId: id, title: title, emoji: nil, imageUrl: nil, course: nil, role: role,
+              source: source, slotId: source == "pick" ? "s1" : nil, pickIndex: source == "pick" ? 0 : nil, locked: false)
+    }
+
+    @Test func aMealNightWithPicksCanCookAndReroll() {
+        let hero = CookbookHeroContent(.tonight(entry(kind: "meal", dishes: [
+            dish("r2", "Honey walnut shrimp", source: "fixed", role: "main"),
+            dish("r5", "Bok choy with garlic", source: "pick"),
+        ])))
+        #expect(hero.eyebrow == "Tonight · from your plan")
+        #expect(hero.title == "Honey Walnut Shrimp night")
+        #expect(hero.dishLine == "Honey walnut shrimp · Bok choy with garlic")
+        #expect(hero.canCook)
+        #expect(hero.canReroll)
+        #expect(hero.open == .meal(id: "m7"))
+    }
+
+    @Test func aNightWithoutPicksHasNoReroll() {
+        let hero = CookbookHeroContent(.tonight(entry(kind: "meal", dishes: [dish("r2", "Shrimp", source: "fixed")])))
+        #expect(hero.canCook)
+        #expect(!hero.canReroll)
+    }
+
+    /// Leftovers / eating out carry no dishes: nothing to cook, nothing to open.
+    @Test func aLeftoversNightCannotCook() {
+        let hero = CookbookHeroContent(.tonight(entry(kind: "leftovers", dishes: [], mealId: nil, detail: "From Mon dinner")))
+        #expect(hero.title == "Leftovers")
+        #expect(hero.dishLine == "From Mon dinner")
+        #expect(!hero.canCook)
+        #expect(!hero.canReroll)
+        #expect(hero.open == nil)
+    }
+
+    @Test func aRecipeNightOpensTheRecipe() {
+        let hero = CookbookHeroContent(.tonight(entry(kind: "recipe", dishes: [dish("r1", "Tacos", source: "recipe")],
+                                                      mealId: nil, recipeId: "r1")))
+        #expect(hero.open == .recipe(id: "r1"))
+        #expect(hero.canCook)
+    }
+
+    @Test func aSuggestionOffersTheRecipe() throws {
+        let r = try decode(WaffledAPI.CookbookRecipeCard.self, recipeCardJSON)
+        let hero = CookbookHeroContent(.suggestion(r))
+        #expect(hero.eyebrow == "Nothing planned tonight · how about")
+        #expect(hero.title == "Miso glazed salmon")
+        #expect(hero.canCook)
+        #expect(!hero.canReroll)
+        #expect(hero.open == .recipe(id: "r1"))
+    }
+
+    /// Cook Mode for a meal night cooks the NIGHT's dishes (fixed + picks); the meal's
+    /// own detail only lists its fixed dishes.
+    @Test func cookingAMealNightTakesItsPicksToo() throws {
+        let e = entry(kind: "meal", dishes: [
+            dish("r2", "Honey walnut shrimp", source: "fixed", role: "main"),
+            dish("r5", "Bok choy with garlic", source: "pick"),
+        ])
+        let plate = try #require(CookbookHeroContent.nightPlate(e))
+        #expect(plate.id == "m7")
+        #expect(plate.recipes.map(\.recipeId) == ["r2", "r5"])
+        #expect(plate.recipes.map(\.role) == ["main", "side"])
+    }
+}
+
+@Suite struct CookbookFormatTests {
+    @Test func minutesReadLikeTheMock() {
+        #expect(CookbookFormat.minutes(35) == "35 min")
+        #expect(CookbookFormat.minutes(60) == "1 hr")
+        #expect(CookbookFormat.minutes(70) == "1 hr 10")
+        #expect(CookbookFormat.minutes(nil) == nil)
+    }
+
+    @Test func recipeMetaLine() {
+        #expect(CookbookFormat.meta(minutes: 30, cookedCount: 0) == "30 min · Not cooked yet")
+        #expect(CookbookFormat.meta(minutes: nil, cookedCount: 12) == "Cooked 12×")
+    }
+
+    @Test func mealSubtitleNamesDishesThenPools() {
+        #expect(CookbookFormat.mealLine(dishes: ["Shrimp", "White rice"], pools: ["Green veg"])
+                == "Shrimp · White rice · shuffled green veg")
+        #expect(CookbookFormat.mealLine(dishes: [], pools: []) == "No dishes yet")
+    }
+
+    @Test func facetsAreUniqueAndSorted() {
+        let recipes = [
+            WaffledAPI.RecipeSummary.placeholder(id: "a", title: "A", emoji: nil, category: nil, cookTimeMinutes: nil, servings: nil),
+        ]
+        #expect(CookbookFacets(recipes: recipes).cuisines.isEmpty)
+        let f = CookbookFacets(cuisines: ["mexican", "Italian", "mexican", nil], tags: [["Rice", "Main"], ["rice", "Seafood"]])
+        #expect(f.cuisines == ["Italian", "mexican"])
+        #expect(f.tags == ["Main", "Rice", "Seafood"])
+    }
+}
+
+@Suite struct CookbookLayoutTests {
+    @Test func gridColumnsByWidth() {
+        #expect(CookbookLayout.gridColumns(width: 1100) == 5)   // iPad landscape, beside the rail
+        #expect(CookbookLayout.gridColumns(width: 740) == 4)    // iPad portrait
+        #expect(CookbookLayout.gridColumns(width: 390) == 2)    // iPhone
+    }
+
+    /// iPhone rows show ~2.3 recipe cards so the cut-off one says "scroll".
+    @Test func phoneRowsShowAboutTwoAndAThirdCards() {
+        let w: CGFloat = 390
+        let card = CookbookLayout.recipeCardWidth(width: w)
+        let visible = (w - CookbookLayout.edge) / (card + CookbookLayout.gap)
+        #expect(visible > 2.1 && visible < 2.5)
+    }
+
+    @Test func mealCardsAreWiderThanRecipeCards() {
+        for w: CGFloat in [390, 1100] {
+            #expect(CookbookLayout.mealCardWidth(width: w) > CookbookLayout.recipeCardWidth(width: w))
+        }
+    }
+}

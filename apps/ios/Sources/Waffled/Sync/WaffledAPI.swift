@@ -1013,6 +1013,27 @@ struct WaffledAPI: Sendable {
         let meal: MealSlot?
         let recipe: RecipeInfo?
         let cook: Cook?
+        /// `recipe|meal|leftovers|eating_out|try_new|note`, the subtitle, `planned|cooked`,
+        /// and the night expanded into recipes (fixed dishes + pool picks). `var` with a
+        /// nil default so a pre-redesign server and the memberwise callers both still work.
+        var kind: String? = nil
+        var detail: String? = nil
+        var status: String? = nil
+        var dishes: [NightDish]? = nil
+
+        /// One recipe on a planned night. `source` is `recipe|fixed|pick`.
+        struct NightDish: Decodable, Hashable, Sendable {
+            let recipeId: String
+            let title: String?
+            let emoji: String?
+            let imageUrl: String?
+            let course: String?
+            let role: String?
+            let source: String
+            let slotId: String?
+            let pickIndex: Int?
+            let locked: Bool?
+        }
 
         /// The plate behind a meal-backed slot, carrying its dishes so the week grid and
         /// the kiosk card can render "BBQ Sunday · 4 dishes" instead of an empty slot.
