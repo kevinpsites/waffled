@@ -441,10 +441,11 @@ async function seedCookbook() {
   // A title naming a protein or "over"/"with" a base is a main, whatever else it mentions.
   const isMain = (t: string) => /\b(over|with|chicken|beef|pork|shrimp|salmon|turkey|sausage|steak|tofu|bowls?|tacos?)\b/i.test(t)
   const sides = like(/rice|salad|slaw|broccoli|beans|potato|bread|roll|asparagus|spinach|carrot|corn|veg|fries|squash/i).filter((r) => !isMain(r.title))
-  const greens = like(/broccoli|beans|asparagus|spinach|bok choy|brussels|kale|peas|zucchini|salad/i).filter((r) => !isMain(r.title))
+  const greens = sides.filter((r) => /broccoli|beans|asparagus|spinach|bok choy|brussels|kale|peas|zucchini|salad/i.test(r.title))
   await query(`update recipes set course='main' where household_id=$1 and course='side'`, [hh])
   await query(`update recipes set course='side' where id = any($1::uuid[])`, [sides.map((r) => r.id)])
   await query(`update recipes set course='dessert' where household_id=$1 and title ~* 'cookie|cake|pie|brownie|cobbler|crisp|pudding|bars'`, [hh])
+  await query(`update recipes set tags = array_remove(tags, 'Green veg') where household_id = $1`, [hh])
   await query(
     `update recipes set tags = (select array_agg(distinct t) from unnest(coalesce(tags,'{}') || array['Green veg']) t) where id = any($1::uuid[])`,
     [greens.map((r) => r.id)])
