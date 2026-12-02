@@ -78,6 +78,8 @@ keep working.
 `pick_count` is filled, so every writer (plan slot, schedule a meal, Weekly Planning, MCP)
 gets picks and re-saving a night never rerolls it. Reroll re-picks unlocked picks, avoiding
 the current pick and the template's previous night where the pool allows; lock pins one.
+Changing a slot's pool redraws its unlocked picks only: a locked pick stays even if it is no
+longer in the pool, because a lock means "keep this one for that night".
 Template edits do not reach nights already planned (same rule as fixed dishes today).
 Reroll and lock rebuild that week's grocery when the week already has a generated list. The
 picker takes an injectable random source.
