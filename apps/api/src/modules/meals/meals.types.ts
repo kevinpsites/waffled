@@ -42,6 +42,8 @@ export interface StepInput {
 
 export interface CreateRecipeInput extends RecipeMetaInput {
   title: string
+  course?: string | null
+  toTry?: boolean
   emoji?: string | null
   description?: string | null
   category?: string | null
@@ -66,7 +68,8 @@ export interface CreateRecipeInput extends RecipeMetaInput {
 export interface UpdateRecipeInput extends RecipeMetaInput {
   isFavorite?: boolean
   title?: string
-  rating?: number
+  course?: string
+  toTry?: boolean
   userNotes?: string
   overrides?: RecipeOverrides
   emoji?: string | null
