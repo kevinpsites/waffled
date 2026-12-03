@@ -245,6 +245,39 @@ describe('Recipe page — Add to collection', () => {
   })
 })
 
+describe('Recipe page — Your notes', () => {
+  const box = async () => (await screen.findByLabelText(/Kept with this recipe/)) as HTMLTextAreaElement
+  const patches = () => sent('PATCH', '/api/recipes/r1')
+
+  it('saves on blur, and saves again when the note goes back to what it was', async () => {
+    world.recipe = detail({ userNotes: 'x' })
+    renderPage()
+    const notes = await box()
+    fireEvent.change(notes, { target: { value: 'y' } })
+    fireEvent.blur(notes)
+    await waitFor(() => expect(patches()).toHaveLength(1))
+    fireEvent.change(notes, { target: { value: 'x' } })
+    fireEvent.blur(notes)
+    await waitFor(() => expect(patches()).toHaveLength(2))
+    expect(patches()[1].body).toEqual({ userNotes: 'x' })
+    fireEvent.blur(notes)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(patches()).toHaveLength(2)
+  })
+
+  it('says so when a note fails to save', async () => {
+    calls = stubFetch([
+      [(u, m) => m === 'PATCH' && path(u) === '/api/recipes/r1', () => failWith(500)],
+      [(u, m) => m === 'GET' && path(u) === '/api/recipes/r1', () => ({ recipe: world.recipe, ingredients: world.ingredients, steps: world.steps, onHand: null, toBuy: 0, toBuyNames: [] })],
+    ])
+    renderPage()
+    const notes = await box()
+    fireEvent.change(notes, { target: { value: 'use less salt' } })
+    fireEvent.blur(notes)
+    expect(await screen.findByText(/Couldn’t save your note/)).toBeInTheDocument()
+  })
+})
+
 describe('Recipe page — ingredients', () => {
   const ingredientsCard = () => screen.getByRole('heading', { name: 'Ingredients' }).closest('.card') as HTMLElement
   const methodCard = () => screen.getByRole('heading', { name: 'Method' }).closest('.card') as HTMLElement

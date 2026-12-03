@@ -194,6 +194,8 @@ export function RecipeView({ id, onSelect, selectLabel, fullScreen }: { id: stri
   const [collectionIds, setCollectionIds] = useState<string[]>([])
   const [toTry, setToTry] = useState(false)
   const [notes, setNotes] = useState('')
+  const [savedNotes, setSavedNotes] = useState('')
+  const [notesError, setNotesError] = useState<string | null>(null)
   const [cooks, setCooks] = useState<RecipeCook[]>([])
   const [pairings, setPairings] = useState<RecipePairings>({ pairings: [], suggestions: [] })
   const [sheet, setSheet] = useState<Sheet>(null)
@@ -220,6 +222,7 @@ export function RecipeView({ id, onSelect, selectLabel, fullScreen }: { id: stri
     setCollectionIds(recipe.collectionIds ?? [])
     setToTry(!!recipe.toTry)
     setNotes(recipe.userNotes ?? '')
+    setSavedNotes(recipe.userNotes ?? '')
   }
 
   useEffect(() => {
@@ -280,8 +283,16 @@ export function RecipeView({ id, onSelect, selectLabel, fullScreen }: { id: stri
       return next
     })
   }
-  function saveNotes() {
-    if (recipe && notes.trim() !== (recipe.userNotes ?? '')) mealsApi.updateRecipe(recipe.id, { userNotes: notes }).catch(() => {})
+  async function saveNotes() {
+    const next = notes
+    if (!recipe || next.trim() === savedNotes.trim()) return
+    setNotesError(null)
+    try {
+      await mealsApi.updateRecipe(recipe.id, { userNotes: next })
+      setSavedNotes(next)
+    } catch {
+      setNotesError('Couldn’t save your note. Try again.')
+    }
   }
 
   async function logCook(input: RecipeCookInput) {
@@ -578,10 +589,11 @@ export function RecipeView({ id, onSelect, selectLabel, fullScreen }: { id: stri
                     className="rd-notes-input"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    onBlur={saveNotes}
+                    onBlur={() => void saveNotes()}
                     placeholder="e.g. doubles well · use less salt · the kids love this one"
                   />
                 </label>
+                {notesError && <p className="tiny cb-sheet-error" role="alert">{notesError}</p>}
                 {recipe.notes && (
                   <details className="rd-srcnotes">
                     <summary>Recipe notes (from the source)</summary>
