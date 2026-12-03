@@ -345,14 +345,6 @@ export function registerMealRoutes(api: Api): void {
     if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const result = await markRecipeCooked(tenant, id, req.body)
     if (!result) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
-    // Best-effort: if this recipe is on today's plan, reflect reality by marking that
-    // slot cooked. Silent — cooking a recipe you never planned is fine.
-    await query(
-      `update meal_plan_entries set status = 'cooked'
-         where household_id = $1 and recipe_id = $2 and date = current_date
-           and status = 'planned' and deleted_at is null`,
-      [tenant.householdId, id]
-    )
     return result
   }))
 

@@ -320,8 +320,19 @@ export async function recipeExtras(householdId: string, recipeId: string) {
 
 // Mark cooked from the recipe page: logs the cook and returns the recipe with its ratings.
 export async function markRecipeCooked(tenant: Tenant, recipeId: string, body: unknown) {
-  const cook = await logCook(tenant, recipeId, readCookInput(body), { today: await householdToday(tenant.householdId) })
+  const today = await householdToday(tenant.householdId)
+  const cook = await logCook(tenant, recipeId, readCookInput(body), { today })
   if (!cook) return null
+  // A cook logged for today also ticks off today's planned slot for this recipe; a
+  // back-dated one is history and leaves the plan alone.
+  if (cook.cooked_on === today) {
+    await query(
+      `update meal_plan_entries set status = 'cooked'
+         where household_id = $1 and recipe_id = $2 and date = $3::date
+           and status = 'planned' and deleted_at is null`,
+      [tenant.householdId, recipeId, today]
+    )
+  }
   const recipe = await getRecipe(tenant.householdId, recipeId)
   return { recipe: { ...presentRecipe(recipe!), ...(await recipeExtras(tenant.householdId, recipeId)) }, cook: presentCook(cook) }
 }
