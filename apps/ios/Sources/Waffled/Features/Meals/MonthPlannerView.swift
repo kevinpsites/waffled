@@ -39,9 +39,9 @@ struct MonthPlannerView: View {
             if isKiosk { kioskMonth(layout) } else { phoneMonth(layout) }
         }
         .background(WF.canvas)
-        .task { await load(); autoPlanOnceIfNeeded() }
+        .task { await load(); await loadGrocery(); autoPlanOnceIfNeeded() }
         .onChange(of: anchor) { _, _ in selected = nil; Task { await load() } }
-        .onChange(of: sync.mealsRev) { _, _ in Task { await load() } }
+        .onChange(of: sync.mealsRev) { _, _ in Task { await load(); await loadGrocery() } }
         .sheet(item: $picking) { target in
             RecipePickerSheet(model: recipes,
                               onPick: { recipe in plan(.recipe(recipe.id), target.date, target.mealType) },
@@ -214,7 +214,7 @@ struct MonthPlannerView: View {
             }
             .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, WF.tabBarClearance)
         }
-        .refreshable { await load() }
+        .refreshable { await load(); await loadGrocery() }
     }
 
     private func phoneCell(_ ds: String, _ layout: MonthLayout, selected isSelected: Bool) -> some View {
@@ -418,8 +418,12 @@ struct MonthPlannerView: View {
         } catch {
             if !loadedOnce { message = "Couldn't load this month. Pull down to try again." }
         }
-        // The Grocery list button follows THIS week; the month's grid start belongs to
-        // another household week, so its count is asked for separately.
+    }
+
+    /// The Grocery list button follows THIS week, not the month on screen, so its count is
+    /// fetched apart from the grid: on appear (back from the list, too), on refresh and after
+    /// a plan change — never per month page.
+    private func loadGrocery() async {
         let thisWeek = ymd(Cal.weekStart(Date(), sync.householdTz, firstDay))
         if let g = try? await api.mealsWeekPlan(start: thisWeek, days: 1, grocery: true) {
             grocery = g.grocery.map { PlanGroceryLink(weekStart: $0.weekStart, toBuy: $0.toBuy, weekOffset: 0) }
