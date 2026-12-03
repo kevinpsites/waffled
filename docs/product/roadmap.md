@@ -353,9 +353,10 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
   pick-one-from-a-pool slots, typed plan entries) and the **Cookbook home + Browse grid**
   (shelf rows, filters, Edit rows, collections), and the **recipe page redesign** (title band,
   Mark cooked with ratings, cook log, US / Metric, Pairs well with + Edit pairings, Meals that
-  include this). Still to come in the same stack: the Plan week/month redesign (picks with reroll/lock,
-  collapsed empty rows, Reroll unlocked), and the meal-template editor, Cook mode
-  rate-and-note, the To try shelf and grocery grouping.
+  include this), and the **Plan week/month redesign** (dinner cards with picks to reroll or
+  lock, Start cooking / Mark cooked, collapsed empty rows, Reroll unlocked, a Grocery list
+  button with its count). Still to come in the same stack: the meal-template editor, Cook
+  mode rate-and-note, the To try shelf and grocery grouping.
 - **Waffled-Bites (kid companion device)** — the pairing system and the parent-facing
   control panel (Family → tap a kid → Waffled-Bite: quiet time, night light, wake-up
   light schedule, alarm, sound machine, screen brightness) are done on **web and iOS**

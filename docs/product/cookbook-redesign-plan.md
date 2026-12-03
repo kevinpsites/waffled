@@ -115,7 +115,7 @@ picker takes an injectable random source.
 
 ## Screens designed without a mock
 
-Filled in per PR for review. Still to come: recipe edit form, iPhone month.
+Filled in per PR for review. Still to come: recipe edit form.
 
 **PR B — Cookbook home + browse (web, iPad, iPhone)**
 
@@ -170,6 +170,41 @@ Filled in per PR for review. Still to come: recipe edit form, iPhone month.
   is tight.
 - **Delete on iPad**: the five header icons leave it out, so a "Delete recipe" link sits at the
   foot of the page (iPhone keeps it in the ⋯ menu).
+
+**PR D — Plan week + month (web, iPad, iPhone)**
+
+- **iPhone month**: Week / Month switch and Plan my month, a compact calendar card (day
+  number over a dinner tile; leftovers / eating out / notes as a muted emoji; a check when
+  cooked; today circled in coral; the selected day shaded) and the selected day's dinner
+  below, drawn like the week's day card. Tap selects; hold and drag swaps. Web below 900 px
+  shows the same calendar, tighter, with the pick and Cooked lines hidden.
+- **Past nights**: a ghost **Mark cooked** opens the recipe page's rate-and-note sheet, dated
+  to the night, and posts to the night's own `cooked` route (so a meal night logs every dish).
+  A cooked night reads **✓ Cooked**. Picks on past nights are read-only.
+- **Collapsed rows**: an empty breakfast / lunch / snack row is a thin strip of dashed +
+  buttons that still takes a drop. Dinner never collapses. iPhone *All meals* lists only the
+  meals planned, with small "+ Breakfast" chips for the rest.
+- **Summary line** under the date range counts from today on: "2 dinners to cook · 1 open
+  night"; a finished week reads "N dinners cooked"; an empty one "Nothing planned yet".
+- **Reroll unlocked** re-draws from today to the end of the week (never a night already
+  eaten) and is off for a past week.
+- **Pick label** uses the slot's course ("This week's side", "Side: …"); the data has no pool
+  label, so the mock's "veg" waits on an API field.
+- **Grocery list**: a pill in the header (web, iPad) or a full-width row (iPhone, narrow web)
+  with the week's count to buy; it opens that week's list. The month view shows the button
+  without a count, since a count belongs to one week. Hidden with Lists off.
+- **Start cooking / Mark cooked** only on dinners, to keep one coral button on screen; a
+  smaller meal on a past day just shows Cooked once it's cooked.
+- **Loading and errors**: the grid fades while loading; a failed load offers Try again, and a
+  failed reroll, lock, Mark cooked or swap shows a line (web) or a dismissible banner (iOS).
+- **Desktop** caps the grid at 1440 px; between 900 and 1100 px the label column tightens.
+- **iPad header**: arrows with This week, the date range and summary, Week / Month on the
+  first row; Plan my week, Reroll unlocked and All meals / Dinners on the second.
+
+Deferred from PR D: the pool's own label on picks ("This week's veg"), swapping a pick for
+one night from the grid, Reroll unlocked in the month view, an iPad-portrait week layout (the
+columns get narrow), the mock's header "+", and keeping a leftovers / eating-out night's
+detail when it's dragged on iOS (web keeps it).
 
 Deferred from PR C: "See all" on Meals that include this, tag-pairing counts and "already
 covered by Green veg" on suggestions (not in the API yet), "Edit then keep" for To try, and
