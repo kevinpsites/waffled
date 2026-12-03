@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { cookbookApi, dishTitle, type CookbookHero as Hero, type EntryDish, type WeekEntry } from '../../lib/api'
 import { cardGradient, formatMinutes, MealCollage, recipeMeta } from './CookbookCards'
-import { dishTiles, entryKind, NON_COOKING } from './planEntry'
+import { cookPath, dishTiles, entryKind, NON_COOKING } from './planEntry'
 
 // Tonight on the Cookbook home: the planned dinner (cook it, reroll its shuffled picks,
 // open it), or a suggestion when nothing is planned. A night with nothing to cook
@@ -94,7 +94,7 @@ function TonightHero({ entry }: { entry: WeekEntry }) {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => navigate(isMeal ? `/meals/meal/${entry.mealId}/cook` : `/meals/recipe/${entry.recipeId}/cook`)}
+            onClick={() => navigate(cookPath(entry) ?? `/meals/recipe/${entry.recipeId}/cook`)}
           >
             {PLAY}
             Start cooking
@@ -107,7 +107,7 @@ function TonightHero({ entry }: { entry: WeekEntry }) {
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => navigate(isMeal ? `/meals/build/${entry.mealId}` : `/meals/recipe/${entry.recipeId}`)}
+            onClick={() => navigate(isMeal ? `/meals/build/${entry.mealId}?entry=${entry.id}` : `/meals/recipe/${entry.recipeId}`)}
           >
             {isMeal ? 'Open meal' : 'Open recipe'}
           </button>

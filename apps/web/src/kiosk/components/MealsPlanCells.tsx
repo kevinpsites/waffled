@@ -80,7 +80,21 @@ const stop = (fn: () => void) => (e: React.MouseEvent) => {
 }
 
 // The shuffled-slot box: eyebrow, each pick, and reroll + lock. A past night only reads.
-function PickBox({ entryId, picks, readOnly }: { entryId: string; picks: EntryDish[]; readOnly: boolean }) {
+// Exported for the Meal Builder's night panel, which adds Swap once and repaints itself
+// through `onChanged` (it doesn't refetch on the bus).
+export function PickBox({
+  entryId,
+  picks,
+  readOnly,
+  onSwap,
+  onChanged,
+}: {
+  entryId: string
+  picks: EntryDish[]
+  readOnly: boolean
+  onSwap?: (pick: EntryDish) => void
+  onChanged?: () => void
+}) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const label = `This week’s ${picks[0].role}`
@@ -90,6 +104,7 @@ function PickBox({ entryId, picks, readOnly }: { entryId: string; picks: EntryDi
     setFailed(false)
     try {
       await work()
+      onChanged?.()
     } catch {
       setFailed(true)
     } finally {
@@ -129,6 +144,11 @@ function PickBox({ entryId, picks, readOnly }: { entryId: string; picks: EntryDi
                 >
                   {p.locked ? UNLOCK_ICON : LOCK_ICON}
                 </button>
+                {onSwap && (
+                  <button type="button" className="pill pg-swap" aria-label={`Swap ${name} once`} disabled={busy} onClick={stop(() => onSwap(p))}>
+                    Swap once
+                  </button>
+                )}
               </span>
             )}
           </div>

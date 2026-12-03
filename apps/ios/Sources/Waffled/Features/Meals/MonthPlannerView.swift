@@ -28,6 +28,7 @@ struct MonthPlannerView: View {
     @State private var selected: String?
     @State private var busyPick: String?
     @State private var markingCooked: WaffledAPI.WeekEntryDTO?
+    @State private var swappingPick: PlanPickSwap?
 
     private let api = WaffledAPI()
     private var isKiosk: Bool { DeviceExperience.current == .kiosk }
@@ -42,6 +43,14 @@ struct MonthPlannerView: View {
         .task { await load(); await loadGrocery(); autoPlanOnceIfNeeded() }
         .onChange(of: anchor) { _, _ in selected = nil; Task { await load() } }
         .onChange(of: sync.mealsRev) { _, _ in Task { await load(); await loadGrocery() } }
+        .onChange(of: cook.loggedRev) { _, _ in Task { await load() } }
+        .sheet(item: $swappingPick) { s in
+            RecipePickerSheet(model: recipes, onPick: { recipe in
+                nightWrite(s.entry, s.pick, failure: "Couldn't swap that. Try again.") {
+                    await PlanCommands.swap(s.entry, s.pick, recipeId: recipe.id)
+                }
+            }, title: "Swap for this night only")
+        }
         .sheet(item: $picking) { target in
             RecipePickerSheet(model: recipes,
                               onPick: { recipe in plan(.recipe(recipe.id), target.date, target.mealType) },
@@ -353,7 +362,8 @@ struct MonthPlannerView: View {
             reroll: { pick in nightWrite(e, pick, failure: "Couldn't reroll that. Try again.") { await PlanCommands.reroll(e, pick) } },
             toggleLock: { pick in nightWrite(e, pick, failure: "Couldn't change that lock. Try again.") { await PlanCommands.toggleLock(e, pick) } },
             change: { picking = .init(date: e.date, mealType: "dinner") },
-            remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() } })
+            remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() } },
+            swap: { pick in swappingPick = PlanPickSwap(entry: e, pick: pick) })
     }
 
     private func nightWrite(_ e: WaffledAPI.WeekEntryDTO, _ pick: PlanPick, failure: String,

@@ -13,6 +13,15 @@ struct PlanNightActions {
     var toggleLock: (PlanPick) -> Void
     var change: () -> Void
     var remove: () -> Void
+    /// "Swap once": another recipe in this pick, for this night only.
+    var swap: ((PlanPick) -> Void)? = nil
+}
+
+/// The pick a "Swap once" picker is open for.
+struct PlanPickSwap: Identifiable {
+    let entry: WaffledAPI.WeekEntryDTO
+    let pick: PlanPick
+    var id: String { entry.id + "|" + pick.id }
 }
 
 /// The shuffled-slot box: "This week's side", the pick, then reroll + lock (or Locked).
@@ -25,11 +34,12 @@ struct PlanPickBox: View {
     var editable: Bool = true
     let onReroll: () -> Void
     let onToggleLock: () -> Void
+    var onSwap: (() -> Void)? = nil
 
     var body: some View {
         Group {
             if stacked {
-                VStack(alignment: .leading, spacing: 6) { label; controls }
+                VStack(alignment: .leading, spacing: 6) { label; controls; stackedSwap }
             } else {
                 HStack(spacing: 8) { label; Spacer(minLength: 4); controls }
             }
@@ -71,8 +81,25 @@ struct PlanPickBox: View {
                                   size: stacked ? 32 : 36, action: onReroll)
                 WaffledIconButton(systemImage: "lock", label: "Lock \(pick.title)",
                                   size: stacked ? 32 : 36, action: onToggleLock)
+                if !stacked, let onSwap {
+                    WaffledIconButton(systemImage: "arrow.left.arrow.right", label: "Swap \(pick.title) for this night",
+                                      action: onSwap)
+                }
             }
             .padding(.leading, stacked ? -6 : 0)
+        }
+    }
+
+    /// A narrow iPad grid column has no room for a third round button, so Swap once is a
+    /// text link under the box's controls there.
+    @ViewBuilder private var stackedSwap: some View {
+        if editable, let onSwap {
+            Button(action: onSwap) {
+                Text("Swap once").font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink2)
+                    .frame(minHeight: 32).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Swap \(pick.title) for this night")
         }
     }
 }
@@ -171,7 +198,8 @@ struct PlanGridNightCard: View {
                 }
                 ForEach(night.picks) { pick in
                     PlanPickBox(pick: pick, stacked: true, busy: busyPick == pick.id, editable: night.picksEditable,
-                                onReroll: { actions.reroll(pick) }, onToggleLock: { actions.toggleLock(pick) })
+                                onReroll: { actions.reroll(pick) }, onToggleLock: { actions.toggleLock(pick) },
+                                onSwap: actions.swap.map { s in { s(pick) } })
                 }
                 Spacer(minLength: 0)
                 PlanNightFooter(night: night, compact: true, actions: actions)
@@ -255,7 +283,8 @@ struct PlanPhoneNightRow: View {
             if large {
                 ForEach(night.picks) { pick in
                     PlanPickBox(pick: pick, busy: busyPick == pick.id, editable: night.picksEditable,
-                                onReroll: { actions.reroll(pick) }, onToggleLock: { actions.toggleLock(pick) })
+                                onReroll: { actions.reroll(pick) }, onToggleLock: { actions.toggleLock(pick) },
+                                onSwap: actions.swap.map { s in { s(pick) } })
                 }
                 PlanNightFooter(night: night, actions: actions)
             } else if night.showsCooked {
@@ -311,10 +340,11 @@ enum PlanCommands {
     /// + its picks), the meal by id on an older server, or a single recipe.
     static func startCooking(_ e: WaffledAPI.WeekEntryDTO, cook: CookSessionStore,
                              recipes: RecipesModel, path: Binding<[MealsRoute]>) {
+        // The entry id goes along so Mark cooked logs the night, not its recipes.
         switch CookbookHeroContent.cookTarget(e) {
-        case .plate(let plate)?: Task { await cook.startPlate(plate) }
-        case .meal(let id)?: Task { await cook.startPlate(mealId: id) }
-        case .recipe(let id)?: path.wrappedValue.append(.recipeCook(e.recipeSeed(id, in: recipes)))
+        case .plate(let plate)?: Task { await cook.startPlate(plate, entryId: e.id) }
+        case .meal(let id)?: Task { await cook.startPlate(mealId: id, entryId: e.id) }
+        case .recipe(let id)?: path.wrappedValue.append(.recipeCook(e.recipeSeed(id, in: recipes), entryId: e.id))
         case nil: break
         }
     }
@@ -334,6 +364,10 @@ enum PlanCommands {
 
     static func toggleLock(_ e: WaffledAPI.WeekEntryDTO, _ pick: PlanPick) async -> WaffledAPI.WeekEntryDTO? {
         try? await WaffledAPI().lockPick(entryId: e.id, slotId: pick.slotId, index: pick.index, locked: !pick.locked)
+    }
+
+    static func swap(_ e: WaffledAPI.WeekEntryDTO, _ pick: PlanPick, recipeId: String) async -> WaffledAPI.WeekEntryDTO? {
+        try? await WaffledAPI().swapPick(entryId: e.id, slotId: pick.slotId, index: pick.index, recipeId: recipeId)
     }
 
     static func markCooked(_ e: WaffledAPI.WeekEntryDTO, body: [String: JSONValue]) async -> WaffledAPI.WeekEntryDTO? {

@@ -275,7 +275,7 @@ export function Meals() {
   // A plate → open the plate; a recipe → open it; neither ("Fish" / eating out) → the slot
   // picker, so you can attach something.
   function openEntry(entry: WeekEntry, d: Date, mealType: MealType) {
-    if (entry.mealId) navigate(`/meals/build/${entry.mealId}`)
+    if (entry.mealId) navigate(`/meals/build/${entry.mealId}?entry=${entry.id}`)
     else if (entry.recipeId) navigate(`/meals/recipe/${entry.recipeId}`)
     else openPicker(d, mealType)
   }

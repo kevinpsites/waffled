@@ -67,7 +67,7 @@ export function Cookbook() {
       title={r.title}
       count={r.count}
       items={r.items}
-      onSeeAll={() => browse(rowSet(r.key))}
+      onSeeAll={() => (r.key === 'to_try' ? navigate('/meals/cookbook/to-try') : browse(rowSet(r.key)))}
       empty={r.kind === 'collection' ? <p className="muted tiny shelf-empty">Nothing in here yet.</p> : null}
       end={r.kind === 'collection' && r.collectionId ? <AddTile label="Add to collection" onClick={() => setAdding({ id: r.collectionId!, name: r.title })} /> : null}
     />

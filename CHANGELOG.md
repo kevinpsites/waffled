@@ -49,6 +49,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Reroll unlocked** sits beside Plan my week. A **Grocery list** button shows how much is
   left to buy for the week. The month view shows each night's dinner, its pick and whether it
   was cooked; on iPhone it's a compact calendar with the chosen day's dinner below.
+- **Meals that change a little every week.** In the Meal Builder each dish is **Fixed** or
+  **Shuffle**: a shuffled slot picks from a tag, a collection or your own short list, and
+  avoids last time's pick. The builder suggests dishes from the main's pairings, lists the
+  nights you've planned the meal, and adds an Extras group. **Swap once** changes one night's
+  pick without touching the meal.
+- **Cook mode ends with a note.** The last step's **Mark cooked** asks for a note and
+  taste / filling / cost ratings, and a night started from the Plan is logged once, whole.
+  The first step shows your note from last time, and each dish's tab shows how far along it
+  is and any timer running.
+- **A To try page.** Capture a recipe (photo, describe it, or type it in), then once you've
+  cooked it choose **Keep**, **Edit, then keep** or **Discard**. Recipes you add now land in
+  To try unless you switch that off.
+- **Grocery items say where they come from** — the recipe, or "Shrimp night · shuffled side",
+  or "Combined from 2 recipes" — and the list says how many planned meals it was built from.
 
 ### Changed
 

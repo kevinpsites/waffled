@@ -169,5 +169,6 @@ enum DemoHooks {
     /// Initial grocery board mode for verification: "meal" switches to By meal.
     static var groceryMode: String? { AppConfig.env("WAFFLED_GROCERY_MODE") }
     static var openRecipe: String? { AppConfig.env("WAFFLED_OPEN_RECIPE") }
+    static var openBuilder: Bool { AppConfig.env("WAFFLED_OPEN_BUILDER") == "1" }
     static var resetAuth: Bool { AppConfig.env("WAFFLED_RESET_AUTH") == "1" }
 }

@@ -4,6 +4,7 @@ export function Stepper({
   value,
   onChange,
   min = 1,
+  max,
   decLabel = 'Fewer',
   incLabel = 'More',
 }: {
@@ -11,6 +12,7 @@ export function Stepper({
   value: number
   onChange: (n: number) => void
   min?: number
+  max?: number
   decLabel?: string
   incLabel?: string
 }) {
@@ -25,7 +27,7 @@ export function Stepper({
       <span className="stepper-n" aria-live="polite">
         {value}
       </span>
-      <button type="button" className="icon-btn" aria-label={incLabel} onClick={() => onChange(value + 1)}>
+      <button type="button" className="icon-btn" aria-label={incLabel} disabled={max != null && value >= max} onClick={() => onChange(max != null ? Math.min(max, value + 1) : value + 1)}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 5v14M5 12h14" />
         </svg>

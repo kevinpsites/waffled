@@ -156,7 +156,8 @@ export function NewCollectionModal({ onClose, onCreated }: { onClose: () => void
   )
 }
 
-function PickRow({ card, checked, already, onToggle }: { card: CookbookCard; checked: boolean; already: boolean; onToggle: () => void }) {
+// Exported for the meal template's hand-picked pool editor.
+export function PickRow({ card, checked, already, onToggle }: { card: CookbookCard; checked: boolean; already: boolean; onToggle: () => void }) {
   const emoji = card.type === 'meal' ? (card.dishes[0]?.emoji ?? '🍽️') : (card.emoji ?? '🍽️')
   return (
     <label className={`cb-pick ${already ? 'already' : ''}`}>

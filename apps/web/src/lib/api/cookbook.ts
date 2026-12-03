@@ -206,6 +206,9 @@ export const cookbookApi = {
     apiSend<{ entry: WeekEntry | null }>('POST', `/api/meals/entries/${entryId}/reroll`, pick ?? {}).then(tap('meals')),
   setPickLocked: (entryId: string, pick: { slotId: string; index: number }, locked: boolean) =>
     apiSend<{ entry: WeekEntry | null }>('PATCH', `/api/meals/entries/${entryId}/picks`, { ...pick, locked }).then(tap('meals')),
+  // "Swap once": this night's pick becomes another recipe; the template is untouched.
+  swapPick: (entryId: string, pick: { slotId: string; index: number }, recipeId: string) =>
+    apiSend<{ entry: WeekEntry | null }>('PATCH', `/api/meals/entries/${entryId}/picks`, { ...pick, recipeId }).then(tap('meals')),
   // Logs every dish on a planned night (on the night's date unless one is given) and marks it cooked.
   cookEntry: (entryId: string, input: RecipeCookInput = {}) =>
     apiSend<{ cooks: RecipeCook[]; entry: WeekEntry | null }>('POST', `/api/meals/entries/${entryId}/cooked`, input)

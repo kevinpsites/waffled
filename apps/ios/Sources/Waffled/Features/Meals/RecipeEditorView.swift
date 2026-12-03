@@ -9,7 +9,12 @@ import UniformTypeIdentifiers
 /// with an editable **per-step amount** (½ the soy sauce here, the rest later).
 struct RecipeEditorView: View {
     enum Mode { case create; case edit(WaffledAPI.RecipeDetailDTO) }
+    /// An import sheet to open straight away (the To try screen's Photo / Describe).
+    enum ImportStart { case photo, describe }
     let mode: Mode
+    var startImport: ImportStart? = nil
+    /// "Edit, then keep" from To try: saving also takes the recipe off the shelf.
+    var keepOnSave = false
     var onSaved: (WaffledAPI.RecipeSummary) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
@@ -66,6 +71,8 @@ struct RecipeEditorView: View {
     // Save
     @State private var saving = false
     @State private var errorText: String?
+    /// New recipes land on the To try shelf unless this is turned off (decision 9).
+    @State private var saveToTry = true
 
     private var editingId: String? { if case let .edit(d) = mode { return d.recipe.id }; return nil }
 
@@ -88,8 +95,11 @@ struct RecipeEditorView: View {
         ("collection", "COLLECTION", "Weeknight favorites…"),
     ]
 
-    init(mode: Mode, onSaved: @escaping (WaffledAPI.RecipeSummary) -> Void = { _ in }) {
+    init(mode: Mode, startImport: ImportStart? = nil, keepOnSave: Bool = false,
+         onSaved: @escaping (WaffledAPI.RecipeSummary) -> Void = { _ in }) {
         self.mode = mode
+        self.startImport = startImport
+        self.keepOnSave = keepOnSave
         self.onSaved = onSaved
         switch mode {
         case .create:
@@ -129,7 +139,12 @@ struct RecipeEditorView: View {
                         Text(errorText).font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.primaryD)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    if editingId == nil { pasteBar }
+                    if editingId == nil { pasteBar; toTryToggle }
+                    if editingId != nil && keepOnSave {
+                        Text("Saving replaces the imported version and keeps it in your cookbook. The source link is kept.")
+                            .font(.system(size: 13)).foregroundStyle(WF.ink2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     basicsCard
                     detailsCard
                     ingredientsCard
@@ -142,7 +157,7 @@ struct RecipeEditorView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(WF.canvas)
-            .navigationTitle(editingId == nil ? "New recipe" : "Edit recipe")
+            .navigationTitle(editingId == nil ? "New recipe" : (keepOnSave ? "Edit, then keep" : "Edit recipe"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -164,6 +179,15 @@ struct RecipeEditorView: View {
             // Which AI import paths this household can use (new recipes only). Failure →
             // nil, so only "Paste markdown" shows (graceful when no provider is set).
             .task { if editingId == nil { ingestConfig = try? await api.recipeIngestConfig() } }
+            .task {
+                guard editingId == nil, let startImport else { return }
+                // Let the cover finish presenting before stacking a sheet on it.
+                try? await Task.sleep(for: .milliseconds(450))
+                switch startImport {
+                case .photo: showPhotoImport = true
+                case .describe: showDescribe = true
+                }
+            }
             .onChange(of: photoItem) { _, item in Task { await loadPhoto(item) } }
             .sheet(isPresented: $showPaste) { pasteSheet }
             .sheet(isPresented: $showPhotoImport) { PhotoImportSheet { applyParsed($0) } }
@@ -189,6 +213,20 @@ struct RecipeEditorView: View {
                 }
                 importButton("Paste markdown", "doc.on.clipboard") { showPaste = true }
             }
+        }
+    }
+
+    private var toTryToggle: some View {
+        WaffledCard {
+            Toggle(isOn: $saveToTry) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Save to To try").font(.system(size: 15, weight: .semibold)).foregroundStyle(WF.ink)
+                    Text(saveToTry ? "It waits on the To try shelf until you cook it and keep it."
+                                   : "It goes straight into your cookbook.")
+                        .font(.system(size: 13)).foregroundStyle(WF.ink2)
+                }
+            }
+            .tint(WF.primary)
         }
     }
 
@@ -817,6 +855,7 @@ struct RecipeEditorView: View {
             "ingredients": .array(ingBody),
             "steps": .array(stepBody),
         ]
+        body.merge(ToTryLogic.saveFields(creating: editingId == nil, saveToTry: saveToTry, keepOnSave: keepOnSave)) { _, new in new }
         if let storageKey {
             body["storageKey"] = .string(storageKey)
             if let contentType { body["contentType"] = .string(contentType) }

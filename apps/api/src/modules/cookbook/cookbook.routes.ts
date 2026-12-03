@@ -7,7 +7,7 @@ import { badRequest } from '../../platform/http-error'
 import { moduleRoutes } from '../../platform/route-guards'
 import { assertRecipeInHousehold } from '../../platform/household-refs'
 import { weekEntries } from '../meals/meals.service'
-import { getMeal } from '../meals/meal-builder.service'
+import { getMeal, presentMeal } from '../meals/meal-builder.service'
 import { syncMealEventForEntry } from '../meals/meal-events'
 import { householdWeekStartFor, rebuildGroceryFromWeek } from '../lists/lists.service'
 import type { Tenant } from '../households/households'
@@ -28,12 +28,16 @@ import {
 import { getPairings, readPairingItems, setPairings } from './pairings'
 import { COOK_COLS, deleteCook, listCooks, logCook, presentCook, readCookInput, updateCook, type CookRow } from './cook-log'
 import {
+  convertDishToPool,
+  convertPoolToDish,
   createPoolSlot,
   deletePoolSlot,
   getPoolSlot,
   readPoolSlotInput,
+  reorderSlots,
   rerollPicks,
   setPick,
+  templateInstances,
   updatePoolSlot,
 } from './meal-pools'
 
@@ -185,6 +189,40 @@ export function registerCookbookRoutes(api: Api): void {
     if (!slot) return notFound(res, 'slot')
     await deletePoolSlot(slot.id)
     return res.status(204).send('')
+  }))
+
+  // ── The template editor: Fixed ↔ Shuffle, one slot order, past nights ──────
+  api.post('/api/meals/:id/recipes/:recipeId/to-pool', tenantRoute(async (tenant, req: Request, res: Response) => {
+    const meal = UUID_RE.test(req.params.id ?? '') ? await getMeal(tenant.householdId, req.params.id!) : null
+    if (!meal) return notFound(res, 'meal')
+    const input = readPoolSlotInput(req.body, false)
+    if (!(await convertDishToPool(tenant.householdId, meal.id, req.params.recipeId ?? '', input))) return notFound(res, 'dish')
+    return { meal: await presentMeal(tenant.householdId, meal) }
+  }))
+
+  api.post('/api/meals/:id/pool-slots/:slotId/to-fixed', tenantRoute(async (tenant, req: Request, res: Response) => {
+    const meal = UUID_RE.test(req.params.id ?? '') ? await getMeal(tenant.householdId, req.params.id!) : null
+    const slot = meal ? await getPoolSlot(meal.id, req.params.slotId ?? '') : null
+    if (!meal || !slot) return notFound(res, 'slot')
+    const recipeId = (req.body as { recipeId?: unknown } | undefined)?.recipeId
+    if (typeof recipeId !== 'string') throw badRequest('recipeId is required')
+    await convertPoolToDish(tenant.householdId, slot, recipeId)
+    return { meal: await presentMeal(tenant.householdId, meal) }
+  }))
+
+  api.put('/api/meals/:id/slots/order', tenantRoute(async (tenant, req: Request, res: Response) => {
+    const meal = UUID_RE.test(req.params.id ?? '') ? await getMeal(tenant.householdId, req.params.id!) : null
+    if (!meal) return notFound(res, 'meal')
+    const ids = (req.body as { slotIds?: unknown } | undefined)?.slotIds
+    if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) throw badRequest('slotIds must be an array of ids')
+    await reorderSlots(meal.id, ids as string[])
+    return { meal: await presentMeal(tenant.householdId, meal) }
+  }))
+
+  api.get('/api/meals/:id/instances', tenantRoute(async (tenant, req: Request, res: Response) => {
+    const meal = UUID_RE.test(req.params.id ?? '') ? await getMeal(tenant.householdId, req.params.id!) : null
+    if (!meal) return notFound(res, 'meal')
+    return { instances: await templateInstances(tenant.householdId, meal.id) }
   }))
 
   // ── A planned night: reroll, lock / swap a pick, mark cooked ────────────────

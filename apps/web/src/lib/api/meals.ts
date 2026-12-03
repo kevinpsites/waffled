@@ -47,6 +47,8 @@ export interface RecipeWriteInput {
   collection?: string | null
   ingredients?: IngredientInput[]
   steps?: StepInput[]
+  // On create: land on the To try shelf (the server's default is false).
+  toTry?: boolean
 }
 
 // AI-inferred metadata for the editor's quiet auto-fill (POST /api/recipes/suggest-metadata).

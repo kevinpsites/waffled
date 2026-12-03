@@ -3,7 +3,7 @@
 // planned (plan decision 10) and live on the night's meal — a scheduled copy of the
 // template — so they move with it when the night is dragged elsewhere.
 import type { QueryResultRow } from 'pg'
-import { query } from '../../platform/db'
+import { getPool, query } from '../../platform/db'
 import { badRequest, httpError } from '../../platform/http-error'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -166,6 +166,137 @@ export async function updatePoolSlot(householdId: string, slot: PoolSlotRow, inp
 
 export async function deletePoolSlot(slotId: string): Promise<void> {
   await query(`delete from meal_pool_slots where id = $1`, [slotId])
+}
+
+// Fixed ↔ Shuffle in the template editor: the slot keeps its role and place. Both
+// directions swap a row between two tables, so they run in one transaction.
+export async function convertDishToPool(householdId: string, mealId: string, recipeId: string, input: PoolSlotInput): Promise<boolean> {
+  if (!UUID_RE.test(recipeId)) return false
+  await assertPoolRefs(householdId, input.pool)
+  const client = await getPool().connect()
+  try {
+    await client.query('begin')
+    const { rows } = await client.query<{ role: string; sort_order: number }>(
+      `delete from meal_recipes where meal_id = $1 and recipe_id = $2 returning role, sort_order`,
+      [mealId, recipeId]
+    )
+    if (!rows[0]) {
+      await client.query('rollback')
+      return false
+    }
+    const pool = input.pool!
+    await client.query(
+      `insert into meal_pool_slots (meal_id, role, sort_order, pick_count, pool_kind, pool_tag, pool_collection_id, pool_recipe_ids, avoid_last_pick)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        mealId,
+        input.role ?? rows[0].role,
+        rows[0].sort_order,
+        input.pickCount ?? 1,
+        pool.kind,
+        pool.kind === 'tag' ? pool.tag : null,
+        pool.kind === 'collection' ? pool.collectionId : null,
+        pool.kind === 'recipes' ? pool.recipeIds : [],
+        input.avoidLastPick ?? true,
+      ]
+    )
+    await client.query('commit')
+  } catch (err) {
+    await client.query('rollback')
+    throw err
+  } finally {
+    client.release()
+  }
+  await fillPicks(householdId, mealId)
+  return true
+}
+
+export async function convertPoolToDish(householdId: string, slot: PoolSlotRow, recipeId: string): Promise<void> {
+  const { rowCount } = await query(
+    `select 1 from recipes where household_id = $1 and id = $2 and deleted_at is null`,
+    [householdId, UUID_RE.test(recipeId) ? recipeId : null]
+  )
+  if (!rowCount) throw httpError(404, 'recipe not found', 'NotFound')
+  const client = await getPool().connect()
+  try {
+    await client.query('begin')
+    await client.query(`delete from meal_pool_slots where id = $1`, [slot.id])
+    // A dish already fixed on the meal just takes the slot's place.
+    await client.query(
+      `insert into meal_recipes (meal_id, recipe_id, role, sort_order) values ($1, $2, $3, $4)
+       on conflict (meal_id, recipe_id) do update set role = excluded.role, sort_order = excluded.sort_order`,
+      [slot.meal_id, recipeId, slot.role, slot.sort_order]
+    )
+    await client.query('commit')
+  } catch (err) {
+    await client.query('rollback')
+    throw err
+  } finally {
+    client.release()
+  }
+}
+
+// One order across fixed dishes (by recipe id) and pool slots (by slot id). Ids not on
+// the meal are ignored; slots left out keep their relative order after the listed ones.
+export async function reorderSlots(mealId: string, ids: string[]): Promise<void> {
+  const { rows } = await query<{ id: string; kind: 'fixed' | 'pool' }>(
+    `select id, kind from (
+       select recipe_id as id, 'fixed' as kind, sort_order from meal_recipes where meal_id = $1
+       union all select id, 'pool', sort_order from meal_pool_slots where meal_id = $1) s
+     order by sort_order`,
+    [mealId]
+  )
+  const wanted = ids.filter((id) => rows.some((r) => r.id === id))
+  const order = [...wanted, ...rows.map((r) => r.id).filter((id) => !wanted.includes(id))]
+  // One transaction, so a failure (or a second reorder) never leaves half an order.
+  const client = await getPool().connect()
+  try {
+    await client.query('begin')
+    for (const [i, id] of order.entries()) {
+      const kind = rows.find((r) => r.id === id)!.kind
+      if (kind === 'fixed') await client.query(`update meal_recipes set sort_order = $1 where meal_id = $2 and recipe_id = $3`, [i, mealId, id])
+      else await client.query(`update meal_pool_slots set sort_order = $1 where meal_id = $2 and id = $3`, [i, mealId, id])
+    }
+    await client.query('commit')
+  } catch (err) {
+    await client.query('rollback')
+    throw err
+  } finally {
+    client.release()
+  }
+}
+
+// The nights planned from a template, newest first: what each drew and how it went.
+export async function templateInstances(householdId: string, templateId: string, limit = 12) {
+  const { rows } = await query<{ entry_id: string; date: string; meal_type: string; status: string; note: string | null; taste: number | null }>(
+    `select e.id as entry_id, to_char(e.date, 'YYYY-MM-DD') as date, e.meal_type, e.status,
+            (select c.note from recipe_cooks c where c.entry_id = e.id and c.note is not null order by c.created_at limit 1) as note,
+            (select round(avg(c.taste))::int from recipe_cooks c where c.entry_id = e.id and c.taste is not null) as taste
+       from meal_plan_entries e
+       join meals m on m.id = e.meal_id and m.template_id = $2
+      where e.household_id = $1 and e.deleted_at is null
+      order by e.date desc, e.created_at desc
+      limit $3`,
+    [householdId, templateId, limit]
+  )
+  const { rows: pickRows } = rows.length
+    ? await query<{ entry_id: string; recipe_id: string; title: string }>(
+        `select d.entry_id, d.recipe_id, r.title from meal_plan_entry_dishes d
+           join recipes r on r.id = d.recipe_id
+          where d.entry_id = any($1::uuid[]) and d.source = 'pick'
+          order by d.pick_index`,
+        [rows.map((r) => r.entry_id)]
+      )
+    : { rows: [] }
+  return rows.map((r) => ({
+    entryId: r.entry_id,
+    date: r.date,
+    mealType: r.meal_type,
+    status: r.status,
+    note: r.note,
+    taste: r.taste,
+    picks: pickRows.filter((p) => p.entry_id === r.entry_id).map((p) => ({ recipeId: p.recipe_id, title: p.title })),
+  }))
 }
 
 // The recipes a pool can draw from: household recipes that are kept (not To try).

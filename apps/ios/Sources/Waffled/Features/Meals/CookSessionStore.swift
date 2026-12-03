@@ -37,6 +37,16 @@ final class CookSessionStore {
     var timers: [CookTimer] = []
     /// The in-app chime + local-notification scheduler. One instance for the session.
     let alarm = TimerAlarm()
+    /// "Note from last time", by dish: the newest cook note, loaded when a session starts.
+    private(set) var lastNotes: [String: LastCookNote] = [:]
+    /// Bumped after Mark cooked logs, so the Plan and Cookbook reload instead of still
+    /// offering Start cooking on a night that's now cooked.
+    private(set) var loggedRev = 0
+    /// Set between a successful log and the rate sheet closing; see `completeAfterLog`.
+    private var logged = false
+    /// Recipes already logged for this session — a retry after a partial failure skips them.
+    private var loggedDishIds: Set<String> = []
+    private var pantryCandidate: (id: String, title: String)?
 
     private let api = WaffledAPI()
 
@@ -79,10 +89,11 @@ final class CookSessionStore {
     /// on a recipe that's already ON the active plate brings that dish forward instead of
     /// tearing the plate (and the other dishes' timers) down.
     func start(id: String, title: String,
-               steps: [WaffledAPI.RecipeStepDTO], ingredients: [WaffledAPI.RecipeIngredientDTO]) {
+               steps: [WaffledAPI.RecipeStepDTO], ingredients: [WaffledAPI.RecipeIngredientDTO],
+               entryId: String? = nil) {
         if session?.contains(id) == true { switchToDish(id); return }
         let dish = CookDish(id: id, title: title, role: nil, steps: steps, ingredients: ingredients)
-        guard let s = CookSession(plateId: nil, title: title, dishes: [dish]) else { return }
+        guard let s = CookSession(plateId: nil, title: title, dishes: [dish], entryId: entryId) else { return }
         start(s)
     }
 
@@ -93,24 +104,42 @@ final class CookSessionStore {
     func start(_ session: CookSession) {
         cancelTimers()
         self.session = session
+        logged = false
+        loggedDishIds = []
+        pantryCandidate = nil
+        loadNotes()
+    }
+
+    private func loadNotes() {
+        lastNotes = [:]
+        let ids = session?.dishes.map(\.id) ?? []
+        let api = self.api
+        Task {
+            for id in ids {
+                guard let cooks = try? await api.recipeCooks(recipeId: id), let note = CookNotes.latest(cooks),
+                      session?.contains(id) == true else { continue }
+                lastNotes[id] = note
+            }
+        }
     }
 
     /// Cook a whole plate: every dish, each with its own steps and its own place in them.
     /// The methods are fetched concurrently up front so the dish tabs are ready the moment
     /// Cook Mode opens. Re-starting the plate already cooking is a no-op (timers + per-dish
     /// progress kept); a dish whose recipe won't load is skipped by `CookSession.plate`.
-    func startPlate(_ meal: WaffledAPI.MealDTO) async {
+    /// `entryId` is the planned night, when started from the Plan.
+    func startPlate(_ meal: WaffledAPI.MealDTO, entryId: String? = nil) async {
         if session?.plateId == meal.id { return }
         let meal = meal.withPoolPicks
-        guard let s = CookSession.plate(meal, methods: await methods(for: meal)) else { return }
+        guard let s = CookSession.plate(meal, methods: await methods(for: meal), entryId: entryId) else { return }
         start(s)
     }
 
     /// Same, given only the plate's id (a plate card, or a tapped timer notification).
-    func startPlate(mealId: String) async {
+    func startPlate(mealId: String, entryId: String? = nil) async {
         if session?.plateId == mealId { return }
         guard let meal = try? await api.meal(id: mealId) else { return }
-        await startPlate(meal)
+        await startPlate(meal, entryId: entryId)
     }
 
     /// Fetch every dish's steps + ingredients at once. `MealDishDTO` carries the plate's
@@ -230,26 +259,59 @@ final class CookSessionStore {
         cancelTimers()
         alarm.stop()
         session = nil
+        logged = false
+        pantryCandidate = nil
     }
 
-    /// Finish & mark cooked (last step). Records the cook of the dish on screen by id —
-    /// independent of the (possibly torn-down) recipe detail view — closes Cook Mode, then
-    /// (like the recipe screen's "Mark cooked") offers the "Used from your pantry"
-    /// reconcile when the server finds on-hand matches. Presented once, from `RootView`,
-    /// off `pendingPantryReconcile`.
-    ///
-    /// NOTE: on a plate this finishes the *session*, marking the dish you're looking at
-    /// cooked. Finishing one dish and rolling on to the next (with a reconcile each) is
-    /// deliberately out of scope here — the reconcile sheet is per recipe and combining
-    /// several plates' matches risks double-decrementing a shared pantry item.
-    func finish() {
-        guard let dish = session?.activeDish else { end(); return }
-        let id = dish.id, title = dish.title
-        end()   // close Cook Mode straight away
+    // MARK: finishing
+
+    var primaryAction: CookSession.PrimaryAction { session?.primaryAction ?? .markCooked }
+    func status(of dishId: String) -> String { session?.status(of: dishId) ?? "" }
+
+    /// "Next dish" from a dish's last step on a plate.
+    func finishDish() { session?.finishDish() }
+
+    /// Mark cooked, from the rate-and-note sheet: posts ONCE per cook (`CookSession.logTarget`)
+    /// and leaves Cook mode up — the sheet's dismissal calls `completeAfterLog`, so the cover
+    /// never tears down underneath the sheet. False keeps the sheet open to retry.
+    func logCook(_ draft: CookDraft) async -> Bool {
+        guard let s = session else { return false }
+        let body = draft.createBody(today: Date())
+        do {
+            switch s.logTarget {
+            case .night(let entryId):
+                _ = try await api.markNightCooked(entryId: entryId, body: body)
+            case .recipes(let ids):
+                for id in ids where !loggedDishIds.contains(id) {
+                    _ = try await api.logCook(recipeId: id, body: body)
+                    loggedDishIds.insert(id)
+                }
+            }
+        } catch {
+            return false
+        }
+        // The pantry offer is per recipe, so a plate offers it for the dish finished last
+        // (the one on screen); several dishes' matches could decrement one item twice.
+        if draft.offersPantryUpdate(today: Date()), let dish = s.activeDish {
+            pantryCandidate = (dish.id, dish.title)
+        } else {
+            pantryCandidate = nil
+        }
+        logged = true
+        return true
+    }
+
+    /// The rate sheet closed. After a log, close Cook mode and offer the pantry update;
+    /// after Cancel, stay on the last step with nothing logged.
+    func completeAfterLog() {
+        guard logged else { return }
+        let candidate = pantryCandidate
+        end()
+        loggedRev += 1
+        guard let candidate else { return }
         Task {
-            _ = try? await api.markRecipeCooked(id: id)
-            if let matches = try? await api.pantryForRecipe(recipeId: id), !matches.isEmpty {
-                pendingPantryReconcile = PantryReconcile(id: id, title: title, matches: matches)
+            if let matches = try? await api.pantryForRecipe(recipeId: candidate.id), !matches.isEmpty {
+                pendingPantryReconcile = PantryReconcile(id: candidate.id, title: candidate.title, matches: matches)
             }
         }
     }

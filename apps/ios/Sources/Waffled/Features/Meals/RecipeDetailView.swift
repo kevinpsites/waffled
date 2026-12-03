@@ -73,10 +73,13 @@ struct RecipeDetailView: View {
     /// When true, jump straight into Cook Mode once the steps load (the iPad Today
     /// card's "Cook Mode" button uses this). Default false — normal callers unaffected.
     let autoCook: Bool
+    /// The planned night Cook mode was started for, so Mark cooked logs that night.
+    let cookEntryId: String?
 
-    init(summary: WaffledAPI.RecipeSummary, model: RecipesModel, autoCook: Bool = false) {
+    init(summary: WaffledAPI.RecipeSummary, model: RecipesModel, autoCook: Bool = false, cookEntryId: String? = nil) {
         self.model = model
         self.autoCook = autoCook
+        self.cookEntryId = cookEntryId
         _recipe = State(initialValue: summary)
         _userNotesDraft = State(initialValue: summary.userNotes ?? "")
     }
@@ -815,7 +818,8 @@ struct RecipeDetailView: View {
     /// from the root (durable across backgrounding).
     private func startCookMode() {
         guard !steps.isEmpty else { return }
-        cook.start(id: recipe.id, title: r.title, steps: steps, ingredients: ingredients)
+        cook.start(id: recipe.id, title: r.title, steps: steps, ingredients: ingredients,
+                   entryId: autoCook ? cookEntryId : nil)
     }
 
     /// Mark cooked: log the cook, then (once the sheet is gone) offer the pantry update.
