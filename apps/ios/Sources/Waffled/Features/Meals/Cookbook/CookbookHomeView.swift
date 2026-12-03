@@ -107,8 +107,9 @@ struct CookbookHomeView: View {
     }
 
     private var browseAllButton: some View {
-        Button { path.append(.browse(.recipes)) } label: {
-            WaffledFilterPill(text: model.counts["recipes"].map { "Browse all \($0)" } ?? "Browse all",
+        let set = model.filters.browseAllSet
+        return Button { path.append(.browse(set)) } label: {
+            WaffledFilterPill(text: model.counts[set.queryValue].map { "Browse all \($0)" } ?? "Browse all",
                               systemImage: "square.grid.2x2", chevron: false)
         }
         .buttonStyle(.plain)
@@ -302,16 +303,16 @@ struct CookbookHomeView: View {
     }
 
     private func startCooking() {
-        switch model.home?.hero {
-        case .tonight(let entry)?:
-            if let plate = CookbookHeroContent.nightPlate(entry) {
-                starting = true
-                Task { await cook.startPlate(plate); starting = false }
-            } else if let id = entry.recipeId ?? entry.dishes?.first?.recipeId {
-                path.append(.recipeCook(summary(for: id)))
-            }
-        case .suggestion(let r)?:
-            path.append(.recipeCook(summary(for: r.id, fallback: r)))
+        switch model.hero?.cookTarget {
+        case .plate(let plate)?:
+            starting = true
+            Task { await cook.startPlate(plate); starting = false }
+        case .meal(let id)?:
+            starting = true
+            Task { await cook.startPlate(mealId: id); starting = false }
+        case .recipe(let id)?:
+            if case .suggestion(let r)? = model.home?.hero { path.append(.recipeCook(summary(for: id, fallback: r))) }
+            else { path.append(.recipeCook(summary(for: id))) }
         case nil:
             break
         }

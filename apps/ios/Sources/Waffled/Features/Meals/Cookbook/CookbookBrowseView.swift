@@ -13,6 +13,8 @@ struct CookbookBrowseView: View {
     @State private var sort: CookbookSort?
     @State private var filters: CookbookFilters
     @State private var result: WaffledAPI.CookbookBrowseResult?
+    /// From this grid's own response once it has one; the home's until then.
+    @State private var facets: CookbookFacets?
     @State private var loading = true
     @State private var failed = false
     @State private var width: CGFloat = 390
@@ -80,6 +82,7 @@ struct CookbookBrowseView: View {
             let r = try await WaffledAPI().cookbookBrowse(set: set, query: query, sort: sort, filters: filters)
             guard key == requestKey else { return }
             result = r
+            if let o = r.filterOptions { facets = CookbookFacets(o) }
             failed = false
         } catch is CancellationError {
             return
@@ -193,7 +196,7 @@ struct CookbookBrowseView: View {
                 } label: {
                     WaffledFilterPill(text: filters.type.label, active: filters.type != .everything)
                 }
-                CookbookFilterMenus(filters: $filters, facets: home.facets)
+                CookbookFilterMenus(filters: $filters, facets: facets ?? home.facets)
                 Menu {
                     Picker("Sort", selection: $sort) {
                         Text(set.defaultSortLabel).tag(CookbookSort?.none)

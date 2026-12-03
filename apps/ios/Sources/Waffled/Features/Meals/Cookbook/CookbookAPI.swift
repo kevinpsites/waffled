@@ -192,13 +192,37 @@ extension WaffledAPI {
         }
     }
 
+    /// Every course, cuisine and tag in the household's whole library, for the filter menus.
+    struct CookbookFilterOptions: Decodable, Hashable, Sendable {
+        let courses: [String]
+        let cuisines: [String]
+        let tags: [String]
+
+        init(courses: [String], cuisines: [String], tags: [String]) {
+            self.courses = courses
+            self.cuisines = cuisines
+            self.tags = tags
+        }
+
+        private enum CodingKeys: String, CodingKey { case courses, cuisines, tags }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            courses = try c.decodeIfPresent([String].self, forKey: .courses) ?? []
+            cuisines = try c.decodeIfPresent([String].self, forKey: .cuisines) ?? []
+            tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        }
+    }
+
     struct CookbookHome: Decodable, Sendable {
         let today: String
         let hero: CookbookHero?
         let rows: [CookbookRow]
         let rowOptions: [CookbookRowOption]
+        /// Nil from a server that predates it, or one this build can't read.
+        let filterOptions: CookbookFilterOptions?
 
-        private enum CodingKeys: String, CodingKey { case today, hero, rows, rowOptions }
+        private enum CodingKeys: String, CodingKey { case today, hero, rows, rowOptions, filterOptions }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -207,6 +231,7 @@ extension WaffledAPI {
             hero = (try? c.decodeIfPresent(CookbookHero.self, forKey: .hero)) ?? nil
             rows = try c.decodeIfPresent([CookbookRow].self, forKey: .rows) ?? []
             rowOptions = try c.decodeIfPresent([CookbookRowOption].self, forKey: .rowOptions) ?? []
+            filterOptions = (try? c.decodeIfPresent(CookbookFilterOptions.self, forKey: .filterOptions)) ?? nil
         }
     }
 
@@ -218,8 +243,9 @@ extension WaffledAPI {
         let collectionId: String?
         let count: Int
         let items: [CookbookCard]
+        let filterOptions: CookbookFilterOptions?
 
-        private enum CodingKeys: String, CodingKey { case set, label, title, rule, collectionId, count, items }
+        private enum CodingKeys: String, CodingKey { case set, label, title, rule, collectionId, count, items, filterOptions }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -230,6 +256,7 @@ extension WaffledAPI {
             collectionId = try c.decodeIfPresent(String.self, forKey: .collectionId)
             count = try c.decodeIfPresent(Int.self, forKey: .count) ?? 0
             items = (try c.decodeIfPresent([LossyCard].self, forKey: .items) ?? []).compactMap(\.card)
+            filterOptions = (try? c.decodeIfPresent(CookbookFilterOptions.self, forKey: .filterOptions)) ?? nil
         }
     }
 

@@ -7,7 +7,9 @@ struct CookbookFilterMenus: View {
     let facets: CookbookFacets
 
     var body: some View {
-        menu("Course", value: filters.course?.capitalized, options: CookbookFilters.courses, selection: $filters.course)
+        if !facets.courses.isEmpty {
+            menu("Course", value: filters.course?.capitalized, options: facets.courses, selection: $filters.course)
+        }
         if !facets.cuisines.isEmpty {
             menu("Cuisine", value: filters.cuisine?.capitalized, options: facets.cuisines, selection: $filters.cuisine)
         }

@@ -12,7 +12,7 @@ final class CookbookModel {
     /// Row counts by row key, only from an unfiltered load (a filtered count would mislead
     /// the browse menu). `recipes` is the whole library.
     private(set) var counts: [String: Int] = [:]
-    private(set) var facets = CookbookFacets(cuisines: [], tags: [])
+    private(set) var facets = CookbookFacets(nil)
     private(set) var loading = true
     private(set) var error = false
 
@@ -44,6 +44,8 @@ final class CookbookModel {
     private func apply(_ h: WaffledAPI.CookbookHome) {
         home = h
         hero = h.hero.map(CookbookHeroContent.init)
+        // The whole library's values whatever the filters, so every load refreshes them.
+        facets = CookbookFacets(h.filterOptions)
         if !filters.isActive {
             var c = counts
             for r in h.rows { c[r.key] = r.count }
@@ -52,7 +54,6 @@ final class CookbookModel {
     }
 
     func libraryLoaded(_ recipes: [WaffledAPI.RecipeSummary]) {
-        facets = CookbookFacets(recipes: recipes)
         counts["recipes"] = recipes.count
     }
 

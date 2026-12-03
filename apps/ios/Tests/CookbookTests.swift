@@ -124,6 +124,37 @@ private let mealCardJSON = """
         #expect(b.items.count == 1)
     }
 
+    @Test func decodesTheServersFilterOptionsOnHomeAndBrowse() throws {
+        let options = #"{"courses":["main","side"],"cuisines":["Italian","japanese"],"tags":["Rice","Seafood"]}"#
+        let home = try decode(WaffledAPI.CookbookHome.self, """
+        {"today":"2026-12-02","hero":null,"rows":[],"rowOptions":[],"filterOptions":\(options)}
+        """)
+        #expect(home.filterOptions?.courses == ["main", "side"])
+        #expect(home.filterOptions?.cuisines == ["Italian", "japanese"])
+        #expect(home.filterOptions?.tags == ["Rice", "Seafood"])
+
+        let browse = try decode(WaffledAPI.CookbookBrowseResult.self, """
+        {"set":"recipes","label":"Browse","title":"All recipes","count":0,"items":[],"filterOptions":\(options)}
+        """)
+        #expect(browse.filterOptions?.tags == ["Rice", "Seafood"])
+    }
+
+    /// An older server sends no filterOptions; a malformed one is no options, not a failed home.
+    @Test func homeAndBrowseWithoutFilterOptionsStillDecode() throws {
+        let home = try decode(WaffledAPI.CookbookHome.self, """
+        {"today":"2026-12-02","hero":null,"rows":[],"rowOptions":[]}
+        """)
+        #expect(home.filterOptions == nil)
+        let odd = try decode(WaffledAPI.CookbookHome.self, """
+        {"today":"2026-12-02","hero":null,"rows":[],"rowOptions":[],"filterOptions":"nope"}
+        """)
+        #expect(odd.filterOptions == nil)
+        let browse = try decode(WaffledAPI.CookbookBrowseResult.self, """
+        {"set":"recipes","label":"Browse","title":"All recipes","count":0,"items":[]}
+        """)
+        #expect(browse.filterOptions == nil)
+    }
+
     /// A week entry from a server predating the redesign (no kind/dishes) still decodes.
     @Test func aWeekEntryWithoutTheNewFieldsStillDecodes() throws {
         let e = try decode(WaffledAPI.WeekEntryDTO.self, """
@@ -192,6 +223,16 @@ private let mealCardJSON = """
             #expect(CookbookSet(queryValue: s.queryValue) == s)
         }
         #expect(CookbookSet(queryValue: "nonsense") == nil)
+    }
+
+    /// Browse all opens All meals when the home shows only meals, else All recipes.
+    @Test func browseAllFollowsTheTypeFilter() {
+        var f = CookbookFilters()
+        #expect(f.browseAllSet == .recipes)
+        f.type = .recipes
+        #expect(f.browseAllSet == .recipes)
+        f.type = .meals
+        #expect(f.browseAllSet == .meals)
     }
 
     @Test func defaultSortFollowsTheSet() {
@@ -288,6 +329,33 @@ private let mealCardJSON = """
         #expect(hero.open == .meal(id: "m7"))
     }
 
+    @Test func aMealNightCooksItsNightPlate() {
+        let hero = CookbookHeroContent(.tonight(entry(kind: "meal", dishes: [
+            dish("r2", "Honey walnut shrimp", source: "fixed", role: "main"),
+            dish("r5", "Bok choy with garlic", source: "pick"),
+        ])))
+        guard case .plate(let plate)? = hero.cookTarget else { Issue.record("expected a plate"); return }
+        #expect(plate.recipes.map(\.recipeId) == ["r2", "r5"])
+    }
+
+    /// An older server omits `dishes`: a meal night still cooks, by the meal's id.
+    @Test func anOlderServersMealNightCooksByMealId() {
+        let hero = CookbookHeroContent(.tonight(entry(kind: nil, dishes: nil)))
+        #expect(hero.cookTarget == .meal(id: "m7"))
+        #expect(hero.canCook)
+    }
+
+    @Test func anOlderServersRecipeNightCooksTheRecipe() {
+        let hero = CookbookHeroContent(.tonight(entry(kind: nil, dishes: nil, mealId: nil, recipeId: "r1")))
+        #expect(hero.cookTarget == .recipe(id: "r1"))
+    }
+
+    @Test func anOlderServersFreeTextNightCannotCook() {
+        let hero = CookbookHeroContent(.tonight(entry(kind: nil, dishes: nil, mealId: nil)))
+        #expect(hero.cookTarget == nil)
+        #expect(!hero.canCook)
+    }
+
     @Test func aNightWithoutPicksHasNoReroll() {
         let hero = CookbookHeroContent(.tonight(entry(kind: "meal", dishes: [dish("r2", "Shrimp", source: "fixed")])))
         #expect(hero.canCook)
@@ -300,6 +368,7 @@ private let mealCardJSON = """
         #expect(hero.title == "Leftovers")
         #expect(hero.dishLine == "From Mon dinner")
         #expect(!hero.canCook)
+        #expect(hero.cookTarget == nil)
         #expect(!hero.canReroll)
         #expect(hero.open == nil)
     }
@@ -309,6 +378,7 @@ private let mealCardJSON = """
                                                       mealId: nil, recipeId: "r1")))
         #expect(hero.open == .recipe(id: "r1"))
         #expect(hero.canCook)
+        #expect(hero.cookTarget == .recipe(id: "r1"))
     }
 
     @Test func aSuggestionOffersTheRecipe() throws {
@@ -321,8 +391,7 @@ private let mealCardJSON = """
         #expect(hero.open == .recipe(id: "r1"))
     }
 
-    /// Cook Mode for a meal night cooks the NIGHT's dishes (fixed + picks); the meal's
-    /// own detail only lists its fixed dishes.
+    /// Cook Mode for a meal night cooks the NIGHT's dishes (fixed + picks).
     @Test func cookingAMealNightTakesItsPicksToo() throws {
         let e = entry(kind: "meal", dishes: [
             dish("r2", "Honey walnut shrimp", source: "fixed", role: "main"),
@@ -354,14 +423,23 @@ private let mealCardJSON = """
         #expect(CookbookFormat.mealLine(dishes: [], pools: []) == "No dishes yet")
     }
 
-    @Test func facetsAreUniqueAndSorted() {
-        let recipes = [
-            WaffledAPI.RecipeSummary.placeholder(id: "a", title: "A", emoji: nil, category: nil, cookTimeMinutes: nil, servings: nil),
-        ]
-        #expect(CookbookFacets(recipes: recipes).cuisines.isEmpty)
-        let f = CookbookFacets(cuisines: ["mexican", "Italian", "mexican", nil], tags: [["Rice", "Main"], ["rice", "Seafood"]])
+    /// The filter values come from the server's whole library, uniqued without regard to
+    /// case (its `distinct` is case-sensitive, and both spellings would render the same).
+    @Test func facetsComeFromTheServerUniquedAndSorted() {
+        let f = CookbookFacets(WaffledAPI.CookbookFilterOptions(
+            courses: ["main", "dessert"], cuisines: ["mexican", "Italian", "italian", " "],
+            tags: ["Rice", "Main", "rice", "Seafood"]))
+        #expect(f.courses == ["main", "dessert"])
         #expect(f.cuisines == ["Italian", "mexican"])
         #expect(f.tags == ["Main", "Rice", "Seafood"])
+    }
+
+    /// No options from an older server: the fixed course list, and no cuisine or tag menus.
+    @Test func withoutServerOptionsCoursesFallBackToTheFixedList() {
+        let f = CookbookFacets(nil)
+        #expect(f.courses == CookbookFilters.courses)
+        #expect(f.cuisines.isEmpty)
+        #expect(f.tags.isEmpty)
     }
 }
 
@@ -384,5 +462,82 @@ private let mealCardJSON = """
         for w: CGFloat in [390, 1100] {
             #expect(CookbookLayout.mealCardWidth(width: w) > CookbookLayout.recipeCardWidth(width: w))
         }
+    }
+}
+
+/// `GET /api/meals/:id` lists pool slots with that night's picks; cooking a meal by id
+/// (a timer notification after the app was killed) must cook them along with the fixed dishes.
+@Suite struct CookbookMealPicksTests {
+    private struct MealResponse: Decodable { let meal: WaffledAPI.MealDTO }
+
+    private func dishJSON(_ id: String, _ title: String, role: String, sortOrder: Int) -> String {
+        """
+        {"recipeId":"\(id)","title":"\(title)","emoji":null,"category":null,"role":"\(role)","sortOrder":\(sortOrder),
+         "prepTimeMinutes":null,"cookTimeMinutes":null,"servings":null,"imageUrl":null,"cook":null,
+         "onHand":null,"toBuy":0,"toBuyNames":[]}
+        """
+    }
+
+    private func meal(slots: String?) throws -> WaffledAPI.MealDTO {
+        let slotsField = slots.map { ",\"slots\":\($0)" } ?? ""
+        return try decode(MealResponse.self, """
+        {"meal":{"id":"m7","name":"Honey Walnut Shrimp night","servings":4,"isSaved":false,"createdBy":null,
+         "createdAt":"2026-12-01T00:00:00.000Z","recipeCount":2,"emojis":[],"totalMinutes":null,
+         "onHand":null,"toBuy":0,"toBuyNames":[],
+         "recipes":[\(dishJSON("r2", "Honey walnut shrimp", role: "main", sortOrder: 0)),
+                    \(dishJSON("r3", "White rice", role: "side", sortOrder: 2))]\(slotsField)}}
+        """).meal
+    }
+
+    /// Fixed at 0 and 2, a two-pick veg pool at 1 that happens to re-pick the rice.
+    private let slotsJSON = """
+    [{"kind":"fixed","id":"r2","role":"main","sortOrder":0,"recipeId":"r2","title":"Honey walnut shrimp","emoji":null},
+     {"kind":"pool","id":"s1","role":"side","sortOrder":1,"pickCount":2,"pool":{"kind":"tag","value":"veg"},
+      "avoidLastPick":true,"poolRecipes":[{"id":"r5","title":"Bok choy","emoji":null}],
+      "picks":[{"index":1,"recipeId":"r3","title":"White rice","emoji":null,"locked":false},
+               {"index":0,"recipeId":"r5","title":"Bok choy","emoji":"🥬","locked":true}]},
+     {"kind":"fixed","id":"r3","role":"side","sortOrder":2,"recipeId":"r3","title":"White rice","emoji":null}]
+    """
+
+    @Test func decodesPoolSlotsWithTheirPicks() throws {
+        let m = try meal(slots: slotsJSON)
+        let pool = try #require(m.slots?.first { $0.kind == "pool" })
+        #expect(pool.picks?.map(\.recipeId) == ["r3", "r5"])
+        #expect(pool.picks?.last?.locked == true)
+    }
+
+    @Test func thePlateToCookIncludesPicksInSlotOrderDeduped() throws {
+        let plate = try meal(slots: slotsJSON).withPoolPicks
+        #expect(plate.recipes.map(\.recipeId) == ["r2", "r5", "r3"])
+        #expect(plate.recipes.map(\.sortOrder) == [0, 1, 2])
+        #expect(plate.recipes.map(\.role) == ["main", "side", "side"])
+        #expect(plate.recipes[1].title == "Bok choy")
+        #expect(plate.recipeCount == 3)
+    }
+
+    @Test func cookModeForTheMealCooksThePick() throws {
+        let plate = try meal(slots: slotsJSON).withPoolPicks
+        let method = CookMethod(title: "x", steps: [], ingredients: [])
+        let session = try #require(CookSession.plate(plate, methods: ["r2": method, "r3": method, "r5": method]))
+        #expect(session.contains("r5"))
+    }
+
+    /// An older server sends no slots: the plate is the fixed dishes, unchanged.
+    @Test func aMealWithoutSlotsIsUnchanged() throws {
+        let m = try meal(slots: nil)
+        #expect(m.slots == nil)
+        #expect(m.withPoolPicks == m)
+    }
+
+    /// One slot this build can't read is dropped; the meal (library, detail, builder) still loads.
+    @Test func anUnreadableSlotDoesNotFailTheMeal() throws {
+        let m = try meal(slots: """
+        [{"kind":"pool","id":"s1","role":null,"sortOrder":1,"picks":[{"index":0,"recipeId":"r5","title":null,"emoji":null,"locked":false}]},
+         {"kind":7},
+         {"kind":"pool","id":"s2","sortOrder":"late","picks":"nope"}]
+        """)
+        #expect(m.slots?.count == 1)
+        #expect(m.withPoolPicks.recipes.map(\.recipeId) == ["r2", "r5", "r3"])
+        #expect(m.withPoolPicks.recipes[1].role == "side")
     }
 }

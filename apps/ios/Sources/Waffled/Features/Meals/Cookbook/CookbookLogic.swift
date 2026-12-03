@@ -21,6 +21,9 @@ struct CookbookFilters: Hashable, Sendable {
 
     var isActive: Bool { type != .everything || course != nil || cuisine != nil || tag != nil || minTaste != nil }
 
+    /// Browse all with only meals showing opens All meals; All recipes would come back empty.
+    var browseAllSet: CookbookSet { type == .meals ? .meals : .recipes }
+
     var queryItems: [(String, String)] {
         var out: [(String, String)] = []
         if type != .everything { out.append(("type", type.rawValue)) }
@@ -180,11 +183,20 @@ struct CookbookRowEditor: Equatable {
 struct CookbookHeroContent {
     enum Open: Equatable { case meal(id: String), recipe(id: String) }
 
+    /// What Start cooking cooks: the night's own plate when the server listed its dishes,
+    /// else the meal by id (which loads its picks too), else a single recipe.
+    enum CookTarget: Equatable {
+        case plate(WaffledAPI.MealDTO)
+        case meal(id: String)
+        case recipe(id: String)
+    }
+
     let eyebrow: String
     let title: String
     let dishLine: String?
     let meta: String?
-    let canCook: Bool
+    let cookTarget: CookTarget?
+    var canCook: Bool { cookTarget != nil }
     let canReroll: Bool
     let open: Open?
     let tiles: [CollageTile]
@@ -197,7 +209,7 @@ struct CookbookHeroContent {
             title = e.displayTitle
             dishLine = dishes.isEmpty ? e.detail : dishes.compactMap(\.title).joined(separator: " · ")
             meta = e.meal?.servings.map { "Serves \($0)" }
-            canCook = e.dishes.map { !$0.isEmpty } ?? e.isOpenable
+            cookTarget = Self.cookTarget(e)
             canReroll = dishes.contains { $0.source == "pick" && $0.locked != true }
             open = e.mealId.map { .meal(id: $0) } ?? e.recipeId.map { .recipe(id: $0) }
             tiles = dishes.map { CollageTile(emoji: $0.emoji, imageUrl: $0.imageUrl, course: $0.course ?? $0.role) }
@@ -206,15 +218,26 @@ struct CookbookHeroContent {
             title = r.title
             dishLine = r.cuisine?.capitalized
             meta = CookbookFormat.meta(minutes: r.totalMinutes, cookedCount: r.cookedCount)
-            canCook = true
+            cookTarget = .recipe(id: r.id)
             canReroll = false
             open = .recipe(id: r.id)
             tiles = [CollageTile(emoji: r.emoji, imageUrl: r.imageUrl, course: r.course)]
         }
     }
 
-    /// The NIGHT as a plate for Cook Mode: fixed dishes plus tonight's picks. `GET
-    /// /api/meals/:id` lists only the fixed dishes, so `startPlate(mealId:)` would drop the picks.
+    /// `dishes` nil is an older server: it can't say what the night holds, so go by id.
+    static func cookTarget(_ e: WaffledAPI.WeekEntryDTO) -> CookTarget? {
+        if let dishes = e.dishes {
+            guard let first = dishes.first else { return nil }
+            if let plate = nightPlate(e) { return .plate(plate) }
+            return .recipe(id: e.recipeId ?? first.recipeId)
+        }
+        if let id = e.mealId { return .meal(id: id) }
+        return e.recipeId.map { .recipe(id: $0) }
+    }
+
+    /// The NIGHT as a plate for Cook Mode: fixed dishes plus tonight's picks, already in the
+    /// hero response, so Start cooking needs no `GET /api/meals/:id` round-trip first.
     static func nightPlate(_ e: WaffledAPI.WeekEntryDTO) -> WaffledAPI.MealDTO? {
         guard let mealId = e.mealId, let dishes = e.dishes, !dishes.isEmpty else { return nil }
         return .placeholder(id: mealId, name: e.displayTitle, servings: e.meal?.servings ?? 4,
@@ -268,19 +291,19 @@ enum CookbookFormat {
     }
 }
 
-/// Cuisine + tag values for the filter menus, from the full recipe library (the home
-/// response carries row options, not filter values). Built once per library load.
+/// Course / cuisine / tag values for the filter menus, from the server's `filterOptions`
+/// (the whole library, which this device may not have loaded). Built once per response.
 struct CookbookFacets: Equatable {
+    let courses: [String]
     let cuisines: [String]
     let tags: [String]
 
-    init(recipes: [WaffledAPI.RecipeSummary]) {
-        self.init(cuisines: recipes.map(\.cuisine), tags: recipes.map { $0.tags ?? [] })
-    }
-
-    init(cuisines: [String?], tags: [[String]]) {
-        self.cuisines = Self.unique(cuisines.compactMap { $0 })
-        self.tags = Self.unique(tags.flatMap { $0 })
+    /// Without options (an older server) only the fixed course list is offered.
+    init(_ options: WaffledAPI.CookbookFilterOptions?) {
+        courses = options?.courses ?? CookbookFilters.courses
+        // The server's `distinct` is case-sensitive; "Italian" and "italian" render alike.
+        cuisines = Self.unique(options?.cuisines ?? [])
+        tags = Self.unique(options?.tags ?? [])
     }
 
     private static func unique(_ values: [String]) -> [String] {
