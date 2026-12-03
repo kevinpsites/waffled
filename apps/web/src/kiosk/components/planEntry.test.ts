@@ -1,4 +1,18 @@
-import { grocerySub } from './planEntry'
+import { cookPath, grocerySub } from './planEntry'
+import { tonight } from '../cookbook.fixtures'
+
+// Cook mode started from the Plan cooks a NIGHT, so it carries the entry: Mark cooked then logs
+// the whole night once instead of each dish on its own.
+describe('cookPath', () => {
+  it('passes the night to cook mode', () => {
+    expect(cookPath(tonight())).toBe('/meals/meal/m-copy/cook?entry=e1')
+    expect(cookPath(tonight({ kind: 'recipe', mealId: null, meal: null, recipeId: 'r1', dishes: [] }))).toBe('/meals/recipe/r1/cook?entry=e1')
+  })
+
+  it('has no path for a night with nothing to cook', () => {
+    expect(cookPath(tonight({ kind: 'leftovers', mealId: null, meal: null, dishes: [] }))).toBeNull()
+  })
+})
 
 // The narrow Plan's Grocery list row names the week its count belongs to (same words as iOS
 // PlanText.grocerySub), since paging the week changes both the count and the list it opens.

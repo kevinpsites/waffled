@@ -76,10 +76,18 @@ describe('Cookbook home — rows', () => {
   it('opens the grid for a row from See all', async () => {
     stubHome(fourRows())
     renderHome()
+    const recent = await screen.findByRole('region', { name: 'Recently viewed' })
+    fireEvent.click(within(recent).getByRole('button', { name: /See all/ }))
+    expect(where()).toMatch(/^\/meals\/cookbook\/browse\?/)
+    expect(params(where()).get('set')).toBe('shelf:recently_viewed')
+  })
+
+  it('opens the To try screen from the To try row’s See all', async () => {
+    stubHome(fourRows())
+    renderHome()
     const toTry = await screen.findByRole('region', { name: 'To try' })
     fireEvent.click(within(toTry).getByRole('button', { name: /See all/ }))
-    expect(where()).toMatch(/^\/meals\/cookbook\/browse\?/)
-    expect(params(where()).get('set')).toBe('shelf:to_try')
+    expect(where()).toBe('/meals/cookbook/to-try')
   })
 
   it('badges To try recipes with Keep it? and the planned weekday', async () => {
@@ -223,7 +231,7 @@ describe('Cookbook home — hero', () => {
     await waitFor(() => expect(homeCalls(calls).length).toBeGreaterThan(1))
 
     fireEvent.click(within(hero).getByRole('button', { name: 'Start cooking' }))
-    expect(where()).toBe('/meals/meal/m-copy/cook')
+    expect(where()).toBe('/meals/meal/m-copy/cook?entry=e1')
   })
 
   it('says so when rerolling tonight’s picks fails', async () => {
@@ -242,7 +250,7 @@ describe('Cookbook home — hero', () => {
     renderHome()
     const hero = await screen.findByRole('region', { name: 'Tonight' })
     fireEvent.click(within(hero).getByRole('button', { name: 'Open meal' }))
-    expect(where()).toBe('/meals/build/m-copy')
+    expect(where()).toBe('/meals/build/m-copy?entry=e1')
   })
 
   it('offers no reroll when the night has nothing shuffled', async () => {
@@ -268,7 +276,7 @@ describe('Cookbook home — hero', () => {
     const hero = await screen.findByRole('region', { name: 'Tonight' })
     expect(within(hero).getByRole('button', { name: 'Open recipe' })).toBeInTheDocument()
     fireEvent.click(within(hero).getByRole('button', { name: 'Start cooking' }))
-    expect(where()).toBe('/meals/recipe/r1/cook')
+    expect(where()).toBe('/meals/recipe/r1/cook?entry=e1')
   })
 
   it('shows an eating-out night without anything to cook', async () => {

@@ -28,6 +28,7 @@ const RecipeEditor = lazy(() => import('./RecipeEditor').then((m) => ({ default:
 const CookMode = lazy(() => import('./CookMode').then((m) => ({ default: m.CookMode })))
 const Cookbook = lazy(() => import('./Cookbook').then((m) => ({ default: m.Cookbook })))
 const CookbookBrowse = lazy(() => import('./CookbookBrowse').then((m) => ({ default: m.CookbookBrowse })))
+const ToTry = lazy(() => import('./ToTry').then((m) => ({ default: m.ToTry })))
 const RecipesLibrary = lazy(() => import('./RecipesLibrary').then((m) => ({ default: m.RecipesLibrary })))
 const MealBuilder = lazy(() => import('./MealBuilder').then((m) => ({ default: m.MealBuilder })))
 const Lists = lazy(() => import('./Lists').then((m) => ({ default: m.Lists })))
@@ -82,6 +83,7 @@ export function KioskRoutes() {
               /meals/recipes stays as the old library, which recipe chips still link into. */}
           <Route path="meals/cookbook" element={<Cookbook />} />
           <Route path="meals/cookbook/browse" element={<CookbookBrowse />} />
+          <Route path="meals/cookbook/to-try" element={<ToTry />} />
           <Route path="meals/recipes" element={<RecipesLibrary />} />
           {/* Meal Builder. /meals/build starts an empty plate; /meals/build/:id edits
               an existing one. Gated with the rest of meals — a plate is meaningless

@@ -486,3 +486,94 @@
   opacity: 0.55;
   transition: opacity 0.15s ease;
 }
+
+/* To try screen: capture row, then a list per section (decide / not cooked yet). */
+.tt-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding-top: 8px;
+}
+.tt-sub {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+.tt-capture {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+}
+.tt-capture-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.tt-capture-row .pill {
+  cursor: pointer;
+}
+.tt-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tt-section h2 {
+  margin: 0;
+}
+.tt-list {
+  padding: 4px 18px;
+}
+.tt-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.tt-row:last-child {
+  border-bottom: 0;
+}
+.tt-thumb {
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+}
+.tt-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tt-row-b {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.tt-title {
+  font-family: var(--serif);
+  font-size: 17px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.tt-title:hover {
+  text-decoration: underline;
+}
+.tt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.tt-empty {
+  margin: 0;
+}
+@media (max-width: 700px) {
+  .tt-row {
+    flex-wrap: wrap;
+  }
+  .tt-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

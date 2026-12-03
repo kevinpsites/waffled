@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTopbarFull } from './topbar-slot'
 import { ChipEditor } from './components/ChipEditor'
 import { ConfirmDialog } from './components/ConfirmDialog'
@@ -114,6 +114,10 @@ export function RecipeEditor() {
   const { id } = useParams()
   const isEdit = !!id
   const navigate = useNavigate()
+  // From the To try screen: `?capture=photo|describe` opens that import at once, and
+  // `?keep=1` (Edit then keep) takes the recipe off the shelf when it saves.
+  const [params] = useSearchParams()
+  const capture = params.get('capture')
 
   useTopbarFull(
     () => (
@@ -132,6 +136,8 @@ export function RecipeEditor() {
       // turn "new recipe" into an edit of whatever that id happens to be.
       mode={isEdit ? 'edit' : 'create'}
       recipeId={id ?? null}
+      initialImport={capture === 'photo' || capture === 'describe' ? capture : undefined}
+      keepOnSave={isEdit && params.get('keep') === '1'}
       // replace: true so the editor page doesn't linger in history — otherwise
       // "‹ Recipes" from the saved recipe would walk back INTO the editor.
       onSaved={(saved) => navigate(`/meals/recipe/${saved.id}`, { replace: true })}
@@ -149,9 +155,13 @@ export function RecipeEditorBody({
   onSaved,
   onDeleted,
   onCancel,
+  initialImport,
+  keepOnSave = false,
 }: {
   mode: 'create' | 'edit'
   recipeId?: string | null
+  initialImport?: 'photo' | 'describe'
+  keepOnSave?: boolean
   onSaved: (recipe: RecipeDetail) => void
   onDeleted?: () => void
   onCancel: () => void
@@ -192,8 +202,10 @@ export function RecipeEditorBody({
   const [pasteOpen, setPasteOpen] = useState(false)
   // AI import (new-recipe only): which paths this household can use + open modal.
   const [importCfg, setImportCfg] = useState<{ text: boolean; vision: boolean }>({ text: false, vision: false })
-  const [photoOpen, setPhotoOpen] = useState(false)
-  const [describeOpen, setDescribeOpen] = useState(false)
+  const [photoOpen, setPhotoOpen] = useState(initialImport === 'photo')
+  const [describeOpen, setDescribeOpen] = useState(initialImport === 'describe')
+  // Decision 9: a new capture lands on To try unless switched off here.
+  const [toTry, setToTry] = useState(true)
   const [markdown, setMarkdown] = useState('')
   const [parsing, setParsing] = useState(false)
   const [parseErr, setParseErr] = useState<string | null>(null)
@@ -364,9 +376,9 @@ export function RecipeEditorBody({
         // edits it too. Clearing still works: '' differs from the loaded note, and ''
         // (not null) is what the API takes as "empty this column".
         const notesPatch = userNotes !== (recipe?.userNotes ?? '') ? { userNotes } : {}
-        onSaved(await mealsApi.updateRecipe(id!, { ...payload, ...notesPatch }))
+        onSaved(await mealsApi.updateRecipe(id!, { ...payload, ...notesPatch, ...(keepOnSave ? { toTry: false } : {}) }))
       } else {
-        onSaved(await mealsApi.createRecipe(payload))
+        onSaved(await mealsApi.createRecipe({ ...payload, toTry }))
       }
     } catch (e) {
       // Say so — a silently re-enabled button looked exactly like a successful save,
@@ -802,10 +814,26 @@ export function RecipeEditorBody({
       )}
       <div className="re-actions">
         {isEdit && <button type="button" className="pill re-delete-btn" onClick={() => setConfirmDelete(true)}>🗑 Delete recipe</button>}
+        {!isEdit && (
+          <div className="re-totry">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={toTry}
+              aria-label="Save to To try"
+              className={`toggle ${toTry ? 'on' : ''}`}
+              onClick={() => setToTry((v) => !v)}
+            />
+            <span className="re-totry-b">
+              <span className="re-totry-t">Save to To try</span>
+              <span className="tiny muted">{toTry ? 'It joins your cookbook once you keep it.' : 'Straight into your cookbook.'}</span>
+            </span>
+          </div>
+        )}
         <div className="re-actions-right">
           <button type="button" className="pill" onClick={onCancel}>Cancel</button>
           <button type="button" className="pill btn-primary" style={{ color: 'var(--on-accent)', border: 0 }} disabled={!title.trim() || saving} onClick={save}>
-            {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create recipe'}
+            {saving ? 'Saving…' : isEdit ? (keepOnSave ? 'Save and keep' : 'Save changes') : 'Create recipe'}
           </button>
         </div>
       </div>

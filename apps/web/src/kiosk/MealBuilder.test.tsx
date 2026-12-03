@@ -228,7 +228,7 @@ beforeEach(() => {
 
 // ── plate rendering ─────────────────────────────────────────────────────────
 describe('MealBuilder — the plate', () => {
-  it('groups dishes by role in Main → Sides → Dessert order', async () => {
+  it('groups dishes by role in Main → Sides → Extras → Dessert order', async () => {
     server.plate = plate({
       recipes: [
         dish({ recipeId: 'r3', title: 'Peach Cobbler', role: 'dessert', emoji: '🍑' }),
@@ -241,7 +241,7 @@ describe('MealBuilder — the plate', () => {
 
     await screen.findByText('BBQ Chicken')
     const labels = [...document.querySelectorAll('.mb-group-label')].map((n) => n.textContent)
-    expect(labels).toEqual(['Main', 'Sides', 'Dessert'])
+    expect(labels).toEqual(['Main', 'Sides', 'Extras', 'Dessert'])
 
     // each dish lands in its own role group
     expect(within(group('Main')).getByText('BBQ Chicken')).toBeInTheDocument()
@@ -944,14 +944,14 @@ describe('MealBuilder — cooking the whole plate', () => {
     server.plate = plate({ recipes: [dish({ recipeId: 'r1', title: 'BBQ Chicken', role: 'main', emoji: '🍗' })] })
     renderBuilder()
     await screen.findByText('BBQ Chicken')
-    fireEvent.click(screen.getByRole('button', { name: /Cook this meal/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Start cooking/i }))
     expect(await screen.findByText('COOK PLATE:m1')).toBeInTheDocument()
   })
 
   it('offers no Cook button on an empty plate — there is nothing to cook', async () => {
     renderBuilder('/meals/build')
     await screen.findByLabelText('Add a main')
-    expect(screen.queryByRole('button', { name: /Cook this meal/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Start cooking/i })).not.toBeInTheDocument()
   })
 })
 

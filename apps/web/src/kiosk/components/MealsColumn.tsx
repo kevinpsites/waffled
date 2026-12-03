@@ -54,10 +54,10 @@ function TonightCard({ entry }: { entry: WeekEntry }) {
               {entry.meal?.servings != null && <span>Serves {entry.meal.servings}</span>}
             </div>
             <div style={{ display: 'flex', gap: 9, paddingTop: 13 }}>
-              <button className="btn btn-ghost" onClick={() => navigate(`/meals/build/${entry.mealId}`)} style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
+              <button className="btn btn-ghost" onClick={() => navigate(`/meals/build/${entry.mealId}?entry=${entry.id}`)} style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
                 View meal
               </button>
-              <button className="btn btn-primary" onClick={() => navigate(`/meals/meal/${entry.mealId}/cook`)} title="Cook the whole meal, dish by dish" style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
+              <button className="btn btn-primary" onClick={() => navigate(`/meals/meal/${entry.mealId}/cook?entry=${entry.id}`)} title="Cook the whole meal, dish by dish" style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
                 👨‍🍳 Cook Mode
               </button>
             </div>
@@ -72,7 +72,7 @@ function TonightCard({ entry }: { entry: WeekEntry }) {
               <button className="btn btn-ghost" onClick={() => navigate(`/meals/recipe/${recipeId}`)} style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
                 View recipe
               </button>
-              <button className="btn btn-primary" onClick={() => navigate(`/meals/recipe/${recipeId}/cook`)} title="Start step-by-step cook mode" style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
+              <button className="btn btn-primary" onClick={() => navigate(`/meals/recipe/${recipeId}/cook?entry=${entry.id}`)} title="Start step-by-step cook mode" style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
                 👨‍🍳 Cook Mode
               </button>
             </div>

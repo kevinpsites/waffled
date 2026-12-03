@@ -45,9 +45,43 @@ export interface MealPoolPick {
   locked: boolean
 }
 
+// Where a shuffle slot draws from.
+export type MealPool = { kind: 'tag'; tag: string } | { kind: 'collection'; collectionId: string } | { kind: 'recipes'; recipeIds: string[] }
+
+export interface MealPoolSlot {
+  kind: 'pool'
+  id: string
+  role: string
+  sortOrder: number
+  pickCount?: number
+  // Optional: older payloads and fixtures carry only the picks.
+  pool?: MealPool
+  avoidLastPick?: boolean
+  poolRecipes?: Array<{ id: string; title: string | null; emoji: string | null }>
+  picks?: MealPoolPick[]
+}
+
 export type MealSlot =
   | { kind: 'fixed'; id: string; role: string; sortOrder: number; recipeId: string; title: string | null; emoji: string | null }
-  | { kind: 'pool'; id: string; role: string; sortOrder: number; pickCount?: number; picks?: MealPoolPick[] }
+  | MealPoolSlot
+
+export interface PoolSlotInput {
+  role?: string
+  pickCount?: number
+  pool?: MealPool
+  avoidLastPick?: boolean
+}
+
+// A night planned from a template: what it drew and how it went.
+export interface MealInstance {
+  entryId: string
+  date: string
+  mealType: string
+  status: 'planned' | 'cooked' | string
+  note: string | null
+  taste: number | null
+  picks: Array<{ recipeId: string; title: string | null }>
+}
 
 export interface Meal {
   id: string
@@ -68,6 +102,12 @@ export interface Meal {
   toBuyNames: string[]
   recipes: MealDish[]
   slots?: MealSlot[]
+  // Template fields; optional so older payloads and fixtures still type.
+  // `templateId` is set on a planned night's copy and points at the meal it came from.
+  templateId?: string | null
+  tags?: string[]
+  cookedCount?: number
+  lastCookedOn?: string | null
 }
 
 export interface MealWriteInput {
@@ -131,6 +171,21 @@ export const mealBuilderApi = {
 
   removeDish: (id: string, recipeId: string) =>
     apiSend<{ meal: Meal }>('DELETE', `/api/meals/${id}/recipes/${recipeId}`).then((r) => r.meal),
+
+  // Shuffle slots. Their own routes answer with the slot (or nothing), so re-read the meal.
+  addPoolSlot: (id: string, input: PoolSlotInput & { role: string; pool: MealPool }) =>
+    apiSend<{ slot: { id: string } }>('POST', `/api/meals/${id}/pool-slots`, input).then(() => mealBuilderApi.get(id)),
+  patchPoolSlot: (id: string, slotId: string, patch: PoolSlotInput) =>
+    apiSend<{ slot: { id: string } }>('PATCH', `/api/meals/${id}/pool-slots/${slotId}`, patch).then(() => mealBuilderApi.get(id)),
+  removePoolSlot: (id: string, slotId: string) => apiDelete(`/api/meals/${id}/pool-slots/${slotId}`).then(() => mealBuilderApi.get(id)),
+
+  // Fixed ↔ Shuffle in place: the slot keeps its role and position.
+  toPool: (id: string, recipeId: string, input: PoolSlotInput & { pool: MealPool }) =>
+    apiSend<{ meal: Meal }>('POST', `/api/meals/${id}/recipes/${recipeId}/to-pool`, input).then((r) => r.meal),
+  toFixed: (id: string, slotId: string, recipeId: string) =>
+    apiSend<{ meal: Meal }>('POST', `/api/meals/${id}/pool-slots/${slotId}/to-fixed`, { recipeId }).then((r) => r.meal),
+
+  instances: (id: string) => apiGet<{ instances: MealInstance[] }>(`/api/meals/${id}/instances`).then((r) => r.instances ?? []),
 
   // Scheduling a SAVED plate copies it, so editing the library plate never rewrites a
   // meal that already happened; unsaved one-offs are scheduled as themselves.
