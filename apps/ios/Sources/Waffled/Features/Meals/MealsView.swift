@@ -119,9 +119,25 @@ struct MealsView: View {
         }
     }
 
-    /// Headless verification: WAFFLED_OPEN_RECIPE=<title substring> pushes that recipe.
+    /// Headless verification: WAFFLED_OPEN_RECIPE=<title substring> pushes that recipe;
+    /// "@totry" opens To try and "@meal:<name substring>" a saved meal.
     private func deepLinkIfNeeded() {
         guard !Self.didDeepLink, let want = DemoHooks.openRecipe?.lowercased() else { return }
+        if want == "@totry" {
+            Self.didDeepLink = true
+            section = .cookbook
+            path = [.toTry]
+            return
+        }
+        if want.hasPrefix("@meal:") {
+            let name = String(want.dropFirst(6))
+            if let meal = model.meals.first(where: { $0.name.lowercased().contains(name) }) {
+                Self.didDeepLink = true
+                section = .cookbook
+                path = [.meal(meal)]
+            }
+            return
+        }
         if let match = model.recipes.first(where: { $0.title.lowercased().contains(want) }) {
             Self.didDeepLink = true
             section = .cookbook
