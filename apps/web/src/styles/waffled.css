@@ -672,6 +672,34 @@ select.cap-edit-sub { cursor: pointer; }
 .shelf-track::-webkit-scrollbar { display: none; }
 .shelf-track > * { scroll-snap-align: start; }
 
+/* full-bleed title band: a white band under a photo header, square corners, edge to edge */
+.title-band { position: relative; background: var(--card); border-bottom: 1px solid var(--hair); box-shadow: var(--sh-2); }
+.title-band-in { max-width: 1440px; margin: 0 auto; padding: 30px 30px 26px; display: flex; align-items: flex-end;
+  justify-content: space-between; gap: 18px 20px; flex-wrap: wrap; }
+.title-band-main { flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.title-band-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.title-band-actions .btn { cursor: pointer; }
+
+/* stepper: a panel pill holding a label, minus, the number and plus */
+.stepper { display: inline-flex; align-items: center; gap: 8px; background: var(--panel); border-radius: 999px; padding: 4px 4px 4px 16px; }
+.stepper-l { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.stepper-n { min-width: 22px; text-align: center; font-size: 17px; font-weight: 700; }
+.stepper .icon-btn { cursor: pointer; padding: 0; }
+.stepper .icon-btn:disabled { opacity: .4; cursor: default; }
+
+/* 1–5 rating input: a label and five round buttons, filled up to the choice */
+.rating-input { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.rating-input-l { font-weight: 700; }
+.rating-input-dots { display: flex; gap: 6px; }
+.rating-dot { width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--hair); background: var(--card);
+  font: inherit; font-weight: 700; color: var(--ink-2); cursor: pointer; }
+.rating-dot.on { background: var(--gold-t); border-color: transparent; color: var(--gold-d); }
+.rating-dot[aria-checked="true"] { background: var(--gold); color: var(--on-accent); }
+
+/* timer pill on a recipe step */
+.timer-pill { display: inline-flex; align-items: center; padding: 4px 11px; border-radius: 999px; background: var(--info-t);
+  color: var(--person-1-tx); font-size: 12px; font-weight: 700; white-space: nowrap; }
+
 /* ===== recipe detail =========================================== */
 .step { display: flex; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--hair-2); }
 .step .sn { width: 28px; height: 28px; border-radius: 999px; background: var(--panel); color: var(--ink);

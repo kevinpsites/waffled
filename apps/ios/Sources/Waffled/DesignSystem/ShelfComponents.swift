@@ -54,22 +54,24 @@ struct MealCollage: View {
 
 /// A shelf's header: eyebrow, serif title, and "See all N" on the right.
 struct ShelfRowHeader: View {
-    let eyebrow: String
+    var eyebrow: String? = nil
     let title: String
     var count: Int? = nil
+    /// Replaces "See all" (the recipe page's "Edit pairings").
+    var linkLabel: String? = nil
     var onSeeAll: (() -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 3) {
-                SectionLabel(text: eyebrow)
+                if let eyebrow { SectionLabel(text: eyebrow) }
                 Text(title).font(WF.serif(22)).foregroundStyle(WF.ink)
             }
             Spacer(minLength: 12)
             if let onSeeAll {
                 Button(action: onSeeAll) {
                     HStack(spacing: 4) {
-                        Text(count.map { "See all \($0)" } ?? "See all")
+                        Text(linkLabel ?? count.map { "See all \($0)" } ?? "See all")
                         Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
                     }
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(WF.ink)

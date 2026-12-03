@@ -1,19 +1,25 @@
 import SwiftUI
 
-/// Full-screen recipe detail: hero, title + metadata/tag chips, a cooked tally, a
-/// Cook button, the ingredient list with a servings scaler, an "on hand" banner,
-/// the numbered method steps (each with an add/edit note), and your-notes. Tags
-/// and notes are editable from the phone (read-modify-write the recipe's overrides
-/// blob — see `WaffledAPI.updateRecipe`). Mirrors the kiosk `RecipeView`.
+/// Full-screen recipe detail (Cookbook redesign, PR C): a full-width photo header, a
+/// full-bleed title band with Mark cooked / Add to collection / Start cooking, then the
+/// ingredients (servings + US/Metric), method, your notes + cook log, "Pairs well with"
+/// and "Meals that include this". Two columns from ~900pt wide (`RecipeDetailLayout`).
+/// Hosted by four navigation stacks (Meals, Family hub, Kiosk cover, plan previews), so
+/// it pushes with destination links, never `MealsRoute` values.
 struct RecipeDetailView: View {
     let model: RecipesModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var hSize
     /// Cook Mode is presented from the app root off this store (so it survives
     /// backgrounding); the Cook button just hands it the loaded recipe.
     @Environment(CookSessionStore.self) private var cook
+    /// The US / Metric choice, per device; empty until someone flips it.
+    @AppStorage(RecipeUnits.storageKey) private var storedUnits = ""
 
     @State private var recipe: WaffledAPI.RecipeSummary
     @State private var ingredients: [WaffledAPI.RecipeIngredientDTO] = []
+    /// The system most ingredients are written in, worked out once per load.
+    @State private var writtenSystem: MeasureSystem = .us
     /// Real pantry-matched on-hand from the server — nil when the pantry module is off
     /// (make no claim at all) or before the detail has loaded.
     @State private var onHand: WaffledAPI.OnHandCount?
@@ -24,13 +30,16 @@ struct RecipeDetailView: View {
     /// "sent zero", so the banner can fall back instead of claiming nothing is needed.
     @State private var toBuy: Int?
     @State private var steps: [WaffledAPI.RecipeStepDTO] = []
+    /// nil until loaded, and stays nil on a server without the cook log / pairings, which
+    /// hides those sections rather than showing an error.
+    @State private var cooks: [WaffledAPI.RecipeCookDTO]?
+    @State private var pairings: WaffledAPI.RecipePairingsDTO?
     @State private var loading = true
     @State private var error = false
     @State private var servings: Int?
     @State private var cookedMessage: String?
     @State private var confirmingDelete = false
-    /// Redesign: tags collapse to 3 + "+N more"; the on-hand banner adds the missing
-    /// ingredients to the grocery list.
+    @State private var confirmingDiscard = false
     @State private var tagsExpanded = false
     @State private var groceryBusy = false
     /// Presents the "add all / pick specific ingredients" sheet.
@@ -42,14 +51,22 @@ struct RecipeDetailView: View {
     @State private var editing = false
     @State private var stepNoteEdit: StepNoteEdit?
     @State private var subEdit: SubEdit?
+    @State private var cookSheet: CookSheet?
+    /// Pantry matches found while the rate-and-note sheet was up; shown once it closes,
+    /// since a second sheet can't present over the first.
+    @State private var pendingPantry: [WaffledAPI.RecipeMatch]?
     @State private var cookMatches: [WaffledAPI.RecipeMatch] = []
     @State private var showCookSheet = false
+    @State private var addingToCollection = false
+    @State private var editingPairings = false
     /// Compiled-on-tap markdown share (written to a temp `.md` file so the share sheet
     /// offers Messages / Mail / Save to Files with a real attachment). Fetched lazily.
     @State private var shareItem: RecipeSharePayload?
     @State private var sharePreparing = false
-    /// Non-nil ⇒ the Meal Builder is up, seeded with this recipe as the plate's main.
+    /// Non-nil ⇒ the Meal Builder is up, seeded with this recipe.
     @State private var buildingMeal: MealBuilderStart?
+    @State private var width: CGFloat = 0
+    @State private var titleInBar = false
 
     private let api = WaffledAPI()
 
@@ -68,51 +85,38 @@ struct RecipeDetailView: View {
     private var baseServings: Int { max(1, r.servings ?? 4) }
     private var currentServings: Int { servings ?? baseServings }
     private var ratio: Double { Double(currentServings) / Double(baseServings) }
+    private var units: MeasureSystem { MeasureSystem(rawValue: storedUnits) ?? writtenSystem }
 
-    private var isKiosk: Bool { DeviceExperience.current == .kiosk }
+    private var isWide: Bool { width >= RecipeDetailLayout.twoColumnMinWidth }
+    private var compactActions: Bool { hSize == .compact }
+    private var edge: CGFloat { CookbookLayout.edge(for: width) }
+    private var photoHeight: CGFloat { width < CookbookLayout.compactLimit ? 250 : 320 }
 
     var body: some View {
         ScrollView {
-            detailContent.padding(16).padding(.bottom, WF.tabBarClearance)
+            VStack(alignment: .leading, spacing: 0) {
+                photoHeader
+                titleBand
+                sections.padding(.horizontal, edge).padding(.top, 20)
+            }
+            .padding(.bottom, WF.tabBarClearance)
         }
+        // The photo runs under the (transparent at rest) navigation bar, which keeps the
+        // system back button, swipe-back and the Kiosk cover's own close button.
+        .ignoresSafeArea(edges: .top)
         .background(WF.canvas)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > photoHeight } action: { _, past in
+            titleInBar = past
+        }
         .navigationTitle(r.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { toggleFavorite() } label: {
-                    Image(systemName: r.isFavorite ? "heart.fill" : "heart")
-                        .foregroundStyle(r.isFavorite ? WF.primary : WF.ink2)
-                }
+            ToolbarItem(placement: .principal) {
+                Text(r.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(WF.ink)
+                    .lineLimit(1).opacity(titleInBar ? 1 : 0)
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button { scheduling = true } label: { Label("Schedule…", systemImage: "calendar") }
-                    // Disabled until the ingredients land: this menu is live from the
-                    // first frame, while the sheet builds its whole state from
-                    // `ingredients` at init, so an early tap opened it empty. The
-                    // banner's copy of this action can't hit the gap — it only renders
-                    // inside `if !ingredients.isEmpty`. See `RecipeGroceryPick.canAdd`.
-                    Button { pickingGrocery = true } label: {
-                        Label("Add to grocery list", systemImage: "cart.badge.plus")
-                    }
-                    .disabled(!RecipeGroceryPick.canAdd(ingredients))
-                    // Opens the Meal Builder with this recipe already the main. It is
-                    // presented, not pushed: this screen is hosted by four different
-                    // navigation stacks and only one of them knows MealsRoute.
-                    Button { buildingMeal = .around(recipe) } label: {
-                        Label("Build a meal around this", systemImage: "square.stack.3d.up")
-                    }
-                    Button { prepareShare() } label: {
-                        Label(sharePreparing ? "Preparing…" : "Share recipe", systemImage: "square.and.arrow.up")
-                    }
-                    .disabled(sharePreparing)
-                    Button { editing = true } label: { Label("Edit recipe", systemImage: "pencil") }
-                    Button(role: .destructive) { confirmingDelete = true } label: {
-                        Label("Delete recipe", systemImage: "trash")
-                    }
-                } label: { Image(systemName: "ellipsis.circle").foregroundStyle(WF.ink2) }
-            }
+            ToolbarItemGroup(placement: .topBarTrailing) { topActions }
         }
         .task {
             await loadDetail()
@@ -124,13 +128,14 @@ struct RecipeDetailView: View {
             Task { await api.recordRecipeView(id: recipe.id) }
             if autoCook, !steps.isEmpty { startCookMode() }
         }
-        .fullScreenCover(item: $buildingMeal) { start in
+        // Separate so the cook log and pairings never hold up autoCook.
+        .task { await loadCookbookExtras() }
+        .fullScreenCover(item: $buildingMeal, onDismiss: { Task { await loadDetail() } }) { start in
             NavigationStack { MealBuilderView(start: start, recipes: model) }
         }
         .fullScreenCover(isPresented: $editing) {
             RecipeEditorView(mode: .edit(WaffledAPI.RecipeDetailDTO(recipe: recipe, ingredients: ingredients, steps: steps))) { updated in
-                recipe = updated
-                model.apply(updated)
+                apply(updated)
                 Task { await loadDetail() }
             }
         }
@@ -139,6 +144,12 @@ struct RecipeDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This removes “\(r.title)” from your recipe library. This can’t be undone.")
+        }
+        .confirmationDialog("Discard this recipe?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { deleteRecipe() }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text("“\(r.title)” leaves your To try shelf and your cookbook.")
         }
         .sheet(item: $stepNoteEdit) { edit in
             StepNoteSheet(stepNumber: edit.step, note: noteFor(edit.step)) { text in
@@ -150,9 +161,30 @@ struct RecipeDetailView: View {
                 saveSub(name: edit.name, value: text)
             }
         }
+        .sheet(item: $cookSheet, onDismiss: showPendingPantry) { sheet in
+            switch sheet {
+            case .log:
+                RateAndNoteSheet(recipeTitle: r.title, mode: .log, draft: CookDraft(date: Date())) { await logCook($0) }
+            case .edit(let c):
+                RateAndNoteSheet(recipeTitle: r.title, mode: .edit, draft: CookDraft(cook: c),
+                                 onSave: { await editCook(c.id, $0) }, onDelete: { await deleteCook(c.id) })
+            }
+        }
         .sheet(isPresented: $showCookSheet) {
             CookConfirmSheet(title: recipe.title, matches: cookMatches) { n in
                 if n > 0 { withAnimation { cookedMessage = "Marked as cooked — pantry updated." } }
+            }
+        }
+        .sheet(isPresented: $addingToCollection) {
+            AddToCollectionSheet(recipeId: recipe.id, recipeTitle: r.title, selected: r.collectionIds ?? []) { ids in
+                recipe.collectionIds = ids
+            }
+        }
+        .sheet(isPresented: $editingPairings) {
+            if let pairings {
+                EditPairingsSheet(recipeId: recipe.id, recipeTitle: r.title, pairings: pairings) { saved in
+                    self.pairings = saved
+                }
             }
         }
         .sheet(item: $shareItem) { payload in
@@ -174,79 +206,159 @@ struct RecipeDetailView: View {
         }
     }
 
-    /// iPhone: one column. iPad: hero/header/cook full width, then ingredients (left)
-    /// alongside method + notes (right) — like the web recipe screen, no long scroll.
-    @ViewBuilder private var detailContent: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            hero
-            header
-            if !steps.isEmpty { cookButton }
-            cookedRow
-            if loading && ingredients.isEmpty && steps.isEmpty {
-                WaffledLoading(top: 30)
-            } else if error {
-                Text("Couldn’t load this recipe.").font(.system(size: 14)).foregroundStyle(WF.ink3)
-                    .frame(maxWidth: .infinity).padding(.vertical, 20)
-            } else if isKiosk {
-                HStack(alignment: .top, spacing: 20) {
-                    VStack(spacing: 16) {
-                        if !ingredients.isEmpty { ingredientsCard; onHandBanner }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .top)
-                    VStack(spacing: 16) {
-                        if !steps.isEmpty { methodCard }
-                        notesCard
-                    }
-                    .frame(maxWidth: .infinity, alignment: .top)
+    // MARK: top actions
+
+    /// iPad: five icon buttons. iPhone: favorite + a "more" menu holding the rest.
+    @ViewBuilder private var topActions: some View {
+        ForEach(RecipeDetailLayout.topActions(compact: compactActions), id: \.self) { action in
+            switch action {
+            case .favorite:
+                Button { toggleFavorite() } label: {
+                    Image(systemName: r.isFavorite ? "heart.fill" : "heart")
+                        .foregroundStyle(r.isFavorite ? WF.primary : WF.ink)
                 }
-            } else {
-                if !ingredients.isEmpty { ingredientsCard; onHandBanner }
-                if !steps.isEmpty { methodCard }
-                notesCard
+                .accessibilityLabel(r.isFavorite ? "Unfavorite" : "Favorite")
+            case .grocery:
+                // Disabled until the ingredients land: the sheet builds its whole state
+                // from `ingredients` at init. See `RecipeGroceryPick.canAdd`.
+                Button { pickingGrocery = true } label: { Image(systemName: "cart.badge.plus").foregroundStyle(WF.ink) }
+                    .disabled(!RecipeGroceryPick.canAdd(ingredients))
+                    .accessibilityLabel("Add to grocery list")
+            case .edit:
+                Button { editing = true } label: { Image(systemName: "pencil").foregroundStyle(WF.ink) }
+                    .accessibilityLabel("Edit recipe")
+            case .schedule:
+                Button { scheduling = true } label: { Image(systemName: "calendar").foregroundStyle(WF.ink) }
+                    .accessibilityLabel("Schedule")
+            case .share:
+                Button { prepareShare() } label: { Image(systemName: "square.and.arrow.up").foregroundStyle(WF.ink) }
+                    .disabled(sharePreparing)
+                    .accessibilityLabel("Share recipe")
+            case .more:
+                Menu {
+                    Button { pickingGrocery = true } label: { Label("Add to grocery list", systemImage: "cart.badge.plus") }
+                        .disabled(!RecipeGroceryPick.canAdd(ingredients))
+                    Button { editing = true } label: { Label("Edit recipe", systemImage: "pencil") }
+                    Button { scheduling = true } label: { Label("Schedule…", systemImage: "calendar") }
+                    Button { prepareShare() } label: {
+                        Label(sharePreparing ? "Preparing…" : "Share recipe", systemImage: "square.and.arrow.up")
+                    }
+                    .disabled(sharePreparing)
+                    Button(role: .destructive) { confirmingDelete = true } label: {
+                        Label("Delete recipe", systemImage: "trash")
+                    }
+                } label: { Image(systemName: "ellipsis").foregroundStyle(WF.ink) }
+                .accessibilityLabel("More")
             }
         }
     }
 
-    // MARK: sections
+    // MARK: header + title band
 
-    private var hero: some View {
+    private var photoHeader: some View {
         // CachedImage resolves the (often server-relative) image URL via MediaURL — a raw
-        // URL(string:) can't load an uploaded "/media/…" path, which is why the photo used
-        // to fall back to the emoji here even though the web showed it. Placeholder = the
-        // category gradient + emoji, shown until/unless a real photo loads.
+        // URL(string:) can't load an uploaded "/media/…" path. Placeholder = the gradient
+        // + emoji, shown until/unless a real photo loads.
         CachedImage(r.imageUrl, contentMode: .fill) {
             ZStack {
                 RecipeGradient.forCategory(r.category)
-                Text(r.emoji ?? RecipeGradient.emoji(r.category)).font(.system(size: 64))
+                Text(r.emoji ?? RecipeGradient.emoji(r.category)).font(.system(size: 84))
             }
         }
-        .frame(height: 190).frame(maxWidth: .infinity).clipped()
-        .clipShape(RoundedRectangle(cornerRadius: WF.rLG, style: .continuous))
+        .frame(height: photoHeight).frame(maxWidth: .infinity).clipped()
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(r.title).font(WF.serif(26, .bold)).foregroundStyle(WF.ink)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 14) {
-                // Prep + cook broken out here (the library card shows the combined total).
-                if let p = r.prepTimeMinutes { metaItem("🔪", "\(p) min prep") }
-                if let c = r.cookTimeMinutes { metaItem("🔥", "\(c) min cook") }
-                metaItem("🍽️", "Serves \(baseServings)")
-                if !steps.isEmpty { metaItem("🪜", "\(steps.count) steps") }
-                if let s = r.sourceName { metaItem("📖", s) }
+    private var titleBand: some View {
+        FullBleedBand(horizontalPadding: edge) {
+            VStack(alignment: .leading, spacing: 16) {
+                if let band = RecipeDetailCopy.toTry(toTry: r.toTry, cookedCount: r.cookedCount) {
+                    toTryBand(band)
+                }
+                if isWide {
+                    HStack(alignment: .bottom, spacing: 20) {
+                        titleBlock
+                        Spacer(minLength: 12)
+                        HStack(spacing: 10) {
+                            markCookedButton
+                            collectionButton
+                            if !steps.isEmpty { startCookingButton(fullWidth: false) }
+                        }
+                    }
+                } else {
+                    titleBlock
+                    VStack(spacing: 10) {
+                        if !steps.isEmpty { startCookingButton(fullWidth: true) }
+                        HStack(spacing: 10) {
+                            markCookedButton
+                            collectionButton
+                        }
+                    }
+                }
+                if let msg = cookedMessage {
+                    Text(msg).font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.primaryD)
+                }
             }
-
-            tagsSection
         }
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            tagsSection
+            Text(r.title).font(WF.serif(isWide ? 34 : 28, .bold)).foregroundStyle(WF.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            ChipFlow(spacing: 12, lineSpacing: 4) {
+                ForEach(RecipeTitleMeta.parts(servings: baseServings, minutes: r.totalTimeMinutes,
+                                              cookedCount: r.cookedCount,
+                                              // The log's newest day, so a backdated cook reads the same in both places.
+                                              lastCooked: cooks?.first?.dateLabel ?? CookLogFormat.lastCooked(r.lastCookedAt),
+                                              ratings: r.ratings), id: \.self) { part in
+                    HStack(spacing: 3) {
+                        if part.hasPrefix("Taste") {
+                            Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(WF.gold)
+                        }
+                        Text(part)
+                    }
+                    .font(.system(size: 14)).foregroundStyle(WF.ink2)
+                }
+            }
+        }
+    }
+
+    private var markCookedButton: some View {
+        WaffledActionPill(label: "Mark cooked", systemImage: "checkmark", fullWidth: !isWide) { cookSheet = .log }
+    }
+
+    private var collectionButton: some View {
+        WaffledActionPill(label: "Add to collection", fullWidth: !isWide) { addingToCollection = true }
+    }
+
+    /// The page's one coral action.
+    private func startCookingButton(fullWidth: Bool) -> some View {
+        WaffledActionPill(label: "Start cooking", systemImage: "play.fill", prominent: true, fullWidth: fullWidth) {
+            startCookMode()
+        }
+    }
+
+    private func toTryBand(_ band: RecipeDetailCopy.Band) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "tray.and.arrow.down").font(.system(size: 18, weight: .semibold)).foregroundStyle(WF.warn)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(band.title).font(.system(size: 15, weight: .bold)).foregroundStyle(WF.ink)
+                Text(band.body).font(.system(size: 13)).foregroundStyle(WF.ink2).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            WaffledPillButton(label: "Keep", tint: WF.success, filled: true) { keepToTry() }
+            WaffledPillButton(label: "Discard", tint: WF.danger) { confirmingDiscard = true }
+        }
+        .padding(12)
+        .background(WF.warnT).clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
     }
 
     /// Progressive disclosure: show 3 tags + a "+N more" toggle, with #hashtags on a
     /// quiet muted line beneath — so the tags stop shouting over the recipe.
     @ViewBuilder private var tagsSection: some View {
         let all = chipTags
-        let shown = tagsExpanded ? all : Array(all.prefix(3))
+        let shown = tagsExpanded ? all : Array(all.prefix(4))
         let overflow = all.count - shown.count
         if !all.isEmpty || !hashtags.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -273,71 +385,81 @@ struct RecipeDetailView: View {
         }
     }
 
-    private func metaItem(_ icon: String, _ text: String) -> some View {
-        Text("\(icon) \(text)").font(.system(size: 13, weight: .medium)).foregroundStyle(WF.ink2).lineLimit(1)
-    }
+    // MARK: sections
 
-    /// The one primary action — a prominent black pill, the first thing your eye lands on
-    /// after the title/tags.
-    private var cookButton: some View {
-        Button { startCookMode() } label: {
-            HStack(spacing: 9) {
-                Text("👨‍🍳").font(.system(size: 18))
-                Text("Cook Mode").font(.system(size: 16.5, weight: .heavy)).foregroundStyle(WF.onInk)
+    @ViewBuilder private var sections: some View {
+        if loading && ingredients.isEmpty && steps.isEmpty {
+            WaffledLoading(top: 30).frame(maxWidth: .infinity)
+        } else if error {
+            Text("Couldn’t load this recipe.").font(.system(size: 14)).foregroundStyle(WF.ink3)
+                .frame(maxWidth: .infinity).padding(.vertical, 20)
+        } else {
+            let plan = RecipeDetailLayout.plan(width: width)
+            VStack(alignment: .leading, spacing: 28) {
+                if plan.columns.count > 1 {
+                    HStack(alignment: .top, spacing: 20) {
+                        ForEach(plan.columns.indices, id: \.self) { i in
+                            VStack(alignment: .leading, spacing: 20) {
+                                ForEach(plan.columns[i], id: \.self) { section($0) }
+                            }
+                            // The ingredients column is the narrower one, as in the mock.
+                            .frame(width: i == 0 ? max(0, (width - edge * 2 - 20) * 0.38) : nil, alignment: .top)
+                            .frame(maxWidth: i == 0 ? nil : .infinity, alignment: .top)
+                        }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 20) {
+                        ForEach(plan.columns.first ?? [], id: \.self) { section($0) }
+                    }
+                }
+                ForEach(plan.below, id: \.self) { section($0) }
+                if !compactActions {
+                    // The five icons leave Delete out; on iPhone it stays in the "more" menu.
+                    Button(role: .destructive) { confirmingDelete = true } label: {
+                        Text("Delete recipe").font(.system(size: 14, weight: .semibold)).foregroundStyle(WF.danger)
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain).frame(maxWidth: .infinity)
+                }
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 16)
-            .background(WF.ink).clipShape(Capsule())
-            .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
         }
-        .buttonStyle(.plain)
     }
 
-    private var cookedRow: some View {
-        HStack {
-            if let msg = cookedMessage {
-                Text(msg).font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.primary)
-            } else {
-                Text(r.cookedCount > 0 ? "👨‍🍳 Cooked \(r.cookedCount)×" : "Not cooked yet")
-                    .font(.system(size: 13, weight: .medium)).foregroundStyle(WF.ink3)
+    @ViewBuilder private func section(_ s: RecipeDetailLayout.Section) -> some View {
+        switch s {
+        case .ingredients:
+            if !ingredients.isEmpty {
+                ingredientsCard
+                onHandBanner
             }
-            Spacer()
-            Button { markCooked() } label: {
-                Text("✓ Mark cooked").font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink)
-                    .padding(.horizontal, 13).padding(.vertical, 8)
-                    .background(WF.panel).clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
+        case .method: if !steps.isEmpty { methodCard }
+        case .notes: notesCard
+        case .pairings: pairingsSection
+        case .meals: mealsSection
         }
     }
 
     private var ingredientsCard: some View {
-        WaffledCard {
+        WaffledCard(padding: 20) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("Ingredients").font(.system(size: 17, weight: .bold)).foregroundStyle(WF.ink)
-                    Spacer()
-                    servingsScaler
+                    Text("Ingredients").font(.system(size: 20, weight: .bold)).foregroundStyle(WF.ink)
+                    Spacer(minLength: 8)
+                    ServingsStepper(value: currentServings) { servings = $0 }
                 }
                 ForEach(ingredients) { ing in
                     ingredientRow(ing)
                     if ing.id != ingredients.last?.id { Divider().background(WF.hair) }
                 }
+                HStack {
+                    Text("Amounts follow servings").font(.system(size: 13)).foregroundStyle(WF.ink2)
+                    Spacer(minLength: 8)
+                    WaffledPillSwitch(options: MeasureSystem.allCases.map { ($0, $0.label) },
+                                      selection: Binding(get: { units }, set: { storedUnits = $0.rawValue }))
+                }
+                .padding(.top, 6)
             }
         }
-    }
-
-    private var servingsScaler: some View {
-        HStack(spacing: 10) {
-            Text("Servings").font(.system(size: 11, weight: .bold)).foregroundStyle(WF.ink3)
-            Button { servings = max(1, currentServings - 1) } label: { scalerGlyph("minus") }
-            Text("\(currentServings)").font(.system(size: 15, weight: .bold)).foregroundStyle(WF.ink).frame(minWidth: 18)
-            Button { servings = currentServings + 1 } label: { scalerGlyph("plus") }
-        }
-    }
-
-    private func scalerGlyph(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 12, weight: .bold)).foregroundStyle(WF.ink)
-            .frame(width: 26, height: 26).background(WF.panel).clipShape(Circle())
     }
 
     private func ingredientRow(_ ing: WaffledAPI.RecipeIngredientDTO) -> some View {
@@ -352,14 +474,15 @@ struct RecipeDetailView: View {
             // Tapping the amount/name also toggles — bigger target, like the web row.
             Button { toggleChecked(ing.id) } label: {
                 HStack(alignment: .top, spacing: 12) {
-                    Text(amountText(ing)).font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundStyle(WF.ink2).frame(width: 58, alignment: .trailing)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(sub ?? nameText(ing)).font(.system(size: 15)).foregroundStyle(WF.ink)
+                    Text(RecipeUnits.format(ing.amount, unit: ing.unit, ratio: ratio, system: units))
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(WF.ink)
+                        .frame(width: 70, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        nameText(ing).font(.system(size: 15))
                             .strikethrough(checked, color: WF.ink3)
                             .fixedSize(horizontal: false, vertical: true)
-                        if sub != nil {
-                            Text("↺ instead of \(ing.name)").font(.system(size: 12)).foregroundStyle(WF.ink3)
+                        if let sub {
+                            Text("Swap: \(sub)").font(.system(size: 13, weight: .medium)).foregroundStyle(WF.ink2)
                         }
                     }
                     Spacer(minLength: 0)
@@ -376,6 +499,7 @@ struct RecipeDetailView: View {
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Swap \(ing.name)")
         }
         .opacity(checked ? 0.6 : 1)
     }
@@ -385,14 +509,9 @@ struct RecipeDetailView: View {
         else { checkedIngredients.insert(id) }
     }
 
-    private func amountText(_ ing: WaffledAPI.RecipeIngredientDTO) -> String {
-        guard let amt = ing.amount else { return "" }
-        let n = RecipeAmount.format(amt * ratio)
-        return n.isEmpty ? "" : n + (ing.unit.map { " \($0)" } ?? "")
-    }
-    private func nameText(_ ing: WaffledAPI.RecipeIngredientDTO) -> String {
-        if let note = ing.prepNote, !note.isEmpty { return "\(ing.name), \(note)" }
-        return ing.name
+    private func nameText(_ ing: WaffledAPI.RecipeIngredientDTO) -> Text {
+        guard let note = ing.prepNote, !note.isEmpty else { return Text(ing.name).foregroundStyle(WF.ink) }
+        return Text("\(Text(ing.name).foregroundStyle(WF.ink))\(Text(", \(note)").foregroundStyle(WF.ink2))")
     }
 
     /// One quiet line in card tone: how many are on hand + what's missing, with a single
@@ -425,12 +544,368 @@ struct RecipeDetailView: View {
         .overlay(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous).strokeBorder(WF.hair, lineWidth: 1))
     }
 
+    private var methodCard: some View {
+        WaffledCard(padding: 20) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Method").font(.system(size: 20, weight: .bold)).foregroundStyle(WF.ink).padding(.bottom, 6)
+                ForEach(steps) { step in
+                    HStack(alignment: .top, spacing: 14) {
+                        Text("\(step.stepNumber)").font(.system(size: 15, weight: .bold)).foregroundStyle(WF.ink)
+                            .frame(width: 32, height: 32).background(WF.panel).clipShape(Circle())
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text(step.instruction).font(.system(size: 16)).foregroundStyle(WF.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if !step.ingredients.isEmpty || (step.timerSeconds ?? 0) > 0 {
+                                // The ingredient tags are the old "Uses:" line, with amounts
+                                // that follow the servings stepper and the unit switch.
+                                ChipFlow(spacing: 6, lineSpacing: 6) {
+                                    ForEach(step.ingredients.indices, id: \.self) { i in
+                                        Pill(text: StepChipText.label(step.ingredients[i], ingredients: ingredients,
+                                                                      ratio: ratio, system: units))
+                                    }
+                                    if let secs = step.timerSeconds, secs > 0 {
+                                        TimerPill(text: RecipeDetailCopy.timerLabel(secs))
+                                    }
+                                }
+                            }
+                            if let note = noteFor(step.stepNumber) {
+                                Text("📝 \(note)").font(.system(size: 13)).foregroundStyle(WF.ink2)
+                            }
+                            Button { stepNoteEdit = StepNoteEdit(step: step.stepNumber) } label: {
+                                Text(noteFor(step.stepNumber) == nil ? "＋ Add note" : "Edit note")
+                                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ai)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 14)
+                    if step.id != steps.last?.id { Divider().background(WF.hair) }
+                }
+            }
+        }
+    }
+
+    private var notesCard: some View {
+        WaffledCard(padding: 20) {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your notes").font(.system(size: 20, weight: .bold)).foregroundStyle(WF.ink)
+                    Text("Kept with this recipe").font(.system(size: 13)).foregroundStyle(WF.ink2)
+                }
+                ZStack(alignment: .topLeading) {
+                    if userNotesDraft.isEmpty {
+                        Text("e.g. doubles well · use less salt · the kids love this one…")
+                            .font(.system(size: 15)).foregroundStyle(WF.ink3)
+                            .padding(.horizontal, 5).padding(.vertical, 8)
+                    }
+                    TextEditor(text: $userNotesDraft).font(.system(size: 15)).foregroundStyle(WF.ink)
+                        .frame(minHeight: 70).scrollContentBackground(.hidden)
+                }
+                .padding(.horizontal, 9).padding(.vertical, 3)
+                .wfField(fill: WF.card2)
+
+                if userNotesDraft != (r.userNotes ?? "") {
+                    // Not coral: Start cooking is the page's one primary action.
+                    WaffledPillButton(label: "Save notes", tint: WF.ink) { saveNotes() }
+                }
+
+                if let recipeNotes = r.notes, !recipeNotes.isEmpty {
+                    DisclosureGroup {
+                        Text(recipeNotes).font(.system(size: 13)).foregroundStyle(WF.ink2)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+                    } label: {
+                        Text("Recipe notes (from the source)").font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink2)
+                    }
+                    .tint(WF.ink2)
+                }
+
+                if let cooks {
+                    SectionLabel(text: "Cook log").padding(.top, 8)
+                    if cooks.isEmpty {
+                        Text("Nothing logged yet. Mark cooked adds a line here.")
+                            .font(.system(size: 13)).foregroundStyle(WF.ink3)
+                    }
+                    ForEach(cooks) { c in cookRow(c) }
+                }
+            }
+        }
+    }
+
+    private func cookRow(_ c: WaffledAPI.RecipeCookDTO) -> some View {
+        Button { cookSheet = .edit(c) } label: {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text([c.dateLabel, c.note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.system(size: 14)).foregroundStyle(WF.ink2)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    if let line = c.ratingsLine {
+                        Text(line).font(.system(size: 12.5, weight: .medium)).foregroundStyle(WF.ink3)
+                    }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "pencil").font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink3)
+            }
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Edit or delete this cook")
+    }
+
+    // MARK: pairings + meals
+
+    private var cardWidth: CGFloat { CookbookLayout.recipeCardWidth(width: width) }
+    private var mealCardWidth: CGFloat { CookbookLayout.mealCardWidth(width: width) }
+
+    @ViewBuilder private var pairingsSection: some View {
+        if let pairings {
+            VStack(alignment: .leading, spacing: 12) {
+                ShelfRowHeader(title: "Pairs well with", linkLabel: compactActions ? "Edit" : "Edit pairings") {
+                    editingPairings = true
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: CookbookLayout.gap) {
+                        ForEach(pairings.pairings) { p in
+                            if let card = p.recipe {
+                                NavigationLink {
+                                    RecipeDetailView(summary: card.summary, model: model)
+                                } label: {
+                                    CookbookRecipeTile(card: card, imageHeight: 120).frame(width: cardWidth)
+                                }
+                                .buttonStyle(.plain)
+                            } else if let tag = p.tag {
+                                tagTile(tag).frame(width: cardWidth)
+                            }
+                        }
+                        if pairings.pairings.isEmpty {
+                            DashedAddTile(label: "Add what goes with it") { editingPairings = true }
+                                .frame(width: cardWidth, height: 150)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 4)
+                }
+                .scrollClipDisabled()
+            }
+        }
+    }
+
+    private func tagTile(_ tag: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack {
+                WF.panel
+                Image(systemName: "tag").font(.system(size: 30, weight: .semibold)).foregroundStyle(WF.ink3)
+            }
+            .frame(height: 120)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(tag).font(WF.serif(17)).foregroundStyle(WF.ink)
+                    .lineLimit(2).frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
+                Text("Any recipe with this tag").font(.system(size: 12.5)).foregroundStyle(WF.ink2).lineLimit(1)
+                CookbookTagLine(tags: ["Tag"])
+            }
+            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 12)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(WF.card)
+        .clipShape(RoundedRectangle(cornerRadius: WF.rLG, style: .continuous))
+        .wfShadow1()
+    }
+
+    private var mealsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ShelfRowHeader(title: "Meals that include this")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: CookbookLayout.gap) {
+                    ForEach(r.includedMeals) { m in
+                        NavigationLink {
+                            MealDetailView(summary: m.placeholder, recipes: model)
+                        } label: {
+                            CookbookMealTile(card: m, imageHeight: 120).frame(width: mealCardWidth)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    // The only way to build a meal from a recipe.
+                    DashedAddTile(label: RecipeDetailCopy.mealTileLabel(course: r.course)) { buildingMeal = .around(recipe) }
+                        .frame(width: r.includedMeals.isEmpty ? mealCardWidth : cardWidth)
+                        .frame(minHeight: 150, maxHeight: .infinity)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
+            }
+            .scrollClipDisabled()
+        }
+    }
+
+    // MARK: tag chips
+
+    /// The displayable chips (course + New lead, then metadata + veg + dietary), most
+    /// meaningful first so the ones shown before "+N more" are the useful ones. Free-text
+    /// #hashtags are split out to `hashtags` and shown as a quiet line instead.
+    private var chipTags: [TagChip.Chip] {
+        var out: [TagChip.Chip] = []
+        if let c = r.course { out.append(.init(text: c.capitalized, style: .plain)) }
+        // Favorite stays the heart in the toolbar (no redundant tag); New leads the row.
+        if r.cookedCount == 0 { out.append(.init(text: "🆕 New", style: .new)) }
+        if let c = r.cuisine { out.append(.init(text: c, style: .plain)) }
+        if let e = r.effort { out.append(.init(text: "⏱️ \(e)", style: .plain)) }
+        for v in r.vegetables ?? [] { out.append(.init(text: "🥬 \(v)", style: .veg)) }
+        if let c = r.collection { out.append(.init(text: "📁 \(c)", style: .collection)) }
+        if let m = r.mealType { out.append(.init(text: m.replacingOccurrences(of: "-", with: " "), style: .plain)) }
+        if let p = r.protein { out.append(.init(text: "🥩 \(p)", style: .plain)) }
+        if let b = r.base { out.append(.init(text: "🍚 \(b)", style: .plain)) }
+        if let cm = r.cookMethod { out.append(.init(text: "🍳 \(cm)", style: .plain)) }
+        for d in r.dietary ?? [] { out.append(.init(text: d, style: .dietary)) }
+        return out
+    }
+
+    private var hashtags: [String] { r.tags ?? [] }
+
+    // MARK: data + actions
+
+    private func noteFor(_ step: Int) -> String? {
+        if let n = recipe.overrides?.stepNotes?[String(step)], !n.isEmpty { return n }
+        return steps.first { $0.stepNumber == step }?.note
+    }
+
+    /// The current substitution for an ingredient, read from the authoritative
+    /// overrides blob (keyed by the same lowercased name the server uses) so it
+    /// reflects an edit immediately — and a *cleared* sub correctly shows nothing.
+    private func subFor(_ ing: WaffledAPI.RecipeIngredientDTO) -> String? {
+        let key = ing.name.trimmingCharacters(in: .whitespaces).lowercased()
+        if let s = recipe.overrides?.subs?[key], !s.isEmpty { return s }
+        return nil
+    }
+
+    private func loadDetail() async {
+        loading = true
+        do {
+            let d = try await api.recipeDetail(id: recipe.id)
+            recipe = d.recipe
+            ingredients = d.ingredients
+            writtenSystem = RecipeUnits.recipeSystem(d.ingredients.map(\.unit))
+            steps = d.steps
+            onHand = d.onHand
+            toBuy = d.toBuy
+            toBuyNames = d.toBuyNames ?? []
+            if userNotesDraft.isEmpty { userNotesDraft = d.recipe.userNotes ?? "" }
+            self.error = false
+        } catch { self.error = true }
+        loading = false
+    }
+
+    private func loadCookbookExtras() async {
+        let api = self.api
+        let id = recipe.id
+        async let fetchedCooks = try? await api.recipeCooks(recipeId: id)
+        async let fetchedPairings = try? await api.recipePairings(recipeId: id)
+        let (c, p) = await (fetchedCooks, fetchedPairings)
+        cooks = c
+        pairings = p
+    }
+
+    private func toggleFavorite() {
+        let next = !recipe.isFavorite
+        recipe = recipe.withFavorite(next)
+        Task {
+            do { let updated = try await api.setRecipeFavorite(id: recipe.id, isFavorite: next); apply(updated) }
+            catch { recipe = recipe.withFavorite(!next) }
+        }
+    }
+
+    /// Hand the loaded recipe to the app-level cook session, which presents Cook Mode
+    /// from the root (durable across backgrounding).
+    private func startCookMode() {
+        guard !steps.isEmpty else { return }
+        cook.start(id: recipe.id, title: r.title, steps: steps, ingredients: ingredients)
+    }
+
+    /// Mark cooked: log the cook, then (once the sheet is gone) offer the pantry update.
+    private func logCook(_ draft: CookDraft) async -> Bool {
+        do {
+            let res = try await api.logCook(recipeId: recipe.id, body: draft.createBody(today: Date()))
+            apply(res.recipe)
+            withAnimation { cookedMessage = "Logged — nice work." }
+            if let fresh = try? await api.recipeCooks(recipeId: recipe.id) { cooks = fresh }
+            if draft.offersPantryUpdate(today: Date()),
+               let m = try? await api.pantryForRecipe(recipeId: recipe.id), !m.isEmpty { pendingPantry = m }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func showPendingPantry() {
+        guard let m = pendingPantry else { return }
+        pendingPantry = nil
+        cookMatches = m
+        showCookSheet = true
+    }
+
+    private func editCook(_ cookId: String, _ draft: CookDraft) async -> Bool {
+        guard let updated = try? await api.updateCook(recipeId: recipe.id, cookId: cookId, body: draft.editBody()) else {
+            return false
+        }
+        if let fresh = try? await api.recipeCooks(recipeId: recipe.id) { cooks = fresh }
+        else { cooks = cooks?.map { $0.id == cookId ? updated : $0 } }
+        await loadDetail()   // the shown ratings and last-cooked date may have moved
+        return true
+    }
+
+    private func deleteCook(_ cookId: String) async -> Bool {
+        guard (try? await api.deleteCook(recipeId: recipe.id, cookId: cookId)) != nil else { return false }
+        cooks = cooks?.filter { $0.id != cookId }
+        await loadDetail()
+        return true
+    }
+
+    private func keepToTry() {
+        Task {
+            if let updated = try? await api.setRecipeToTry(id: recipe.id, toTry: false) { apply(updated) }
+        }
+    }
+
+    private func saveNotes() {
+        let text = userNotesDraft
+        Task {
+            if let updated = try? await api.updateRecipe(id: recipe.id, userNotes: text) { apply(updated) }
+        }
+    }
+
+    private func saveStepNote(step: Int, note: String) {
+        var ov = recipe.overrides ?? .init()
+        var notes = ov.stepNotes ?? [:]
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { notes[String(step)] = nil } else { notes[String(step)] = trimmed }
+        ov.stepNotes = notes.isEmpty ? nil : notes
+        patchOverrides(ov)
+    }
+
+    private func saveSub(name: String, value: String) {
+        var ov = recipe.overrides ?? .init()
+        var subs = ov.subs ?? [:]
+        let key = name.trimmingCharacters(in: .whitespaces).lowercased()
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { subs[key] = nil } else { subs[key] = trimmed }
+        ov.subs = subs.isEmpty ? nil : subs
+        patchOverrides(ov)
+    }
+
+    private func patchOverrides(_ ov: WaffledAPI.RecipeOverrides) {
+        Task {
+            if let updated = try? await api.updateRecipe(id: recipe.id, overrides: ov) { apply(updated) }
+        }
+    }
+
+    /// Adopt a freshly-patched summary into local state + the library list. A PATCH
+    /// response has no cookbook extras, so the loaded ones are carried over.
+    private func apply(_ updated: WaffledAPI.RecipeSummary) {
+        recipe = updated.keepingExtras(from: recipe)
+        model.apply(recipe)
+    }
+
     /// Adds the picked subset of ingredients — the server merges quantities into rows
     /// already on the list and links items back to this recipe, so they group under it
     /// in the grocery board's by-meal view (no meal-plan entry needed). The controls keep
-    /// reading "Add to grocery" afterwards: the picker is repeatable by design (add a few
-    /// things now, the rest later), so a permanent "Added ✓" would describe the button as
-    /// finished when it isn't. The banner below reports each add instead.
+    /// reading "Add to grocery" afterwards: the picker is repeatable by design.
     private func addRecipeToGrocery(ingredientIds: [String]) {
         guard !groceryBusy, !ingredientIds.isEmpty else { return }
         groceryBusy = true
@@ -467,211 +942,7 @@ struct RecipeDetailView: View {
         }
     }
 
-    private var methodCard: some View {
-        WaffledCard {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Method").font(.system(size: 17, weight: .bold)).foregroundStyle(WF.ink)
-                ForEach(steps) { step in
-                    HStack(alignment: .top, spacing: 12) {
-                        Text("\(step.stepNumber)").font(.system(size: 14, weight: .bold)).foregroundStyle(WF.ink2)
-                            .frame(width: 28, height: 28).background(WF.panel).clipShape(Circle())
-                        VStack(alignment: .leading, spacing: 7) {
-                            Text(step.instruction).font(.system(size: 15)).foregroundStyle(WF.ink)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if !step.ingredients.isEmpty || (step.timerSeconds ?? 0) > 0 {
-                                HStack(spacing: 12) {
-                                    if !step.ingredients.isEmpty {
-                                        (Text("Uses: ").font(.system(size: 12.5, weight: .bold)).foregroundStyle(WF.ink2)
-                                            + Text(step.ingredients.joined(separator: ", ")).font(.system(size: 12.5)).foregroundStyle(WF.ink3))
-                                            .lineLimit(1).truncationMode(.tail)
-                                    }
-                                    Spacer(minLength: 0)
-                                    if let secs = step.timerSeconds, secs > 0 {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: "clock").font(.system(size: 11, weight: .bold))
-                                            Text(CookTimer.mmss(secs)).font(.system(size: 12, weight: .bold))
-                                        }
-                                        .foregroundStyle(WF.ink2).fixedSize()
-                                    }
-                                }
-                            }
-                            if let note = noteFor(step.stepNumber) {
-                                Text("📝 \(note)").font(.system(size: 13)).foregroundStyle(WF.ink2)
-                            }
-                            Button { stepNoteEdit = StepNoteEdit(step: step.stepNumber) } label: {
-                                Text(noteFor(step.stepNumber) == nil ? "＋ Add note" : "Edit note")
-                                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ai)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private var notesCard: some View {
-        WaffledCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("📝 Your notes").font(.system(size: 17, weight: .bold)).foregroundStyle(WF.ink)
-                ZStack(alignment: .topLeading) {
-                    if userNotesDraft.isEmpty {
-                        Text("e.g. doubles well · use less salt · the kids love this one…")
-                            .font(.system(size: 14)).foregroundStyle(WF.ink3)
-                            .padding(.horizontal, 5).padding(.vertical, 8)
-                    }
-                    TextEditor(text: $userNotesDraft).font(.system(size: 14)).foregroundStyle(WF.ink)
-                        .frame(minHeight: 70).scrollContentBackground(.hidden)
-                }
-                .padding(.horizontal, 9).padding(.vertical, 3)
-                .background(WF.card2).clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous).strokeBorder(WF.hair, lineWidth: 1))
-
-                if userNotesDraft != (r.userNotes ?? "") {
-                    Button { saveNotes() } label: {
-                        Text("Save notes").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 16).padding(.vertical, 9)
-                            .background(WF.primary).clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if let recipeNotes = r.notes, !recipeNotes.isEmpty {
-                    DisclosureGroup {
-                        Text(recipeNotes).font(.system(size: 13)).foregroundStyle(WF.ink2)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
-                    } label: {
-                        Text("Recipe notes (from the source)").font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink2)
-                    }
-                    .tint(WF.ink2)
-                }
-            }
-        }
-    }
-
-    // MARK: tag chips
-
-    /// The displayable chips (favorites + New lead, then metadata + veg + dietary), most
-    /// meaningful first so the 3 shown before "+N more" are the useful ones. Free-text
-    /// #hashtags are split out to `hashtags` and shown as a quiet line instead.
-    private var chipTags: [TagChip.Chip] {
-        var out: [TagChip.Chip] = []
-        // Favorite stays the heart in the toolbar (no redundant tag); New leads the row.
-        if r.cookedCount == 0 { out.append(.init(text: "🆕 New", style: .new)) }
-        if let e = r.effort { out.append(.init(text: "⏱️ \(e)", style: .plain)) }
-        for v in r.vegetables ?? [] { out.append(.init(text: "🥬 \(v)", style: .veg)) }
-        if let c = r.collection { out.append(.init(text: "📁 \(c)", style: .collection)) }
-        if let c = r.cuisine { out.append(.init(text: "🌍 \(c)", style: .plain)) }
-        if let m = r.mealType { out.append(.init(text: m.replacingOccurrences(of: "-", with: " "), style: .plain)) }
-        if let p = r.protein { out.append(.init(text: "🥩 \(p)", style: .plain)) }
-        if let b = r.base { out.append(.init(text: "🍚 \(b)", style: .plain)) }
-        if let cm = r.cookMethod { out.append(.init(text: "🍳 \(cm)", style: .plain)) }
-        for d in r.dietary ?? [] { out.append(.init(text: d, style: .dietary)) }
-        return out
-    }
-
-    private var hashtags: [String] { r.tags ?? [] }
-
-    // MARK: data + actions
-
-    private func noteFor(_ step: Int) -> String? {
-        if let n = recipe.overrides?.stepNotes?[String(step)], !n.isEmpty { return n }
-        return steps.first { $0.stepNumber == step }?.note
-    }
-
-    /// The current substitution for an ingredient, read from the authoritative
-    /// overrides blob (keyed by the same lowercased name the server uses) so it
-    /// reflects an edit immediately — and a *cleared* sub correctly shows nothing.
-    private func subFor(_ ing: WaffledAPI.RecipeIngredientDTO) -> String? {
-        let key = ing.name.trimmingCharacters(in: .whitespaces).lowercased()
-        if let s = recipe.overrides?.subs?[key], !s.isEmpty { return s }
-        return nil
-    }
-
-    private func loadDetail() async {
-        loading = true
-        do {
-            let d = try await api.recipeDetail(id: recipe.id)
-            recipe = d.recipe
-            ingredients = d.ingredients
-            steps = d.steps
-            onHand = d.onHand
-            toBuy = d.toBuy
-            toBuyNames = d.toBuyNames ?? []
-            if userNotesDraft.isEmpty { userNotesDraft = d.recipe.userNotes ?? "" }
-            self.error = false
-        } catch { self.error = true }
-        loading = false
-    }
-
-    private func toggleFavorite() {
-        let next = !recipe.isFavorite
-        recipe = recipe.withFavorite(next)
-        Task {
-            do { let updated = try await api.setRecipeFavorite(id: recipe.id, isFavorite: next); apply(updated) }
-            catch { recipe = recipe.withFavorite(!next) }
-        }
-    }
-
-    /// Hand the loaded recipe to the app-level cook session, which presents Cook Mode
-    /// from the root (durable across backgrounding).
-    private func startCookMode() {
-        guard !steps.isEmpty else { return }
-        cook.start(id: recipe.id, title: r.title, steps: steps, ingredients: ingredients)
-    }
-
-    private func markCooked() {
-        Task {
-            guard let updated = try? await api.markRecipeCooked(id: recipe.id) else { return }
-            apply(updated)
-            withAnimation { cookedMessage = "Marked as cooked — nice work." }
-            // If the pantry has on-hand items this recipe likely used, offer to update it.
-            if let m = try? await api.pantryForRecipe(recipeId: recipe.id), !m.isEmpty {
-                cookMatches = m
-                showCookSheet = true
-            }
-        }
-    }
-
-    private func saveNotes() {
-        let text = userNotesDraft
-        Task {
-            if let updated = try? await api.updateRecipe(id: recipe.id, userNotes: text) { apply(updated) }
-        }
-    }
-
-    private func saveStepNote(step: Int, note: String) {
-        var ov = recipe.overrides ?? .init()
-        var notes = ov.stepNotes ?? [:]
-        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { notes[String(step)] = nil } else { notes[String(step)] = trimmed }
-        ov.stepNotes = notes.isEmpty ? nil : notes
-        patchOverrides(ov)
-    }
-
-    private func saveSub(name: String, value: String) {
-        var ov = recipe.overrides ?? .init()
-        var subs = ov.subs ?? [:]
-        let key = name.trimmingCharacters(in: .whitespaces).lowercased()
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { subs[key] = nil } else { subs[key] = trimmed }
-        ov.subs = subs.isEmpty ? nil : subs
-        patchOverrides(ov)
-    }
-
-    private func patchOverrides(_ ov: WaffledAPI.RecipeOverrides) {
-        Task {
-            if let updated = try? await api.updateRecipe(id: recipe.id, overrides: ov) { apply(updated) }
-        }
-    }
-
-    /// Adopt a freshly-patched summary into local state + the library list.
-    private func apply(_ updated: WaffledAPI.RecipeSummary) {
-        recipe = updated
-        model.apply(updated)
-    }
-
-    /// Delete the recipe, drop it from the library, and pop back to it.
+    /// Delete the recipe (also To try's Discard), drop it from the library, and pop back.
     private func deleteRecipe() {
         Task {
             do {
@@ -680,6 +951,17 @@ struct RecipeDetailView: View {
                 dismiss()
             } catch {
                 withAnimation { cookedMessage = "Couldn’t delete the recipe. Try again." }
+            }
+        }
+    }
+
+    private enum CookSheet: Identifiable {
+        case log
+        case edit(WaffledAPI.RecipeCookDTO)
+        var id: String {
+            switch self {
+            case .log: return "log"
+            case .edit(let c): return "edit:\(c.id)"
             }
         }
     }
@@ -936,12 +1218,18 @@ struct RecipeGrocerySheet: View {
     }
 }
 
-/// Whole-number + common-fraction amount formatting (½ ¼ ¾ ⅓ ⅔), shared by the
-/// detail screen and cook mode.
+/// Whole-number + common-fraction amount formatting (½ ¼ ¾ ⅓ ⅔ and eighths), shared by
+/// the detail screen and cook mode.
 enum RecipeAmount {
+    // Eighths come from the US/Metric switch's snapping; matched within a hair, like the web's fmtAmt.
+    private static let eighths: [(Double, String)] = [(0.125, "⅛"), (0.375, "⅜"), (0.625, "⅝"), (0.875, "⅞")]
+
     static func format(_ n: Double) -> String {
         guard n > 0 else { return "" }
         let whole = Int(n.rounded(.down))
+        if let g = eighths.first(where: { abs((n - Double(whole)) - $0.0) < 0.004 })?.1 {
+            return whole > 0 ? "\(whole)\(g)" : g
+        }
         let cents = Int(((n - Double(whole)) * 100).rounded())
         let glyph: String?
         switch cents {
@@ -1183,19 +1471,5 @@ struct TagsEditorSheet: View {
         let t = newTag.trimmingCharacters(in: .whitespaces).lowercased()
         guard !t.isEmpty, !tags.contains(t) else { newTag = ""; return }
         tags.append(t); newTag = ""
-    }
-}
-
-private extension WaffledAPI.RecipeSummary {
-    /// A copy with a flipped favorite flag — for optimistic UI before the PATCH lands.
-    func withFavorite(_ value: Bool) -> WaffledAPI.RecipeSummary {
-        WaffledAPI.RecipeSummary(
-            id: id, title: title, emoji: emoji, category: category, prepTimeMinutes: prepTimeMinutes,
-            cookTimeMinutes: cookTimeMinutes, servings: servings, imageUrl: imageUrl, sourceName: sourceName,
-            isFavorite: value, cookedCount: cookedCount, lastCookedAt: lastCookedAt, mealType: mealType,
-            protein: protein, base: base, cuisine: cuisine, effort: effort, cookMethod: cookMethod,
-            flavorProfile: flavorProfile,
-            dietary: dietary, vegetables: vegetables, collection: collection, tags: tags,
-            addedTags: addedTags, notes: notes, userNotes: userNotes, overrides: overrides)
     }
 }

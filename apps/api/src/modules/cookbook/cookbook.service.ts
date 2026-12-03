@@ -297,16 +297,42 @@ export async function cookbookBrowse(tenant: Tenant, q: Record<string, unknown> 
   return { set, label, title, rule, collectionId, count: items.length, items, filterOptions: await filterOptions(tenant.householdId) }
 }
 
+// Saved meals (templates) that use a recipe as a fixed dish or name it in a hand-picked
+// pool: the recipe page's "Meals that include this". Planned nights are copies, so they
+// are left out, as are one-off plates.
+async function mealsIncluding(householdId: string, recipeId: string) {
+  const { rows } = await query<{ id: string; name: string }>(
+    `select m.id, m.name from meals m
+      where m.household_id = $1 and m.is_saved and m.deleted_at is null
+        and (exists (select 1 from meal_recipes mr where mr.meal_id = m.id and mr.recipe_id = $2)
+          or exists (select 1 from meal_pool_slots s where s.meal_id = m.id and s.pool_kind = 'recipes' and $2 = any(s.pool_recipe_ids)))
+      order by lower(m.name)`,
+    [householdId, recipeId]
+  )
+  return mealCards(householdId, rows)
+}
+
 // The recipe detail's extra cookbook fields, for GET /api/recipes/:id and Mark cooked.
 export async function recipeExtras(householdId: string, recipeId: string) {
   const ratings = (await ratingsFor(householdId, [recipeId])).get(recipeId) ?? null
-  return { ratings, collectionIds: await collectionIdsForRecipe(householdId, recipeId) }
+  return { ratings, collectionIds: await collectionIdsForRecipe(householdId, recipeId), meals: await mealsIncluding(householdId, recipeId) }
 }
 
 // Mark cooked from the recipe page: logs the cook and returns the recipe with its ratings.
 export async function markRecipeCooked(tenant: Tenant, recipeId: string, body: unknown) {
-  const cook = await logCook(tenant, recipeId, readCookInput(body), { today: await householdToday(tenant.householdId) })
+  const today = await householdToday(tenant.householdId)
+  const cook = await logCook(tenant, recipeId, readCookInput(body), { today })
   if (!cook) return null
+  // A cook logged for today also ticks off today's planned slot for this recipe; a
+  // back-dated one is history and leaves the plan alone.
+  if (cook.cooked_on === today) {
+    await query(
+      `update meal_plan_entries set status = 'cooked'
+         where household_id = $1 and recipe_id = $2 and date = $3::date
+           and status = 'planned' and deleted_at is null`,
+      [tenant.householdId, recipeId, today]
+    )
+  }
   const recipe = await getRecipe(tenant.householdId, recipeId)
   return { recipe: { ...presentRecipe(recipe!), ...(await recipeExtras(tenant.householdId, recipeId)) }, cook: presentCook(cook) }
 }

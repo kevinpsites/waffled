@@ -513,7 +513,7 @@ struct WaffledAPI: Sendable {
         let servings: Int?
         let imageUrl: String?
         let sourceName: String?
-        let isFavorite: Bool
+        var isFavorite: Bool
         let cookedCount: Int
         let lastCookedAt: String?
         let mealType: String?
@@ -531,6 +531,14 @@ struct WaffledAPI: Sendable {
         let notes: String?            // markdown source notes (read-only)
         let userNotes: String?        // user's own notes (top-level column)
         let overrides: RecipeOverrides?
+        // Cookbook fields. `var` with a default so they still decode (a `let` with a value
+        // is skipped) and the memberwise init keeps compiling. The last three arrive only
+        // from GET /api/recipes/:id and Mark cooked; see `keepingExtras(from:)`.
+        var course: String? = nil
+        var toTry: Bool? = nil
+        var ratings: CookbookRatings? = nil
+        var collectionIds: [String]? = nil
+        var meals: LossyList<CookbookMealCard>? = nil
     }
 
     /// The user-owned override blob layered over the markdown source. `PATCH

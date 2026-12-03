@@ -96,7 +96,7 @@ export interface ScheduleMealInput {
 }
 
 export const mealBuilderApi = {
-  create: (input: MealWriteInput & { name: string }) =>
+  create: (input: MealWriteInput & { name: string; recipes?: AddDishInput[] }) =>
     apiSend<{ meal: Meal }>('POST', '/api/meals', input).then(tap('meals')).then((r) => r.meal),
 
   list: (q?: string, limit?: number) => {

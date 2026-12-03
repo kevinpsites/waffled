@@ -351,8 +351,9 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
   iPad and iPhone (plan: `docs/product/cookbook-redesign-plan.md`). Shipped as one stack of
   PRs: the data model + API (cook log with ratings, collections, pairings, To try, meals with
   pick-one-from-a-pool slots, typed plan entries) and the **Cookbook home + Browse grid**
-  (shelf rows, filters, Edit rows, collections). Still to come in the same stack: the recipe
-  detail redesign + Edit pairings, the Plan week/month redesign (picks with reroll/lock,
+  (shelf rows, filters, Edit rows, collections), and the **recipe page redesign** (title band,
+  Mark cooked with ratings, cook log, US / Metric, Pairs well with + Edit pairings, Meals that
+  include this). Still to come in the same stack: the Plan week/month redesign (picks with reroll/lock,
   collapsed empty rows, Reroll unlocked), and the meal-template editor, Cook mode
   rate-and-note, the To try shelf and grocery grouping.
 - **Waffled-Bites (kid companion device)** — the pairing system and the parent-facing
