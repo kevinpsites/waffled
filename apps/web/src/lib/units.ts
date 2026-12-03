@@ -89,13 +89,30 @@ export function convertAmount(amount: number, unit: string | null, to: UnitSyste
   return to === 'metric' ? toMetric(base, d.kind) : toUs(base, d.kind)
 }
 
-// "2 cup", "475 ml", or '' with no amount. Scales first so a conversion rounds once.
+// Written-out units and lb/lbs follow the amount ("2 cups", "½ cup"); abbreviations such
+// as tsp, oz and g read the same either way, and unknown words ("clove") are left as written.
+const SINGULAR_PLURAL: Array<[string, string]> = [
+  ['cup', 'cups'], ['pint', 'pints'], ['quart', 'quarts'], ['gallon', 'gallons'],
+  ['teaspoon', 'teaspoons'], ['tablespoon', 'tablespoons'], ['ounce', 'ounces'],
+  ['pound', 'pounds'], ['lb', 'lbs'], ['gram', 'grams'], ['kilogram', 'kilograms'],
+  ['milliliter', 'milliliters'], ['millilitre', 'millilitres'], ['liter', 'liters'], ['litre', 'litres'],
+]
+const INFLECT = new Map<string, [string, string]>()
+for (const pair of SINGULAR_PLURAL) pair.forEach((w) => INFLECT.set(w, pair))
+
+export function inflectUnit(unit: string, amount: number): string {
+  const pair = INFLECT.get(unit)
+  if (!pair) return unit
+  return Math.round(amount * 1000) / 1000 > 1 ? pair[1] : pair[0]
+}
+
+// "2 cups", "475 ml", or '' with no amount. Scales first so a conversion rounds once.
 export function formatQuantity(amount: number | null, unit: string | null, opts: { ratio?: number; system?: UnitSystem | null } = {}): string {
   if (amount == null) return ''
   const scaled = amount * (opts.ratio ?? 1)
   const out = opts.system ? convertAmount(scaled, unit, opts.system) : { amount: scaled, unit }
   const n = unitSystemOf(out.unit) === 'metric' ? `${twoDp(out.amount)}` : fmtAmt(out.amount)
-  return out.unit ? `${n} ${out.unit}` : n
+  return out.unit ? `${n} ${inflectUnit(out.unit, out.amount)}` : n
 }
 
 // The system most of a recipe's measured ingredients are written in (US on a tie or none).

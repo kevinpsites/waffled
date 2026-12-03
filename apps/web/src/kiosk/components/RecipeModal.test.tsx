@@ -44,7 +44,7 @@ describe('RecipeModal', () => {
 
     expect(await screen.findByText('Chicken Parmesan')).toBeInTheDocument()
     // Ingredient rows render the scaled amount and the name in separate spans.
-    expect(screen.getByText('1½ cup')).toBeInTheDocument()
+    expect(screen.getByText('1½ cups')).toBeInTheDocument()
     expect(screen.getByText('flour')).toBeInTheDocument()
     expect(screen.getByText('salt')).toBeInTheDocument()
     expect(screen.getByText(/Joshua Weissman/)).toBeInTheDocument()

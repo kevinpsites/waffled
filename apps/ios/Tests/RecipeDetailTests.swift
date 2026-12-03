@@ -231,8 +231,19 @@ private func recipeCard(_ id: String, title: String = "Dish", course: String = "
         #expect(RecipeUnits.convert(1, unit: "kg", to: .us) == .init(amount: 2.25, unit: "lb"))
     }
 
+    /// Same rule as web: written-out units and lb/lbs follow the amount; abbreviations
+    /// and unknown words stay as written.
+    @Test func aWrittenOutUnitAgreesWithItsAmount() {
+        #expect(RecipeUnits.format(2, unit: "cups", ratio: 0.25, system: nil) == "½ cup")
+        #expect(RecipeUnits.format(1, unit: "pound", ratio: 3, system: nil) == "3 pounds")
+        #expect(RecipeUnits.format(1, unit: "lb", ratio: 2, system: nil) == "2 lbs")
+        #expect(RecipeUnits.format(2, unit: "lbs", ratio: 0.5, system: nil) == "1 lb")
+        #expect(RecipeUnits.format(1, unit: "tbsp", ratio: 2, system: nil) == "2 tbsp")
+        #expect(RecipeUnits.format(1, unit: "clove", ratio: 2, system: nil) == "2 clove")
+    }
+
     @Test func formatScalesThenConvertsThenWrites() {
-        #expect(RecipeUnits.format(1, unit: "cup", ratio: 2, system: .us) == "2 cup")
+        #expect(RecipeUnits.format(1, unit: "cup", ratio: 2, system: .us) == "2 cups")
         #expect(RecipeUnits.format(0.5, unit: "cup", ratio: 1, system: .us) == "½ cup")
         #expect(RecipeUnits.format(1, unit: "cup", ratio: 2, system: .metric) == "475 ml")
         #expect(RecipeUnits.format(1, unit: "gallon", system: .metric) == "3.79 l")
@@ -283,7 +294,7 @@ private func recipeCard(_ id: String, title: String = "Dish", course: String = "
 
     /// The editor writes a picked ingredient with no per-step amount as its bare name.
     @Test func aBareNameBorrowsTheRowsScaledAmount() {
-        #expect(StepChipText.label("walnut halves", ingredients: ings, ratio: 2, system: .us) == "2 cup walnut halves")
+        #expect(StepChipText.label("walnut halves", ingredients: ings, ratio: 2, system: .us) == "2 cups walnut halves")
         #expect(StepChipText.label("Shrimp", ingredients: ings, ratio: 1, system: .metric) == "455 g Shrimp")
     }
 

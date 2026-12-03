@@ -83,9 +83,20 @@ describe('convertAmount → US', () => {
 
 describe('formatQuantity', () => {
   it('scales, then converts, then writes the amount', () => {
-    expect(formatQuantity(1, 'cup', { ratio: 2, system: 'us' })).toBe('2 cup')
+    expect(formatQuantity(1, 'cup', { ratio: 2, system: 'us' })).toBe('2 cups')
     expect(formatQuantity(0.5, 'cup', { ratio: 1, system: 'us' })).toBe('½ cup')
     expect(formatQuantity(1, 'cup', { ratio: 2, system: 'metric' })).toBe('475 ml')
+  })
+
+  it('makes a written-out unit agree with its amount, and leaves abbreviations alone', () => {
+    expect(formatQuantity(2, 'cups', { ratio: 0.25 })).toBe('½ cup')
+    expect(formatQuantity(1, 'pound', { ratio: 3 })).toBe('3 pounds')
+    expect(formatQuantity(1, 'lb', { ratio: 2 })).toBe('2 lbs')
+    expect(formatQuantity(2, 'lbs', { ratio: 0.5 })).toBe('1 lb')
+    expect(formatQuantity(1, 'teaspoon', { ratio: 1.5 })).toBe('1½ teaspoons')
+    expect(formatQuantity(1, 'tbsp', { ratio: 2 })).toBe('2 tbsp')
+    expect(formatQuantity(1, 'oz', { ratio: 2 })).toBe('2 oz')
+    expect(formatQuantity(1, 'clove', { ratio: 2 })).toBe('2 clove')
   })
 
   it('writes metric amounts as decimals, never fractions', () => {

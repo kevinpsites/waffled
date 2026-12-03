@@ -289,8 +289,8 @@ describe('Recipe page — ingredients', () => {
     expect(within(methodCard()).getByText('1 cup flour')).toBeInTheDocument()
     const more = screen.getByRole('button', { name: 'More' })
     for (let i = 0; i < 4; i++) fireEvent.click(more)
-    expect(within(ingredientsCard()).getByText('2 cup')).toBeInTheDocument()
-    expect(within(methodCard()).getByText('2 cup flour')).toBeInTheDocument()
+    expect(within(ingredientsCard()).getByText('2 cups')).toBeInTheDocument()
+    expect(within(methodCard()).getByText('2 cups flour')).toBeInTheDocument()
   })
 
   it('scales a step tag that carries its own quantity', async () => {

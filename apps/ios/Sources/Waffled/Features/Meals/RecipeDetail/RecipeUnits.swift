@@ -103,7 +103,25 @@ enum RecipeUnits {
         let out = system.map { convert(scaled, unit: unit, to: $0) } ?? Quantity(amount: scaled, unit: unit)
         let n = Self.system(of: out.unit) == .metric ? decimal(out.amount) : RecipeAmount.format(out.amount)
         guard !n.isEmpty else { return "" }
-        return out.unit.map { $0.isEmpty ? n : "\(n) \($0)" } ?? n
+        return out.unit.map { $0.isEmpty ? n : "\(n) \(inflect($0, amount: out.amount))" } ?? n
+    }
+
+    // Mirrors web `inflectUnit`: written-out units and lb/lbs follow the amount.
+    private static let singularPlural: [(String, String)] = [
+        ("cup", "cups"), ("pint", "pints"), ("quart", "quarts"), ("gallon", "gallons"),
+        ("teaspoon", "teaspoons"), ("tablespoon", "tablespoons"), ("ounce", "ounces"),
+        ("pound", "pounds"), ("lb", "lbs"), ("gram", "grams"), ("kilogram", "kilograms"),
+        ("milliliter", "milliliters"), ("millilitre", "millilitres"), ("liter", "liters"), ("litre", "litres"),
+    ]
+    private static let inflections: [String: (String, String)] = {
+        var out: [String: (String, String)] = [:]
+        for pair in singularPlural { out[pair.0] = pair; out[pair.1] = pair }
+        return out
+    }()
+
+    static func inflect(_ unit: String, amount: Double) -> String {
+        guard let pair = inflections[unit] else { return unit }
+        return (amount * 1000).rounded() / 1000 > 1 ? pair.1 : pair.0
     }
 
     private static func decimal(_ n: Double) -> String {
