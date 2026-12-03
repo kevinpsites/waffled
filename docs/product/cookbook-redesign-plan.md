@@ -115,8 +115,7 @@ picker takes an injectable random source.
 
 ## Screens designed without a mock
 
-Filled in per PR for review. Still to come: recipe edit form, rate-and-note after Mark
-cooked, iPhone Edit pairings, iPhone month.
+Filled in per PR for review. Still to come: recipe edit form, iPhone month.
 
 **PR B — Cookbook home + browse (web, iPad, iPhone)**
 
@@ -144,6 +143,37 @@ cooked, iPhone Edit pairings, iPhone month.
   5 → 4 → 2 across as the window narrows, content capped at 1440 px.
 - **Browse sort** on iOS reads "Shelf order" / "Collection order" until a sort is chosen, so a
   shelf keeps the server's order (Recently viewed stays most-recent-first).
+
+**PR C — recipe detail + Edit pairings (web, iPad, iPhone)**
+
+- **Rate-and-note after Mark cooked**: date (today by default, no future dates), Taste /
+  Filling / Cost as optional 1–5 picks (tap again to clear), and a note. Today's date is left
+  for the server to fill, so it lands on the household's day. The pantry "Used from your
+  pantry" confirm still follows a cook dated today.
+- **Editing a cook**: tap Edit on a cook-log row for the same sheet with Save and Delete.
+- **Cook log** under Your notes: "Dec 2 · note" with a ratings line; one line when empty.
+- **Add to collection**: every collection with a toggle that saves at once (and rolls back on
+  failure), plus New collection, which adds this recipe to it.
+- **Edit pairings on iPhone**: the iPad sheet's content as a full-height sheet. No role menu
+  (decision 12); one search field for recipes or "Add tag '…'"; "Cooked with it before" with
+  Add; Done saves, × discards.
+- **Pairs well with** empty state: a dashed "Add a pairing" tile. Tag pairings are tag tiles
+  that open the browse grid filtered by that tag (web).
+- **To try band** at the top of the title band: "On your To try shelf", or "Keep it?" once
+  cooked, with Keep and Discard (confirmed, then deleted).
+- **US / Metric**: remembered per device; until someone picks, the page shows the system most
+  of the recipe is written in. Metric shows whole ml / g (nearest 5 above 50) and switches to l
+  / kg from 1000; US picks tsp / tbsp / cup by size and snaps to eighths and thirds. Counts and
+  unknown units are left alone. Step tags that start with their own quantity scale too.
+- **Narrow layout**: one column below 900 px / pt in the order title band, ingredients,
+  method, notes, pairings, meals. On iPhone the Servings stepper drops its label when the row
+  is tight.
+- **Delete on iPad**: the five header icons leave it out, so a "Delete recipe" link sits at the
+  foot of the page (iPhone keeps it in the ⋯ menu).
+
+Deferred from PR C: "See all" on Meals that include this, tag-pairing counts and "already
+covered by Green veg" on suggestions (not in the API yet), "Edit then keep" for To try, and
+unit conversion inside the add-to-grocery picker on iOS.
 
 Deferred from PR B: Select (multi-add from the grid), Edit collection (rename/delete), a shelf's
 "Change rule", and "Browse all N" counts.

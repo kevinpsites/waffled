@@ -9,8 +9,9 @@ Meals is your recipe library and your planner in one — pick what's for dinner 
 
 ## Highlights
 
-- 🗓️ **Weekly and Month planners** — a grid with a recipe picker; drag-to-swap meals on either grid.
-- 📖 **Full-screen recipe detail** — hero image, metadata chips, a servings scaler, and total time (prep + cook) computed for you.
+- 🗓️ **Weekly and Month planners** — a grid with a recipe picker; drag-to-swap meals on either grid. Meals opens on the **Plan**; switch to the **Cookbook** at the top.
+- 📚 **Cookbook** — browse like a streaming app: tonight's meal up top with **Start cooking**, then rows of photo cards (Recently viewed, your meals, To try, each of your collections, Haven't made lately, Never cooked). Filters narrow every row at once, **Edit rows** reorders or hides rows for the whole household, and **See all** opens any row as a searchable grid. See [The Cookbook](#the-cookbook).
+- 📖 **Full-screen recipe detail** — a full-width photo, then a title band with **Mark cooked**, **Add to collection** and **Start cooking**; a servings stepper that scales the steps' amounts too, a **US / Metric** switch, your notes and cook log, **Pairs well with**, and the meals that include the recipe. See [The recipe page](#the-recipe-page).
 - 🔎 **Recipes library** — search across everything, multi-select filters, and sort; a **🆕 New** tag + filter surfaces recipes you've never cooked (cooked count is zero).
 - ✏️ **In-app recipe editor** — metadata, ingredients, and steps, with per-step ingredient amounts and ingredient **sections** you can drag items between. Set a photo by URL or upload, and **remove it** with the trash button next to the photo (delete-recipe is web-only). Quantities take fractions the way recipes are written — `1/2`, `1 1/2`, `⅛` — and come back out as the fraction you typed rather than a decimal.
 - 🛒 **Add to grocery, your way** — "Add to grocery" opens a picker so you can add all of a recipe's ingredients or just the ones you're missing. With [Pantry](/features/pantry/) on, anything it finds on your shelves starts **unchecked** (and the picker says how many); staples stay checked but are marked "likely on hand" so you can drop what's already in the cupboard. See [Pantry-aware shopping](/features/lists/#pantry-aware-shopping).
@@ -34,14 +35,51 @@ Meals is your recipe library and your planner in one — pick what's for dinner 
 
 Recipe delete and paste-markdown import are web-forward; mobile edits most fields and cooks fine. On **iPad**, tapping tonight's dinner from the Today view opens it full-screen — the recipe, or the whole meal when a plate is planned.
 
+## The Cookbook
+
+Switch Meals to **Cookbook** to browse everything you can cook.
+
+- **Tonight** sits at the top: the meal on your plan with **Start cooking**, and **Reroll** when
+  the meal has a dish that changes each week (say, one green veg picked from a tag). With
+  nothing planned, it suggests something you've cooked recently.
+- **Rows** follow: Recently viewed, your saved meals, **To try** (recipes you captured but
+  haven't decided to keep — "Keep it?" once you've cooked one, "Planned Fri" when it's on the
+  plan), one row per **collection**, **Haven't made lately** and **Never cooked**.
+- **Filters** — Everything / Recipes / Meals, course, cuisine, tag and rating — narrow every
+  row at once. **Browse all** and each row's **See all** open a grid whose title switches
+  between every shelf and collection, with search and sort.
+- **Edit rows** reorders or hides rows. The order is shared by the whole household.
+- **Collections** are your own groupings (Weeknight, Company's coming). Make one with
+  **New collection** at the bottom of the page (on iPhone and iPad, the ＋ too), and add to
+  it with the dashed tile at the end of its row or from any recipe's **Add to collection**.
+  A meal shows up in every collection its recipes are in.
+
+## The recipe page
+
+- **Mark cooked** asks for the date (today by default), an optional note, and optional
+  **taste / filling / cost** ratings from 1 to 5. The title band shows the latest ratings
+  and how often you've made it; the full history is the **cook log** under **Your notes**,
+  where you can edit or delete a cook.
+- **Servings** scales every amount, including the ones on the steps. **US / Metric** under
+  the ingredients converts volumes and weights; your choice is remembered on this device.
+- **Pairs well with** notes what goes with a recipe — another recipe, or a tag like
+  "Green veg". **Edit pairings** searches your recipes or adds a tag, and suggests recipes
+  you've actually cooked on the same night. Pairings are only notes: nothing is added to a
+  meal until you build one.
+- **Meals that include this** lists your saved meals with the recipe in them and ends in
+  **Build a meal around this**.
+- A recipe on your **To try** shelf shows a band at the top: **Keep** moves it into your
+  cookbook for good, **Discard** deletes it.
+
 ## Building a meal
 
 Most dinners aren't one dish. **Meal Builder** puts a whole meal together — a main, a
 couple of sides, maybe a dessert — and treats it as one thing you can plan, shop for and
 cook.
 
-Start one from **Recipes → ＋ New meal**, or from any recipe's **Build a meal around
-this** (which seeds the plate with that recipe). Then:
+Start one from the Cookbook's **＋ → New meal**, or from the dashed **Build a meal around
+this** tile at the bottom of any recipe ("Add to a meal" on a side dish), which seeds the
+plate with that recipe. Then:
 
 - **Add dishes** — on web, drag a recipe from the library panel onto Main, Sides or
   Dessert; everywhere, tap **＋ Add a main / side / dessert** on a slot and pick one.

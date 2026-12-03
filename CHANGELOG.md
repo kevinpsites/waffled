@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whole household, and See all / Browse all open the same set as a searchable, sortable grid whose
   title switches between every shelf and collection. New collections and adding recipes to one
   happen right on the page.
+- **A redesigned recipe page.** A full-width photo, then a title band with the recipe's tags,
+  how often it's been cooked and its latest taste / filling / cost ratings, and three buttons:
+  Mark cooked (now with a date, a note and ratings), Add to collection and Start cooking. The
+  servings stepper scales the amounts on the steps too, a US / Metric switch converts the
+  ingredients, and your notes sit with an editable cook log. Below the method, **Pairs well
+  with** lists what goes with the recipe (edit it from a sheet, with suggestions from nights
+  you actually cooked them together), and **Meals that include this** ends in "Build a meal
+  around this". Recipes on the To try shelf can be kept or discarded right from the page.
 
 ### Changed
 
