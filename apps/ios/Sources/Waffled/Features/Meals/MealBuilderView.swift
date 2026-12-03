@@ -286,7 +286,7 @@ struct MealBuilderView: View {
         seeded = true
         switch start {
         case .fresh, .editing: break
-        case .around(let recipe): await model.addRecipe(recipe.id, role: PlateRoles.main)
+        case .around(let recipe): await model.addRecipe(recipe.id, role: PlateRoles.forCourse(recipe.course))
         }
         if start.existingPlate == nil { nameFocused = true }
     }
