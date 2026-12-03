@@ -115,7 +115,8 @@ picker takes an injectable random source.
 
 ## Screens designed without a mock
 
-Filled in per PR for review. Still to come: recipe edit form.
+Filled in per PR for review. The recipe edit form keeps today's editor; its redesign is
+deferred (see PR E).
 
 **PR B — Cookbook home + browse (web, iPad, iPhone)**
 
@@ -171,6 +172,42 @@ Filled in per PR for review. Still to come: recipe edit form.
 - **Delete on iPad**: the five header icons leave it out, so a "Delete recipe" link sits at the
   foot of the page (iPhone keeps it in the ⋯ menu).
 
+**PR E — lo-fi screens: meal template, Cook mode finish, To try, grocery (web, iPad, iPhone)**
+
+- **Template editor** (in the Meal Builder): a Fixed / Shuffle switch on every slot; a pool
+  card (what it draws from, the first names, a pick stepper, Avoid last pick, Edit pool); an
+  Edit pool sheet (tag / collection / hand-picked, with empty states); "Keep which recipe?"
+  when going Shuffle → Fixed; Add and Shuffle buttons per role, with a new Extras group;
+  **Suggested for new slots** from the main's pairings (Add fixed / Add as shuffle); **Past
+  nights**. iPad puts Suggested and Past nights in the right-hand column; iPhone and web put
+  them under the slots. iOS shows an "Inherits from its recipes" tag line under the name.
+  Start cooking is off for a template whose slots are all shuffled with nothing picked yet.
+- **Swap once**: web opens a planned night's meal with `?entry=` and shows a **This night**
+  panel (reroll, lock, swap once; "changes here apply to only this night"); iOS puts it on
+  the Plan's pick box (a picker titled "Swap for this night only").
+- **Cook mode**: the last step reads **Mark cooked** (in a plate, earlier dishes end in
+  "Next dish") and opens the recipe page's rate-and-note sheet. Each mode logs once: the
+  night when started from the Plan / Today / the Cookbook hero (`?entry=`), else once per
+  recipe. Cancel logs nothing. The **Note from last time** card on step 1; tabs read
+  "Not started" / "Step N of M" / "✓ Done" with a running timer; web shows a "{dish} is done"
+  view between dishes and one pantry offer for the whole plate.
+- **To try page**: Quick capture (Photo and Describe only when AI import is set up; Type it
+  in), **Cooked · decide** (Keep / Edit, then keep / Discard with a confirm), **Not cooked
+  yet** (Plan or "Planned Fri"), empty and error states, plain pills (no coral). The editor's
+  **Save to To try** switch, on when creating; "Save and keep" when editing a to-try recipe.
+- **Grocery**: the provenance line under each item ("Shrimp night · shuffled side",
+  "Combined from N recipes"), "This week's pick" in By meal, and "from N planned meals" in
+  the header (iOS adds "X of Y checked", since it has no other count there).
+
+Deferred from PR E: **URL import** for To try (a server that fetches pasted URLs is its own
+feature, with its own security review, so no Paste URL control is shown); a "needs review"
+signal on imports; the source label and date added on To try cards; "already covered by…" on
+suggestions; the redesigned recipe edit form; slot reorder on web (the route exists; iOS
+uses it); a custom pool label; the builder's This night panel on iOS and Swap once on the
+web Plan grid; a Skip in the rate sheet; the Cookbook hero's "Pick from To try" still opens
+the browse grid (web); onboarding's quick-add skips To try on purpose (those are recipes the
+family already makes).
+
 **PR D — Plan week + month (web, iPad, iPhone)**
 
 - **iPhone month**: Week / Month switch and Plan my month, a compact calendar card (day
@@ -202,13 +239,12 @@ Filled in per PR for review. Still to come: recipe edit form.
   first row; Plan my week, Reroll unlocked and All meals / Dinners on the second.
 
 Deferred from PR D: the pool's own label on picks ("This week's veg"), swapping a pick for
-one night from the grid, Reroll unlocked in the month view, an iPad-portrait week layout (the
+one night from the grid (PR E: on iOS's pick box, and in web's This night panel), Reroll unlocked in the month view, an iPad-portrait week layout (the
 columns get narrow), the mock's header "+", and keeping a leftovers / eating-out night's
 detail when it's dragged on iOS (web keeps it).
 
 Deferred from PR C: "See all" on Meals that include this, tag-pairing counts and "already
-covered by Green veg" on suggestions (not in the API yet), "Edit then keep" for To try, and
-unit conversion inside the add-to-grocery picker on iOS.
+covered by Green veg" on suggestions (not in the API yet), and unit conversion inside the add-to-grocery picker on iOS.
 
 Deferred from PR B: Select (multi-add from the grid), Edit collection (rename/delete), a shelf's
 "Change rule", and "Browse all N" counts.

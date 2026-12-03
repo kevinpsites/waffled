@@ -355,8 +355,11 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
   Mark cooked with ratings, cook log, US / Metric, Pairs well with + Edit pairings, Meals that
   include this), and the **Plan week/month redesign** (dinner cards with picks to reroll or
   lock, Start cooking / Mark cooked, collapsed empty rows, Reroll unlocked, a Grocery list
-  button with its count). Still to come in the same stack: the meal-template editor, Cook
-  mode rate-and-note, the To try shelf and grocery grouping.
+  button with its count), and the lo-fi screens: the **meal template editor** (Fixed /
+  Shuffle slots, pool editor, suggestions, past nights, Swap once), **Cook mode** ending in
+  Mark cooked with a note and ratings, the **To try** page, and grocery items that say where
+  they come from. Still open from the stack: URL import for To try and the redesigned recipe
+  edit form (deferred lists in the plan doc).
 - **Waffled-Bites (kid companion device)** — the pairing system and the parent-facing
   control panel (Family → tap a kid → Waffled-Bite: quiet time, night light, wake-up
   light schedule, alarm, sound machine, screen brightness) are done on **web and iOS**

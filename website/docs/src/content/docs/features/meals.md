@@ -18,7 +18,7 @@ Meals is your recipe library and your planner in one — pick what's for dinner 
 - 📋 **Paste-markdown import** — drop in a markdown recipe, and Waffled parses it to fill the editor before you save.
 - 🔀 **Per-recipe overrides** — ingredient substitutions that feed the grocery build, plus per-step and whole-recipe notes.
 - 📝 **Two kinds of notes** — editing a recipe gives you **Recipe notes** (the recipe's own, what a re-import rewrites) and **Your notes** (your household's, kept across re-imports) in separate boxes, so a personal note never ends up in the recipe itself.
-- 👨‍🍳 **Cook mode** — step-by-step with the screen kept awake, the step's ingredients in a tick-off column on the left (under the step on a phone), a recipe overview to jump between steps and ingredients, and **finish → mark cooked**.
+- 👨‍🍳 **Cook mode** — step-by-step with the screen kept awake, the step's ingredients in a tick-off column on the left (under the step on a phone), a recipe overview to jump between steps and ingredients, and **Mark cooked** on the last step with a note and ratings.
 - ⏲️ **Per-step timers** — set them in the editor; in cook mode they ride along in a floating dock with a looping alarm (and a local-notification fallback). Need one on a timer-less step? Spin up an on-the-spot timer with wheel pickers — it's ephemeral.
 - 🧺 **Auto-built groceries** — the week's dinners become a shopping list that honors your substitutions (see [Lists & groceries](/features/lists/)).
 - ✨ **AI "Plan my week/month"** — draws only from your library, works to a theme, and fills the gaps; on any night you can **choose a recipe or a saved meal yourself** instead; **"Try New Recipe"** (a "Try something new" toggle plus "Dishes to try" chips) nudges the plan toward novelty, and AI metadata auto-fill guesses cuisine, protein, vegetables, and tags.
@@ -91,6 +91,19 @@ Switch Meals to **Cookbook** to browse everything you can cook.
 - A recipe on your **To try** shelf shows a band at the top: **Keep** moves it into your
   cookbook for good, **Discard** deletes it.
 
+### To try
+
+**To try** is where new recipes wait until you've made them. Open it from the Cookbook's
+To try row (**See all**).
+
+- **Quick capture** adds a recipe from a photo or a description (when AI import is set up),
+  or lets you type it in. Anything you add to the app lands in To try; switch **Save to To
+  try** off in the editor to put a recipe straight into your cookbook.
+- **Cooked · decide** lists the ones you've made: **Keep**, **Edit, then keep** (your edit
+  replaces the imported version; the source is kept) or **Discard**.
+- **Not cooked yet** offers **Plan**, or says when it's planned ("Planned Fri").
+- To-try recipes are never picked for a shuffled slot until you keep them.
+
 ## Building a meal
 
 Most dinners aren't one dish. **Meal Builder** puts a whole meal together — a main, a
@@ -117,6 +130,26 @@ plate with that recipe. Then:
   reusable: it shows up in the recipe library and the planner's picker. Off, it stays
   exactly where it already is — nothing is deleted, and a scheduled meal stays scheduled.
 
+### Fixed or shuffle
+
+Each slot on a meal is **Fixed** (always the same recipe) or **Shuffle** (one or more picked
+from a pool each time you plan it):
+
+- A pool is a **tag** ("Green veg"), a **collection**, or a short list you pick by hand. Set
+  how many to pick, and leave **Avoid last pick** on so the same side doesn't come back
+  twice in a row.
+- Switching a dish to Shuffle starts a pool from its tag; switching back asks which recipe
+  to keep.
+- **Extras** sit beside Main, Sides and Dessert for the things that aren't really a course.
+- **Suggested for new slots** offers recipes and tags from the main's **Pairs well with**,
+  as a fixed dish or a shuffle.
+- **Past nights** lists when you planned the meal, what it picked and your note.
+
+Picks are drawn when you plan the meal, so the grocery list is always complete. On the Plan,
+**reroll** or **lock** a pick, or **Swap once** to change just that night (on the web, from
+the meal's **This night** panel; on iPhone and iPad, from the pick itself). Editing the meal
+never changes nights already planned.
+
 ### Scheduling it, or just shopping for it
 
 Two different things, and you can do either or both:
@@ -141,9 +174,13 @@ In the grocery list's **By meal** view a meal's items group under its name, badg
 ingredient two meals both want is still one row with one checkbox — it lists under
 whichever meal claimed it first, and the other says where it went.
 
+Every item also says where it came from under its name: the recipe, "Shrimp night ·
+shuffled side" for a pick, or "Combined from 2 recipes". This week's picks are marked in the
+By meal view.
+
 ### Cooking it
 
-**👨‍🍳 Cook meal** opens cook mode for the whole plate: tabs across every dish, with one
+**Start cooking** opens cook mode for the whole plate: tabs across every dish, with one
 shared timer dock. A timer you start on the rice keeps running while you read the chicken
 steps, and each dish remembers its own place, so moving between them never loses where
 you were. Timers are named for their dish, so the dock — and the alarm on your lock
@@ -155,7 +192,15 @@ where the timer pulled you from. It stays until you use it or dismiss it with it
 because a timer going off is precisely when you get distracted — and it covers the case
 no tab can, where the timer belongs to the dish you were already reading.
 
-Start it from the meal itself, or from tonight's card on the Today screen.
+Each tab shows how far along its dish is ("Step 2 of 5", "Not started", "✓ Done") and any
+timer running. The first step shows your note from last time.
+
+The last step of the last dish is **Mark cooked**: it asks for the date, a note and taste /
+filling / cost ratings. Started from the Plan, it logs the whole night once, picks included;
+started from the meal or a recipe, it logs each dish.
+
+Start it from the meal itself, from tonight on the Plan or the Cookbook, or from tonight's
+card on the Today screen.
 
 ### What's left to buy
 
