@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { RecipeView } from './RecipeView'
 import { localToday, type RecipeCook, type RecipeDetail, type RecipeIngredient, type RecipePairings, type RecipeStep } from '../../lib/api'
-import { mealCard, recipeCard, stubFetch, type Call } from '../cookbook.fixtures'
+import { failWith, mealCard, recipeCard, stubFetch, type Call } from '../cookbook.fixtures'
 
 // The redesigned recipe page, driven through the real data hooks against a stubbed server:
 // photo header, title band, Mark cooked (rate and note), collections, servings + US/Metric,
@@ -220,6 +220,28 @@ describe('Recipe page — Add to collection', () => {
     await waitFor(() => expect(sent('DELETE', '/api/collections/c1/items')).toHaveLength(1))
     expect(sent('DELETE', '/api/collections/c1/items')[0].body).toEqual({ recipeIds: ['r1'] })
     expect(rice).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('rolls back only the toggle that failed when two are in flight', async () => {
+    world.collections = [
+      { id: 'c1', name: 'Rice dishes', emoji: null, createdAt: '', recipeCount: 3, mealCount: 0 },
+      { id: 'c2', name: 'Seafood', emoji: null, createdAt: '', recipeCount: 1, mealCount: 0 },
+    ]
+    calls = stubFetch([
+      [(u, m) => m === 'POST' && path(u) === '/api/collections/c1/items', () => failWith(500)],
+      [(u, m) => m === 'GET' && path(u) === '/api/recipes/r1', () => ({ recipe: world.recipe, ingredients: world.ingredients, steps: world.steps, onHand: null, toBuy: 0, toBuyNames: [] })],
+      [(u, m) => m === 'GET' && path(u) === '/api/collections', () => ({ collections: world.collections })],
+    ])
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to collection' }))
+    const sheet = within(await screen.findByRole('dialog', { name: 'Add to collection' }))
+    const rice = await sheet.findByRole('switch', { name: 'Rice dishes' })
+    const seafood = sheet.getByRole('switch', { name: 'Seafood' })
+    fireEvent.click(rice)
+    fireEvent.click(seafood)
+    expect(await sheet.findByText(/Couldn’t add it to Rice dishes/)).toBeInTheDocument()
+    expect(rice).toHaveAttribute('aria-checked', 'false')
+    expect(seafood).toHaveAttribute('aria-checked', 'true')
   })
 })
 

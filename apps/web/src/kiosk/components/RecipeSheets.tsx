@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   cookbookApi,
   localToday,
@@ -130,23 +130,30 @@ export function CollectionsSheet({
     }
   }, [])
 
+  // Toggles save independently, so a failure must undo only its own collection — read the
+  // latest set, not the one this render's closure captured.
+  const idsRef = useRef(ids)
   function commit(next: Set<string>) {
+    idsRef.current = next
     setIds(next)
     onChange([...next])
   }
+  function flip(id: string, on: boolean) {
+    const next = new Set(idsRef.current)
+    if (on) next.add(id)
+    else next.delete(id)
+    commit(next)
+  }
 
   async function toggle(c: CookbookCollection) {
-    const on = ids.has(c.id)
-    const next = new Set(ids)
-    if (on) next.delete(c.id)
-    else next.add(c.id)
-    commit(next)
+    const on = idsRef.current.has(c.id)
+    flip(c.id, !on)
     setError(null)
     try {
       if (on) await cookbookApi.removeFromCollection(c.id, { recipeIds: [recipeId] })
       else await cookbookApi.addToCollection(c.id, { recipeIds: [recipeId] })
     } catch (err) {
-      commit(new Set(ids))
+      flip(c.id, on)
       setError(serverMessage(err, on ? `Couldn’t take it out of ${c.name}.` : `Couldn’t add it to ${c.name}.`))
     }
   }
@@ -155,7 +162,7 @@ export function CollectionsSheet({
     setList((l) => [...(l ?? []), { ...c, recipeCount: 1 }])
     try {
       await cookbookApi.addToCollection(c.id, { recipeIds: [recipeId] })
-      commit(new Set([...ids, c.id]))
+      flip(c.id, true)
     } catch (err) {
       setError(serverMessage(err, `Made ${c.name}, but couldn’t add this recipe to it.`))
     }
