@@ -1157,8 +1157,34 @@ export async function groceryBoard(tenant: Tenant, weekStart: string) {
     tenant.householdId,
     itemRows.rows.map((i) => i.name)
   )
+  // Where each row comes from, by name: the recipe, and the planned meal it's on (a
+  // pick is flagged, so a client can say "shuffled side").
+  const plannedFrom = new Map<string, { mealTitle: string | null; pick: boolean }>()
+  for (const d of mealRows.rows) {
+    if (d.meal_id) {
+      for (const r of dishesByMeal.get(d.meal_id) ?? []) {
+        if (!plannedFrom.has(r.recipeId)) plannedFrom.set(r.recipeId, { mealTitle: d.title, pick: r.source === 'pick' })
+      }
+    } else if (d.recipe_id && !plannedFrom.has(d.recipe_id)) {
+      plannedFrom.set(d.recipe_id, { mealTitle: null, pick: false })
+    }
+  }
+  const sourceIds = [...new Set(itemRows.rows.flatMap((i) => i.source_recipe_ids ?? []))]
+  const titles = new Map(
+    sourceIds.length
+      ? (
+          await query<{ id: string; title: string }>(
+            `select id, title from recipes where household_id = $1 and id = any($2::uuid[]) and deleted_at is null`,
+            [tenant.householdId, sourceIds]
+          )
+        ).rows.map((r) => [r.id, r.title] as const)
+      : []
+  )
   const items = itemRows.rows.map((i) => ({
     ...presentListItem(i),
+    sources: (i.source_recipe_ids ?? [])
+      .filter((id) => titles.has(id))
+      .map((id) => ({ recipeId: id, title: titles.get(id)!, mealTitle: plannedFrom.get(id)?.mealTitle ?? null, pick: plannedFrom.get(id)?.pick ?? false })),
     // fall back to name-based classification when a row has no/Other aisle (older
     // items, hand-added items) so the board stays cleanly grouped like the mock.
     aisle: i.category && i.category !== 'Other' ? i.category : aisleFor(i.name, i.quantity),
@@ -1237,25 +1263,33 @@ export async function groceryBoard(tenant: Tenant, weekStart: string) {
 }
 
 // meal id → its dishes in plate order (title/emoji for the child rows).
+type MealDish = { recipeId: string; title: string | null; emoji: string | null; role: string; source: 'fixed' | 'pick' }
+
 async function mealDishes(
   householdId: string,
   mealIds: readonly string[]
-): Promise<Map<string, Array<{ recipeId: string; title: string | null; emoji: string | null; role: string }>>> {
+): Promise<Map<string, MealDish[]>> {
   const ids = [...new Set(mealIds)].filter(Boolean)
-  const out = new Map<string, Array<{ recipeId: string; title: string | null; emoji: string | null; role: string }>>()
+  const out = new Map<string, MealDish[]>()
   if (!ids.length) return out
-  const { rows } = await query<{ meal_id: string; recipe_id: string; title: string | null; emoji: string | null; role: string }>(
-    `select mr.meal_id, mr.recipe_id, r.title, r.emoji, mr.role
-       from meal_recipes mr
-       join meals m on m.id = mr.meal_id and m.household_id = $1 and m.deleted_at is null
-       left join recipes r on r.id = mr.recipe_id and r.deleted_at is null
-      where mr.meal_id = any($2::uuid[])
-      order by mr.sort_order`,
+  // A planned night's picks are dishes too ('pick'), in their slot's place.
+  const { rows } = await query<{ meal_id: string; recipe_id: string; title: string | null; emoji: string | null; role: string; source: 'fixed' | 'pick' }>(
+    `select d.meal_id, d.recipe_id, r.title, r.emoji, d.role, d.source
+       from (
+         select mr.meal_id, mr.recipe_id, mr.role, 'fixed' as source, mr.sort_order as o, 0 as pi
+           from meal_recipes mr where mr.meal_id = any($2::uuid[])
+         union all
+         select s.meal_id, p.recipe_id, s.role, 'pick', s.sort_order, p.pick_index
+           from meal_pool_picks p join meal_pool_slots s on s.id = p.slot_id where s.meal_id = any($2::uuid[])
+       ) d
+       join meals m on m.id = d.meal_id and m.household_id = $1 and m.deleted_at is null
+       left join recipes r on r.id = d.recipe_id and r.deleted_at is null
+      order by d.o, d.pi`,
     [householdId, ids]
   )
   for (const r of rows) {
     const list = out.get(r.meal_id) ?? out.set(r.meal_id, []).get(r.meal_id)!
-    list.push({ recipeId: r.recipe_id, title: r.title, emoji: r.emoji, role: r.role })
+    list.push({ recipeId: r.recipe_id, title: r.title, emoji: r.emoji, role: r.role, source: r.source })
   }
   return out
 }
