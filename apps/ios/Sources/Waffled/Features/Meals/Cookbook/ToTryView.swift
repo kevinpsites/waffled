@@ -134,7 +134,11 @@ struct ToTryView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                HStack(spacing: 8) { actions }
+                // Stacks when a narrow phone can't fit the three pills on one line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { actions }
+                    VStack(alignment: .leading, spacing: 8) { actions }
+                }
                     .disabled(busy == card.id)
                     .opacity(busy == card.id ? 0.5 : 1)
             }
@@ -143,9 +147,9 @@ struct ToTryView: View {
 
     private func decideRow(_ card: WaffledAPI.CookbookRecipeCard) -> some View {
         row(card, line: ToTryLogic.cookedLine(card)) {
-            WaffledActionPill(label: "Keep", systemImage: "checkmark", prominent: true) { keep(card) }
-            WaffledActionPill(label: "Edit, then keep", systemImage: "pencil") { editThenKeep(card) }
-            WaffledActionPill(label: "Discard", systemImage: "trash") { discarding = card }
+            WaffledActionPill(label: "Keep", systemImage: "checkmark", compact: true) { keep(card) }
+            WaffledActionPill(label: "Edit, then keep", systemImage: "pencil", compact: true) { editThenKeep(card) }
+            WaffledActionPill(label: "Discard", systemImage: "trash", compact: true) { discarding = card }
         }
     }
 
@@ -155,7 +159,7 @@ struct ToTryView: View {
                 Label(planned, systemImage: "calendar").font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(WF.ink2)
             } else {
-                WaffledActionPill(label: "Plan", systemImage: "calendar.badge.plus") { planning = card }
+                WaffledActionPill(label: "Plan", systemImage: "calendar.badge.plus", compact: true) { planning = card }
             }
         }
     }
