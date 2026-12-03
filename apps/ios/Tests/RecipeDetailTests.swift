@@ -331,6 +331,13 @@ private func recipeCard(_ id: String, title: String = "Dish", course: String = "
         #expect(d.createBody(today: day(2026, 12, 2), calendar: cal) == ["date": .string("2026-11-30"), "cost": .int(2)])
     }
 
+    /// The pantry update only follows a cook made today, matching web: a back-dated cook
+    /// is history, and its ingredients are long gone from the shelf.
+    @Test func onlyATodayCookOffersThePantryUpdate() {
+        #expect(CookDraft(date: day(2026, 12, 2, hour: 7)).offersPantryUpdate(today: day(2026, 12, 2), calendar: cal))
+        #expect(!CookDraft(date: day(2026, 11, 2)).offersPantryUpdate(today: day(2026, 12, 2), calendar: cal))
+    }
+
     /// Editing sends every field: null is how a cleared rating or note is cleared.
     @Test func anEditSendsEveryFieldWithNullsForCleared() {
         var d = CookDraft(date: day(2026, 11, 18))

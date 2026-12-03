@@ -825,7 +825,8 @@ struct RecipeDetailView: View {
             apply(res.recipe)
             withAnimation { cookedMessage = "Logged — nice work." }
             if let fresh = try? await api.recipeCooks(recipeId: recipe.id) { cooks = fresh }
-            if let m = try? await api.pantryForRecipe(recipeId: recipe.id), !m.isEmpty { pendingPantry = m }
+            if draft.offersPantryUpdate(today: Date()),
+               let m = try? await api.pantryForRecipe(recipeId: recipe.id), !m.isEmpty { pendingPantry = m }
             return true
         } catch {
             return false

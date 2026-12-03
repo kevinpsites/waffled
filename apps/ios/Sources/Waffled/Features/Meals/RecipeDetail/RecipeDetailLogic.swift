@@ -181,6 +181,11 @@ struct CookDraft: Equatable {
 
     private var trimmedNote: String { note.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// Only a cook made today asks to update the pantry (web does the same).
+    func offersPantryUpdate(today: Date, calendar: Calendar = .current) -> Bool {
+        calendar.isDate(date, inSameDayAs: today)
+    }
+
     /// POST body. Today is left out so the server logs the household's date.
     func createBody(today: Date, calendar: Calendar = .current) -> [String: JSONValue] {
         var out: [String: JSONValue] = [:]
