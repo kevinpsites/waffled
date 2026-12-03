@@ -118,9 +118,11 @@ describe('Meals weekly planner', () => {
     // empty slots render as add buttons (7 days × 4 meals − 2 planned = 26)
     expect(screen.getAllByRole('button', { name: /^Add /i })).toHaveLength(26)
 
-    // in-page planner controls (moved off the topbar so the capture bar lives there)
-    expect(screen.getByText('Explore recipes')).toBeInTheDocument()
+    // in-page planner controls (moved off the topbar so the capture bar lives there); the
+    // Plan | Cookbook switch replaces Explore recipes
+    expect(screen.queryByText('Explore recipes')).not.toBeInTheDocument()
     expect(screen.getByText('Plan my week')).toBeInTheDocument()
+    expect(screen.getByText('Reroll unlocked')).toBeInTheDocument()
     expect(screen.getByText('This week')).toBeInTheDocument()
   })
 

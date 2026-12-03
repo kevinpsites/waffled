@@ -328,10 +328,10 @@ function addDaysISO(iso: string, n: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-export function GroceryBoard({ onBack }: { onBack: () => void }) {
+export function GroceryBoard({ onBack, initialWeek }: { onBack: () => void; initialWeek?: string | null }) {
   // null = the current week (server default); a date pins a specific week so you can
   // shop ahead without touching this week's list.
-  const [weekStart, setWeekStart] = useState<string | null>(null)
+  const [weekStart, setWeekStart] = useState<string | null>(initialWeek ?? null)
   const { board, loading, error, refetch } = useGroceryBoard(weekStart ?? undefined)
   const navigate = useNavigate()
   const [view, setView] = useState<'aisle' | 'meal' | 'store'>('aisle')

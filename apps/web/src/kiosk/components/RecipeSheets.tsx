@@ -23,17 +23,20 @@ type Ratings = { taste: number | null; filling: number | null; cost: number | nu
 // New cooks send only what was filled in; an edit sends every field so a cleared one clears.
 export function CookSheet({
   cook,
+  defaultDate,
   onClose,
   onSave,
   onDelete,
 }: {
   cook?: RecipeCook
+  // A planned night logs on its own date, not today.
+  defaultDate?: string
   onClose: () => void
   onSave: (input: RecipeCookInput) => Promise<void>
   onDelete?: () => Promise<void>
 }) {
   const editing = !!cook
-  const [date, setDate] = useState(cook?.cookedOn ?? localToday())
+  const [date, setDate] = useState(cook?.cookedOn ?? defaultDate ?? localToday())
   const [note, setNote] = useState(cook?.note ?? '')
   const [r, setR] = useState<Ratings>({ taste: cook?.taste ?? null, filling: cook?.filling ?? null, cost: cook?.cost ?? null })
   const [busy, setBusy] = useState(false)

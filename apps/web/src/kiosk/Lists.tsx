@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router'
 import { Icon } from './icons'
 import { ListsModal } from './components/ListsModal'
 import { ListItemModal } from './components/ListItemModal'
@@ -345,6 +346,8 @@ function SectionPicker({
 
 export function Lists() {
   const { lists, loading: listsLoading, error: listsError, refetch: refetchLists } = useLists()
+  // The Plan's Grocery list button names the week it was showing.
+  const groceryWeek = (useLocation().state as { groceryWeek?: string } | null)?.groceryWeek ?? null
   const { templates } = useTemplates()
   const { persons } = usePersons()
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -677,7 +680,7 @@ export function Lists() {
 
   // The grocery list opens its dedicated auto-built board (takes over the screen).
   if (groceryOpen) {
-    return <GroceryBoard onBack={closeGrocery} />
+    return <GroceryBoard onBack={closeGrocery} initialWeek={groceryWeek} />
   }
 
   // Person filter and search stack: both narrow what's on screen, and the search

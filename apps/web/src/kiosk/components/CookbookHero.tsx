@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { cookbookApi, dishTitle, type CookbookHero as Hero, type EntryDish, type WeekEntry } from '../../lib/api'
-import { cardGradient, formatMinutes, MealCollage, recipeMeta, type CollageTile } from './CookbookCards'
+import { cardGradient, formatMinutes, MealCollage, recipeMeta } from './CookbookCards'
+import { dishTiles, entryKind, NON_COOKING } from './planEntry'
 
 // Tonight on the Cookbook home: the planned dinner (cook it, reroll its shuffled picks,
 // open it), or a suggestion when nothing is planned. A night with nothing to cook
@@ -12,28 +13,6 @@ const PLAY = (
     <path d="M7 5l12 7-12 7z" />
   </svg>
 )
-
-const NON_COOKING: Record<string, { title: string; emoji: string }> = {
-  leftovers: { title: 'Leftovers', emoji: '🥡' },
-  eating_out: { title: 'Eating out', emoji: '🍴' },
-  try_new: { title: 'Try something new', emoji: '✨' },
-  note: { title: 'Note', emoji: '📝' },
-}
-
-function entryKind(e: WeekEntry): string {
-  if (e.kind) return e.kind
-  return e.mealId ? 'meal' : e.recipeId ? 'recipe' : 'note'
-}
-
-function dishTiles(dishes: EntryDish[]): CollageTile[] {
-  const sorted = [...dishes].sort((a, b) => Number(b.role === 'main') - Number(a.role === 'main'))
-  return sorted.map((d, i) => ({
-    key: `${d.recipeId}-${i}`,
-    emoji: d.emoji ?? '🍽️',
-    imageUrl: d.imageUrl,
-    gradient: cardGradient(d.recipeId, d.role === 'main' ? null : d.course),
-  }))
-}
 
 function rerollLabel(picks: EntryDish[]): string {
   const roles = new Set(picks.map((p) => p.role))
