@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { rowSet, useCookbookBrowse, useCookbookHome, type CookbookBrowse as Browse, type CookbookFilters, type CookbookSort } from '../lib/api'
 import { CookbookFilterRow, filterQuery, filtersFrom, hasFilters, withFilters } from './components/CookbookFilters'
@@ -80,16 +80,20 @@ export function CookbookBrowse() {
   const sortParam = params.get('sort') as CookbookSort | null
   const sort = SORTS.some((s) => s.value === sortParam) ? sortParam! : undefined
   const filters = filtersFrom(params)
-  const { data, loading, error } = useCookbookBrowse({ set, q: q || undefined, sort, ...filters })
+  const { data, loading, error, stale } = useCookbookBrowse({ set, q: q || undefined, sort, ...filters })
   const [creating, setCreating] = useState(false)
   const [adding, setAdding] = useState(false)
 
   const [text, setText] = useState(q)
+  // The debounce timer reads the params as they are when it fires, so a sort or filter
+  // picked while typing isn't overwritten.
+  const latest = useRef(params)
+  latest.current = params
   useEffect(() => setText(q), [set]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (text.trim() === q) return
     const t = setTimeout(() => {
-      const next = new URLSearchParams(params)
+      const next = new URLSearchParams(latest.current)
       if (text.trim()) next.set('q', text.trim())
       else next.delete('q')
       setParams(next, { replace: true })
@@ -119,7 +123,7 @@ export function CookbookBrowse() {
   const narrowed = !!q || hasFilters(filters)
 
   return (
-    <div className="cb-page">
+    <div className={`cb-page${stale ? ' is-stale' : ''}`} aria-busy={stale}>
       <header className="cb-browse-top">
         <button type="button" className="cb-back" aria-label="Back to Cookbook" onClick={() => navigate(`/meals/cookbook${filterQuery(filters)}`)}>
           <span className="icon-btn" aria-hidden="true">
@@ -150,7 +154,7 @@ export function CookbookBrowse() {
             </span>
           )}
         </div>
-        <CookbookFilterRow filters={filters} onChange={setFilters} showType={isCollection}>
+        <CookbookFilterRow filters={filters} options={data?.filterOptions} onChange={setFilters} showType={isCollection}>
           <PillMenu
             label="Sort"
             value={sort ?? defaultSort}
@@ -162,7 +166,7 @@ export function CookbookBrowse() {
         </CookbookFilterRow>
       </div>
 
-      {error && !data && <p className="muted cb-note">Couldn’t load this set. It may have been deleted.</p>}
+      {error && <p className="muted cb-note">{data ? 'Couldn’t refresh this set. Showing what loaded last.' : 'Couldn’t load this set. It may have been deleted.'}</p>}
       {loading && !data && <p className="muted cb-note">Loading…</p>}
 
       {data && data.count === 0 && (

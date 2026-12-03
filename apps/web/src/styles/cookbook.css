@@ -480,3 +480,9 @@
   min-width: 0;
   font-weight: 600;
 }
+
+/* A filter or set change is loading: the old cards stay, faded, until the answer lands. */
+.cb-page.is-stale :is(.cb-hero, .shelf-row, .cb-grid) {
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}

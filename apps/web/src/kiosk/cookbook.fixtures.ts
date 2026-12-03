@@ -47,6 +47,7 @@ export function home(over: Partial<CookbookHome> = {}): CookbookHome {
     hero: null,
     rows,
     rowOptions: rows.map((r) => ({ key: r.key, title: r.title, kind: r.kind, hidden: false })),
+    filterOptions: { courses: ['main', 'side', 'dessert', 'snack'], cuisines: [], tags: [] },
     ...over,
   }
 }
@@ -82,6 +83,13 @@ export interface Call {
 
 const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body })
 
+// A route reply that answers with an HTTP error instead of a 200.
+const FAILED = Symbol('failed')
+export function failWith(status = 500, body: unknown = {}) {
+  return { [FAILED]: true, status, body }
+}
+const isFailure = (r: unknown): r is ReturnType<typeof failWith> => typeof r === 'object' && r !== null && FAILED in r
+
 // `routes` maps a matcher to a reply; the first match wins. Unmatched GETs 404, unmatched
 // writes succeed with an empty body.
 export function stubFetch(routes: Array<[(url: string, method: string) => boolean, (url: string, body: unknown) => unknown]>): Call[] {
@@ -92,7 +100,10 @@ export function stubFetch(routes: Array<[(url: string, method: string) => boolea
     const body = init?.body ? JSON.parse(init.body) : undefined
     calls.push({ url: u, method, body })
     const hit = routes.find(([match]) => match(u, method))
-    if (hit) return ok(hit[1](u, body))
+    if (hit) {
+      const reply = hit[1](u, body)
+      return isFailure(reply) ? { ok: false, status: reply.status, json: async () => reply.body } : ok(reply)
+    }
     if (method === 'GET') return { ok: false, status: 404, json: async () => ({}) }
     return ok({})
   }) as unknown as typeof fetch

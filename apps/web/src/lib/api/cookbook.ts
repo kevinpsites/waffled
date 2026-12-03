@@ -76,11 +76,19 @@ export type CookbookHero =
   | { kind: 'tonight'; entry: WeekEntry }
   | { kind: 'suggestion'; recipe: CookbookRecipeCard }
 
+// Every course, cuisine and tag in the household's whole library, for the filter pills.
+export interface CookbookFilterOptions {
+  courses: string[]
+  cuisines: string[]
+  tags: string[]
+}
+
 export interface CookbookHome {
   today: string
   hero: CookbookHero | null
   rows: CookbookRow[]
   rowOptions: CookbookRowOption[]
+  filterOptions: CookbookFilterOptions
 }
 
 export type CookbookType = 'everything' | 'recipes' | 'meals'
@@ -108,6 +116,7 @@ export interface CookbookBrowse {
   collectionId: string | null
   count: number
   items: CookbookCard[]
+  filterOptions: CookbookFilterOptions
 }
 
 export interface CookbookCollection {
@@ -155,19 +164,25 @@ interface Loaded<T> {
   data: T | null
   loading: boolean
   error: boolean
+  // data belongs to an earlier request (a filter or set change still loading)
+  stale: boolean
   refetch: () => void
 }
 
+// Data is kept across a refetch of the same request but never shown for a different one:
+// state remembers which key it holds, so a new key reads as empty from its first render.
 function useLoad<T>(load: () => Promise<T>, key: string): Loaded<T> {
-  const [state, setState] = useState<{ data: T | null; loading: boolean; error: boolean }>({ data: null, loading: true, error: false })
+  // `dataKey` is the request `data` answered. A new request keeps showing the old data
+  // (marked stale) so filter taps don't blank the page; if it fails, the old data goes
+  // and the error shows, so a failed switch never passes off another set as this one.
+  const [state, setState] = useState<{ dataKey: string | null; data: T | null; errorKey: string | null }>({ dataKey: null, data: null, errorKey: null })
   const [nonce, setNonce] = useState(0)
   const refetch = useCallback(() => setNonce((n) => n + 1), [])
   useEffect(() => {
     let alive = true
-    setState((s) => ({ ...s, loading: true }))
     load()
-      .then((data) => alive && setState({ data, loading: false, error: false }))
-      .catch(() => alive && setState((s) => ({ data: s.data, loading: false, error: true })))
+      .then((data) => alive && setState({ dataKey: key, data, errorKey: null }))
+      .catch(() => alive && setState((s) => (s.dataKey === key ? { ...s, errorKey: key } : { dataKey: null, data: null, errorKey: key })))
     return () => {
       alive = false
     }
@@ -175,7 +190,9 @@ function useLoad<T>(load: () => Promise<T>, key: string): Loaded<T> {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, nonce])
   useRefetchOn(['cookbook', 'recipes', 'meals'], refetch)
-  return { ...state, refetch }
+  const error = state.errorKey === key
+  const fresh = state.dataKey === key
+  return { data: state.data, loading: !fresh && !error, error, stale: !!state.data && !fresh, refetch }
 }
 
 export function useCookbookHome(f: CookbookFilters): Loaded<CookbookHome> {

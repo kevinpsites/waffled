@@ -3,7 +3,7 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router'
 import { Cookbook } from './Cookbook'
 import { TopbarSlotProvider } from './topbar-slot'
 import type { CookbookHome } from '../lib/api'
-import { home, mealCard, params, recipeCard, row, stubFetch, tonight, type Call } from './cookbook.fixtures'
+import { failWith, home, mealCard, params, recipeCard, row, stubFetch, tonight, type Call } from './cookbook.fixtures'
 
 function Where() {
   const l = useLocation()
@@ -135,7 +135,7 @@ describe('Cookbook home — rows', () => {
     stubHome(fourRows())
     renderHome('/meals/cookbook?course=main')
     await screen.findByText('Recently viewed')
-    const box = screen.getByRole('searchbox', { name: 'Search recipes and meals' })
+    const box = screen.getByRole('searchbox', { name: 'Search recipes' })
     fireEvent.change(box, { target: { value: 'shrimp' } })
     fireEvent.submit(box.closest('form')!)
     const p = params(where())
@@ -143,6 +143,41 @@ describe('Cookbook home — rows', () => {
     expect(p.get('set')).toBe('recipes')
     expect(p.get('q')).toBe('shrimp')
     expect(p.get('course')).toBe('main')
+  })
+
+  it('says what the header search covers: recipes, or meals when showing meals', async () => {
+    stubHome(fourRows())
+    const { unmount } = renderHome()
+    await screen.findByText('Recently viewed')
+    expect(screen.getByRole('searchbox', { name: 'Search recipes' })).toHaveAttribute('placeholder', 'Search recipes by name or tag')
+    unmount()
+
+    stubHome(fourRows())
+    renderHome('/meals/cookbook?type=meals')
+    await screen.findByText('Recently viewed')
+    const box = screen.getByRole('searchbox', { name: 'Search meals' })
+    expect(box).toHaveAttribute('placeholder', 'Search meals by name or dish')
+    fireEvent.change(box, { target: { value: 'shrimp' } })
+    fireEvent.submit(box.closest('form')!)
+    expect(params(where()).get('set')).toBe('meals')
+  })
+
+  it('keys a meal’s collage tiles uniquely when the meal uses a recipe twice', async () => {
+    const twice = mealCard({
+      id: 'm2',
+      title: 'Double rice night',
+      dishes: [
+        { recipeId: 'r2', title: 'White rice', emoji: '🍚', imageUrl: null, role: 'main' },
+        { recipeId: 'r2', title: 'White rice', emoji: '🍚', imageUrl: null, role: 'side' },
+      ],
+    })
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    stubHome(home({ rows: [row({ key: 'meals', kind: 'meals', title: 'Your meals', items: [twice], count: 1 })] }))
+    renderHome()
+    const card = await screen.findByRole('link', { name: /Double rice night/ })
+    expect(card.querySelectorAll('.meal-collage > *')).toHaveLength(3)
+    expect(err.mock.calls.some((c) => /same key/.test(String(c[0])))).toBe(false)
+    err.mockRestore()
   })
 
   it('starts a new recipe or a new meal from the + menu', async () => {
@@ -189,6 +224,17 @@ describe('Cookbook home — hero', () => {
 
     fireEvent.click(within(hero).getByRole('button', { name: 'Start cooking' }))
     expect(where()).toBe('/meals/meal/m-copy/cook')
+  })
+
+  it('says so when rerolling tonight’s picks fails', async () => {
+    stubHome(home({ hero: { kind: 'tonight', entry: tonight() } }), [
+      [(u, m) => m === 'POST' && u === '/api/meals/entries/e1/reroll', () => failWith(500)],
+    ])
+    renderHome()
+    const hero = await screen.findByRole('region', { name: 'Tonight' })
+    fireEvent.click(within(hero).getByRole('button', { name: 'Reroll side' }))
+    expect(await within(hero).findByRole('alert')).toHaveTextContent(/Couldn.t reroll tonight.s picks/)
+    expect(within(hero).getByRole('button', { name: 'Reroll side' })).toBeEnabled()
   })
 
   it('opens the planned meal from Open meal', async () => {
@@ -298,22 +344,57 @@ describe('Cookbook home — filters', () => {
     await waitFor(() => expect(params(homeCalls(calls).at(-1)!.url).get('minTaste')).toBe('4'))
   })
 
-  it('offers the household’s own cuisines and tags', async () => {
-    const calls = stubHome(fourRows(), [
-      [
-        (u, m) => m === 'GET' && u.startsWith('/api/recipes'),
-        () => ({ recipes: [{ id: 'x', title: 'X', cuisine: 'Thai', tags: ['Green veg'] }, { id: 'y', title: 'Y', cuisine: 'Italian', tags: null }] }),
-      ],
-    ])
+  it('offers the courses, cuisines and tags the server lists for the whole library', async () => {
+    const calls = stubHome(home({ ...fourRows(), filterOptions: { courses: ['main', 'side'], cuisines: ['Italian', 'Thai'], tags: ['Green veg'] } }))
     renderHome()
     await screen.findByText('Recently viewed')
+    fireEvent.click(screen.getByRole('button', { name: /^Course/ }))
+    expect(screen.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual(['Any course', 'Main', 'Side'])
+    fireEvent.click(screen.getByRole('button', { name: /^Course/ }))
+
     fireEvent.click(screen.getByRole('button', { name: /^Cuisine/ }))
     expect(await screen.findByRole('menuitemradio', { name: 'Thai' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Italian' }))
     await waitFor(() => expect(params(homeCalls(calls).at(-1)!.url).get('cuisine')).toBe('Italian'))
 
     fireEvent.click(screen.getByRole('button', { name: /^Tag/ }))
-    expect(screen.getByRole('menuitemradio', { name: 'Green veg' })).toBeInTheDocument()
+    expect(await screen.findByRole('menuitemradio', { name: 'Green veg' })).toBeInTheDocument()
+    expect(calls.some((c) => c.url.startsWith('/api/recipes'))).toBe(false)
+  })
+
+  it('keeps the current rows on screen, marked busy, while a filter change loads', async () => {
+    let release: (h: CookbookHome) => void = () => {}
+    const pending = new Promise<CookbookHome>((r) => { release = r })
+    stubHome((u) => (params(u).get('course') === 'side' ? (pending as unknown as CookbookHome) : fourRows()))
+    const { container } = renderHome()
+    await screen.findByText('Recently viewed')
+    fireEvent.click(screen.getByRole('button', { name: /^Course/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Side' }))
+    await waitFor(() => expect(container.querySelector('.cb-page')).toHaveAttribute('aria-busy', 'true'))
+    expect(screen.getByText('Recently viewed')).toBeInTheDocument()
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
+    release(home({ rows: [] }))
+    await waitFor(() => expect(container.querySelector('.cb-page')).toHaveAttribute('aria-busy', 'false'))
+  })
+
+  it('shows the error, not the previous filter’s rows, when a filter change fails to load', async () => {
+    stubHome((u) => (params(u).get('course') === 'side' ? (failWith(500) as unknown as CookbookHome) : fourRows()))
+    renderHome()
+    await screen.findByText('Recently viewed')
+    fireEvent.click(screen.getByRole('button', { name: /^Course/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Side' }))
+    expect(await screen.findByText(/Couldn.t load the Cookbook/)).toBeInTheDocument()
+    expect(screen.queryByText('Recently viewed')).not.toBeInTheDocument()
+  })
+
+  it('keeps the rows it has, and says so, when a refresh of the same view fails', async () => {
+    const calls: Call[] = stubHome(() => (calls.some((c) => c.method === 'PUT') ? (failWith(500) as unknown as CookbookHome) : fourRows()))
+    renderHome()
+    await screen.findByText('Recently viewed')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit rows' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Edit rows' })).getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText(/Couldn.t refresh the Cookbook/)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Recently viewed' })).toBeInTheDocument()
   })
 
   it('reads its filters from the URL', async () => {
@@ -407,6 +488,46 @@ describe('Cookbook home — rows and collections editing', () => {
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Shrimp night' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add 2' }))
     await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.url === '/api/collections/c1/items')?.body).toEqual({ recipeIds: ['r7'], mealIds: ['m1'] }))
+  })
+
+  it('keeps Edit rows open with an error when saving fails', async () => {
+    stubHome(fourRows(), [[(u, m) => m === 'PUT' && u === '/api/cookbook/rows', () => failWith(500)]])
+    renderHome()
+    await screen.findByText('Recently viewed')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit rows' }))
+    const dialog = screen.getByRole('dialog', { name: 'Edit rows' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/Couldn.t save the rows/)
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled()
+  })
+
+  it('keeps Add to collection open with an error when adding fails', async () => {
+    const salmon = recipeCard({ id: 'r7', title: 'Salmon bowls' })
+    stubHome(fourRows(), [
+      [(u, m) => m === 'GET' && u.startsWith('/api/collections/c1'), () => ({ collection: { id: 'c1', name: 'Rice dishes' }, recipes: [rice], meals: [] })],
+      [(u, m) => m === 'GET' && u.startsWith('/api/cookbook/browse'), (u) => ({ set: params(u).get('set'), label: 'Browse', title: 'All', rule: null, collectionId: null, count: 1, items: params(u).get('set') === 'recipes' ? [salmon] : [], filterOptions: { courses: [], cuisines: [], tags: [] } })],
+      [(u, m) => m === 'POST' && u === '/api/collections/c1/items', () => failWith(500)],
+    ])
+    renderHome()
+    const coll = await screen.findByRole('region', { name: 'Rice dishes' })
+    fireEvent.click(within(coll).getByRole('button', { name: 'Add to collection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add to Rice dishes' })
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: 'Salmon bowls' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add 1' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/Couldn.t add to Rice dishes/)
+    expect(within(dialog).getByRole('button', { name: 'Add 1' })).toBeEnabled()
+  })
+
+  it('says so when it can’t tell what is already in the collection', async () => {
+    stubHome(fourRows(), [
+      [(u, m) => m === 'GET' && u.startsWith('/api/collections/c1'), () => failWith(500)],
+      [(u, m) => m === 'GET' && u.startsWith('/api/cookbook/browse'), (u) => ({ set: params(u).get('set'), label: 'Browse', title: 'All', rule: null, collectionId: null, count: 1, items: params(u).get('set') === 'recipes' ? [rice] : [], filterOptions: { courses: [], cuisines: [], tags: [] } })],
+    ])
+    renderHome()
+    const coll = await screen.findByRole('region', { name: 'Rice dishes' })
+    fireEvent.click(within(coll).getByRole('button', { name: 'Add to collection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add to Rice dishes' })
+    expect(await within(dialog).findByText(/Couldn.t check what.s already in Rice dishes/)).toBeInTheDocument()
   })
 
   it('keeps an empty collection on the home page so it can be filled', async () => {

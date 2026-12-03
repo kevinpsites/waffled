@@ -43,6 +43,7 @@ function rerollLabel(picks: EntryDish[]): string {
 function TonightHero({ entry }: { entry: WeekEntry }) {
   const navigate = useNavigate()
   const [rerolling, setRerolling] = useState(false)
+  const [rerollFailed, setRerollFailed] = useState(false)
   const kind = entryKind(entry)
   const dishes = entry.dishes ?? []
   // A meal or recipe night whose dish is gone has nothing to cook; show it like a note.
@@ -84,8 +85,11 @@ function TonightHero({ entry }: { entry: WeekEntry }) {
 
   async function reroll() {
     setRerolling(true)
+    setRerollFailed(false)
     try {
       await cookbookApi.rerollEntry(entry.id)
+    } catch {
+      setRerollFailed(true)
     } finally {
       setRerolling(false)
     }
@@ -129,6 +133,7 @@ function TonightHero({ entry }: { entry: WeekEntry }) {
             {isMeal ? 'Open meal' : 'Open recipe'}
           </button>
         </div>
+        {rerollFailed && <p className="tiny cb-sheet-error" role="alert">Couldn’t reroll tonight’s picks.</p>}
       </div>
       <MealCollage className="cb-hero-art" label={title} tiles={tiles} />
     </section>

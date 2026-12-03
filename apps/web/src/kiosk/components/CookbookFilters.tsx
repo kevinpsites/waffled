@@ -1,5 +1,5 @@
-import { useMemo, type ReactNode } from 'react'
-import { useRecipes, type CookbookFilters, type CookbookType } from '../../lib/api'
+import { useState, type ReactNode } from 'react'
+import type { CookbookFilterOptions, CookbookFilters, CookbookType } from '../../lib/api'
 import { PillMenu } from './PopMenu'
 
 // The Cookbook filters live in the URL (type, course, cuisine, tag, minTaste) so the home,
@@ -38,48 +38,33 @@ export function filterQuery(f: CookbookFilters): string {
   return s ? `?${s}` : ''
 }
 
-const COURSES = [
-  { value: 'main', label: 'Main' },
-  { value: 'side', label: 'Side' },
-  { value: 'dessert', label: 'Dessert' },
-  { value: 'snack', label: 'Snack' },
-]
 const RATINGS = [
   { value: '3', label: '★ 3+' },
   { value: '4', label: '★ 4+' },
   { value: '5', label: '★ 5' },
 ]
 
-function distinctSorted(values: Array<string | null | undefined>): Array<{ value: string; label: string }> {
-  const byKey = new Map<string, string>()
-  for (const v of values) if (v && !byKey.has(v.toLowerCase())) byKey.set(v.toLowerCase(), v)
-  return [...byKey.values()].sort((a, b) => a.localeCompare(b)).map((v) => ({ value: v, label: v }))
-}
-
-// The household's own cuisines and tags, read off the recipe library.
-function useFilterOptions() {
-  const { recipes } = useRecipes()
-  return useMemo(
-    () => ({
-      cuisines: distinctSorted(recipes.map((r) => r.cuisine)),
-      tags: distinctSorted(recipes.flatMap((r) => r.tags ?? [])),
-    }),
-    [recipes],
-  )
-}
+const asOptions = (values: string[] | undefined, label: (v: string) => string = (v) => v) => (values ?? []).map((v) => ({ value: v, label: label(v) }))
+const courseLabel = (c: string) => c.charAt(0).toUpperCase() + c.slice(1)
 
 export function CookbookFilterRow({
   filters,
+  options,
   onChange,
   showType = true,
   children,
 }: {
   filters: CookbookFilters
+  // The server's list for the whole library; undefined while a request is in flight.
+  options: CookbookFilterOptions | undefined
   onChange: (f: CookbookFilters) => void
   showType?: boolean
   children?: ReactNode
 }) {
-  const { cuisines, tags } = useFilterOptions()
+  // Held across loads so an open menu keeps its values while the next filter is fetched.
+  const [kept, setKept] = useState(options)
+  if (options && options !== kept) setKept(options)
+  const opts = options ?? kept
   const set = (patch: Partial<CookbookFilters>) => onChange({ ...filters, ...patch })
   const type: CookbookType = filters.type ?? 'everything'
   const TYPES: Array<[CookbookType, string]> = [['everything', 'Everything'], ['recipes', 'Recipes'], ['meals', 'Meals']]
@@ -94,9 +79,9 @@ export function CookbookFilterRow({
           ))}
         </div>
       )}
-      <PillMenu label="Course" value={filters.course} options={COURSES} anyLabel="Any course" onChange={(v) => set({ course: v })} />
-      <PillMenu label="Cuisine" value={filters.cuisine} options={cuisines} anyLabel="Any cuisine" onChange={(v) => set({ cuisine: v })} />
-      <PillMenu label="Tag" value={filters.tag} options={tags} anyLabel="Any tag" onChange={(v) => set({ tag: v })} />
+      <PillMenu label="Course" value={filters.course} options={asOptions(opts?.courses, courseLabel)} anyLabel="Any course" onChange={(v) => set({ course: v })} />
+      <PillMenu label="Cuisine" value={filters.cuisine} options={asOptions(opts?.cuisines)} anyLabel="Any cuisine" onChange={(v) => set({ cuisine: v })} />
+      <PillMenu label="Tag" value={filters.tag} options={asOptions(opts?.tags)} anyLabel="Any tag" onChange={(v) => set({ tag: v })} />
       <PillMenu
         label="Rating"
         value={filters.minTaste ? String(filters.minTaste) : undefined}

@@ -76,8 +76,8 @@ export function MealCollage({ tiles, label, className }: { tiles: CollageTile[];
 
 function mealTiles(m: CookbookMealCard): CollageTile[] {
   const dishes = [...m.dishes].sort((a, b) => Number(b.role === 'main') - Number(a.role === 'main'))
-  const tiles: CollageTile[] = dishes.map((d) => ({
-    key: d.recipeId,
+  const tiles: CollageTile[] = dishes.map((d, i) => ({
+    key: `${d.recipeId}-${i}`,
     emoji: d.emoji ?? '🍽️',
     imageUrl: d.imageUrl,
     gradient: cardGradient(d.recipeId, d.role === 'main' ? null : 'side'),

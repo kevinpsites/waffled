@@ -3,7 +3,7 @@ import { MemoryRouter, Routes, Route, useLocation } from 'react-router'
 import { CookbookBrowse } from './CookbookBrowse'
 import { TopbarSlotProvider } from './topbar-slot'
 import type { CookbookBrowse as Browse } from '../lib/api'
-import { home, mealCard, params, recipeCard, row, stubFetch, type Call } from './cookbook.fixtures'
+import { failWith, home, mealCard, params, recipeCard, row, stubFetch, type Call } from './cookbook.fixtures'
 
 function Where() {
   const l = useLocation()
@@ -38,12 +38,14 @@ const homeRows = home({
 })
 homeRows.rowOptions.push({ key: 'never_cooked', title: 'Never cooked', kind: 'shelf', hidden: true })
 
+const filterOptions = { courses: ['main', 'side', 'dessert', 'snack'], cuisines: ['Mexican', 'Thai'], tags: ['Weeknight'] }
+
 function browseFor(url: string): Browse {
   const set = params(url).get('set') ?? 'recipes'
-  if (set === 'shelf:to_try') return { set, label: 'Smart shelf', title: 'To try', rule: "Captured recipes you haven't kept yet", collectionId: null, count: 1, items: [shrimp] }
-  if (set === 'collection:c1') return { set, label: 'Your collection', title: 'Rice dishes', rule: null, collectionId: 'c1', count: 2, items: [rice, night] }
-  if (set === 'collection:c2') return { set, label: 'Your collection', title: 'Holiday baking', rule: null, collectionId: 'c2', count: 0, items: [] }
-  return { set, label: 'Browse', title: 'All recipes', rule: null, collectionId: null, count: 2, items: [shrimp, rice] }
+  if (set === 'shelf:to_try') return { set, label: 'Smart shelf', title: 'To try', rule: "Captured recipes you haven't kept yet", collectionId: null, count: 1, items: [shrimp], filterOptions }
+  if (set === 'collection:c1') return { set, label: 'Your collection', title: 'Rice dishes', rule: null, collectionId: 'c1', count: 2, items: [rice, night], filterOptions }
+  if (set === 'collection:c2') return { set, label: 'Your collection', title: 'Holiday baking', rule: null, collectionId: 'c2', count: 0, items: [], filterOptions }
+  return { set, label: 'Browse', title: 'All recipes', rule: null, collectionId: null, count: 2, items: [shrimp, rice], filterOptions }
 }
 
 function stub(extra: Parameters<typeof stubFetch>[0] = []): Call[] {
@@ -162,5 +164,38 @@ describe('Cookbook browse grid', () => {
     stub()
     renderBrowse('/meals/cookbook/browse?set=collection:c2')
     expect(await screen.findByText(/Nothing in Holiday baking yet/)).toBeInTheDocument()
+  })
+
+  it('offers the cuisines and tags the server lists, without loading the recipe library', async () => {
+    const calls = stub()
+    renderBrowse('/meals/cookbook/browse?set=recipes')
+    await screen.findByRole('heading', { level: 1, name: /All recipes/ })
+    fireEvent.click(screen.getByRole('button', { name: /^Cuisine/ }))
+    expect(screen.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual(['Any cuisine', 'Mexican', 'Thai'])
+    fireEvent.click(screen.getByRole('button', { name: /^Tag/ }))
+    expect(screen.getByRole('menuitemradio', { name: 'Weeknight' })).toBeInTheDocument()
+    expect(calls.some((c) => c.url.startsWith('/api/recipes'))).toBe(false)
+  })
+
+  it('shows the error, not the previous set’s cards, when the new set fails to load', async () => {
+    stub([[(u, m) => m === 'GET' && u.startsWith('/api/cookbook/browse') && params(u).get('set') === 'shelf:to_try', () => failWith(500)]])
+    renderBrowse('/meals/cookbook/browse?set=recipes')
+    await screen.findByRole('link', { name: /Honey walnut shrimp/ })
+    fireEvent.click(screen.getByRole('button', { name: /All recipes/ }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /To try/ }))
+    expect(await screen.findByText(/Couldn.t load this set/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Honey walnut shrimp/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps a filter picked while the search is still settling', async () => {
+    const calls = stub()
+    renderBrowse('/meals/cookbook/browse?set=recipes')
+    await screen.findByRole('heading', { level: 1, name: /All recipes/ })
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search All recipes' }), { target: { value: 'rice' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Course/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Dessert' }))
+    await waitFor(() => expect(params(browseCalls(calls).at(-1)!.url).get('q')).toBe('rice'))
+    expect(params(browseCalls(calls).at(-1)!.url).get('course')).toBe('dessert')
+    expect(params(where()).get('course')).toBe('dessert')
   })
 })

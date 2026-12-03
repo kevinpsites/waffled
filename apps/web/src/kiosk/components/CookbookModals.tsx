@@ -12,6 +12,8 @@ import { cardGradient } from './CookbookCards'
 // The Cookbook's three sheets: Edit rows (order + hide, per household), New collection,
 // and the Add-to-collection picker. All use the shared .modal-overlay / .modal-card frame.
 
+const serverMessage = (err: unknown, fallback: string) => (err as { body?: { message?: string } }).body?.message ?? fallback
+
 function Sheet({ title, onClose, wide, children }: { title: string; onClose: () => void; wide?: boolean; children: React.ReactNode }) {
   const id = useId()
   useEffect(() => {
@@ -42,6 +44,7 @@ const KIND_LABEL: Record<CookbookRowOption['kind'], string> = { shelf: 'Smart sh
 export function EditRowsModal({ rows, onClose }: { rows: CookbookRowOption[]; onClose: () => void }) {
   const [list, setList] = useState(rows)
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const move = (i: number, d: -1 | 1) =>
     setList((l) => {
       const j = i + d
@@ -54,10 +57,12 @@ export function EditRowsModal({ rows, onClose }: { rows: CookbookRowOption[]; on
 
   async function save() {
     setSaving(true)
+    setError(null)
     try {
       await cookbookApi.saveRows(list.map((r) => ({ key: r.key, hidden: r.hidden })))
       onClose()
-    } catch {
+    } catch (err) {
+      setError(serverMessage(err, 'Couldn’t save the rows.'))
       setSaving(false)
     }
   }
@@ -97,6 +102,7 @@ export function EditRowsModal({ rows, onClose }: { rows: CookbookRowOption[]; on
           </li>
         ))}
       </ol>
+      {error && <p className="tiny cb-sheet-error" role="alert">{error}</p>}
       <div className="cb-sheet-actions">
         <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={saving} onClick={save}>Save</button>
@@ -121,7 +127,7 @@ export function NewCollectionModal({ onClose, onCreated }: { onClose: () => void
       onCreated?.(c)
       onClose()
     } catch (err) {
-      setError((err as { body?: { message?: string } }).body?.message ?? 'Couldn’t create the collection.')
+      setError(serverMessage(err, 'Couldn’t create the collection.'))
       setSaving(false)
     }
   }
@@ -174,18 +180,20 @@ export function AddToCollectionModal({ collectionId, name, onClose }: { collecti
   const recipes = useCookbookBrowse({ set: 'recipes', q: query || undefined })
   const meals = useCookbookBrowse({ set: 'meals', q: query || undefined })
   const [inside, setInside] = useState<Set<string>>(new Set())
+  const [lookupFailed, setLookupFailed] = useState(false)
   useEffect(() => {
     let alive = true
     cookbookApi
       .collection(collectionId)
       .then((d) => alive && setInside(new Set([...d.recipes.map((r) => `recipe:${r.id}`), ...d.meals.map((m) => `meal:${m.id}`)])))
-      .catch(() => {})
+      .catch(() => alive && setLookupFailed(true))
     return () => {
       alive = false
     }
   }, [collectionId])
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const items = useMemo(() => [...(recipes.data?.items ?? []), ...(meals.data?.items ?? [])], [recipes.data, meals.data])
   const key = (c: CookbookCard) => `${c.type}:${c.id}`
   const toggle = (k: string) =>
@@ -201,10 +209,12 @@ export function AddToCollectionModal({ collectionId, name, onClose }: { collecti
     const recipeIds = ids.filter((k) => k.startsWith('recipe:')).map((k) => k.slice(7))
     const mealIds = ids.filter((k) => k.startsWith('meal:')).map((k) => k.slice(5))
     setSaving(true)
+    setError(null)
     try {
       await cookbookApi.addToCollection(collectionId, { recipeIds, mealIds })
       onClose()
-    } catch {
+    } catch (err) {
+      setError(serverMessage(err, `Couldn’t add to ${name}.`))
       setSaving(false)
     }
   }
@@ -221,6 +231,7 @@ export function AddToCollectionModal({ collectionId, name, onClose }: { collecti
         onChange={(e) => setQ(e.target.value)}
         autoFocus
       />
+      {lookupFailed && <p className="tiny muted">Couldn’t check what’s already in {name}, so nothing is shown as added.</p>}
       <div className="cb-pick-list">
         {loading && <p className="muted tiny">Loading…</p>}
         {!loading && items.length === 0 && <p className="muted tiny">{query ? `Nothing matches “${query}”.` : 'No recipes or meals yet.'}</p>}
@@ -228,6 +239,7 @@ export function AddToCollectionModal({ collectionId, name, onClose }: { collecti
           <PickRow key={key(c)} card={c} checked={picked.has(key(c))} already={inside.has(key(c))} onToggle={() => toggle(key(c))} />
         ))}
       </div>
+      {error && <p className="tiny cb-sheet-error" role="alert">{error}</p>}
       <div className="cb-sheet-actions">
         <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={picked.size === 0 || saving} onClick={add}>

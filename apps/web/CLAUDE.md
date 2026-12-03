@@ -34,9 +34,10 @@ The shared vocabulary (grep these before hand-rolling):
 - **Cook-mode / recipe timers:** the good timer-input pattern is `StepTimerControl` in
   `RecipeEditor.tsx` with `.re-timer-*` CSS (`styles/recipe.css`); the running-timer
   dock uses `.cm-timer-*` (`styles/cookmode.css`).
-- **Meal placeholders** (leftovers / eating out / try-new) are `recipe_id NULL` rows
-  whose `title` is regex-classified in `components/MealsColumn.tsx` and rendered as
-  cards in `components/RecipeBrowser.tsx` — clone an existing card, don't invent a type.
+- **Meal placeholders** (leftovers / eating out / try-new / note) are `recipe_id NULL`
+  plan entries with a typed `kind` (+ `detail`) from the API — read `kind`, don't regex
+  the title (the server still infers `kind` from the title for older clients). They
+  render as cards in `components/RecipeBrowser.tsx` — clone an existing card for the look.
 
 **Verify front-end work by driving the running kiosk with Playwright (token +
 screenshot) before calling it done** — a green unit test doesn't catch "looks like

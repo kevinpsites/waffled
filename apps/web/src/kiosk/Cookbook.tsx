@@ -42,7 +42,7 @@ export function Cookbook() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const filters = filtersFrom(params)
-  const { data, loading, error } = useCookbookHome(filters)
+  const { data, loading, error, stale } = useCookbookHome(filters)
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -74,7 +74,7 @@ export function Cookbook() {
   )
 
   return (
-    <div className="cb-page">
+    <div className={`cb-page${stale ? ' is-stale' : ''}`} aria-busy={stale}>
       <header className="cb-top">
         <h1 className="wf-serif cb-top-t">Cookbook</h1>
         <MealsSwitch current="cookbook" />
@@ -89,8 +89,8 @@ export function Cookbook() {
             <input
               type="search"
               className="cb-search"
-              aria-label="Search recipes and meals"
-              placeholder="Search recipes, meals, tags"
+              aria-label={`Search ${allSet}`}
+              placeholder={allSet === 'meals' ? 'Search meals by name or dish' : 'Search recipes by name or tag'}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -100,7 +100,7 @@ export function Cookbook() {
       </header>
 
       {!emptyBook && (
-        <CookbookFilterRow filters={filters} onChange={setFilters}>
+        <CookbookFilterRow filters={filters} options={data?.filterOptions} onChange={setFilters}>
           <button type="button" className="pill" onClick={() => browse(allSet)}>
             Browse all
             {CHEVRON_RIGHT}
@@ -111,7 +111,7 @@ export function Cookbook() {
         </CookbookFilterRow>
       )}
 
-      {error && !data && <p className="muted cb-note">Couldn’t load the Cookbook. Try again in a moment.</p>}
+      {error && <p className="muted cb-note">{data ? 'Couldn’t refresh the Cookbook. Showing what loaded last.' : 'Couldn’t load the Cookbook. Try again in a moment.'}</p>}
       {loading && !data && <p className="muted cb-note">Loading…</p>}
 
       {data?.hero && <CookbookHero hero={data.hero} />}
