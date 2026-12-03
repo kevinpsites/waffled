@@ -12,6 +12,8 @@ enum MealsRoute: Hashable {
     case meal(WaffledAPI.MealDTO)
     /// The Cookbook's Browse all / See all grid, opened on one set.
     case browse(CookbookSet)
+    /// The Plan's Grocery list button: the grocery board on the planned week.
+    case grocery(PlanGroceryLink)
 }
 
 /// Meals tab: two destinations, **Plan** (the week / month planner) and **Cookbook**
@@ -26,6 +28,7 @@ struct MealsView: View {
     @State private var cookbook = CookbookModel()
     @State private var section = MealsView.initialSection
     @State private var planMode = MealsView.initialPlanMode
+    @State private var grocery: PlanGroceryLink?
 
     private static var initialSection: Destination {
         switch DemoHooks.mealsSection { case "recipes", "cookbook": return .cookbook; default: return .plan }
@@ -41,12 +44,17 @@ struct MealsView: View {
         NavigationStack(path: $path) {
             Group {
                 if isKiosk {
-                    // iPad: Plan | Cookbook centered in the page header; Week | Month sits in
-                    // its trailing slot while planning.
+                    // iPad: Plan | Cookbook centered in the page header, the Grocery list
+                    // button trailing while planning. Week | Month lives in the planner.
                     VStack(spacing: 0) {
-                        KioskPageHeader(section == .plan ? "Meal plan" : "Cookbook",
+                        KioskPageHeader(section == .plan ? "Plan" : "Cookbook",
                                         section == .plan ? "Your week and month" : "Find something to cook") {
-                            if section == .plan { planModePicker.frame(width: 180) }
+                            if section == .plan, let g = grocery {
+                                Button { path.append(.grocery(g)) } label: {
+                                    WaffledFilterPill(text: PlanText.groceryButton(g.toBuy), systemImage: "cart", chevron: false)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                         .overlay { sectionPicker.frame(width: 240) }
                         .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12)
@@ -76,6 +84,10 @@ struct MealsView: View {
                 case .recipeCook(let r): RecipeDetailView(summary: r, model: model, autoCook: true)
                 case .meal(let m): MealDetailView(summary: m, recipes: model)
                 case .browse(let set): CookbookBrowseView(set: set, home: cookbook, recipes: model)
+                case .grocery(let g):
+                    ListDetailView(list: .grocery(itemCount: g.toBuy), weekStart: g.weekStart, weekOffset: g.weekOffset,
+                                   openRecipe: { path.append(.recipe($0)) },
+                                   openMeal: { path.append(.meal($0)) })
                 }
             }
         }
@@ -90,27 +102,13 @@ struct MealsView: View {
         .pickerStyle(.segmented)
     }
 
-    private var planModePicker: some View {
-        Picker("", selection: $planMode) {
-            Text("Week").tag(PlanMode.week)
-            Text("Month").tag(PlanMode.month)
-        }
-        .pickerStyle(.segmented)
-    }
-
     @ViewBuilder private var sectionView: some View {
         switch section {
         case .plan:
-            VStack(spacing: 0) {
-                // iPhone: Week / Month stays inside Plan, under the Plan | Cookbook switch.
-                if !isKiosk {
-                    planModePicker.padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 2)
-                }
-                if planMode == .week {
-                    WeekPlannerView(recipes: model, path: $path)
-                } else {
-                    MonthPlannerView(recipes: model, path: $path)
-                }
+            if planMode == .week {
+                WeekPlannerView(recipes: model, path: $path, planMode: $planMode, grocery: $grocery)
+            } else {
+                MonthPlannerView(recipes: model, path: $path, planMode: $planMode, grocery: $grocery)
             }
         case .cookbook:
             CookbookHomeView(model: cookbook, recipes: model, path: $path)

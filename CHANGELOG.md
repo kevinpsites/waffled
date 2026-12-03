@@ -41,6 +41,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with** lists what goes with the recipe (edit it from a sheet, with suggestions from nights
   you actually cooked them together), and **Meals that include this** ends in "Build a meal
   around this". Recipes on the To try shelf can be kept or discarded right from the page.
+- **A redesigned meal plan.** Planned dinners are white photo cards that show the whole meal:
+  its recipes, plus this week's pick for any "one from a pool" dish with **reroll** and
+  **lock**. Today's dinner is outlined with **Start cooking**; a past night shows **Cooked**
+  or offers **Mark cooked** (with a note and ratings). Leftovers and eating out are quiet
+  tinted cells, empty breakfast / lunch / snack rows shrink to a thin strip of + buttons, and
+  **Reroll unlocked** sits beside Plan my week. A **Grocery list** button shows how much is
+  left to buy for the week. The month view shows each night's dinner, its pick and whether it
+  was cooked; on iPhone it's a compact calendar with the chosen day's dinner below.
 
 ### Changed
 

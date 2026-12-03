@@ -282,3 +282,35 @@ describe('the rest of the app reads the expanded night', () => {
     expect(meal.lastCookedOn).toBe(isoDay(6))
   })
 })
+
+describe("the Plan's grocery count", () => {
+  type Board = { weekStart: string; items: Array<{ id: string; checked: boolean }> }
+  const grocery = async (start: string) => json(await h.call('GET', `/api/meals/week?start=${start}&grocery=1`)).grocery
+
+  it('counts what the board for the same (snapped) week still has to buy', async () => {
+    const day = isoDay(27)
+    await h.call('POST', `/api/meals/${templateId}/schedule`, { date: day, mealType: 'dinner' })
+    const board = json(await h.call('POST', `/api/lists/grocery/rebuild?weekStart=${day}`)).board as Board
+    expect(board.items.length).toBeGreaterThan(1)
+    // `start` is any day of the week; the count is for the week the board snaps it to
+    expect(await grocery(day)).toEqual({ weekStart: board.weekStart, toBuy: board.items.filter((i) => !i.checked).length })
+
+    const first = board.items.find((i) => !i.checked)!
+    expect((await h.call('PATCH', `/api/list-items/${first.id}`, { checked: true })).statusCode).toBe(200)
+    expect((await grocery(day)).toBuy).toBe(board.items.filter((i) => !i.checked).length - 1)
+  })
+
+  it('is only sent when asked for', async () => {
+    const res = json(await h.call('GET', `/api/meals/week?start=${isoDay(27)}`))
+    expect(res).not.toHaveProperty('grocery')
+  })
+
+  it('is null with the Lists module off', async () => {
+    expect((await h.call('PATCH', '/api/household/modules', { lists: false })).statusCode).toBe(200)
+    try {
+      expect(await grocery(isoDay(27))).toBeNull()
+    } finally {
+      await h.call('PATCH', '/api/household/modules', { lists: true })
+    }
+  })
+})

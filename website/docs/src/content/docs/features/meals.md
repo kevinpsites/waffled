@@ -3,13 +3,13 @@ title: Meals & recipes
 description: A recipe library plus weekly and monthly meal planning that auto-builds the grocery list and drives a guided, step-by-step cook.
 ---
 
-![The weekly meal planner — breakfast, lunch and dinner slots across the week filled with recipes](/screenshots/meals.png)
+![The weekly meal plan — dinner cards with this week's picks, today's dinner outlined with Start cooking, and the Grocery list button](/screenshots/meals.png)
 
 Meals is your recipe library and your planner in one — pick what's for dinner on a weekly or monthly grid, and Waffled turns the plan into an aisle-sorted grocery list and a hands-free, step-by-step cook. It answers "what's for dinner" and then carries you all the way from the plan to the pan. 🍽️
 
 ## Highlights
 
-- 🗓️ **Weekly and Month planners** — a grid with a recipe picker; drag-to-swap meals on either grid. Meals opens on the **Plan**; switch to the **Cookbook** at the top.
+- 🗓️ **Weekly and Month plan** — dinners as photo cards with this week's picks (reroll or lock them), **Start cooking** on tonight, **Mark cooked** on a past night, and a **Grocery list** button with what's left to buy; drag-to-swap on either view. Meals opens on the **Plan**; switch to the **Cookbook** at the top. See [The Plan](#the-plan).
 - 📚 **Cookbook** — browse like a streaming app: tonight's meal up top with **Start cooking**, then rows of photo cards (Recently viewed, your meals, To try, each of your collections, Haven't made lately, Never cooked). Filters narrow every row at once, **Edit rows** reorders or hides rows for the whole household, and **See all** opens any row as a searchable grid. See [The Cookbook](#the-cookbook).
 - 📖 **Full-screen recipe detail** — a full-width photo, then a title band with **Mark cooked**, **Add to collection** and **Start cooking**; a servings stepper that scales the steps' amounts too, a **US / Metric** switch, your notes and cook log, **Pairs well with**, and the meals that include the recipe. See [The recipe page](#the-recipe-page).
 - 🔎 **Recipes library** — search across everything, multi-select filters, and sort; a **🆕 New** tag + filter surfaces recipes you've never cooked (cooked count is zero).
@@ -34,6 +34,26 @@ Meals is your recipe library and your planner in one — pick what's for dinner 
 | iPad | ✅ |
 
 Recipe delete and paste-markdown import are web-forward; mobile edits most fields and cooks fine. On **iPad**, tapping tonight's dinner from the Today view opens it full-screen — the recipe, or the whole meal when a plate is planned.
+
+## The Plan
+
+The **Plan** is your week (or month) of meals.
+
+- **Dinner cards** show the whole meal: its recipes, and for a meal with a "one from a pool"
+  dish (say, a green veg), this week's pick. **Reroll** draws another; **lock** keeps it when
+  you use **Reroll unlocked**, which re-draws every unlocked pick from today to the end of the
+  week.
+- **Today** is marked on the day header, and tonight's dinner has **Start cooking**. A past
+  night shows **Cooked**, or offers **Mark cooked** — the same date, note and ratings sheet as
+  the recipe page, dated to that night.
+- **Leftovers, eating out and notes** are quiet tinted cells, so cooking nights stand out.
+  Empty breakfast, lunch and snack rows shrink to a thin strip of + buttons.
+- **All meals / Dinners** switches what's shown (on iPhone, dinner is the default).
+  **Grocery list** shows how much is left to buy for the week you're looking at and opens that
+  week's list. It's hidden when Lists is turned off.
+- **Month** shows each night's dinner, its pick (with a lock when locked) and whether it was
+  cooked. On iPhone it's a compact calendar: tap a day to see its dinner below.
+- Drag a meal to another slot to swap, tap + to add one, and use × to take one off.
 
 ## The Cookbook
 

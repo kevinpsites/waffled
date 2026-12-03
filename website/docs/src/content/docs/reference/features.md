@@ -241,8 +241,9 @@ quarter. Deliberately **not** goals: goals are about follow-through, a rhythm is
 
 | Feature | Web / Kiosk | iPhone | iPad | Status |
 | --- | :---: | :---: | :---: | --- |
-| **Weekly** meal planner grid + recipe picker | ✅ | ✅ | ✅ | ✅ Done |
-| **Month** meal view + planner | ✅ | ✅ | ✅ | ✅ Done |
+| **Weekly** meal planner grid + recipe picker | ✅ | ✅ | ✅ | ✅ Done — redesigned with the Cookbook: dinner photo cards with the meal's recipes and this week's picks (**reroll** / **lock**), **Start cooking** on today's dinner, **Cooked** / **Mark cooked** on past nights, tinted leftovers / eating-out cells, empty rows collapsed, **Reroll unlocked** beside Plan my week. iPhone shows day cards with a Dinner / All meals switch |
+| **Grocery list** button on the Plan — what's left to buy for the week shown | ✅ | ✅ | ✅ | ✅ Done — opens that week's grocery list; hidden with Lists off. `GET /api/meals/week?grocery=1` |
+| **Month** meal view + planner | ✅ | ✅ | ✅ | ✅ Done — each night's dinner with its pick and a lock when locked, and Cooked on past nights; iPhone gets a compact calendar with the chosen day's dinner below |
 | Drag-to-swap on week/month grid | ✅ | ✅ | ✅ | ✅ Done |
 | Full-screen **recipe detail** (hero image, metadata chips, servings scaler) | ✅ | ✅ | ✅ | ✅ Done — redesigned with the Cookbook: a full-width photo, a title band (tags, serves, time, how often it's been cooked, the latest taste / filling / cost ratings) with **Mark cooked**, **Add to collection** and **Start cooking**; ingredients beside the method on wide screens, one column on phones. The servings stepper scales the amounts on the steps too. Mobile renders **uploaded photos** in the hero **and** the library cards (via the cached, URL-resolving image loader), not just the emoji placeholder |
 | **Total time** on the card (prep + cook); prep/cook split on the detail | ✅ | ✅ | ✅ | ✅ Done (mobile) |

@@ -91,6 +91,24 @@ struct MealPlanSwapTests {
         #expect(movedUp?.mealType == "breakfast")
     }
 
+    @Test("a moved night keeps its kind, detail and dishes, so the card still draws its picks")
+    func movedNightKeepsItsShape() {
+        var plate = plateEntry("2026-07-13", "dinner", name: "Shrimp night", mealId: "m1")
+        plate.kind = "meal"
+        plate.detail = "Shrimp · White rice"
+        plate.status = "cooked"
+        plate.dishes = [.init(recipeId: "r3", title: "Bok choy", emoji: nil, imageUrl: nil, course: "side",
+                              role: "side", source: "pick", slotId: "s3", pickIndex: 0, locked: true)]
+        let out = MealPlanSwap.apply([plate], srcDate: "2026-07-13", srcSlot: "dinner",
+                                     dstDate: "2026-07-15", dstSlot: "dinner")
+        let moved = out.flatMap { at($0, "2026-07-15", "dinner") }
+        #expect(moved?.kind == "meal")
+        #expect(moved?.detail == "Shrimp · White rice")
+        #expect(moved?.dishes?.first?.slotId == "s3")
+        // Cooked belongs to the night it was cooked on, not to the meal.
+        #expect(moved?.status == nil)
+    }
+
     @Test("a drop on the slot it came from is a no-op")
     func dropOnSelf() {
         let week = [entry("2026-07-13", "dinner", title: "Tacos", recipeId: "r1")]
