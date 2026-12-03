@@ -6,7 +6,9 @@ enum MealsRoute: Hashable {
     case recipesNew                   // the library pre-filtered to never-cooked ("🆕 New")
     case recipe(WaffledAPI.RecipeSummary) // one recipe's detail
     /// A recipe opened straight into Cook Mode (the Cookbook hero's Start cooking).
-    case recipeCook(WaffledAPI.RecipeSummary)
+    case recipeCook(WaffledAPI.RecipeSummary, entryId: String? = nil)
+    /// The Cookbook's To try shelf, from its row's See all.
+    case toTry
     /// One saved **plate**'s detail — a named, multi-recipe meal. Saved plates sit in
     /// the same library as the recipes (decision 11), so a card there pushes this.
     case meal(WaffledAPI.MealDTO)
@@ -81,7 +83,9 @@ struct MealsView: View {
                 case .recipes: RecipesLibraryView(model: model)
                 case .recipesNew: RecipesLibraryView(model: model, initialNewOnly: true)
                 case .recipe(let r): RecipeDetailView(summary: r, model: model)
-                case .recipeCook(let r): RecipeDetailView(summary: r, model: model, autoCook: true)
+                case .recipeCook(let r, let entryId):
+                    RecipeDetailView(summary: r, model: model, autoCook: true, cookEntryId: entryId)
+                case .toTry: ToTryView(recipes: model, path: $path)
                 case .meal(let m): MealDetailView(summary: m, recipes: model)
                 case .browse(let set): CookbookBrowseView(set: set, home: cookbook, recipes: model)
                 case .grocery(let g):

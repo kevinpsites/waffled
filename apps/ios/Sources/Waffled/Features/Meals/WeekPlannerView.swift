@@ -36,6 +36,7 @@ struct WeekPlannerView: View {
     @State private var busyPick: String?
     @State private var rerollingAll = false
     @State private var markingCooked: WaffledAPI.WeekEntryDTO?
+    @State private var swappingPick: PlanPickSwap?
 
     private let api = WaffledAPI()
 
@@ -51,6 +52,11 @@ struct WeekPlannerView: View {
         .task { await load(); autoPlanOnceIfNeeded() }
         .onChange(of: weekOffset) { _, _ in reloadIfAllowed() }
         .onChange(of: sync.mealsRev) { _, _ in reloadIfAllowed() }
+        .onChange(of: cook.loggedRev) { _, _ in reloadIfAllowed() }
+        .sheet(item: $swappingPick) { s in
+            RecipePickerSheet(model: recipes, onPick: { recipe in swapPick(s, recipe.id) },
+                              title: "Swap for this night only")
+        }
         .sheet(item: $picking) { target in
             RecipePickerSheet(model: recipes,
                               onPick: { recipe in plan(.recipe(recipe.id), target) },
@@ -396,7 +402,19 @@ struct WeekPlannerView: View {
             reroll: { pick in rerollPick(e, pick) },
             toggleLock: { pick in toggleLock(e, pick) },
             change: { picking = PlanTarget(date: e.date, mealType: e.mealType) },
-            remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: e.mealType); await load() } })
+            remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: e.mealType); await load() } },
+            swap: { pick in swappingPick = PlanPickSwap(entry: e, pick: pick) })
+    }
+
+    private func swapPick(_ s: PlanPickSwap, _ recipeId: String) {
+        busyPick = "\(s.entry.id)|\(s.pick.id)"
+        Task {
+            let fresh = await PlanCommands.swap(s.entry, s.pick, recipeId: recipeId)
+            busyPick = nil
+            guard let fresh else { message = "Couldn't swap that. Try again."; return }
+            replace(fresh)
+            reloadIfAllowed()
+        }
     }
 
     private func rerollPick(_ e: WaffledAPI.WeekEntryDTO, _ pick: PlanPick) {
@@ -624,6 +642,8 @@ struct RecipePickerSheet: View {
     let model: RecipesModel
     let onPick: (WaffledAPI.RecipeSummary) -> Void
     var onPickMeal: ((WaffledAPI.MealDTO) -> Void)? = nil
+    /// Overrides the default title (Swap once says it only changes that night).
+    var title: String? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -632,7 +652,7 @@ struct RecipePickerSheet: View {
                 model: model,
                 onPick: { recipe in onPick(recipe); dismiss() },
                 onPickMeal: onPickMeal.map { pick in { meal in pick(meal); dismiss() } })
-            .navigationTitle(onPickMeal == nil ? "Choose a recipe" : "Choose a recipe or meal")
+            .navigationTitle(title ?? (onPickMeal == nil ? "Choose a recipe" : "Choose a recipe or meal"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }

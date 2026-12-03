@@ -300,6 +300,10 @@ enum PlanRequest {
         ["slotId": .string(slotId), "index": .int(index), "locked": .bool(locked)]
     }
 
+    static func swap(slotId: String, index: Int, recipeId: String) -> [String: JSONValue] {
+        ["slotId": .string(slotId), "index": .int(index), "recipeId": .string(recipeId)]
+    }
+
     static func planReroll(start: String, days: Int) -> [String: JSONValue] {
         ["start": .string(start), "days": .int(days)]
     }

@@ -43,6 +43,7 @@ struct CookbookHomeView: View {
         .onAppear { Task { await model.load() } }
         .onChange(of: model.filters) { _, _ in Task { await model.load() } }
         .onChange(of: sync.mealsRev) { _, _ in Task { await model.load() } }
+        .onChange(of: cook.loggedRev) { _, _ in Task { await model.load() } }
         .onChange(of: recipes.recipes, initial: true) { _, list in model.libraryLoaded(list) }
         .sheet(item: $editingRows) { draft in
             CookbookEditRowsSheet(draft: draft) { saved in try await model.saveRows(saved) }
@@ -259,7 +260,7 @@ struct CookbookHomeView: View {
         let imageH: CGFloat = compact ? 110 : 128
         return VStack(alignment: .leading, spacing: 10) {
             ShelfRowHeader(eyebrow: eyebrow(row.kind), title: row.title, count: row.count,
-                           onSeeAll: row.set.map { set in { path.append(.browse(set)) } })
+                           onSeeAll: row.set.map { set in { path.append(row.key == "to_try" ? .toTry : .browse(set)) } })
                 .padding(.horizontal, edge)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: CookbookLayout.gap) {
@@ -303,16 +304,19 @@ struct CookbookHomeView: View {
     }
 
     private func startCooking() {
+        // Tonight's hero is a planned night: its entry id makes Mark cooked log the night.
+        var entryId: String?
+        if case .tonight(let e)? = model.home?.hero { entryId = e.id }
         switch model.hero?.cookTarget {
         case .plate(let plate)?:
             starting = true
-            Task { await cook.startPlate(plate); starting = false }
+            Task { await cook.startPlate(plate, entryId: entryId); starting = false }
         case .meal(let id)?:
             starting = true
-            Task { await cook.startPlate(mealId: id); starting = false }
+            Task { await cook.startPlate(mealId: id, entryId: entryId); starting = false }
         case .recipe(let id)?:
             if case .suggestion(let r)? = model.home?.hero { path.append(.recipeCook(summary(for: id, fallback: r))) }
-            else { path.append(.recipeCook(summary(for: id))) }
+            else { path.append(.recipeCook(summary(for: id), entryId: entryId)) }
         case nil:
             break
         }

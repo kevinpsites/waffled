@@ -848,6 +848,12 @@ struct WaffledAPI: Sendable {
         /// Fixed and pool slots in one order; a planned night's pool slots carry its picks.
         /// Nil from a server that predates slots.
         var slots: [MealSlotDTO]? = nil
+        /// Set on a planned night's copy: the template it was scheduled from.
+        var templateId: String? = nil
+        /// Inherited from the fixed recipes.
+        var tags: [String]? = nil
+        var cookedCount: Int? = nil
+        var lastCookedOn: String? = nil
 
         func dishes(role: String) -> [MealDishDTO] { recipes.filter { $0.role == role } }
 
@@ -871,8 +877,7 @@ struct WaffledAPI: Sendable {
         }
     }
 
-    /// One `slots[]` item of a meal. Only what Cook Mode needs is read; `pool`,
-    /// `poolRecipes` and the rest are left to the builder.
+    /// One `slots[]` item of a meal: a fixed dish (`id` = its recipe id) or a pool slot.
     struct MealSlotDTO: Decodable, Hashable, Sendable {
         struct Pick: Decodable, Hashable, Sendable {
             let index: Int?
@@ -881,12 +886,24 @@ struct WaffledAPI: Sendable {
             let emoji: String?
             let locked: Bool?
         }
+        struct PoolRecipe: Decodable, Hashable, Sendable {
+            let id: String
+            let title: String?
+            let emoji: String?
+        }
         /// `fixed` | `pool`
         let kind: String
         let role: String?
         let sortOrder: Int?
         let recipeId: String?
         let picks: [Pick]?
+        var id: String? = nil
+        var title: String? = nil
+        var emoji: String? = nil
+        var pickCount: Int? = nil
+        var pool: MealPool? = nil
+        var avoidLastPick: Bool? = nil
+        var poolRecipes: [PoolRecipe]? = nil
     }
 
     /// One slot this build can't read is dropped, not the whole meal.
@@ -2919,6 +2936,8 @@ struct WaffledAPI: Sendable {
         /// presence-only, so the row stays on the list and stays checkable: this FLAGS, it
         /// never filters.
         var pantry: PantryHit?
+        /// The recipes this row comes from (grocery board only); empty for a hand-added row.
+        var sources: [GrocerySourceDTO]? = nil
         struct PantryHit: Decodable, Sendable, Equatable {
             /// The pantry item's own name — matching is fuzzy, so this can differ from the
             /// row's ("Peas" matched by "Frozen peas").
@@ -2939,6 +2958,15 @@ struct WaffledAPI: Sendable {
         /// must compare against THIS, not `quantity`: "1 1/2 lb" vs "1½ lb" makes every
         /// tap-away look like an edit.
         var editableQuantity: String { quantityInput ?? quantity ?? "" }
+    }
+
+    /// Where a grocery row comes from: the recipe, the planned meal it's on, and whether it
+    /// was that night's shuffled pick.
+    struct GrocerySourceDTO: Decodable, Sendable, Hashable {
+        let recipeId: String
+        let title: String
+        var mealTitle: String? = nil
+        var pick: Bool? = nil
     }
 
     /// The grocery board: items tagged with aisle + the meals that need them, this week's
@@ -2997,6 +3025,8 @@ struct WaffledAPI: Sendable {
                 let title: String?
                 let emoji: String?
                 let role: String
+                /// `fixed` | `pick` (a night's shuffled pick).
+                var source: String? = nil
                 var id: String { recipeId }
             }
         }
@@ -4421,7 +4451,7 @@ struct WaffledAPI: Sendable {
 extension WaffledAPI.MealDTO {
     private enum CodingKeys: String, CodingKey {
         case id, name, servings, isSaved, createdBy, createdAt, recipeCount, emojis, totalMinutes
-        case onHand, toBuy, toBuyNames, recipes, slots
+        case onHand, toBuy, toBuyNames, recipes, slots, templateId, tags, cookedCount, lastCookedOn
     }
 
     init(from decoder: Decoder) throws {
@@ -4440,6 +4470,10 @@ extension WaffledAPI.MealDTO {
             toBuy: try c.decode(Int.self, forKey: .toBuy),
             toBuyNames: try c.decode([String].self, forKey: .toBuyNames),
             recipes: try c.decode([WaffledAPI.MealDishDTO].self, forKey: .recipes),
-            slots: (try? c.decodeIfPresent([WaffledAPI.LossySlot].self, forKey: .slots))?.map { $0.compactMap(\.slot) })
+            slots: (try? c.decodeIfPresent([WaffledAPI.LossySlot].self, forKey: .slots))?.map { $0.compactMap(\.slot) },
+            templateId: (try? c.decodeIfPresent(String.self, forKey: .templateId)) ?? nil,
+            tags: (try? c.decodeIfPresent([String].self, forKey: .tags)) ?? nil,
+            cookedCount: (try? c.decodeIfPresent(Int.self, forKey: .cookedCount)) ?? nil,
+            lastCookedOn: (try? c.decodeIfPresent(String.self, forKey: .lastCookedOn)) ?? nil)
     }
 }
