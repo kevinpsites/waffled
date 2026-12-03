@@ -74,7 +74,7 @@ import {
 } from './meal-builder.service'
 import { onHandForRecipe } from '../pantry/on-hand'
 import { pantryHitsForNames } from '../pantry/presence'
-import { addMealToGrocery, removeMealFromGrocery, householdWeekStart, householdWeekStartFor, parseWeekStartParam, presentListItem } from '../lists/lists.service'
+import { addMealToGrocery, groceryToBuy, removeMealFromGrocery, householdWeekStart, householdWeekStartFor, parseWeekStartParam, presentListItem } from '../lists/lists.service'
 import { mediaKeyBelongsToHousehold } from '../../platform/storage'
 import { markRecipeCooked, recipeExtras } from '../cookbook/cookbook.service'
 
@@ -459,6 +459,8 @@ export function registerMealRoutes(api: Api): void {
     const daysParam = Number(req.query?.days)
     const days = Number.isFinite(daysParam) && daysParam > 0 ? daysParam : 7
     const entries = await weekEntries(tenant.householdId, start, days)
+    // `grocery=1`: the Plan's Grocery list button wants the week's count alongside.
+    if (req.query?.grocery === '1') return { start, entries, grocery: await groceryToBuy(tenant, start) }
     return { start, entries }
   }))
 

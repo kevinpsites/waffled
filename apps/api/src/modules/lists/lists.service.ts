@@ -13,6 +13,7 @@ import { pantryHitsForNames } from '../pantry/presence'
 import { formatAmount, normalizeQuantity, parseQuantity, plainQuantity } from './quantity'
 import type { ListRow, ListItemRow, CreateListInput, PatchItemInput } from './lists.types'
 import { badRequest, httpError } from '../../platform/http-error'
+import { moduleEnabled } from '../../platform/modules'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 
 export async function getOrCreateGroceryList(tenant: Tenant): Promise<ListRow> {
@@ -906,6 +907,16 @@ export async function householdWeekStart(householdId: string, offsetWeeks = 0): 
 export async function householdWeekStartFor(householdId: string, iso: string): Promise<string> {
   const { firstDay } = await householdWeekPrefs(householdId)
   return snapToWeekStart(iso, firstDay)
+}
+
+// What the board for the household week containing `iso` still has to buy: its unchecked
+// items. Null with the Lists module off, so callers hide their grocery button.
+export async function groceryToBuy(tenant: Tenant, iso: string): Promise<{ weekStart: string; toBuy: number } | null> {
+  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [tenant.householdId])
+  if (!moduleEnabled(rows[0]?.settings, 'lists')) return null
+  const weekStart = await householdWeekStartFor(tenant.householdId, iso)
+  const board = await groceryBoard(tenant, weekStart)
+  return { weekStart, toBuy: (board.items as { checked?: boolean }[]).filter((i) => !i.checked).length }
 }
 
 // Rebuild the auto portion of the grocery list from a week's planned meals
