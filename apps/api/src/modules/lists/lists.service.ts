@@ -910,13 +910,21 @@ export async function householdWeekStartFor(householdId: string, iso: string): P
 }
 
 // What the board for the household week containing `iso` still has to buy: its unchecked
-// items. Null with the Lists module off, so callers hide their grocery button.
+// items (the same rows groceryBoard lists, counted without building it or creating a list).
+// Null with the Lists module off, so callers hide their grocery button.
 export async function groceryToBuy(tenant: Tenant, iso: string): Promise<{ weekStart: string; toBuy: number } | null> {
   const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [tenant.householdId])
   if (!moduleEnabled(rows[0]?.settings, 'lists')) return null
   const weekStart = await householdWeekStartFor(tenant.householdId, iso)
-  const board = await groceryBoard(tenant, weekStart)
-  return { weekStart, toBuy: (board.items as { checked?: boolean }[]).filter((i) => !i.checked).length }
+  const { rows: count } = await query<{ n: number }>(
+    `select count(*)::int as n from list_items li
+      where li.household_id = $1 and li.deleted_at is null and not li.checked
+        and (li.week_start = $2 or li.week_start is null)
+        and li.list_id = (select id from lists where household_id = $1 and list_type = 'grocery'
+                           and deleted_at is null order by created_at limit 1)`,
+    [tenant.householdId, weekStart]
+  )
+  return { weekStart, toBuy: count[0]?.n ?? 0 }
 }
 
 // Rebuild the auto portion of the grocery list from a week's planned meals
