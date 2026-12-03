@@ -837,6 +837,9 @@ struct WaffledAPI: Sendable {
         let toBuy: Int
         let toBuyNames: [String]
         let recipes: [MealDishDTO]
+        /// Fixed and pool slots in one order; a planned night's pool slots carry its picks.
+        /// Nil from a server that predates slots.
+        var slots: [MealSlotDTO]? = nil
 
         func dishes(role: String) -> [MealDishDTO] { recipes.filter { $0.role == role } }
 
@@ -858,6 +861,30 @@ struct WaffledAPI: Sendable {
                                 toBuy: 0, toBuyNames: [])
                 })
         }
+    }
+
+    /// One `slots[]` item of a meal. Only what Cook Mode needs is read; `pool`,
+    /// `poolRecipes` and the rest are left to the builder.
+    struct MealSlotDTO: Decodable, Hashable, Sendable {
+        struct Pick: Decodable, Hashable, Sendable {
+            let index: Int?
+            let recipeId: String
+            let title: String?
+            let emoji: String?
+            let locked: Bool?
+        }
+        /// `fixed` | `pool`
+        let kind: String
+        let role: String?
+        let sortOrder: Int?
+        let recipeId: String?
+        let picks: [Pick]?
+    }
+
+    /// One slot this build can't read is dropped, not the whole meal.
+    fileprivate struct LossySlot: Decodable {
+        let slot: MealSlotDTO?
+        init(from decoder: Decoder) throws { slot = try? MealSlotDTO(from: decoder) }
     }
 
     /// What `POST /api/meals/:id/schedule` answers with.
@@ -4359,5 +4386,32 @@ struct WaffledAPI: Sendable {
 
     func updates() async throws -> UpdateInfo {
         try await getJSON("/api/updates", as: UpdateInfo.self)
+    }
+}
+
+// In an extension so `MealDTO` keeps its memberwise init.
+extension WaffledAPI.MealDTO {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, servings, isSaved, createdBy, createdAt, recipeCount, emojis, totalMinutes
+        case onHand, toBuy, toBuyNames, recipes, slots
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try c.decode(String.self, forKey: .id),
+            name: try c.decode(String.self, forKey: .name),
+            servings: try c.decode(Int.self, forKey: .servings),
+            isSaved: try c.decode(Bool.self, forKey: .isSaved),
+            createdBy: try c.decodeIfPresent(String.self, forKey: .createdBy),
+            createdAt: try c.decode(String.self, forKey: .createdAt),
+            recipeCount: try c.decode(Int.self, forKey: .recipeCount),
+            emojis: try c.decode([String].self, forKey: .emojis),
+            totalMinutes: try c.decodeIfPresent(Int.self, forKey: .totalMinutes),
+            onHand: try c.decodeIfPresent(WaffledAPI.OnHandCount.self, forKey: .onHand),
+            toBuy: try c.decode(Int.self, forKey: .toBuy),
+            toBuyNames: try c.decode([String].self, forKey: .toBuyNames),
+            recipes: try c.decode([WaffledAPI.MealDishDTO].self, forKey: .recipes),
+            slots: (try? c.decodeIfPresent([WaffledAPI.LossySlot].self, forKey: .slots))?.map { $0.compactMap(\.slot) })
     }
 }

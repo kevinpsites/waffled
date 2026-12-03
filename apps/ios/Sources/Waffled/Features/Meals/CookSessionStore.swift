@@ -101,6 +101,7 @@ final class CookSessionStore {
     /// progress kept); a dish whose recipe won't load is skipped by `CookSession.plate`.
     func startPlate(_ meal: WaffledAPI.MealDTO) async {
         if session?.plateId == meal.id { return }
+        let meal = meal.withPoolPicks
         guard let s = CookSession.plate(meal, methods: await methods(for: meal)) else { return }
         start(s)
     }
