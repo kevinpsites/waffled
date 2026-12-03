@@ -348,9 +348,9 @@ export function RecipeView({ id, onSelect, selectLabel, fullScreen }: { id: stri
     setUnitPref(s)
     saveUnitSystem(s)
   }
+  // Same rule as iOS PlateRoles.forCourse: course alone picks the dish's role.
   const course = recipe.course ?? 'main'
-  const cat = (recipe.category ?? recipe.mealType ?? '').toLowerCase()
-  const role = course === 'side' ? 'side' : course === 'dessert' || cat === 'dessert' ? 'dessert' : 'main'
+  const role = course === 'side' || course === 'dessert' ? course : 'main'
   // `toBuyNames` is server-derived and always agrees with `toBuy`. Empty ⇒ nothing to open
   // into, so the count stays plain text rather than a control that expands to nothing.
   const canExpand = toBuyNames.length > 0
@@ -370,8 +370,7 @@ export function RecipeView({ id, onSelect, selectLabel, fullScreen }: { id: stri
     setBuilding(true)
     try {
       const r = recipe!
-      const meal = await mealBuilderApi.create({ name: r.title, servings: r.servings || 4 })
-      await mealBuilderApi.addDish(meal.id, { recipeId: r.id, role })
+      const meal = await mealBuilderApi.create({ name: r.title, servings: current, recipes: [{ recipeId: r.id, role }] })
       navigate(`/meals/build/${meal.id}`)
     } catch {
       setAddedNote('Couldn’t start a meal from this recipe — try again.')

@@ -439,9 +439,12 @@ describe('Recipe page — meals that include this', () => {
     world.recipe = detail({ course: 'side' })
     renderPage()
     const section = await screen.findByRole('region', { name: 'Meals that include this' })
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
     fireEvent.click(within(section).getByRole('button', { name: /Add to a meal/ }))
-    await waitFor(() => expect(sent('POST', '/api/meals/m-new/recipes')).toHaveLength(1))
-    expect(sent('POST', '/api/meals/m-new/recipes')[0].body).toEqual({ recipeId: 'r1', role: 'side' })
+    // one request, so a failure can't leave an empty meal behind
+    await waitFor(() => expect(sent('POST', '/api/meals')).toHaveLength(1))
+    expect(sent('POST', '/api/meals')[0].body).toEqual({ name: 'Honey walnut shrimp', servings: 5, recipes: [{ recipeId: 'r1', role: 'side' }] })
+    expect(sent('POST', '/api/meals/m-new/recipes')).toHaveLength(0)
   })
 })
 
