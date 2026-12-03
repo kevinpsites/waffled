@@ -1,118 +1,176 @@
-/* ===== Recipe detail (full page — "Recipe / Detail" mock) ===== */
-/* RecipeView wrapper: used full-screen (route) and inside a modal (preview), so a recipe
-   looks the same everywhere. */
+/* ===== Recipe detail ===== */
+/* RecipeView renders full screen (the route) and inside a modal preview. It is a size
+   container, so it stacks to one column below 900px wide in either place. */
 .recipe-view {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  container-type: inline-size;
 }
-.rd-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 6px 30px 2px;
+.rd-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
-/* Wide modal so the two-column view fits; the body scrolls inside. */
+/* Wide modal; the whole view scrolls inside it. */
 .modal-card.recipe-modal-card {
   width: min(1080px, 94vw);
   max-width: none;
   max-height: 90vh;
-  padding: 14px 0 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
-.recipe-detail {
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr 1.15fr;
-  gap: 26px;
-  padding: 4px 30px 26px;
-  min-height: 0;
-  overflow-y: auto;
-  align-content: start;
-}
-.rd-left,
-.rd-right {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+.recipe-modal-card > .modal-close {
+  z-index: 2;
 }
 
-.rd-hero {
-  height: 220px;
-  border-radius: var(--r-xl);
-  background: linear-gradient(135deg, #f6caa6, #f3b98a);
+/* photo header: full width, capped at 360px; gradient + emoji when there is no photo */
+.rd-photo {
+  position: relative;
+  flex: none;
+  height: clamp(200px, 26vw, 360px);
   display: grid;
   place-items: center;
   overflow: hidden;
-  position: relative;
 }
-.rd-hero img {
+.rd-photo > img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.rd-hero-emoji {
-  font-size: 72px;
+.rd-photo-emoji {
+  font-size: clamp(90px, 11vw, 150px);
+  line-height: 1;
+}
+.rd-photo .icon-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: var(--gloss);
+  cursor: pointer;
+}
+.rd-photo-back {
+  position: absolute;
+  top: 18px;
+  left: 28px;
+}
+.rd-photo-actions {
+  position: absolute;
+  top: 18px;
+  right: 28px;
+  display: flex;
+  gap: 10px;
+}
+/* the modal's close button sits top right */
+.is-modal .rd-photo-actions {
+  right: 64px;
+}
+.rd-fav.on svg {
+  fill: var(--primary);
+  stroke: none;
+}
+
+/* title band contents */
+.rd-tagrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rd-chip {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+.rd-chip:hover {
+  color: var(--ink);
+}
+.rd-chip-more {
+  background: transparent;
+  border: 1px dashed var(--line);
 }
 .rd-title {
+  margin: 0;
   font-size: 34px;
   font-weight: 600;
-  margin: 14px 0 6px;
+  line-height: 1.1;
   letter-spacing: -0.01em;
 }
 .rd-meta {
+  margin: 0;
   display: flex;
-  gap: 16px;
   flex-wrap: wrap;
-  font-size: 14px;
+  gap: 4px 14px;
   font-weight: 600;
-  color: var(--ink-2);
-  margin-bottom: 16px;
 }
-
-/* ingredients card */
-.rd-ings {
-  padding: 20px 22px;
-}
-.rd-ings-head {
-  display: flex;
-  align-items: center;
-  margin-bottom: 8px;
-}
-.rd-ings-head .card-h {
-  font-size: 19px;
-}
-.rd-servings {
-  margin-left: auto;
+.rd-meta-rating {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  background: var(--panel);
-  border-radius: 999px;
-  padding: 5px 8px 5px 14px;
+  gap: 4px;
 }
-.rd-servings button {
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--card);
-  box-shadow: var(--sh-1);
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  color: var(--ink);
+.rd-star {
+  width: 13px;
+  height: 13px;
+  fill: var(--gold);
+  stroke: var(--gold);
 }
-.rd-sv-n {
-  font-weight: 800;
-  min-width: 18px;
-  text-align: center;
+.rd-hashtags {
+  font-size: 12px;
+  color: var(--ink-3);
+  font-weight: 600;
 }
+
+/* body: ingredients left; method and notes right; pairings and meals full width below */
+.rd-content {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 24px 30px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+.rd-cols {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.rd-col {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+.rd-card {
+  padding: 22px 24px;
+}
+.rd-card .card-h {
+  margin: 0;
+}
+.rd-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.rd-ings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hair-2);
+}
+
 .ring-row {
   display: flex;
   align-items: center;
@@ -167,39 +225,16 @@
   opacity: 1;
 }
 
-/* on-hand banner */
-.rd-onhand {
-  display: flex;
-  gap: 13px;
-  align-items: flex-start;
-  padding: 16px 18px;
-  border-radius: var(--r-lg);
-  background: linear-gradient(120deg, var(--ai-t), var(--ai-t));
-  margin-bottom: 16px;
-}
-.rd-onhand .ai-spark {
-  width: 36px;
-  height: 36px;
-  flex: none;
-}
-.rd-onhand-t {
-  font-size: 14.5px;
-  font-weight: 700;
-  color: var(--ai-d);
-  margin-bottom: 2px;
-}
-
-/* method + per-step ingredients */
-.rd-method {
-  padding: 22px 24px;
-  flex: 1;
-}
-.rd-method .card-h {
-  font-size: 19px;
+/* method: numbered steps, linked ingredients as tags, a timer pill */
+.rd-steps {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
 }
 .rd-step {
-  display: flex;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 12px;
   padding: 14px 0;
   border-bottom: 1px solid var(--hair-2);
 }
@@ -207,16 +242,13 @@
   border-bottom: 0;
 }
 .rd-step-n {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
   background: var(--panel);
   display: grid;
   place-items: center;
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--ink-2);
-  flex: none;
+  font-weight: 700;
 }
 .rd-step-body {
   min-width: 0;
@@ -224,140 +256,18 @@
 .rd-step-t {
   font-size: 15.5px;
   line-height: 1.5;
+  padding-top: 5px;
 }
-.rd-step-ings {
+.rd-step-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 9px;
-}
-.rd-step-chip {
-  font-size: 12px;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--person-3-t);
-  color: var(--success);
-}
-/* per-step timer chip in the Method (read view) */
-.rd-step-timer {
-  font-size: 12px;
-  font-weight: 800;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--primary);
-  color: var(--on-accent);
-}
-
-/* ===== Recipe detail redesign: hierarchy over volume ===== */
-/* Toolbar: icon actions instead of a row of labelled pills. */
-.rd-actions .icon-btn,
-.rd-topbar-actions .icon-btn {
-  cursor: pointer;
-  padding: 0;
-}
-.rd-actions .rd-select {
-  margin-right: auto;
-}
-/* Full-screen route: icon actions ride the topbar's back-button row, pinned right. */
-.rd-topbar-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.rd-cookbar-emoji {
-  font-size: 20px;
-  line-height: 1;
-}
-.rd-fav.on svg {
-  fill: var(--primary);
-  stroke: none;
-}
-
-/* Tags: 3 chips + a "+N more" toggle; #hashtags drop to a quiet muted line. */
-.rd-tagrow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-  margin-top: 2px;
-}
-.rd-tag.fav {
-  background: var(--danger-t);
-  color: var(--primary-d);
-}
-.rd-tag-more {
-  background: transparent;
-  border: 1.5px dashed var(--hair);
-  color: var(--ink-3);
-  font-weight: 700;
-}
-.rd-hashtags {
-  font-size: 12px;
-  color: var(--ink-3);
-  font-weight: 600;
   margin-top: 8px;
-  letter-spacing: 0.01em;
 }
-
-/* Cook Mode: the single primary action, full-width and black, right under the tags. */
-.rd-cookbar {
-  margin-top: 16px;
-  width: 100%;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--on-inverse);
-  padding: 15px 0;
-  font: inherit;
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  cursor: pointer;
-  box-shadow: var(--sh-2);
-}
-.rd-cookbar svg {
-  width: 19px;
-  height: 19px;
-}
-
-/* Status row: cooked state + mark-cooked, quiet. */
-.rd-status-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 14px 2px 0;
-}
-.rd-status-row .st-lbl {
-  font-size: 13px;
-  color: var(--ink-3);
-  font-weight: 650;
-}
-.rd-markbtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--ink);
-  background: var(--panel);
-  border: 0;
-  padding: 8px 15px;
-  border-radius: 999px;
-  cursor: pointer;
-}
-.rd-markbtn svg {
-  width: 13px;
-  height: 13px;
-}
-.rd-left .rd-ings {
-  margin-top: 14px;
+.rd-note-save {
+  background: var(--person-3);
+  border-color: transparent;
+  color: var(--on-accent);
 }
 
 /* On-hand banner: one line, one action, matched to card tone (not a loud gradient). */
@@ -369,7 +279,6 @@
   border-radius: var(--r-md);
   background: var(--card-2);
   border: 1px solid var(--hair-2);
-  margin-bottom: 12px;
 }
 .rd-ai-sp {
   width: 28px;
@@ -452,79 +361,247 @@
 .rd-added {
   color: var(--ink-3);
   font-weight: 650;
-  margin: -4px 2px 12px;
+  margin: -12px 2px 0;
 }
 
-/* Step meta: "Uses: …" as one quiet line, an inline clock timer, and a small note button. */
-.rd-step-meta {
+/* notes and the cook log */
+.rd-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rd-notes-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rd-srcnotes-body {
+  white-space: pre-wrap;
+  margin-top: 6px;
+}
+.rd-cooklog {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.rd-cooklog ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rd-cooklog p {
+  margin: 0;
+}
+.rd-cook {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--hair-2);
+}
+.rd-cook:last-child {
+  border-bottom: 0;
+}
+.rd-cook-t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--ink-2);
+}
+.rd-cook-t b {
+  color: var(--ink);
+}
+.rd-cook-edit {
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.rd-cook-edit:hover {
+  color: var(--ink);
+}
+
+/* To try: Keep or Discard */
+.rd-totry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: var(--r-lg);
+  background: var(--panel);
+}
+.rd-totry-t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rd-totry-actions {
+  display: flex;
+  gap: 10px;
+}
+.rd-totry .btn-ghost {
+  background: var(--card);
+}
+.rd-danger {
+  color: var(--danger);
+}
+
+/* Pairs well with + Meals that include this */
+.rd-tag-tile-img {
+  background: var(--panel);
+  color: var(--ink-2);
+}
+.rd-tag-tile-img svg {
+  width: 40px;
+  height: 40px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rd-build-tile {
+  width: 240px;
+}
+
+/* sheets: Mark cooked, Add to collection, Edit pairings */
+.rd-cook-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.rd-cook-form .field {
+  margin: 0;
+}
+.rd-cook-ratings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--card-2);
+  border: 1px solid var(--hair);
+}
+.cb-sheet-actions .rd-actions-start {
+  margin-right: auto;
+}
+.rd-coll-list,
+.rd-pair-list {
+  display: flex;
+  flex-direction: column;
+}
+.rd-coll-row,
+.rd-pair-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 7px;
+  min-height: 60px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--hair-2);
 }
-.rd-uses {
+.rd-coll-row:last-child,
+.rd-pair-row:last-child {
+  border-bottom: 0;
+}
+.rd-coll-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--ink-3);
-  font-weight: 600;
+  display: flex;
+  flex-direction: column;
 }
-.rd-uses b {
-  color: var(--ink-2);
-  font-weight: 700;
-}
-.rd-timer {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ink-2);
-}
-.rd-timer svg {
-  width: 12px;
-  height: 12px;
-  stroke: var(--ink-2);
-  fill: none;
-  stroke-width: 2;
-}
-.rd-note-btn {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  border: 0;
-  background: transparent;
-  color: var(--ink-3);
-  display: grid;
-  place-items: center;
+.rd-coll-row .toggle,
+.rd-pair-row .pill,
+.rd-pair-remove {
   cursor: pointer;
 }
-.rd-note-btn:hover {
-  background: var(--panel);
-  color: var(--ink);
+.rd-pair-remove {
+  box-shadow: none;
 }
-.rd-note-btn svg {
-  width: 13px;
-  height: 13px;
+.rd-pair-thumb {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-sm);
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  overflow: hidden;
+}
+.rd-pair-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rd-pair-thumb.tagged {
+  background: var(--panel);
+  color: var(--ink-2);
+}
+.rd-pair-thumb svg {
+  width: 22px;
+  height: 22px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 2;
+  stroke-width: 1.8;
   stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rd-pair-results {
+  margin: -4px 0 8px;
+  padding: 2px 12px;
+  border-radius: var(--r-md);
+  background: var(--card-2);
+  border: 1px solid var(--hair);
+}
+.rd-pair-eyebrow {
+  display: block;
+  margin-top: 14px;
 }
 
-@media (max-width: 1000px) {
-  .recipe-detail {
-    grid-template-columns: 1fr;
+/* narrow: one column in reading order (title band, ingredients, method, notes,
+   pairings, meals) */
+@container (max-width: 900px) {
+  .rd-cols {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 720px) {
-  .recipe-detail {
-    padding: 4px 16px 20px;
+/* the same by viewport, for browsers without container queries */
+@media (max-width: 900px) {
+  .rd-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 640px) {
+  .rd-content,
+  .title-band-in {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .rd-photo-back {
+    left: 16px;
+  }
+  .rd-photo-actions {
+    right: 16px;
+    gap: 6px;
+  }
+  .rd-title {
+    font-size: 28px;
+  }
+  .title-band-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }
 
@@ -818,12 +895,6 @@
   cursor: pointer;
 }
 
-/* your notes — now nested under Method */
-.rd-notes {
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--hair-2);
-}
 .rd-notes-input {
   width: 100%;
   box-sizing: border-box;
@@ -897,7 +968,6 @@
 }
 .ring-sub-ok { background: var(--person-3); border: 0; color: var(--on-accent); }
 .ring-sub-clear { background: var(--card-2); border: 1px solid var(--hair); color: var(--ink-2); }
-.rd-sub-hint { margin-top: 12px; }
 
 /* per-step notes */
 .rd-step-note {

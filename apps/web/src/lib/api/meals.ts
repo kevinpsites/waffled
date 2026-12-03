@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { apiGet, apiSend, apiDelete, localToday } from './client'
 import { tap, useRefetchOn } from './bus'
 import type { OnHandCount } from './mealBuilder'
+import type { CookbookMealCard, CookbookRatings, RecipeCook, RecipeCookInput } from './cookbook'
 
 // ── Recipe authoring (create / edit) ─────────────────────────────────────────
 export interface IngredientInput {
@@ -221,6 +222,12 @@ export interface RecipeDetail extends RecipeMeta {
   userNotes: string | null
   addedTags: string[]
   overrides: RecipeOverrides
+  // Cookbook fields. Optional: older payloads and test fixtures predate them.
+  course?: string
+  toTry?: boolean
+  ratings?: CookbookRatings | null
+  collectionIds?: string[]
+  meals?: CookbookMealCard[]
 }
 
 export interface RecipeOverrides {
@@ -351,9 +358,11 @@ export const mealsApi = {
     apiDelete(`/api/meals/plan?date=${date}&mealType=${mealType}`),
   updateRecipe: (
     id: string,
-    patch: RecipeWriteInput & { isFavorite?: boolean; rating?: number; userNotes?: string; overrides?: RecipeOverrides },
+    patch: RecipeWriteInput & { isFavorite?: boolean; rating?: number; userNotes?: string; overrides?: RecipeOverrides; toTry?: boolean },
   ) => apiSend<{ recipe: RecipeDetail }>('PATCH', `/api/recipes/${id}`, patch).then((r) => r.recipe),
-  markCooked: (id: string) => apiSend<{ recipe: RecipeDetail }>('POST', `/api/recipes/${id}/cooked`).then((r) => r.recipe),
+  // Logs a cook (optional date, note and ratings) and returns the recipe with its new ratings.
+  markCooked: (id: string, input: RecipeCookInput = {}) =>
+    apiSend<{ recipe: RecipeDetail; cook: RecipeCook }>('POST', `/api/recipes/${id}/cooked`, input).then(tap('cookbook')),
   // Recently-opened recipes — the caller's own, or the whole household's.
   recentRecipes: (scope: RecentScope, limit?: number) =>
     apiGet<{ recipes: Recipe[]; scope: RecentScope }>(

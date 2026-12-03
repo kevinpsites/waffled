@@ -20,6 +20,7 @@ export function RecipeGroceryModal({
   title,
   ingredients,
   ratio = 1,
+  formatAmount,
   onClose,
   onAdded,
 }: {
@@ -30,6 +31,8 @@ export function RecipeGroceryModal({
   /// of the scaled ingredient list, so showing unscaled amounts made the two disagree in
   /// plain sight ("2 cups flour" behind, "1 cup flour" in front).
   ratio?: number
+  /// The page's own amount text (scaled and in its US / Metric choice), so units match too.
+  formatAmount?: (ing: RecipeIngredient) => string
   onClose: () => void
   onAdded: (added: number) => void
 }) {
@@ -83,7 +86,7 @@ export function RecipeGroceryModal({
         <div style={{ maxHeight: '48vh', overflowY: 'auto', margin: '0 -4px' }}>
           {ingredients.map((ing) => {
             const on = selected.has(ing.id)
-            const left = ing.amount != null ? `${fmtAmt(ing.amount * ratio)}${ing.unit ? ` ${ing.unit}` : ''}` : '—'
+            const left = formatAmount ? formatAmount(ing) || '—' : ing.amount != null ? `${fmtAmt(ing.amount * ratio)}${ing.unit ? ` ${ing.unit}` : ''}` : '—'
             const name = ing.prepNote ? `${ing.name}, ${ing.prepNote}` : ing.name
             return (
               <div

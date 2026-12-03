@@ -1,7 +1,7 @@
 // Cookbook domain — the home (tonight's hero + shelves), the browse grid, row prefs and
 // collections. Card shapes mirror apps/api/src/modules/cookbook/cards.ts.
 import { useCallback, useEffect, useState } from 'react'
-import { apiGet, apiSend } from './client'
+import { apiDelete, apiGet, apiSend } from './client'
 import { tap, useRefetchOn } from './bus'
 import type { WeekEntry } from './meals'
 
@@ -128,6 +128,42 @@ export interface CookbookCollection {
   mealCount: number
 }
 
+// One "Mark cooked" in a recipe's cook log. Ratings are 1–5, each optional.
+export interface RecipeCook {
+  id: string
+  recipeId: string
+  cookedOn: string
+  note: string | null
+  taste: number | null
+  filling: number | null
+  cost: number | null
+  entryId: string | null
+  createdBy: string | null
+  createdAt: string
+}
+
+export interface RecipeCookInput {
+  date?: string
+  note?: string | null
+  taste?: number | null
+  filling?: number | null
+  cost?: number | null
+}
+
+// "Pairs well with": a recipe (null once it is deleted) or a tag.
+export interface RecipePairing {
+  id: string
+  recipe: CookbookRecipeCard | null
+  tag: string | null
+}
+
+export interface RecipePairings {
+  pairings: RecipePairing[]
+  suggestions: CookbookRecipeCard[]
+}
+
+export type RecipePairingInput = { recipeId: string } | { tag: string }
+
 // The browse set behind a home row: shelves are namespaced, meals and collections are their own key.
 export function rowSet(key: string): string {
   if (key === 'meals' || key.startsWith('collection:')) return key
@@ -156,6 +192,15 @@ export const cookbookApi = {
     apiSend<{ collection: CookbookCollection }>('POST', '/api/collections', input).then(tap('cookbook')).then((r) => r.collection),
   addToCollection: (id: string, items: { recipeIds?: string[]; mealIds?: string[] }) =>
     apiSend<{ ok: true }>('POST', `/api/collections/${id}/items`, items).then(tap('cookbook')),
+  removeFromCollection: (id: string, items: { recipeIds?: string[]; mealIds?: string[] }) =>
+    apiSend<{ ok: true }>('DELETE', `/api/collections/${id}/items`, items).then(tap('cookbook')),
+  cooks: (recipeId: string) => apiGet<{ cooks: RecipeCook[] }>(`/api/recipes/${recipeId}/cooks`).then((r) => r.cooks ?? []),
+  updateCook: (recipeId: string, cookId: string, patch: RecipeCookInput) =>
+    apiSend<{ cook: RecipeCook }>('PATCH', `/api/recipes/${recipeId}/cooks/${cookId}`, patch).then(tap('cookbook')).then((r) => r.cook),
+  deleteCook: (recipeId: string, cookId: string) => apiDelete(`/api/recipes/${recipeId}/cooks/${cookId}`).then(tap('cookbook')),
+  pairings: (recipeId: string) => apiGet<RecipePairings>(`/api/recipes/${recipeId}/pairings`),
+  savePairings: (recipeId: string, items: RecipePairingInput[]) =>
+    apiSend<RecipePairings>('PUT', `/api/recipes/${recipeId}/pairings`, { items }),
   rerollEntry: (entryId: string) =>
     apiSend<{ entry: WeekEntry | null }>('POST', `/api/meals/entries/${entryId}/reroll`, {}).then(tap('meals')),
 }
