@@ -248,10 +248,21 @@ export async function reorderSlots(mealId: string, ids: string[]): Promise<void>
   )
   const wanted = ids.filter((id) => rows.some((r) => r.id === id))
   const order = [...wanted, ...rows.map((r) => r.id).filter((id) => !wanted.includes(id))]
-  for (const [i, id] of order.entries()) {
-    const kind = rows.find((r) => r.id === id)!.kind
-    if (kind === 'fixed') await query(`update meal_recipes set sort_order = $1 where meal_id = $2 and recipe_id = $3`, [i, mealId, id])
-    else await query(`update meal_pool_slots set sort_order = $1 where meal_id = $2 and id = $3`, [i, mealId, id])
+  // One transaction, so a failure (or a second reorder) never leaves half an order.
+  const client = await getPool().connect()
+  try {
+    await client.query('begin')
+    for (const [i, id] of order.entries()) {
+      const kind = rows.find((r) => r.id === id)!.kind
+      if (kind === 'fixed') await client.query(`update meal_recipes set sort_order = $1 where meal_id = $2 and recipe_id = $3`, [i, mealId, id])
+      else await client.query(`update meal_pool_slots set sort_order = $1 where meal_id = $2 and id = $3`, [i, mealId, id])
+    }
+    await client.query('commit')
+  } catch (err) {
+    await client.query('rollback')
+    throw err
+  } finally {
+    client.release()
   }
 }
 
