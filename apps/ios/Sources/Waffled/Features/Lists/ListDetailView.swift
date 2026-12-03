@@ -94,7 +94,10 @@ final class ListDetailModel {
     /// (Use / Move to Lists), a badge, and check-off disabled.
     var isTemplate: Bool { list.listType.lowercased() == "template" }
 
-    init(list: WaffledAPI.ListSummary) { self.list = list }
+    init(list: WaffledAPI.ListSummary, requestedWeekStart: String? = nil) {
+        self.list = list
+        self.requestedWeekStart = requestedWeekStart
+    }
 
     /// Canonical grocery aisles in shopping order (mirrors the server's aisles.ts).
     static let groceryAisles = ["Produce", "Pantry", "Dairy & Chilled", "Meat & Seafood", "Bakery", "Frozen", "Other"]
@@ -521,10 +524,14 @@ struct ListDetailView: View {
     /// so a host that has nowhere to push a plate simply leaves those rows inert.
     var openMeal: (WaffledAPI.MealDTO) -> Void = { _ in }
 
+    /// `weekStart` + `weekOffset` open the grocery board on a planned week (the Plan's
+    /// Grocery list button); the offset only labels it, so both must be passed together.
     init(list: WaffledAPI.ListSummary,
+         weekStart: String? = nil, weekOffset: Int = 0,
          openRecipe: @escaping (WaffledAPI.RecipeSummary) -> Void = { _ in },
          openMeal: @escaping (WaffledAPI.MealDTO) -> Void = { _ in }) {
-        _model = State(initialValue: ListDetailModel(list: list))
+        _model = State(initialValue: ListDetailModel(list: list, requestedWeekStart: weekStart))
+        _weekOffset = State(initialValue: weekStart == nil ? 0 : weekOffset)
         self.openRecipe = openRecipe
         self.openMeal = openMeal
     }

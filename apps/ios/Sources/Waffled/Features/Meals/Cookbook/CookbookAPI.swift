@@ -293,9 +293,31 @@ extension WaffledAPI {
         ])
     }
 
-    /// Re-pick every unlocked pick on a planned night; answers with the night as it now is.
-    func rerollNight(entryId: String) async throws -> WeekEntryDTO? {
+    /// Re-pick every unlocked pick on a planned night (or one pick, given its slot and
+    /// index); answers with the night as it now is.
+    func rerollNight(entryId: String, slotId: String? = nil, index: Int? = nil) async throws -> WeekEntryDTO? {
         struct Resp: Decodable { let entry: WeekEntryDTO? }
-        return try await sendReturning("POST", "/api/meals/entries/\(entryId)/reroll", body: [:], as: Resp.self).entry
+        return try await sendReturning("POST", "/api/meals/entries/\(entryId)/reroll",
+                                       body: PlanRequest.reroll(slotId: slotId, index: index), as: Resp.self).entry
+    }
+
+    /// Lock or unlock one pick on a planned night, so Reroll leaves it alone.
+    func lockPick(entryId: String, slotId: String, index: Int, locked: Bool) async throws -> WeekEntryDTO? {
+        struct Resp: Decodable { let entry: WeekEntryDTO? }
+        return try await sendReturning("PATCH", "/api/meals/entries/\(entryId)/picks",
+                                       body: PlanRequest.lock(slotId: slotId, index: index, locked: locked), as: Resp.self).entry
+    }
+
+    /// Mark a planned night cooked: logs every dish on the night's own date, with the
+    /// rate-and-note `body` (`CookDraft.createBody`). Not `POST /api/recipes/:id/cooked`,
+    /// which leaves a back-dated plan alone.
+    func markNightCooked(entryId: String, body: [String: JSONValue] = [:]) async throws -> WeekEntryDTO? {
+        struct Resp: Decodable { let entry: WeekEntryDTO? }
+        return try await sendReturning("POST", "/api/meals/entries/\(entryId)/cooked", body: body, as: Resp.self).entry
+    }
+
+    /// "Reroll unlocked": every unlocked pick on the nights in `[start, start + days)`.
+    func rerollPlan(start: String, days: Int) async throws {
+        try await send("POST", "/api/meals/plan/reroll", body: PlanRequest.planReroll(start: start, days: days))
     }
 }

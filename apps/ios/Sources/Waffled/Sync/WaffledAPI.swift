@@ -1161,10 +1161,24 @@ struct WaffledAPI: Sendable {
     /// window past one week — the month grid fetches 42. Omitted → the server's default of
     /// 7.
     func mealsWeek(start: String, days: Int? = nil) async throws -> [WeekEntryDTO] {
-        struct Resp: Decodable { let entries: [WeekEntryDTO] }
-        var path = "/api/meals/week?start=\(start)"
-        if let days { path += "&days=\(days)" }
-        return try await getJSON(path, as: Resp.self).entries
+        try await mealsWeekPlan(start: start, days: days, grocery: false).entries
+    }
+
+    /// What the week still has to buy. Nil with the Lists module off.
+    struct GroceryCountDTO: Decodable, Equatable, Sendable {
+        let weekStart: String
+        let toBuy: Int
+    }
+
+    struct MealsWeekDTO: Decodable, Sendable {
+        let start: String?
+        let entries: [WeekEntryDTO]
+        let grocery: GroceryCountDTO?
+    }
+
+    /// The Plan's read: `grocery` asks for the week's to-buy count alongside the entries.
+    func mealsWeekPlan(start: String, days: Int? = nil, grocery: Bool) async throws -> MealsWeekDTO {
+        try await getJSON(MealsWeekRequest.path(start: start, days: days, grocery: grocery), as: MealsWeekDTO.self)
     }
 
     func choresToday() async throws -> [PersonChoresDTO] {
@@ -2854,6 +2868,12 @@ struct WaffledAPI: Sendable {
         init(id: String, name: String, emoji: String?, listType: String, itemCount: Int) {
             self.id = id; self.name = name; self.emoji = emoji
             self.listType = listType; self.itemCount = itemCount
+        }
+
+        /// The grocery list by type, so a shortcut opens the board directly
+        /// (ListDetailView loads the grocery board by type, not by id).
+        static func grocery(itemCount: Int) -> ListSummary {
+            ListSummary(id: "grocery", name: "Grocery", emoji: "🛒", listType: "grocery", itemCount: itemCount)
         }
 
         private enum CodingKeys: String, CodingKey { case id, name, emoji, listType, itemCount }

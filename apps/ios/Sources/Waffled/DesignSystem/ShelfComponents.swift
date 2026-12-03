@@ -95,7 +95,11 @@ struct DashedAddTile: View {
         Button(action: action) {
             VStack(spacing: 8) {
                 Image(systemName: systemImage).font(.system(size: 18, weight: .semibold))
-                Text(label).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.center)
+                // An empty label is a bare plus (an open plan slot); callers set an
+                // accessibility label instead.
+                if !label.isEmpty {
+                    Text(label).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.center)
+                }
             }
             .foregroundStyle(WF.ink2)
             .padding(12)
