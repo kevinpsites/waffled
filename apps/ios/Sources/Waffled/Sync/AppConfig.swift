@@ -136,7 +136,7 @@ enum DemoHooks {
     /// Push into the Pantry and open an item's detail on launch. Value: an item id, or
     /// `first` for the first item listed.
     static var pantryItem: String? { AppConfig.env("WAFFLED_PANTRY_ITEM") }
-    /// Initial Meals section for verification: week | month | recipes.
+    /// Initial Meals section for verification: week | month | cookbook (recipes = cookbook).
     static var mealsSection: String? { AppConfig.env("WAFFLED_MEALS_SECTION") }
     static var looseEndsSeeAll: Bool { AppConfig.env("WAFFLED_LE_SEEALL") == "1" }
     static var openLists: Bool { AppConfig.env("WAFFLED_OPEN_LISTS") == "1" }

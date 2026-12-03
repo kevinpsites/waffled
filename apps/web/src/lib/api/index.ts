@@ -32,6 +32,7 @@ export * from './planning'
 export * from './calendars'
 export * from './weather'
 export * from './meals'
+export * from './cookbook'
 // Meal Builder is a namespaced slice (`mealBuilderApi`) and deliberately NOT spread into
 // the flat `api` object: its generic method names would collide with other domains.
 export * from './mealBuilder'

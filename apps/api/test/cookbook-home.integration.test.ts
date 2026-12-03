@@ -134,6 +134,21 @@ describe('hero', () => {
   })
 })
 
+describe('filter options', () => {
+  it('lists every course, cuisine and tag in the library, not just what the rows show', async () => {
+    const gone = await recipe('Gagh stew', { cuisine: 'Klingon', tags: ['Live'] })
+    await h.call('DELETE', `/api/recipes/${gone}`)
+    await h.sql(`update recipes set overrides = jsonb_build_object('meta', jsonb_build_object('cuisine', 'Thai')) where id = $1`, [id.never])
+    const { filterOptions } = json(await h.call('GET', '/api/cookbook/home?type=meals')) as { filterOptions: { courses: string[]; cuisines: string[]; tags: string[] } }
+    expect(filterOptions.courses).toEqual(['main', 'side'])
+    expect(filterOptions.cuisines).toEqual(['American', 'Indian', 'Italian', 'Mexican', 'Thai'])
+    expect(filterOptions.tags).toContain('Pasta')
+    expect(filterOptions.tags).not.toContain('Live')
+    const browse = json(await h.call('GET', '/api/cookbook/browse?set=shelf:to_try'))
+    expect(browse.filterOptions).toEqual(filterOptions)
+  })
+})
+
 describe('browse', () => {
   it('all recipes, A to Z, with search', async () => {
     const res = await h.call('GET', '/api/cookbook/browse?set=recipes')

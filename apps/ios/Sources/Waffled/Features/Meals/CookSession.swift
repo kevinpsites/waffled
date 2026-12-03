@@ -237,6 +237,45 @@ struct CookSession: Equatable {
     }
 }
 
+extension WaffledAPI.MealDTO {
+    /// The plate to cook: the fixed dishes plus each pool slot's current picks, in slot
+    /// order, one dish per recipe (Cook Mode keys dishes and timers by recipe id). A pick
+    /// that is also a fixed dish keeps the fixed dish's fuller row.
+    var withPoolPicks: WaffledAPI.MealDTO {
+        let pools = (slots ?? []).filter { $0.kind == "pool" && !($0.picks ?? []).isEmpty }
+        guard !pools.isEmpty else { return self }
+        let fixed = Dictionary(recipes.map { ($0.recipeId, $0) }, uniquingKeysWith: { a, _ in a })
+        var entries: [(order: Int, sub: Int, dish: WaffledAPI.MealDishDTO)] = recipes.map { ($0.sortOrder, -1, $0) }
+        for slot in pools {
+            for (i, p) in (slot.picks ?? []).enumerated() {
+                let dish = fixed[p.recipeId] ?? WaffledAPI.MealDishDTO(
+                    recipeId: p.recipeId, title: p.title, emoji: p.emoji, category: nil,
+                    role: slot.role ?? "side", sortOrder: 0, prepTimeMinutes: nil, cookTimeMinutes: nil,
+                    servings: nil, imageUrl: nil, cook: nil, onHand: nil, toBuy: 0, toBuyNames: [])
+                entries.append((slot.sortOrder ?? .max, p.index ?? i, dish))
+            }
+        }
+        var seen = Set<String>()
+        let merged = entries.enumerated()
+            .sorted { ($0.element.order, $0.element.sub, $0.offset) < ($1.element.order, $1.element.sub, $1.offset) }
+            .map(\.element.dish)
+            .filter { seen.insert($0.recipeId).inserted }
+            .enumerated()
+            .map { i, d in
+                WaffledAPI.MealDishDTO(
+                    recipeId: d.recipeId, title: d.title, emoji: d.emoji, category: d.category, role: d.role,
+                    sortOrder: i, prepTimeMinutes: d.prepTimeMinutes, cookTimeMinutes: d.cookTimeMinutes,
+                    servings: d.servings, imageUrl: d.imageUrl, cook: d.cook, onHand: d.onHand,
+                    toBuy: d.toBuy, toBuyNames: d.toBuyNames)
+            }
+        return WaffledAPI.MealDTO(
+            id: id, name: name, servings: servings, isSaved: isSaved, createdBy: createdBy,
+            createdAt: createdAt, recipeCount: merged.count, emojis: merged.compactMap(\.emoji),
+            totalMinutes: totalMinutes, onHand: onHand, toBuy: toBuy, toBuyNames: toBuyNames,
+            recipes: merged, slots: slots)
+    }
+}
+
 /// The link payload a fired cook-timer notification carries, so tapping it re-opens Cook
 /// Mode on the DISH that beeped — at the right step, and with the rest of its plate (and
 /// their running timers) intact. Kept out of any view so the notification delegate (in

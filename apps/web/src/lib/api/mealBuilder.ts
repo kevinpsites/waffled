@@ -35,6 +35,20 @@ export interface MealDish {
   toBuyNames: string[]
 }
 
+// A meal's slots in plate order: its fixed dishes and its pool slots. On a planned night's
+// copy a pool slot carries the night's current picks; a template's has none.
+export interface MealPoolPick {
+  index: number
+  recipeId: string
+  title: string | null
+  emoji: string | null
+  locked: boolean
+}
+
+export type MealSlot =
+  | { kind: 'fixed'; id: string; role: string; sortOrder: number; recipeId: string; title: string | null; emoji: string | null }
+  | { kind: 'pool'; id: string; role: string; sortOrder: number; pickCount?: number; picks?: MealPoolPick[] }
+
 export interface Meal {
   id: string
   name: string
@@ -53,6 +67,7 @@ export interface Meal {
   toBuy: number
   toBuyNames: string[]
   recipes: MealDish[]
+  slots?: MealSlot[]
 }
 
 export interface MealWriteInput {

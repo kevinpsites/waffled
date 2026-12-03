@@ -45,7 +45,7 @@ Locked with the product owner on 2026-12-02.
 Everything is additive except dropping `recipes.rating`; existing readers of `meal_recipes`
 keep working.
 
-- **`recipes.course`** (`main|side|dessert|snack`, nullable) and **`recipes.to_try`** (bool,
+- **`recipes.course`** (`main|side|dessert|snack`, not null, default `main`) and **`recipes.to_try`** (bool,
   default false). A To-try recipe that has been cooked shows "Keep it?"; Keep clears the
   flag, Discard deletes the recipe.
 - **`recipe_cooks`**: the cook log. One row per "Mark cooked": `cooked_on`, optional `note`,
@@ -115,5 +115,35 @@ picker takes an injectable random source.
 
 ## Screens designed without a mock
 
-Filled in per PR for review: recipe edit form, rate-and-note after Mark cooked, empty
-states (no recipes, nothing planned, empty collection), iPhone Edit pairings, iPhone month.
+Filled in per PR for review. Still to come: recipe edit form, rate-and-note after Mark
+cooked, iPhone Edit pairings, iPhone month.
+
+**PR B — Cookbook home + browse (web, iPad, iPhone)**
+
+- **Hero for a night with nothing to cook** (leftovers, eating out, try something new, a note):
+  the title and detail only. Web adds an "Open plan" ghost button, and "Pick from To try" on a
+  try-something-new night. A night whose recipe or meal was deleted shows like a note.
+- **Suggestion hero** when nothing is planned: eyebrow "Nothing planned tonight · how about",
+  Start cooking + Open recipe. The shuffled dish is bold, with "Bold is this week's shuffle"
+  (web). iPhone drops Open meal from the hero (tap the collage instead) to fit two buttons.
+- **Reroll copy**: "Reroll side" (named for the pick's role) on web; "Reroll" on iOS.
+- **＋ menu** in the Cookbook header: New recipe, New meal (and New collection on iOS), since the
+  old library is no longer the Meals tab's browsing surface.
+- **Filter pills** open small menus with an "Any …" entry to clear; a set pill reads
+  "Course: Side" and is tinted. A Clear pill appears once any filter is set (iOS).
+- **Edit rows sheet**: every row with up/down (web) or drag handles (iOS), a show/hide switch,
+  a note that it applies to the whole household, Cancel / Save.
+- **New collection**: name + emoji sheet (web) / a name alert (iOS). From the browse title menu
+  it opens the new collection.
+- **Add to collection** (the dashed tile): web is a searchable checklist of recipes and meals
+  with "Add N"; iOS reuses the library picker and adds one at a time.
+- **Empty states**: an empty cookbook (one New recipe card), filters that match nothing (Clear
+  filters), an empty collection row (the dashed tile), and empty browse sets.
+- **Footer**: New collection button + "Hidden rows: …" line.
+- **Desktop**: row arrow buttons beside See all (mouse/trackpad only), card hover lift, grid 6 →
+  5 → 4 → 2 across as the window narrows, content capped at 1440 px.
+- **Browse sort** on iOS reads "Shelf order" / "Collection order" until a sort is chosen, so a
+  shelf keeps the server's order (Recently viewed stays most-recent-first).
+
+Deferred from PR B: Select (multi-add from the grid), Edit collection (rename/delete), a shelf's
+"Change rule", and "Browse all N" counts.
