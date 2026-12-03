@@ -23,7 +23,7 @@ import {
 import { CookSheet } from './components/RecipeSheets'
 import { entryEmoji, entryLabel } from './components/MealsPlanCells'
 import { MealsDayList, MealsMonthGrid, MealsWeekGrid, ymd } from './components/MealsPlanViews'
-import { isCookingNight } from './components/planEntry'
+import { grocerySub, isCookingNight } from './components/planEntry'
 import { useNarrow } from './useNarrow'
 import '../styles/meals.css'
 import '../styles/cookbook.css'
@@ -480,7 +480,7 @@ export function Meals() {
       {narrow ? (
         <span className="pg-grocery-t">
           <strong>Grocery list</strong>
-          {!month && <span className="tiny muted">{grocery.toBuy} to buy for this week</span>}
+          {!month && <span className="tiny muted">{grocerySub(grocery.toBuy, grocery.weekStart, ymd(weekStart(new Date(), firstDay)))}</span>}
         </span>
       ) : month ? (
         'Grocery list'

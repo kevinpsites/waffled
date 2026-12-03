@@ -49,3 +49,11 @@ export function entryTiles(e: WeekEntry): CollageTile[] {
   const r = e.recipe
   return [{ key: e.id, emoji: r?.emoji ?? '🍽️', imageUrl: r?.imageUrl ?? null, gradient: cardGradient(e.recipeId ?? e.mealId ?? e.id) }]
 }
+
+// The Grocery list row's subtitle; the count belongs to the viewed week, so name it the way
+// iOS PlanText.grocerySub does. Both dates are household week starts (YYYY-MM-DD).
+export function grocerySub(toBuy: number, viewedStart: string, thisWeekStart: string): string {
+  const weeks = Math.round((Date.parse(viewedStart) - Date.parse(thisWeekStart)) / (7 * 86_400_000))
+  const week = weeks === 0 ? 'this week' : weeks === 1 ? 'next week' : weeks === -1 ? 'last week' : 'that week'
+  return toBuy === 0 ? `Nothing to buy for ${week}` : `${toBuy} to buy for ${week}`
+}
