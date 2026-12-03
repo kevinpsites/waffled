@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { useLocation } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { Icon } from './icons'
 import { ListsModal } from './components/ListsModal'
 import { ListItemModal } from './components/ListItemModal'
@@ -346,8 +346,19 @@ function SectionPicker({
 
 export function Lists() {
   const { lists, loading: listsLoading, error: listsError, refetch: refetchLists } = useLists()
-  // The Plan's Grocery list button names the week it was showing.
-  const groceryWeek = (useLocation().state as { groceryWeek?: string } | null)?.groceryWeek ?? null
+  // The Plan's Grocery list button names the week it was showing. Read it once: it is
+  // cleared from the history entry (a reload starts on this week) and dropped when the
+  // board closes, so reopening the grocery list from here starts on this week too.
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [groceryWeek, setGroceryWeek] = useState<string | null>(
+    () => (location.state as { groceryWeek?: string } | null)?.groceryWeek ?? null,
+  )
+  useEffect(() => {
+    if ((location.state as { groceryWeek?: string } | null)?.groceryWeek) {
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [location, navigate])
   const { templates } = useTemplates()
   const { persons } = usePersons()
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -466,7 +477,10 @@ export function Lists() {
 
   // Stable so GroceryBoard's topbar effect (deps: [onBack]) doesn't re-fire every
   // render — an inline lambda here caused an infinite setState loop.
-  const closeGrocery = useCallback(() => setGroceryOpen(false), [])
+  const closeGrocery = useCallback(() => {
+    setGroceryOpen(false)
+    setGroceryWeek(null)
+  }, [])
 
   // A list is worth sharing only while something on it is still outstanding.
   // Lives in the header's ⋯ menu beside Rename/Delete rather than the topbar —
