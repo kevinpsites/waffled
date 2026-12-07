@@ -132,6 +132,25 @@ describe('hero', () => {
     expect(body.hero).toMatchObject({ kind: 'tonight', entry: { date: today, mealType: 'dinner', kind: 'meal' } })
     expect(body.hero.entry.dishes.map((d: { recipeId: string }) => d.recipeId)).toEqual([id.recent])
   })
+
+  it("lists this week's planned dinners in date order for the hero carousel", async () => {
+    const { today } = await home()
+    const dow = new Date(`${today}T00:00:00Z`).getUTCDay()
+    const day = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+    const weekStart = day(-dow) // the household default week starts on Sunday
+    const lastDay = day(6 - dow)
+    await h.call('POST', `/api/meals/plan`, { date: lastDay, mealType: 'dinner', recipeId: id.lately })
+    await h.call('POST', `/api/meals/plan`, { date: weekStart, mealType: 'lunch', recipeId: id.longAgo })
+    await h.call('POST', `/api/meals/plan`, { date: day(7 - dow), mealType: 'dinner', recipeId: id.longAgo })
+    const { week } = (await home()) as unknown as { week: Array<{ date: string; mealType: string; recipeId: string | null }> }
+    expect(week.every((e) => e.mealType === 'dinner')).toBe(true)
+    const dates = week.map((e) => e.date)
+    expect(dates).toEqual([...dates].sort())
+    expect(dates).toContain(today)
+    expect(dates).toContain(lastDay)
+    expect(dates.every((d) => d >= weekStart && d <= lastDay)).toBe(true)
+    expect(week.find((e) => e.date === lastDay)?.recipeId).toBe(id.lately)
+  })
 })
 
 describe('filter options', () => {
