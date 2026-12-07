@@ -380,6 +380,14 @@ describe('the meal template editor', () => {
     expect((await h.call('PUT', `/api/meals/${mealId}/slots/order`, { slotIds: 'nope' })).statusCode).toBe(400)
   })
 
+  it('a repeated id in a reorder still leaves one unbroken order', async () => {
+    const ids = (await slots(mealId)).map((s) => s.id)
+    const res = await h.call('PUT', `/api/meals/${mealId}/slots/order`, { slotIds: [ids[1], ids[0], ids[1]] })
+    expect(res.statusCode).toBe(200)
+    const after: Slot[] = json(res).meal.slots
+    expect(after.map((s) => s.id).slice(0, 2)).toEqual([ids[1], ids[0]])
+    expect(after.map((s) => s.sortOrder)).toEqual(after.map((_, i) => i))
+  })
 
   it('lists the nights planned from a template, newest first, with their picks and whether they were cooked', async () => {
     const res = await h.call('GET', `/api/meals/${templateId}/instances`)

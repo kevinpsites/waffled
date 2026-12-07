@@ -239,19 +239,21 @@ export async function convertPoolToDish(householdId: string, slot: PoolSlotRow, 
 // One order across fixed dishes (by recipe id) and pool slots (by slot id). Ids not on
 // the meal are ignored; slots left out keep their relative order after the listed ones.
 export async function reorderSlots(mealId: string, ids: string[]): Promise<void> {
-  const { rows } = await query<{ id: string; kind: 'fixed' | 'pool' }>(
-    `select id, kind from (
-       select recipe_id as id, 'fixed' as kind, sort_order from meal_recipes where meal_id = $1
-       union all select id, 'pool', sort_order from meal_pool_slots where meal_id = $1) s
-     order by sort_order`,
-    [mealId]
-  )
-  const wanted = ids.filter((id) => rows.some((r) => r.id === id))
-  const order = [...wanted, ...rows.map((r) => r.id).filter((id) => !wanted.includes(id))]
-  // One transaction, so a failure (or a second reorder) never leaves half an order.
+  // One transaction holding the meal's row, so a failure or a second reorder never leaves
+  // half an order or numbers a slot added in between.
   const client = await getPool().connect()
   try {
     await client.query('begin')
+    await client.query(`select 1 from meals where id = $1 for update`, [mealId])
+    const { rows } = await client.query<{ id: string; kind: 'fixed' | 'pool' }>(
+      `select id, kind from (
+         select recipe_id as id, 'fixed' as kind, sort_order from meal_recipes where meal_id = $1
+         union all select id, 'pool', sort_order from meal_pool_slots where meal_id = $1) s
+       order by sort_order`,
+      [mealId]
+    )
+    const wanted = [...new Set(ids)].filter((id) => rows.some((r) => r.id === id))
+    const order = [...wanted, ...rows.map((r) => r.id).filter((id) => !wanted.includes(id))]
     for (const [i, id] of order.entries()) {
       const kind = rows.find((r) => r.id === id)!.kind
       if (kind === 'fixed') await client.query(`update meal_recipes set sort_order = $1 where meal_id = $2 and recipe_id = $3`, [i, mealId, id])
