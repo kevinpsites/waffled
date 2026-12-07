@@ -60,7 +60,7 @@ async function importRecipe(householdId: string, r: ParsedRecipe): Promise<void>
         `insert into recipes (household_id, title, emoji, description, category, tags, servings, notes, source_type, source_name, source_markdown,
                               meal_type, protein, base, cuisine, effort, cook_method, flavor_profile, dietary, vegetables, collection, course)
          values ($1,$2,$3,$4,$5,$6,$7,$8,'markdown_import',$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
-                 case when lower($11) in ('side','dessert','snack') then lower($11) else 'main' end) returning id`,
+                 case when lower(trim($11)) in ('side','dessert','snack') then lower(trim($11)) else 'main' end) returning id`,
         [householdId, r.title, r.emoji, r.description, category, r.tags, r.servings, r.notes, r.sourceName, r.markdown, ...meta]
       )
       recipeId = ins.rows[0].id
