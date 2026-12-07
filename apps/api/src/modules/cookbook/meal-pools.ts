@@ -275,7 +275,7 @@ export async function templateInstances(householdId: string, templateId: string,
             (select c.note from recipe_cooks c where c.entry_id = e.id and c.note is not null order by c.created_at limit 1) as note,
             (select round(avg(c.taste))::int from recipe_cooks c where c.entry_id = e.id and c.taste is not null) as taste
        from meal_plan_entries e
-       join meals m on m.id = e.meal_id and m.template_id = $2
+       join meals m on m.id = e.meal_id and m.template_id = $2 and m.deleted_at is null
       where e.household_id = $1 and e.deleted_at is null
       order by e.date desc, e.created_at desc
       limit $3`,

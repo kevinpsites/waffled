@@ -401,6 +401,17 @@ describe('the meal template editor', () => {
     expect((await h.call('GET', `/api/meals/${missing}/instances`)).statusCode).toBe(404)
   })
 
+  it("leaves out a night whose meal copy was deleted", async () => {
+    const before: Array<{ entryId: string }> = json(await h.call('GET', `/api/meals/${templateId}/instances`)).instances
+    const gone = before[0].entryId
+    await h.sql(`update meals set deleted_at = now() where id = (select meal_id from meal_plan_entries where id = $1)`, [gone])
+    try {
+      const after: Array<{ entryId: string }> = json(await h.call('GET', `/api/meals/${templateId}/instances`)).instances
+      expect(after.map((n) => n.entryId)).not.toContain(gone)
+    } finally {
+      await h.sql(`update meals set deleted_at = null where id = (select meal_id from meal_plan_entries where id = $1)`, [gone])
+    }
+  })
 })
 
 describe('where each grocery item comes from', () => {
