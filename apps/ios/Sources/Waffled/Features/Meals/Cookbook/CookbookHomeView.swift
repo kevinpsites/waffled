@@ -227,15 +227,19 @@ struct CookbookHomeView: View {
                 .scrollIndicators(.hidden)
                 // Pages are full width, so only the card shadow escapes the frame.
                 .scrollClipDisabled()
-                // Read through the start card so the first layout already opens on tonight.
-                .scrollPosition(id: Binding(get: { heroPage ?? startId }, set: { heroPage = $0 }))
+                .scrollPosition(id: $heroPage)
+                // The position only scrolls when the stored value changes, so tonight is stored
+                // once the pager is on screen rather than read through a fallback.
+                .task(id: startId) { if heroPage == nil { heroPage = startId } }
                 PageDots(labels: heroes.map(\.dayLabel), current: current,
                          accessibilityName: "This week’s dinners") { i in
                     withAnimation(reduceMotion ? nil : .snappy) { heroPage = heroes[i].id }
                 }
             }
             .onChange(of: heroes.map(\.id)) { _, ids in
-                if let page = heroPage, !ids.contains(page) { heroPage = nil }
+                if let page = heroPage, !ids.contains(page) {
+                    heroPage = model.heroes.indices.contains(model.heroStart) ? model.heroes[model.heroStart].id : ids.first
+                }
             }
         }
     }
