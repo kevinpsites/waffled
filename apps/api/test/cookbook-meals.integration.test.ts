@@ -340,6 +340,15 @@ describe('the meal template editor', () => {
     expect(after.some((s) => s.recipeId === broccoli)).toBe(false)
   })
 
+  it('keeps a main a main when the request names no role', async () => {
+    const res = await h.call('POST', '/api/meals', { name: 'Main shuffle', isSaved: true, recipes: [{ recipeId: shrimp, role: 'main' }] })
+    const id = json(res).meal.id
+    const conv = await h.call('POST', `/api/meals/${id}/recipes/${shrimp}/to-pool`, { pool: { kind: 'tag', tag: 'Seafood' } })
+    expect(conv.statusCode).toBe(200)
+    expect(json(conv).meal.slots[0]).toMatchObject({ kind: 'pool', role: 'main' })
+    expect((await h.call('POST', `/api/meals/${id}/recipes/${shrimp}/to-pool`, {})).statusCode).toBe(400)
+  })
+
   it('a conversion that fails keeps the dish', async () => {
     expect((await h.call('POST', `/api/meals/${mealId}/recipes/${rice}/to-pool`, { pool: { kind: 'collection', collectionId: missing } })).statusCode).toBe(404)
     expect((await h.call('POST', `/api/meals/${mealId}/recipes/${rice}/to-pool`, { pool: { kind: 'vibes' } })).statusCode).toBe(400)
@@ -371,6 +380,7 @@ describe('the meal template editor', () => {
     expect((await h.call('PUT', `/api/meals/${mealId}/slots/order`, { slotIds: 'nope' })).statusCode).toBe(400)
   })
 
+
   it('lists the nights planned from a template, newest first, with their picks and whether they were cooked', async () => {
     const res = await h.call('GET', `/api/meals/${templateId}/instances`)
     expect(res.statusCode).toBe(200)
@@ -382,6 +392,7 @@ describe('the meal template editor', () => {
     expect(cooked.picks[0].title).toMatch(/Bok choy|Garlic broccoli/)
     expect((await h.call('GET', `/api/meals/${missing}/instances`)).statusCode).toBe(404)
   })
+
 })
 
 describe('where each grocery item comes from', () => {

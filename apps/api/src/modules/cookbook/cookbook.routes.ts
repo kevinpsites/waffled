@@ -195,7 +195,9 @@ export function registerCookbookRoutes(api: Api): void {
   api.post('/api/meals/:id/recipes/:recipeId/to-pool', tenantRoute(async (tenant, req: Request, res: Response) => {
     const meal = UUID_RE.test(req.params.id ?? '') ? await getMeal(tenant.householdId, req.params.id!) : null
     if (!meal) return notFound(res, 'meal')
-    const input = readPoolSlotInput(req.body, false)
+    // Partial, so a request that names no role keeps the dish's own (the full read defaults to side).
+    const input = readPoolSlotInput(req.body, true)
+    if (!input.pool) return res.status(400).json({ error: 'BadRequest', message: 'pool is required' })
     if (!(await convertDishToPool(tenant.householdId, meal.id, req.params.recipeId ?? '', input))) return notFound(res, 'dish')
     return { meal: await presentMeal(tenant.householdId, meal) }
   }))
