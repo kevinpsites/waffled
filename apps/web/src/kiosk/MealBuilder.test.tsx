@@ -1007,6 +1007,23 @@ describe('MealBuilder — what the library segments actually filter on', () => {
     expect(libTitles()).toHaveLength(4)
   })
 
+  it('files by course, the field the recipe editor sets, over older meal-type hints', async () => {
+    server.recipes = [
+      recipe({ id: 'c1', title: 'Garlic Rice', category: 'dinner', mealType: 'full-meal', course: 'side' }),
+      recipe({ id: 'c2', title: 'Chicken Caesar', category: 'dinner', mealType: 'salad', course: 'main' }),
+      recipe({ id: 'c3', title: 'Lemon Bars', category: 'dinner', mealType: null, course: 'dessert' }),
+    ]
+    server.plate = plate({ recipes: [] })
+    renderBuilder()
+    await screen.findByText('Garlic Rice')
+    seg('Sides')
+    expect(libTitles()).toEqual(['Garlic Rice'])
+    seg('Mains')
+    expect(libTitles()).toEqual(['Chicken Caesar'])
+    seg('Desserts')
+    expect(libTitles()).toEqual(['Lemon Bars'])
+  })
+
   it('treats an untagged recipe as a main rather than dropping it', async () => {
     // Most libraries are half-tagged. A recipe with nothing to go on has to land
     // somewhere findable, and "main" is the safe default — the same assumption

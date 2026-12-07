@@ -49,6 +49,9 @@ export interface RecipeWriteInput {
   steps?: StepInput[]
   // On create: land on the To try shelf (the server's default is false).
   toTry?: boolean
+  course?: string
+  // Replaces the recipe's collection membership in the same write; omitted = unchanged.
+  collectionIds?: string[]
 }
 
 // AI-inferred metadata for the editor's quiet auto-fill (POST /api/recipes/suggest-metadata).
@@ -193,6 +196,8 @@ export interface Recipe extends RecipeMeta {
   isFavorite: boolean
   cookedCount: number
   lastCookedAt: string | null
+  // main | side | dessert | snack. Optional: older fixtures predate it.
+  course?: string
 }
 
 export interface PlanSlot {

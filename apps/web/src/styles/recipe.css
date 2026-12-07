@@ -1332,11 +1332,18 @@
 .re-actions { display: flex; align-items: center; gap: 12px; margin-top: 22px; }
 .re-actions-right { margin-left: auto; display: flex; gap: 10px; }
 .re-delete-btn { color: var(--danger); cursor: pointer; }
-/* "Save to To try" beside the create button (new recipes only). */
+/* "Save to To try" beside the save button. */
 .re-totry { display: flex; align-items: center; gap: 10px; }
 .re-totry .toggle { cursor: pointer; border: 0; padding: 0; flex: none; }
 .re-totry-b { display: flex; flex-direction: column; line-height: 1.25; }
 .re-totry-t { font-size: 13.5px; font-weight: 700; }
+
+/* Course (segmented) under the title, and the real collections under the tags. */
+.re-course { margin-bottom: 14px; }
+.re-course-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.re-colls { margin-top: 16px; }
+.re-colls .cz-chip { background: var(--panel); }
+.re-colls-empty { padding: 0 4px; }
 
 @media (max-width: 760px) {
   .re-meta-grid { grid-template-columns: repeat(2, 1fr); }

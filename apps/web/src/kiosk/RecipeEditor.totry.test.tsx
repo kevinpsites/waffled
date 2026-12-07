@@ -5,8 +5,8 @@ import { TopbarSlotProvider } from './topbar-slot'
 import { stubFetch, type Call } from './cookbook.fixtures'
 
 // Decision 9: a recipe made in-app lands on the To try shelf unless you say otherwise.
-// Editing never changes it — except "Edit then keep" from the To try screen, whose save
-// keeps the recipe.
+// Editing shows the switch at the recipe's own value; "Edit then keep" from the To try
+// screen starts it off, so its save keeps the recipe.
 
 const detail = {
   recipe: {
@@ -67,11 +67,11 @@ describe('RecipeEditor — Save to To try', () => {
     expect(sentBody(calls, 'POST')).toMatchObject({ toTry: false })
   })
 
-  it('editing a recipe never offers it and never changes To try', async () => {
+  it('editing shows the recipe’s own To try and leaves it alone unless you change it', async () => {
     const calls = stub()
     renderAt('/meals/recipe/edit-id/edit')
     await screen.findByDisplayValue('Miso glazed salmon')
-    expect(screen.queryByRole('switch', { name: 'Save to To try' })).toBeNull()
+    expect(screen.getByRole('switch', { name: 'Save to To try' })).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(screen.getByText('Save changes'))
     await screen.findByText('recipe page')
     expect(sentBody(calls, 'PATCH')).not.toHaveProperty('toTry')
