@@ -27,8 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Plan entries also know whether a night is leftovers, eating out or a note.
 - **A Cookbook to browse, beside the Plan.** Meals now opens on a Plan | Cookbook switch (web,
   iPad and iPhone). The Cookbook home opens on tonight's planned meal with Start cooking and a
-  reroll for its shuffled side; swipe it to see every dinner planned this week. Then come rows of big photo cards: Recently viewed, your saved meals,
-  To try, one row per collection, Haven't made lately and Never cooked. Filters (recipes or meals,
+  reroll for its shuffled side; swipe it to see every dinner planned this week. Then come rows
+  of big photo cards: Recently viewed, your saved meals, To try, one row per collection,
+  Haven't made lately and Never cooked. Filters (recipes or meals,
   course, cuisine, tag, rating) narrow every row at once, Edit rows reorders or hides rows for the
   whole household, and See all / Browse all open the same set as a searchable, sortable grid whose
   title switches between every shelf and collection. New collections and adding recipes to one
@@ -51,8 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   always shows; breakfast, lunch and snack rows appear once the week has one (add one from a
   day's ＋). Tapping an empty night opens the Cookbook's own rows, filters and search to pick
   from, with Eating out, Leftovers and Try something new one tap away. Each planned card has a
-  ⋯ menu (Open, Change, Remove), and its pick box offers **Swap once**. The month view shows each night's dinner, its pick and whether it
-  was cooked; on iPhone it's a compact calendar with the chosen day's dinner below.
+  ⋯ menu (Open, Change, Remove), and its pick box offers **Swap once**. The month view shows
+  each night's dinner, its pick and whether it was cooked; on iPhone it's a compact calendar
+  with the chosen day's dinner below.
 - **Meals that change a little every week.** In the Meal Builder each dish is **Fixed** or
   **Shuffle**: a shuffled slot picks from a tag, a collection or your own short list, and
   avoids last time's pick. The builder suggests dishes from the main's pairings, lists the
