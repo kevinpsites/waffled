@@ -33,7 +33,7 @@ Locked with the product owner on 2026-12-02.
 | 11 | The "In rotation" shelf is replaced by the existing **Recently viewed** (`recipe_views`, per person). "Haven't made lately" and "Never cooked" stay. |
 | 12 | Pairings have no Base/Side role menu; the slot is inferred from the paired recipe's course. |
 | 13 | The coral button reads **Start cooking**; the experience is still Cook mode. |
-| 14 | Week grid: empty Breakfast / Lunch / Snack rows collapse to a thin strip. |
+| 14 | Week grid: empty Breakfast / Lunch / Snack rows collapse to a thin strip. Later (PR E follow-ups): they don't show at all until the week has one. |
 | 15 | No grocery shortcut in the Cookbook header. The recipe page's add-to-grocery cart stays. |
 | 16 | Grocery stays in Lists; Plan gains a "Grocery list · N" button. |
 | 17 | iPhone: Plan / Cookbook is a switch at the top of the Meals tab; Week / Month move inside Plan. |
@@ -115,8 +115,8 @@ picker takes an injectable random source.
 
 ## Screens designed without a mock
 
-Filled in per PR for review. The recipe edit form keeps today's editor; its redesign is
-deferred (see PR E).
+Filled in per PR for review. The recipe edit form keeps today's layout but covers every field
+the recipe page shows (see *PR E follow-ups*); a hi-fi redesign of it is still deferred.
 
 **PR B — Cookbook home + browse (web, iPad, iPhone)**
 
@@ -194,7 +194,8 @@ deferred (see PR E).
 - **To try page**: Quick capture (Photo and Describe only when AI import is set up; Type it
   in), **Cooked · decide** (Keep / Edit, then keep / Discard with a confirm), **Not cooked
   yet** (Plan or "Planned Fri"), empty and error states, plain pills (no coral). The editor's
-  **Save to To try** switch, on when creating; "Save and keep" when editing a to-try recipe.
+  **Save to To try** switch, on when creating and showing the recipe's own flag when editing;
+  "Save and keep" when editing a to-try recipe.
 - **Grocery**: the provenance line under each item ("Shrimp night · shuffled side",
   "Combined from N recipes"), "This week's pick" in By meal, and "from N planned meals" in
   the header (iOS adds "X of Y checked", since it has no other count there).
@@ -202,11 +203,43 @@ deferred (see PR E).
 Deferred from PR E: **URL import** for To try (a server that fetches pasted URLs is its own
 feature, with its own security review, so no Paste URL control is shown); a "needs review"
 signal on imports; the source label and date added on To try cards; "already covered by…" on
-suggestions; the redesigned recipe edit form; slot reorder on web (the route exists; iOS
-uses it); a custom pool label; the builder's This night panel on iOS and Swap once on the
-web Plan grid; a Skip in the rate sheet; the Cookbook hero's "Pick from To try" still opens
+suggestions; a hi-fi recipe edit form; slot reorder on web (the route exists; iOS
+uses it); a custom pool label; the builder's This night panel on iOS; a Skip in the rate sheet; the Cookbook hero's "Pick from To try" still opens
 the browse grid (web); onboarding's quick-add skips To try on purpose (those are recipes the
 family already makes).
+
+**PR E follow-ups — from the user's walkthrough (2026-12-07)**
+
+- **Edit recipe covers every field**: a required Main / Side / Dessert / Snack control under the
+  title (replacing the free-text Meal type; an AI or import "side" becomes a "✨ Side" chip), a
+  Collections field (chips, "＋ Add to collection" opening the recipe page's sheet in save-later
+  mode, "Not in a collection yet."), a Source field, and the To try switch on edit. The recipe
+  page drops the legacy folder and meal-type chips. An edit clears the matching overrides, so
+  the page, the editor and the filters agree.
+- **The Plan's day picker is the Cookbook** in pick mode: the same filters, search and rows, no
+  hero or editing; a row of tinted tiles for Eating out / Leftovers / Try something new, then
+  New recipe and New meal; a back button with the slot title ("Add a dinner · Tue Dec 8",
+  "Change dinner · …"). A snack slot opens with Course: Snack set. Breakfast and lunch slots
+  are no longer filtered (the Cookbook has no such facet). Weekly Planning, add-to-collection,
+  Swap once and the hand-picked pool keep the library picker.
+- **Plan card ⋯ menu** on web (Open, Change, Remove, in place of the ×), matching iOS's night
+  menu; the web grid's pick box gains Swap once like iOS's.
+- **Plan header**: the Plan | Cookbook switch replaces the title (centred on wide web and iPad so
+  it doesn't move between tabs); the date is a "back to this week" button off the current week;
+  Week / Month is one menu; Plan my week is a split button whose ▾ holds Reroll unlocked picks
+  (disabled with a reason); the All meals / Dinners toggle and the help line are gone. Dinner
+  always shows and breakfast / lunch / snack rows appear once the week has one, added from a
+  day header's ＋ menu (iPhone day cards too). Phone: ‹ range › and one tools row with Week ▾,
+  a compact Grocery pill and Plan my week ▾. Month has no reroll menu.
+- **Hero carousel**: one hero card per dinner planned this week (`week` on
+  `GET /api/cookbook/home`), opening on tonight; the suggestion takes tonight's place when
+  nothing is planned. Eyebrows "Tonight · from your plan", "Tomorrow", "Thu · from your plan",
+  "Tue · cooked ✓". Only tonight's card has Start cooking (the one coral button); other nights
+  open or reroll. Web: scroll-snap, arrows (not on touch-only screens) and dots, the current
+  dot a coral pill, arrow keys; iOS: a paging scroll with `PageDots`.
+- **Edit pool search**: Tag and Collection are a searchable list (web `SearchPicker`, iOS
+  `SearchPick`), the opening choice listed first, "No tags match 'x'"; iOS reads tags from the
+  server's filter options (falling back to the device's recipes only if that call fails).
 
 **PR D — Plan week + month (web, iPad, iPhone)**
 
@@ -218,9 +251,7 @@ family already makes).
 - **Past nights**: a ghost **Mark cooked** opens the recipe page's rate-and-note sheet, dated
   to the night, and posts to the night's own `cooked` route (so a meal night logs every dish).
   A cooked night reads **✓ Cooked**. Picks on past nights are read-only.
-- **Collapsed rows**: an empty breakfast / lunch / snack row is a thin strip of dashed +
-  buttons that still takes a drop. Dinner never collapses. iPhone *All meals* lists only the
-  meals planned, with small "+ Breakfast" chips for the rest.
+- **Collapsed rows**: superseded by the PR E follow-ups' header (rows appear only once used).
 - **Summary line** under the date range counts from today on: "2 dinners to cook · 1 open
   night"; a finished week reads "N dinners cooked"; an empty one "Nothing planned yet".
 - **Reroll unlocked** re-draws from today to the end of the week (never a night already
@@ -235,11 +266,10 @@ family already makes).
 - **Loading and errors**: the grid fades while loading; a failed load offers Try again, and a
   failed reroll, lock, Mark cooked or swap shows a line (web) or a dismissible banner (iOS).
 - **Desktop** caps the grid at 1440 px; between 900 and 1100 px the label column tightens.
-- **iPad header**: arrows with This week, the date range and summary, Week / Month on the
-  first row; Plan my week, Reroll unlocked and All meals / Dinners on the second.
+- **iPad header**: superseded by the PR E follow-ups' simpler header.
 
 Deferred from PR D: the pool's own label on picks ("This week's veg"), swapping a pick for
-one night from the grid (PR E: on iOS's pick box, and in web's This night panel), Reroll unlocked in the month view, an iPad-portrait week layout (the
+one night from the grid (done in PR E, on every platform's pick box), Reroll unlocked in the month view, an iPad-portrait week layout (the
 columns get narrow), the mock's header "+", and keeping a leftovers / eating-out night's
 detail when it's dragged on iOS (web keeps it).
 

@@ -40,20 +40,26 @@ Recipe delete and paste-markdown import are web-forward; mobile edits most field
 The **Plan** is your week (or month) of meals.
 
 - **Dinner cards** show the whole meal: its recipes, and for a meal with a "one from a pool"
-  dish (say, a green veg), this week's pick. **Reroll** draws another; **lock** keeps it when
-  you use **Reroll unlocked**, which re-draws every unlocked pick from today to the end of the
-  week.
+  dish (say, a green veg), this week's pick. **Reroll** draws another, **Swap once** picks
+  one yourself for that night only, and **lock** keeps it when you use **Reroll unlocked
+  picks** (in **Plan my week**'s ▾ menu), which re-draws every unlocked pick from today to the
+  end of the week.
 - **Today** is marked on the day header, and tonight's dinner has **Start cooking**. A past
   night shows **Cooked**, or offers **Mark cooked** — the same date, note and ratings sheet as
   the recipe page, dated to that night.
 - **Leftovers, eating out and notes** are quiet tinted cells, so cooking nights stand out.
-  Empty breakfast, lunch and snack rows shrink to a thin strip of + buttons.
-- **All meals / Dinners** switches what's shown (on iPhone, dinner is the default).
-  **Grocery list** shows how much is left to buy for the week you're looking at and opens that
+- **Dinner** always shows. Breakfast, lunch and snack rows appear once the week has one; add
+  one from the **＋** on a day's header.
+- **The header**: the **Plan | Cookbook** switch, the dates (‹ › to move; off this week, tap
+  the dates to jump back), a **Week / Month** menu, and **Plan my week**. **Grocery list** shows how much is left to buy for the week you're looking at and opens that
   week's list. It's hidden when Lists is turned off.
 - **Month** shows each night's dinner, its pick (with a lock when locked) and whether it was
   cooked. On iPhone it's a compact calendar: tap a day to see its dinner below.
-- Drag a meal to another slot to swap, tap + to add one, and use × to take one off.
+- **Tap an empty night** to pick from your Cookbook: the same rows, filters and search, with
+  **Eating out**, **Leftovers**, **Try something new**, **New recipe** and **New meal** at the
+  top. Tap a card to plan it.
+- Each planned card's **⋯** menu opens it, **Change**s it (the same picker) or **Remove**s it.
+  Drag a meal to another slot to swap.
 
 ## The Cookbook
 
@@ -61,7 +67,8 @@ Switch Meals to **Cookbook** to browse everything you can cook.
 
 - **Tonight** sits at the top: the meal on your plan with **Start cooking**, and **Reroll** when
   the meal has a dish that changes each week (say, one green veg picked from a tag). With
-  nothing planned, it suggests something you've cooked recently.
+  nothing planned, it suggests something you've cooked recently. Swipe it (or use the arrows
+  and dots) to see every other dinner planned this week.
 - **Rows** follow: Recently viewed, your saved meals, **To try** (recipes you captured but
   haven't decided to keep — "Keep it?" once you've cooked one, "Planned Fri" when it's on the
   plan), one row per **collection**, **Haven't made lately** and **Never cooked**.
@@ -88,6 +95,10 @@ Switch Meals to **Cookbook** to browse everything you can cook.
   meal until you build one.
 - **Meals that include this** lists your saved meals with the recipe in them and ends in
   **Build a meal around this**.
+- **Edit** covers everything the page shows: the **course** (Main, Side, Dessert or Snack —
+  it decides where the recipe files in a meal and what Plan my week reaches for), the
+  **collections** it's in, its tags, cuisine and other details, where it came from, and
+  whether it sits on **To try**.
 - A recipe on your **To try** shelf shows a band at the top: **Keep** moves it into your
   cookbook for good, **Discard** deletes it.
 
@@ -135,7 +146,8 @@ plate with that recipe. Then:
 Each slot on a meal is **Fixed** (always the same recipe) or **Shuffle** (one or more picked
 from a pool each time you plan it):
 
-- A pool is a **tag** ("Green veg"), a **collection**, or a short list you pick by hand. Set
+- A pool is a **tag** ("Green veg"), a **collection**, or a short list you pick by hand (type
+  to search the tags and collections). Set
   how many to pick, and leave **Avoid last pick** on so the same side doesn't come back
   twice in a row.
 - Switching a dish to Shuffle starts a pool from its tag; switching back asks which recipe
