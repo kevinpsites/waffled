@@ -183,11 +183,31 @@ describe('Meal template — shuffle slots', () => {
     await screen.findByText('Honey walnut shrimp')
     fireEvent.click(screen.getByRole('button', { name: 'Shuffle a side' }))
     const sheet = await screen.findByRole('dialog', { name: 'Shuffle a side' })
-    fireEvent.change(await within(sheet).findByRole('combobox', { name: 'Tag' }), { target: { value: 'Green veg' } })
+    const names = () => within(sheet).getAllByRole('option').map((o) => o.textContent)
+    await waitFor(() => expect(names()).toEqual(['Green veg', 'Seafood', 'Rice dishes']))
+    // Tapping a tag must not reorder the list under your finger.
+    fireEvent.click(within(sheet).getByRole('option', { name: 'Rice dishes' }))
+    expect(names()).toEqual(['Green veg', 'Seafood', 'Rice dishes'])
+    fireEvent.change(await within(sheet).findByRole('combobox', { name: 'Tag' }), { target: { value: 'veg' } })
+    await waitFor(() => expect(within(sheet).getAllByRole('option').map((o) => o.textContent)).toEqual(['Green veg']))
+    fireEvent.click(within(sheet).getByRole('option', { name: 'Green veg' }))
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(writes(calls)).toContainEqual({ method: 'POST', url: '/api/meals/m1/pool-slots', body: { role: 'side', pickCount: 1, pool: { kind: 'tag', tag: 'Green veg' } } }),
     )
+  })
+
+  it('opens Edit pool on the current tag, checked first, with a search over the household’s tags', async () => {
+    stub()
+    renderAt()
+    await screen.findByText('Honey walnut shrimp')
+    fireEvent.click(within(poolCard()).getByRole('button', { name: 'Edit pool' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Edit pool' })
+    const search = await within(sheet).findByRole('combobox', { name: 'Tag' })
+    await waitFor(() => expect(within(sheet).getAllByRole('option').map((o) => o.textContent)).toEqual(['Green veg', 'Seafood', 'Rice dishes']))
+    expect(within(sheet).getByRole('option', { name: 'Green veg' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.change(search, { target: { value: 'tofu' } })
+    expect(within(sheet).getByText('No tags match ‘tofu’')).toBeInTheDocument()
   })
 
   it('edits a pool into a hand-picked list', async () => {
@@ -212,7 +232,8 @@ describe('Meal template — shuffle slots', () => {
     fireEvent.click(within(poolCard()).getByRole('button', { name: 'Edit pool' }))
     const sheet = await screen.findByRole('dialog', { name: 'Edit pool' })
     fireEvent.click(within(sheet).getByRole('button', { name: 'A collection' }))
-    fireEvent.change(await within(sheet).findByRole('combobox', { name: 'Collection' }), { target: { value: 'c1' } })
+    fireEvent.change(await within(sheet).findByRole('combobox', { name: 'Collection' }), { target: { value: 'rice' } })
+    fireEvent.click(await within(sheet).findByRole('option', { name: 'Rice dishes' }))
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(writes(calls)).toContainEqual({ method: 'PATCH', url: '/api/meals/m1/pool-slots/s1', body: { pool: { kind: 'collection', collectionId: 'c1' } } }),

@@ -23,6 +23,7 @@ import { cardGradient } from './CookbookCards'
 import { CHECK } from './CheckGlyph'
 import { PickBox } from './MealsPlanCells'
 import { RecipeBrowser } from './RecipeBrowser'
+import { SearchPicker } from './SearchPicker'
 import { Stepper } from './Stepper'
 import { Icon } from '../icons'
 import '../../styles/plan-grid.css'
@@ -167,7 +168,11 @@ export function PoolSheet({
   }, [q])
   // One browse call serves both the household's tags and the hand-picked checklist.
   const browse = useCookbookBrowse({ set: 'recipes', q: query || undefined })
+  // The pool's own tag stays offered even if no recipe carries it any more. The OPENING tag,
+  // not the live one, so a tap never reorders the list.
   const tags = browse.data?.filterOptions?.tags ?? []
+  const openingTag = initial?.kind === 'tag' ? initial.tag : ''
+  const tagOptions = (openingTag && !tags.includes(openingTag) ? [...tags, openingTag] : tags).map((t) => ({ value: t, label: t }))
   const [collections, setCollections] = useState<CookbookCollection[] | null>(null)
   useEffect(() => {
     if (source !== 'collection' || collections) return
@@ -193,30 +198,16 @@ export function PoolSheet({
         ))}
       </div>
       {source === 'tag' && (
-        <label className="field">
-          <span>Tag</span>
-          <select className="sel" aria-label="Tag" value={tag} onChange={(e) => setTag(e.target.value)}>
-            <option value="">Choose a tag…</option>
-            {[...new Set([...(tag ? [tag] : []), ...tags])].map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SearchPicker label="Tag" noun="tags" options={browse.data ? tagOptions : null} value={tag} onChange={setTag} />
       )}
       {source === 'collection' && (
-        <label className="field">
-          <span>Collection</span>
-          <select className="sel" aria-label="Collection" value={collectionId} onChange={(e) => setCollectionId(e.target.value)}>
-            <option value="">{collections ? 'Choose a collection…' : 'Loading…'}</option>
-            {(collections ?? []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SearchPicker
+          label="Collection"
+          noun="collections"
+          options={collections ? collections.map((c) => ({ value: c.id, label: c.name })) : null}
+          value={collectionId}
+          onChange={setCollectionId}
+        />
       )}
       {source === 'recipes' && (
         <>

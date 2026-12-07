@@ -151,6 +151,28 @@ private func pairings(_ json: String) throws -> WaffledAPI.RecipePairingsDTO {
     }
 }
 
+// MARK: Edit pool's tag list
+
+/// The tags come from the server's whole-library `filterOptions`, not the recipes this
+/// device happens to have loaded; the pool's own tag stays offered even if no recipe has it.
+@Suite struct PoolTagChoicesTests {
+    private let server = WaffledAPI.CookbookFilterOptions(courses: [], cuisines: [], tags: ["seafood", "Green veg", "Seafood", " Rice dishes "])
+
+    @Test func usesTheServersTagsDedupedAndSorted() {
+        #expect(PoolEditorSheet.tagChoices(server, current: nil) == ["Green veg", "Rice dishes", "seafood"])
+    }
+
+    @Test func keepsThePoolsOwnTagWhenTheServerNoLongerHasIt() {
+        #expect(PoolEditorSheet.tagChoices(server, current: "Weeknight") == ["Green veg", "Rice dishes", "seafood", "Weeknight"])
+        #expect(PoolEditorSheet.tagChoices(server, current: "green VEG") == ["Green veg", "Rice dishes", "seafood"])
+    }
+
+    @Test func anOlderServerWithoutOptionsOffersOnlyThePoolsTag() {
+        #expect(PoolEditorSheet.tagChoices(nil, current: "Green veg") == ["Green veg"])
+        #expect(PoolEditorSheet.tagChoices(nil, current: nil).isEmpty)
+    }
+}
+
 // MARK: Fixed ↔ Shuffle defaults
 
 @Suite struct FixedShuffleDefaultsTests {

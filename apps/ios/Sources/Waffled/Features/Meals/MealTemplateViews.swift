@@ -100,7 +100,8 @@ struct TemplateSlotRow: View {
 }
 
 /// Where a pool draws from: a tag, a collection, or recipes picked by hand (added one at a
-/// time with the shared `RecipePickerSheet`).
+/// time with the shared `RecipePickerSheet`). Tags and collections are long lists, so both
+/// are searchable (`SearchPick`).
 struct PoolEditorSheet: View {
     enum Source: Hashable { case tag, collection, recipes }
 
@@ -115,7 +116,14 @@ struct PoolEditorSheet: View {
     @State private var collectionId: String?
     @State private var picked: [String]
     @State private var pickingRecipe = false
-    private let allTags: [String]
+    @State private var query = ""
+    /// nil while the server's tags load.
+    @State private var allTags: [String]?
+    /// What the pool drew from when the sheet opened, listed first. Pinned to the opening
+    /// value so tapping another row doesn't jump it to the top under your finger.
+    private let pinned: MealPool?
+    private var pinnedTag: String? { if case .tag(let t)? = pinned { t.lowercased() } else { nil } }
+    private var pinnedCollection: String? { if case .collection(let id)? = pinned { id } else { nil } }
 
     init(role: SlotRole, initial: MealPool?, recipes: RecipesModel,
          collections: [WaffledAPI.CollectionDTO], onSave: @escaping (MealPool) -> Void) {
@@ -123,17 +131,28 @@ struct PoolEditorSheet: View {
         self.recipes = recipes
         self.collections = collections
         self.onSave = onSave
-        var seen = Set<String>()
-        allTags = recipes.recipes.flatMap { $0.tags ?? [] }
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
-            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        pinned = initial
         switch initial {
         case .tag(let t)?: _source = State(initialValue: .tag); _tag = State(initialValue: t); _collectionId = State(initialValue: nil); _picked = State(initialValue: [])
         case .collection(let id)?: _source = State(initialValue: .collection); _tag = State(initialValue: nil); _collectionId = State(initialValue: id); _picked = State(initialValue: [])
         case .recipes(let ids)?: _source = State(initialValue: .recipes); _tag = State(initialValue: nil); _collectionId = State(initialValue: nil); _picked = State(initialValue: ids)
         case nil: _source = State(initialValue: .tag); _tag = State(initialValue: nil); _collectionId = State(initialValue: nil); _picked = State(initialValue: [])
         }
+    }
+
+    /// The household's whole-library tags (this device may not have every recipe loaded),
+    /// plus the pool's own tag so it stays offered after the last recipe with it loses it.
+    static func tagChoices(_ options: WaffledAPI.CookbookFilterOptions?, current: String?) -> [String] {
+        let all = (options?.tags ?? []) + [current].compactMap { $0 }
+        return CookbookFacets(WaffledAPI.CookbookFilterOptions(courses: [], cuisines: [], tags: all)).tags
+    }
+
+    private func loadTags() async {
+        let server = try? await WaffledAPI().cookbookBrowse(set: .recipes, query: "", sort: nil, filters: CookbookFilters())
+        // Offline or an older server: the tags of the recipes this device has, rather than none.
+        let options = server?.filterOptions ?? WaffledAPI.CookbookFilterOptions(
+            courses: [], cuisines: [], tags: recipes.recipes.flatMap { $0.tags ?? [] })
+        allTags = Self.tagChoices(options, current: tag)
     }
 
     private var pool: MealPool? {
@@ -160,6 +179,8 @@ struct PoolEditorSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .searchable($query, enabled: source != .recipes,
+                        prompt: source == .collection ? "Search collections" : "Search tags")
             .scrollContentBackground(.hidden)
             .background(WF.canvas)
             .navigationTitle("Shuffle a \(role.label.lowercased())")
@@ -176,26 +197,28 @@ struct PoolEditorSheet: View {
                 }, title: "Add to the pool")
             }
         }
-    }
-
-    private func checkRow(_ label: String, on: Bool, tap: @escaping () -> Void) -> some View {
-        Button(action: tap) {
-            HStack {
-                Text(label).foregroundStyle(WF.ink)
-                Spacer()
-                if on { Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(WF.primary) }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        .onChange(of: source) { _, _ in query = "" }
+        .task { await loadTags() }
     }
 
     @ViewBuilder private var tagSection: some View {
         Section {
-            if allTags.isEmpty {
-                Text("No recipes have tags yet.").foregroundStyle(WF.ink3)
+            if let allTags {
+                let shown = SearchPick.ordered(allTags, query: query, label: { $0 },
+                                               isChosen: { $0.lowercased() == pinnedTag })
+                if allTags.isEmpty {
+                    Text("No recipes have tags yet.").foregroundStyle(WF.ink3)
+                } else if shown.isEmpty {
+                    Text(SearchPick.emptyText(noun: "tags", query: query)).foregroundStyle(WF.ink3)
+                }
+                ForEach(shown, id: \.self) { t in
+                    SearchPickRow(label: t, chosen: tag?.lowercased() == t.lowercased()) { tag = t }
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity)
             }
-            ForEach(allTags, id: \.self) { t in checkRow(t, on: tag?.lowercased() == t.lowercased()) { tag = t } }
+        } header: {
+            if let tag { Text("Tag · \(tag)") }
         } footer: {
             Text("Each night draws from every recipe with this tag, including ones you add later.")
         }
@@ -203,12 +226,17 @@ struct PoolEditorSheet: View {
 
     @ViewBuilder private var collectionSection: some View {
         Section {
+            let shown = SearchPick.ordered(collections, query: query, label: \.name, isChosen: { $0.id == pinnedCollection })
             if collections.isEmpty {
                 Text("No collections yet. Make one from the Cookbook.").foregroundStyle(WF.ink3)
+            } else if shown.isEmpty {
+                Text(SearchPick.emptyText(noun: "collections", query: query)).foregroundStyle(WF.ink3)
             }
-            ForEach(collections) { c in
-                checkRow("\(c.emoji ?? "📁")  \(c.name)", on: collectionId == c.id) { collectionId = c.id }
+            ForEach(shown) { c in
+                SearchPickRow(label: "\(c.emoji ?? "📁")  \(c.name)", chosen: collectionId == c.id) { collectionId = c.id }
             }
+        } header: {
+            if let name = collections.first(where: { $0.id == collectionId })?.name { Text("Collection · \(name)") }
         }
     }
 
