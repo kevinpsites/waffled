@@ -201,36 +201,32 @@ struct PlanWeekSummaryTests {
     }
 }
 
-@Suite("Plan: which rows collapse")
+@Suite("Plan: which meal rows show")
 struct PlanRowsTests {
-    @Test func anEmptyNonDinnerRowCollapses() throws {
+    @Test func theWeekShowsDinnerPlusTheMealsItUses() throws {
         let entries = [try recipeNight(date: "2026-12-09", mealType: "lunch")]
-        let dates = Set(week)
-        #expect(PlanRows.isCollapsed("breakfast", entries: entries, dates: dates))
-        #expect(!PlanRows.isCollapsed("lunch", entries: entries, dates: dates))
-        #expect(PlanRows.isCollapsed("snack", entries: entries, dates: dates))
-        // Dinner keeps its space even on an empty week.
-        #expect(!PlanRows.isCollapsed("dinner", entries: [], dates: dates))
+        #expect(PlanRows.week(entries: entries, dates: Set(week)) == ["lunch", "dinner"])
+        // Dinner keeps its row even on an empty week.
+        #expect(PlanRows.week(entries: [], dates: Set(week)) == ["dinner"])
     }
 
-    @Test func aRowWithAnEntryOutsideTheWeekStillCollapses() throws {
+    @Test func anEntryOutsideTheWeekAddsNoRow() throws {
         let entries = [try recipeNight(date: "2026-12-20", mealType: "breakfast")]
-        #expect(PlanRows.isCollapsed("breakfast", entries: entries, dates: Set(week)))
+        #expect(PlanRows.week(entries: entries, dates: Set(week)) == ["dinner"])
     }
 
-    @Test func phoneDinnerModeShowsOnlyDinner() throws {
-        let day = [try recipeNight(date: "2026-12-07", mealType: "lunch")]
-        let r = PlanRows.phone(dayEntries: day, showAll: false)
-        #expect(r.rows == ["dinner"])
-        #expect(r.add.isEmpty)
-    }
-
-    @Test func phoneAllMealsShowsPlannedSlotsAndStripsTheEmptyOnes() throws {
+    @Test func aPhoneDayShowsDinnerThenItsOtherMeals() throws {
         let day = [try recipeNight(date: "2026-12-07", mealType: "snack"),
                    try recipeNight(date: "2026-12-07", mealType: "lunch")]
-        let r = PlanRows.phone(dayEntries: day, showAll: true)
-        #expect(r.rows == ["lunch", "dinner", "snack"])
-        #expect(r.add == ["breakfast"])
+        #expect(PlanRows.phone(dayEntries: day) == ["dinner", "lunch", "snack"])
+        #expect(PlanRows.phone(dayEntries: []) == ["dinner"])
+    }
+
+    @Test func aDayHeaderAddsTheMealsThatDayLacks() throws {
+        let day = [try recipeNight(date: "2026-12-07", mealType: "lunch"),
+                   try recipeNight(date: "2026-12-07", mealType: "dinner")]
+        #expect(PlanRows.addable(dayEntries: day) == ["breakfast", "snack"])
+        #expect(PlanRows.addable(dayEntries: []) == ["breakfast", "lunch", "snack"])
     }
 }
 
@@ -278,6 +274,13 @@ struct PlanRerollTests {
         #expect(PlanReroll.window(dates: week, today: "2026-12-01") == PlanReroll.Window(start: "2026-12-07", days: 7))
         #expect(PlanReroll.window(dates: week, today: "2026-12-10") == PlanReroll.Window(start: "2026-12-10", days: 4))
         #expect(PlanReroll.window(dates: week, today: "2026-12-14") == nil)
+    }
+
+    @Test func theMenuSaysWhyRerollIsOff() throws {
+        #expect(PlanReroll.blocker([try shrimpNight()], dates: week, today: "2026-12-07") == nil)
+        #expect(PlanReroll.blocker([try shrimpNight(locked: true)], dates: week, today: "2026-12-07")
+                == "No unlocked picks left this week")
+        #expect(PlanReroll.blocker([try shrimpNight()], dates: week, today: "2026-12-14") == "This week is over")
     }
 }
 

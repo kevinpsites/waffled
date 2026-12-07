@@ -22,7 +22,8 @@ import {
 import { CookSheet } from './components/RecipeSheets'
 import { entryEmoji, entryLabel } from './components/MealsPlanCells'
 import { MealsDayList, MealsMonthGrid, MealsWeekGrid, ymd } from './components/MealsPlanViews'
-import { grocerySub, isCookingNight } from './components/planEntry'
+import { isCookingNight } from './components/planEntry'
+import { CHEVRON_DOWN, MenuItem, PopMenu, usePopover } from './components/PopMenu'
 import { useNarrow } from './useNarrow'
 import '../styles/meals.css'
 import '../styles/cookbook.css'
@@ -107,6 +108,108 @@ function weekSummary(days: Date[], bySlot: Map<string, WeekEntry>, today: string
   return parts.join(' · ')
 }
 
+const BACK_TO_NOW = (
+  <svg viewBox="0 0 24 24">
+    <path d="M9 14L4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </svg>
+)
+
+// Any unlocked pick on a night from `from` on that isn't cooked yet.
+function hasUnlockedPick(entries: WeekEntry[], from: string): boolean {
+  return entries.some((e) => e.date >= from && e.status !== 'cooked' && (e.dishes ?? []).some((d) => d.source === 'pick' && !d.locked))
+}
+
+// Week / Month as one small menu beside the date.
+function ViewMenu({ month, onChange }: { month: boolean; onChange: (month: boolean) => void }) {
+  const { open, setOpen, ref } = usePopover()
+  const label = month ? 'Month' : 'Week'
+  const pick = (m: boolean) => {
+    setOpen(false)
+    onChange(m)
+  }
+  return (
+    <div className="pop-wrap" ref={ref}>
+      <button type="button" className="pill pg-view" aria-label={`View: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {label}
+        {CHEVRON_DOWN}
+      </button>
+      {open && (
+        <PopMenu label="View">
+          <MenuItem checked={!month} onSelect={() => pick(false)}>
+            Week
+          </MenuItem>
+          <MenuItem checked={month} onSelect={() => pick(true)}>
+            Month
+          </MenuItem>
+        </PopMenu>
+      )}
+    </div>
+  )
+}
+
+// Plan my week runs the planner; its ▾ holds Reroll unlocked picks, off with the reason
+// when there is nothing it could change. Reroll works a week at a time, so the month has no ▾.
+function PlanMenuButton({
+  label,
+  onPlan,
+  rerolling,
+  blocker,
+  onReroll,
+}: {
+  label: string
+  onPlan: () => void
+  rerolling: boolean
+  blocker: string | null
+  onReroll?: () => void
+}) {
+  const { open, setOpen, ref } = usePopover()
+  if (!onReroll)
+    return (
+      <button type="button" className="btn btn-ai pg-ai" onClick={onPlan}>
+        <Icon name="spark" />
+        {label}
+      </button>
+    )
+  return (
+    <div className="pop-wrap pg-split" ref={ref}>
+      <button type="button" className="btn btn-ai pg-ai" onClick={onPlan}>
+        <Icon name="spark" />
+        {label}
+      </button>
+      <button
+        type="button"
+        className="btn btn-ai pg-ai-more"
+        aria-label="More planning options"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {CHEVRON_DOWN}
+      </button>
+      {open && (
+        <PopMenu label="More planning options" align="right">
+          <button
+            type="button"
+            role="menuitem"
+            className="pop-item pg-menu-item"
+            disabled={rerolling || !!blocker}
+            onClick={() => {
+              setOpen(false)
+              onReroll()
+            }}
+          >
+            <span className="pg-menu-t">
+              {rerolling ? 'Rerolling…' : 'Reroll unlocked picks'}
+              {blocker && <span className="tiny muted pg-menu-why">{blocker}</span>}
+            </span>
+          </button>
+        </PopMenu>
+      )}
+    </div>
+  )
+}
+
 export function Meals() {
   const navigate = useNavigate()
   // Which day the household starts its week on. Sunday until the household resolves —
@@ -118,8 +221,6 @@ export function Meals() {
   const [view, setView] = useState<'week' | 'month'>('week')
   // One anchor date; the week view reads its week, the month view its month.
   const [anchor, setAnchor] = useState<Date>(() => new Date())
-  // Phones open on dinners; a column grid has room for every meal.
-  const [filter, setFilter] = useState<'all' | 'dinner'>(() => (narrow ? 'dinner' : 'all'))
   const [picking, setPicking] = useState<{ date: string; mealType: MealType; dayLabel: string; change: boolean } | null>(null)
   const [swapping, setSwapping] = useState<{ entryId: string; slotId: string; index: number } | null>(null)
   const [swapFailed, setSwapFailed] = useState(false)
@@ -371,7 +472,8 @@ export function Meals() {
     }
   }, [bySlot]) // rebind so the swap reads the current slots
 
-  const rows: MealType[] = filter === 'dinner' ? ['dinner'] : [...MEALS]
+  // Dinner always; breakfast, lunch and snack only when the week uses them (a day header adds one).
+  const rows: MealType[] = MEALS.filter((m) => m === 'dinner' || days.some((d) => bySlot.has(`${ymd(d)}|${m}`)))
 
   if (planning) {
     return <PlanWeek startStr={startStr} days={days} initialUseUp={seedUseUp} onClose={() => { setPlanning(false); setSeedUseUp([]) }} onApplied={refetch} />
@@ -398,7 +500,15 @@ export function Meals() {
 
   const month = view === 'month'
   const title = month ? monthStartD.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : rangeLabel(days[0], days[6])
-  const summary = month ? 'Dinners only' : `${weekSummary(days, bySlot, today)} · ${filter === 'dinner' ? 'dinners only' : 'all meals shown'}`
+  const summary = month ? 'Dinners only' : weekSummary(days, bySlot, today)
+  const nowStart = month ? ymd(monthStartOf(new Date())) : ymd(weekStart(new Date(), firstDay))
+  const offNow = (month ? ymd(monthStartD) : startStr) !== nowStart
+  const rerollBlocker =
+    pastDays >= 7
+      ? 'This week is over'
+      : !hasUnlockedPick(entries, ymd(days[pastDays]))
+        ? 'No unlocked picks left this week'
+        : null
   const cellActions = {
     onOpen: openEntry,
     onAdd: openPicker,
@@ -410,30 +520,27 @@ export function Meals() {
   }
 
   // The count is the visible week's, so the month shows the button without one.
+  const groceryLabel = month ? 'Grocery list' : `Grocery list · ${grocery?.toBuy ?? 0}`
   const groceryButton = grocery && (
-    <button type="button" className={`pill pg-grocery${narrow ? ' wide' : ''}`} onClick={() => navigate('/lists', { state: month ? null : { groceryWeek: grocery.weekStart } })}>
+    <button
+      type="button"
+      className="pill pg-grocery"
+      aria-label={groceryLabel}
+      onClick={() => navigate('/lists', { state: month ? null : { groceryWeek: grocery.weekStart } })}
+    >
       {CART}
-      {narrow ? (
-        <span className="pg-grocery-t">
-          <strong>Grocery list</strong>
-          {!month && <span className="tiny muted">{grocerySub(grocery.toBuy, grocery.weekStart, ymd(weekStart(new Date(), firstDay)))}</span>}
-        </span>
-      ) : month ? (
-        'Grocery list'
-      ) : (
-        `Grocery list · ${grocery.toBuy}`
-      )}
+      {narrow ? (month ? 'Grocery' : grocery.toBuy) : groceryLabel}
     </button>
   )
 
-  const filterOpts: Array<['all' | 'dinner', string]> = narrow
-    ? [['dinner', 'Dinner'], ['all', 'All meals']]
-    : [['all', 'All meals'], ['dinner', 'Dinners']]
+  const viewMenu = <ViewMenu month={month} onChange={(m) => setView(m ? 'month' : 'week')} />
 
   return (
     <div className={`meals-screen pg-screen${narrow ? ' is-narrow' : ''}`}>
-      <header className="cb-top">
-        <h1 className="wf-serif cb-top-t">Plan</h1>
+      {/* No page title: the Plan | Cookbook switch says where you are. Wide, it keeps the
+          Cookbook header's centered spot so flipping between the two never moves it. */}
+      <header className={narrow ? 'pg-top' : 'cb-top'}>
+        {!narrow && <span aria-hidden="true" />}
         <MealsSwitch current="plan" />
         <div className="cb-top-end">{!narrow && groceryButton}</div>
       </header>
@@ -444,46 +551,43 @@ export function Meals() {
             <Icon name="cl" />
           </button>
           <div className="pg-title">
-            <h2 className="wf-serif">{title}</h2>
+            <h2 className="wf-serif">
+              {offNow ? (
+                <button
+                  type="button"
+                  className="pg-title-btn"
+                  aria-label={`${title} · Back to ${month ? 'this month' : 'this week'}`}
+                  title={`Back to ${month ? 'this month' : 'this week'}`}
+                  onClick={() => setAnchor(new Date())}
+                >
+                  {title}
+                  <span className="pg-now" aria-hidden="true">
+                    {BACK_TO_NOW}
+                  </span>
+                </button>
+              ) : (
+                title
+              )}
+            </h2>
             <span className="tiny muted">{summary}</span>
           </div>
-          <button type="button" className="pill" onClick={() => setAnchor(new Date())}>
-            {month ? 'This month' : 'This week'}
-          </button>
           <button type="button" className="icon-btn meals-nav" aria-label={month ? 'Next month' : 'Next week'} onClick={() => step(1)}>
             <Icon name="cr" />
           </button>
+          {!narrow && viewMenu}
         </div>
         <div className="pg-tools">
-          {!month && (
-            <div className="seg" role="group" aria-label="Dinner or all meals">
-              {filterOpts.map(([key, label]) => (
-                <button key={key} type="button" className={filter === key ? 'on' : ''} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-          <button type="button" className="btn btn-ai pg-ai" onClick={() => (month ? setPlanningMonth(true) : setPlanning(true))}>
-            <Icon name="spark" />
-            {month ? 'Plan my month' : 'Plan my week'}
-          </button>
-          {!month && (
-            <button type="button" className="pill" disabled={rerolling || pastDays >= 7} onClick={rerollUnlocked}>
-              Reroll unlocked
-            </button>
-          )}
-          <div className="seg" role="group" aria-label="Week or month">
-            <button type="button" className={!month ? 'on' : ''} aria-pressed={!month} onClick={() => setView('week')}>
-              Week
-            </button>
-            <button type="button" className={month ? 'on' : ''} aria-pressed={month} onClick={() => setView('month')}>
-              Month
-            </button>
-          </div>
+          {narrow && viewMenu}
+          {narrow && groceryButton}
+          <PlanMenuButton
+            label={month ? 'Plan my month' : 'Plan my week'}
+            onPlan={() => (month ? setPlanningMonth(true) : setPlanning(true))}
+            rerolling={rerolling}
+            blocker={rerollBlocker}
+            onReroll={month ? undefined : rerollUnlocked}
+          />
         </div>
       </div>
-      {narrow && groceryButton}
 
       {error ? (
         <div className="pg-note" role="alert">
@@ -493,15 +597,11 @@ export function Meals() {
           </button>
         </div>
       ) : (
-        <div className="meals-hint" role={rerollFailed || swapFailed ? 'alert' : undefined}>
-          {rerollFailed
-            ? 'Couldn’t reroll the unlocked picks. Try again.'
-            : swapFailed
-              ? 'Couldn’t swap that pick. Try again.'
-              : month
-              ? 'Tap a night to open it or add one · drag a dinner onto another day to swap'
-              : 'Tap a meal to open it · tap + to add one · drag a meal to another slot to swap'}
-        </div>
+        (rerollFailed || swapFailed) && (
+          <div className="pg-note" role="alert">
+            <span>{rerollFailed ? 'Couldn’t reroll the unlocked picks. Try again.' : 'Couldn’t swap that pick. Try again.'}</span>
+          </div>
+        )
       )}
 
       <div className={`pg-scroll${loading ? ' is-loading' : ''}`} onPointerDown={gridPointerDown} onClickCapture={gridClickCapture}>

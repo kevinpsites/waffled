@@ -405,28 +405,125 @@ extension WaffledAPI.WeekEntryDTO {
     }
 }
 
-/// The thin strip of "+ Breakfast" chips for a day's empty meals (decision 14).
-struct PlanAddStrip: View {
+// MARK: header pieces shared by the week and the month
+
+/// The week or month title. On the current one it is plain text; off it, the title is a
+/// button back, marked with a small return arrow.
+struct PlanRangeTitle: View {
+    let title: String
+    let subtitle: String
+    let offNow: Bool
+    /// "this week" / "this month".
+    let now: String
+    var size: CGFloat = 30
+    var alignment: HorizontalAlignment = .leading
+    let back: () -> Void
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 2) {
+            if offNow {
+                Button { withAnimation { back() } } label: {
+                    HStack(spacing: 6) {
+                        titleText
+                        Image(systemName: "arrow.uturn.backward.circle.fill")
+                            .font(.system(size: size * 0.6)).foregroundStyle(WF.primary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(title) · Back to \(now)")
+            } else {
+                titleText.accessibilityAddTraits(.isHeader)
+            }
+            Text(subtitle).font(.system(size: size > 24 ? 14 : 13, weight: .medium)).foregroundStyle(WF.ink2).lineLimit(1)
+        }
+        .multilineTextAlignment(alignment == .center ? .center : .leading)
+    }
+
+    private var titleText: some View {
+        Text(title).font(WF.serif(size)).foregroundStyle(WF.ink).lineLimit(1).minimumScaleFactor(0.8)
+    }
+}
+
+/// Week / Month as one small menu beside the date.
+struct PlanViewMenu: View {
+    @Binding var planMode: MealsView.PlanMode
+
+    var body: some View {
+        Menu {
+            Picker("View", selection: $planMode.animation()) {
+                Text("Week").tag(MealsView.PlanMode.week)
+                Text("Month").tag(MealsView.PlanMode.month)
+            }
+        } label: {
+            WaffledFilterPill(text: planMode == .week ? "Week" : "Month")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("View: \(planMode == .week ? "Week" : "Month")")
+    }
+}
+
+/// Plan my week (AI, violet) with its menu fused on: the button runs the planner, the
+/// chevron holds Reroll unlocked picks, off with the reason when nothing can change.
+/// Reroll works a week at a time, so the month passes no `onReroll` and gets no chevron.
+struct PlanAIButton: View {
+    let label: String
+    var fullWidth = false
+    var rerolling = false
+    var blocker: String? = nil
+    var onReroll: (() -> Void)? = nil
+    let onPlan: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: onPlan) {
+                HStack(spacing: 6) {
+                    Text("✨").font(.system(size: 14))
+                    Text(label).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(1)
+                }
+                .padding(.leading, 16).padding(.trailing, onReroll == nil ? 16 : 12)
+                .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let onReroll {
+                Rectangle().fill(.white.opacity(0.35)).frame(width: 1, height: 24)
+                Menu {
+                    Button(action: onReroll) {
+                        Label(rerolling ? "Rerolling…" : "Reroll unlocked picks", systemImage: "arrow.triangle.2.circlepath")
+                        if let blocker { Text(blocker) }
+                    }
+                    .disabled(rerolling || blocker != nil)
+                } label: {
+                    Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("More planning options")
+            }
+        }
+        .background(WF.ai).clipShape(Capsule())
+        .fixedSize(horizontal: !fullWidth, vertical: false)
+    }
+}
+
+/// A day header's +: the breakfast, lunch or snack that day doesn't have yet. Those rows
+/// only show once the week uses them, so this is how the first one gets added.
+struct PlanDayAddMenu: View {
     let slots: [String]
+    let dayLabel: String
     let add: (String) -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(slots, id: \.self) { slot in
-                Button { add(slot) } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "plus").font(.system(size: 11, weight: .bold))
-                        Text(PlanRows.label(slot)).font(.system(size: 13, weight: .semibold))
-                    }
-                    .foregroundStyle(WF.ink2)
-                    .padding(.horizontal, 12).frame(minHeight: 36)
-                    .overlay(Capsule().strokeBorder(WF.line, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
-                    .frame(minHeight: 44).contentShape(Capsule())
+        if !slots.isEmpty {
+            Menu {
+                ForEach(slots, id: \.self) { slot in
+                    Button("Add \(slot)") { add(slot) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Add \(slot)")
+            } label: {
+                Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(WF.ink3)
+                    .frame(width: 36, height: 36).contentShape(Rectangle())
             }
-            Spacer(minLength: 0)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add a meal on \(dayLabel)")
         }
     }
 }

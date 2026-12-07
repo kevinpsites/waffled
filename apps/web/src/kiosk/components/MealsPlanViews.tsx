@@ -1,6 +1,6 @@
 import type { EntryDish, WeekEntry } from '../../lib/api'
 import { MEALS, MEAL_LABEL, type MealType } from './RecipeBrowser'
-import { AddCell, MonthCell, PlannedCell, type CellProps } from './MealsPlanCells'
+import { AddCell, DayAddMenu, MonthCell, PlannedCell, type CellProps } from './MealsPlanCells'
 
 // The Plan's three bodies: the week grid (iPad / desktop), the day-card list (phone widths),
 // and the month calendar of dinners. Meals owns the data, the picker and drag-to-swap.
@@ -54,78 +54,68 @@ function cellFor(p: CellActions & { today: string }, entry: WeekEntry, d: Date, 
 
 const addLabel = (mealType: MealType, d: Date) => `Add ${MEAL_LABEL[mealType].toLowerCase()} for ${dayName(d)}`
 
-// Seven day columns. An empty Breakfast / Lunch / Snack row shrinks to a strip of + so the
-// dinner row gets the height; Dinner never collapses.
+// The meals a day can still add from its header: never dinner (its row is always there).
+const addable = (bySlot: Map<string, WeekEntry>, d: Date): MealType[] => MEALS.filter((m) => m !== 'dinner' && !bySlot.has(`${ymd(d)}|${m}`))
+
+// Seven day columns. `rows` is Dinner plus whichever meals the week uses; each day header's ＋
+// adds one of the others.
 export function MealsWeekGrid(p: WeekProps) {
   const { days, rows, bySlot, today } = p
-  const collapsed = (m: MealType) => m !== 'dinner' && days.every((d) => !bySlot.has(`${ymd(d)}|${m}`))
   const template = ['auto', ...rows.map((m) => (m === 'dinner' ? 'minmax(240px, auto)' : 'auto'))].join(' ')
   return (
     <div className="meals-grid" style={{ gridTemplateRows: template }}>
       <div />
-      {days.map((d) => {
+      {days.map((d, col) => {
         const isToday = ymd(d) === today
         return (
           <div key={d.toISOString()} className={`meals-dow${isToday ? ' is-today' : ''}`}>
             <span className="dow">{DOW[d.getDay()]}</span>
             <span className="date">{d.getDate()}</span>
             {isToday && <span className="pg-today">Today</span>}
+            <DayAddMenu dayLabel={dayName(d)} slots={addable(bySlot, d)} align={alignFor(col)} onAdd={(m) => p.onAdd(d, m)} />
           </div>
         )
       })}
-      {rows.map((mealType) => {
-        const thin = collapsed(mealType)
-        return (
-          <div key={mealType} className={thin ? 'meals-strip' : 'meals-row'} data-meal={mealType}>
-            <div className="meals-rowlabel eyebrow">{MEAL_LABEL[mealType]}</div>
-            {days.map((d, col) => {
-              const entry = bySlot.get(`${ymd(d)}|${mealType}`)
-              if (entry) return cellFor(p, entry, d, mealType, alignFor(col))
-              return <AddCell key={ymd(d)} slotKey={`${ymd(d)}|${mealType}`} onAdd={() => p.onAdd(d, mealType)} label={addLabel(mealType, d)} thin={thin} />
-            })}
-          </div>
-        )
-      })}
+      {rows.map((mealType) => (
+        <div key={mealType} className="meals-row" data-meal={mealType}>
+          <div className="meals-rowlabel eyebrow">{MEAL_LABEL[mealType]}</div>
+          {days.map((d, col) => {
+            const entry = bySlot.get(`${ymd(d)}|${mealType}`)
+            if (entry) return cellFor(p, entry, d, mealType, alignFor(col))
+            return <AddCell key={ymd(d)} slotKey={`${ymd(d)}|${mealType}`} onAdd={() => p.onAdd(d, mealType)} label={addLabel(mealType, d)} />
+          })}
+        </div>
+      ))}
     </div>
   )
 }
 
-// Phone widths: one card per day. Dinner shows its card or a dashed Add dinner; with All meals
-// on, the day's other planned meals follow under their eyebrow and its empty ones sit in a
-// row of small + pills.
+// Phone widths: one card per day: its dinner (or a dashed Add dinner), then any other meal
+// planned that day under its eyebrow. The header's ＋ adds the rest.
 export function MealsDayList(p: WeekProps) {
-  const { days, rows, bySlot, today } = p
-  const allMeals = rows.length > 1
+  const { days, bySlot, today } = p
   return (
     <div className="pg-daylist">
       {days.map((d) => {
         const date = ymd(d)
         const isToday = date === today
-        const order: MealType[] = ['dinner', ...MEALS.filter((m) => m !== 'dinner' && rows.includes(m))]
+        const order: MealType[] = ['dinner', ...MEALS.filter((m) => m !== 'dinner')]
         const planned = order.filter((m) => bySlot.has(`${date}|${m}`))
-        const empty = order.filter((m) => m !== 'dinner' && !bySlot.has(`${date}|${m}`))
         const dinner = bySlot.get(`${date}|dinner`)
         return (
           <section key={date} className={`card pg-daycard${isToday ? ' is-today' : ''}`} aria-label={dayName(d)}>
             <header className="pg-daycard-h">
               <span className="wf-serif pg-daycard-t">{dayName(d)}</span>
               {isToday && <span className="pg-today">Today</span>}
-              {!allMeals && <span className="eyebrow">Dinner</span>}
+              <DayAddMenu dayLabel={dayName(d)} slots={addable(bySlot, d)} align="right" onAdd={(m) => p.onAdd(d, m)} />
             </header>
             {planned.map((m) => (
               <div key={m} className="pg-daycard-slot">
-                {allMeals && <span className="eyebrow">{MEAL_LABEL[m]}</span>}
+                <span className="eyebrow">{MEAL_LABEL[m]}</span>
                 {cellFor(p, bySlot.get(`${date}|${m}`)!, d, m)}
               </div>
             ))}
             {!dinner && <AddCell slotKey={`${date}|dinner`} onAdd={() => p.onAdd(d, 'dinner')} label={addLabel('dinner', d)} text="Add dinner" />}
-            {empty.length > 0 && (
-              <div className="pg-daycard-more">
-                {empty.map((m) => (
-                  <AddCell key={m} slotKey={`${date}|${m}`} onAdd={() => p.onAdd(d, m)} label={addLabel(m, d)} text={MEAL_LABEL[m]} thin />
-                ))}
-              </div>
-            )}
           </section>
         )
       })}

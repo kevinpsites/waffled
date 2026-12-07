@@ -189,7 +189,8 @@ describe('Plan picker — the Cookbook in pick mode', () => {
   it('a snack slot opens on snacks, a filter that can be cleared', async () => {
     mockApi()
     renderMeals()
-    fireEvent.click(await screen.findByRole('button', { name: 'Add snack for Sat 12' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a meal on Sat 12' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add snack' }))
     expect(await screen.findByRole('heading', { name: 'Add a snack · Sat Dec 12' })).toBeInTheDocument()
     await waitFor(() => expect(sent((c) => c.url.includes('/api/cookbook/home') && c.url.includes('course=snack')).length).toBe(1))
     expect(screen.getByRole('button', { name: 'Course: Snack' })).toBeInTheDocument()
@@ -265,7 +266,8 @@ describe('Plan cards — the ⋯ menu', () => {
     mockApi()
     renderMeals()
     await screen.findByRole('button', { name: 'More for Weeknight pasta' })
-    fireEvent.click(screen.getByRole('button', { name: 'Month' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View: Week' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Month' }))
     const cell = await waitFor(() => {
       const el = document.querySelector('.mm-cell[data-slot="2026-12-08|dinner"]') as HTMLElement
       expect(el).not.toBeNull()

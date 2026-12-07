@@ -74,7 +74,7 @@ describe('scheduling a saved plate from the planner picker', () => {
     renderMeals()
 
     // Open the picker for Sunday dinner via that cell's empty "+".
-    const addButtons = await screen.findAllByRole('button', { name: /add/i })
+    const addButtons = await screen.findAllByRole('button', { name: /^Add dinner for /i })
     fireEvent.click(addButtons[0])
 
     // The plate shows up on the Your meals shelf.

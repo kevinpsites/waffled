@@ -106,34 +106,22 @@ describe('Meals weekly planner', () => {
     expect(await screen.findByText('Ravioli & Sausage Bake')).toBeInTheDocument()
     expect(screen.getByText('German Pancakes')).toBeInTheDocument()
 
-    // all four meal rows present
+    // Dinner plus the rows this week uses: breakfast (Sunday's pancakes), not lunch or snack
     expect(screen.getByText('Breakfast')).toBeInTheDocument()
-    expect(screen.getByText('Lunch')).toBeInTheDocument()
     expect(screen.getByText('Dinner')).toBeInTheDocument()
-    expect(screen.getByText('Snack')).toBeInTheDocument()
+    expect(screen.queryByText('Lunch')).not.toBeInTheDocument()
+    expect(screen.queryByText('Snack')).not.toBeInTheDocument()
 
     // cook avatar shown on the planned dinner
     expect(screen.getByText('🦊')).toBeInTheDocument()
 
-    // empty slots render as add buttons (7 days × 4 meals − 2 planned = 26)
-    expect(screen.getAllByRole('button', { name: /^Add /i })).toHaveLength(26)
+    // empty slots render as add buttons (7 days × 2 rows − 2 planned = 12)
+    expect(screen.getAllByRole('button', { name: /^Add (breakfast|dinner) for /i })).toHaveLength(12)
 
     // in-page planner controls (moved off the topbar so the capture bar lives there); the
-    // Plan | Cookbook switch replaces Explore recipes
+    // Plan | Cookbook switch replaces Explore recipes. The rest of the header: Meals.header.test.tsx
     expect(screen.queryByText('Explore recipes')).not.toBeInTheDocument()
     expect(screen.getByText('Plan my week')).toBeInTheDocument()
-    expect(screen.getByText('Reroll unlocked')).toBeInTheDocument()
-    expect(screen.getByText('This week')).toBeInTheDocument()
-  })
-
-  it('filters to dinners only', async () => {
-    mockApi({ entries: [entry(wed, 'dinner', ravioli)], recipes: [ravioli] })
-    renderMeals()
-    await screen.findByText('Ravioli & Sausage Bake')
-
-    fireEvent.click(screen.getByText('Dinners'))
-    expect(screen.queryByText('Breakfast')).not.toBeInTheDocument()
-    expect(screen.getByText('Dinner')).toBeInTheDocument()
   })
 
   // Picking for a slot (recipes, meals, the no-recipe nights) is covered in Meals.picker.test.tsx.

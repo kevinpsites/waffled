@@ -9,13 +9,6 @@
   padding: 0 30px 24px;
 }
 
-.meals-hint {
-  font-size: 14px;
-  color: var(--ink-2);
-  font-weight: 500;
-  margin: 2px 2px 10px;
-}
-
 /* ===== Drag-to-swap on the meal grids (month + week) ===== */
 /* Planned cells are drag sources; touch-action:none lets a touch-drag start without the grid
    scrolling out from under it. */

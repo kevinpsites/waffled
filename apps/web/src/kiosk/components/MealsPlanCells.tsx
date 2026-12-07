@@ -210,6 +210,46 @@ export function NightMenu({
   )
 }
 
+// A day header's ＋: the breakfast, lunch or snack that day doesn't have yet. Rows for
+// those meals only show once the week uses them, so this is how the first one gets added.
+export function DayAddMenu({
+  dayLabel,
+  slots,
+  align = 'left',
+  onAdd,
+}: {
+  dayLabel: string
+  slots: MealType[]
+  align?: 'left' | 'right'
+  onAdd: (mealType: MealType) => void
+}) {
+  const { open, setOpen, ref } = usePopover()
+  if (!slots.length) return null
+  const label = `Add a meal on ${dayLabel}`
+  return (
+    <div ref={ref} className={`pop-wrap pg-dayadd${open ? ' is-open' : ''}`} data-no-drag="1">
+      <button type="button" className="pg-dayadd-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon name="plus" />
+      </button>
+      {open && (
+        <PopMenu label={label} align={align}>
+          {slots.map((m) => (
+            <MenuItem
+              key={m}
+              onSelect={() => {
+                setOpen(false)
+                onAdd(m)
+              }}
+            >
+              {`Add ${MEAL_LABEL[m].toLowerCase()}`}
+            </MenuItem>
+          ))}
+        </PopMenu>
+      )}
+    </div>
+  )
+}
+
 const openable = (e: WeekEntry) => !!(e.mealId || e.recipeId)
 
 export interface CellProps {
@@ -384,9 +424,9 @@ export function PlannedCell(props: CellProps) {
   return props.mealType === 'dinner' ? <DinnerCard {...props} /> : <CompactCard {...props} />
 }
 
-export function AddCell({ onAdd, label, slotKey, text, thin }: { onAdd: () => void; label: string; slotKey: string; text?: string; thin?: boolean }) {
+export function AddCell({ onAdd, label, slotKey, text }: { onAdd: () => void; label: string; slotKey: string; text?: string }) {
   return (
-    <button type="button" className={`meals-cell meals-add${thin ? ' meals-add-thin' : ''}`} data-slot={slotKey} onClick={onAdd} aria-label={label}>
+    <button type="button" className="meals-cell meals-add" data-slot={slotKey} onClick={onAdd} aria-label={label}>
       <Icon name="plus" />
       {text && <span>{text}</span>}
     </button>

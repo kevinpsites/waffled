@@ -80,7 +80,8 @@ describe('Meals — the household decides which day starts the week', () => {
     renderMeals()
     await waitFor(() => expect(dowOrder('.meals-dow .dow')[0]).toBe('Mon'))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Month' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View: Week' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Month' }))
 
     await waitFor(() => expect(dowOrder('.mm-dow')[0]).toBe('Mon'))
     expect(dowOrder('.mm-dow')).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])

@@ -47,15 +47,24 @@ struct MealsView: View {
             Group {
                 if isKiosk {
                     // iPad: Plan | Cookbook centered in the page header, the Grocery list
-                    // button trailing while planning. Week | Month lives in the planner.
+                    // button trailing while planning. Week | Month lives in the planner. The
+                    // Plan has no title (the switch says where you are), but keeps the
+                    // header's height and centered switch so flipping sections never moves it.
                     VStack(spacing: 0) {
-                        KioskPageHeader(section == .plan ? "Plan" : "Cookbook",
-                                        section == .plan ? "Your week and month" : "Find something to cook") {
-                            if section == .plan, let g = grocery {
-                                Button { path.append(.grocery(g)) } label: {
-                                    WaffledFilterPill(text: PlanText.groceryButton(g.toBuy), systemImage: "cart", chevron: false)
+                        Group {
+                            if section == .plan {
+                                HStack {
+                                    Spacer(minLength: 12)
+                                    if let g = grocery {
+                                        Button { path.append(.grocery(g)) } label: {
+                                            WaffledFilterPill(text: PlanText.groceryButton(g.toBuy), systemImage: "cart", chevron: false)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
                                 }
-                                .buttonStyle(.plain)
+                                .frame(minHeight: 44)
+                            } else {
+                                KioskPageHeader("Cookbook", "Find something to cook")
                             }
                         }
                         .overlay { sectionPicker.frame(width: 240) }
