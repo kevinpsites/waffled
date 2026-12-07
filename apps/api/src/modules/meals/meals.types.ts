@@ -17,6 +17,7 @@ export interface RecipeRow extends QueryResultRow {
   source_name: string | null
   is_favorite: boolean
   cooked_count: number
+  course?: string
 }
 
 // Rich frontmatter-style metadata, editable in-app (mirrors the markdown source
@@ -44,6 +45,8 @@ export interface CreateRecipeInput extends RecipeMetaInput {
   title: string
   course?: string | null
   toTry?: boolean
+  // Replaces the recipe's collection membership, in the same transaction. Omitted = unchanged.
+  collectionIds?: string[]
   emoji?: string | null
   description?: string | null
   category?: string | null
@@ -70,6 +73,8 @@ export interface UpdateRecipeInput extends RecipeMetaInput {
   title?: string
   course?: string
   toTry?: boolean
+  // Replaces the recipe's collection membership, in the same transaction. Omitted = unchanged.
+  collectionIds?: string[]
   userNotes?: string
   overrides?: RecipeOverrides
   emoji?: string | null
