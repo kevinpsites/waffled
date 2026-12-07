@@ -30,10 +30,17 @@ enum ToTryLogic {
         return card.badgeText ?? "Planned"
     }
 
-    /// The `toTry` a recipe save sends. Creating carries the "Save to To try" toggle;
-    /// editing never changes it, except "Edit, then keep", which keeps the recipe.
-    static func saveFields(creating: Bool, saveToTry: Bool, keepOnSave: Bool) -> [String: JSONValue] {
-        if creating { return ["toTry": .bool(saveToTry)] }
-        return keepOnSave ? ["toTry": .bool(false)] : [:]
+    /// Where the editor's "Save to To try" switch starts: on for a new recipe, the recipe's
+    /// own flag when editing, and off for "Edit, then keep".
+    static func initialSaveToTry(creating: Bool, keepOnSave: Bool, loaded: Bool?) -> Bool {
+        if creating { return true }
+        return keepOnSave ? false : (loaded ?? false)
+    }
+
+    /// The `toTry` a recipe save sends. Creating always carries the switch; an edit sends it
+    /// only when it moved (or for "Edit, then keep"), so a Keep from the page isn't undone.
+    static func saveFields(creating: Bool, saveToTry: Bool, keepOnSave: Bool, loaded: Bool?) -> [String: JSONValue] {
+        if creating || keepOnSave || saveToTry != (loaded ?? false) { return ["toTry": .bool(saveToTry)] }
+        return [:]
     }
 }

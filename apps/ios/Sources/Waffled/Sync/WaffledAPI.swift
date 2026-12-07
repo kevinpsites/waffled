@@ -532,8 +532,8 @@ struct WaffledAPI: Sendable {
         let userNotes: String?        // user's own notes (top-level column)
         let overrides: RecipeOverrides?
         // Cookbook fields. `var` with a default so they still decode (a `let` with a value
-        // is skipped) and the memberwise init keeps compiling. The last three arrive only
-        // from GET /api/recipes/:id and Mark cooked; see `keepingExtras(from:)`.
+        // is skipped) and the memberwise init keeps compiling. The last three arrive from
+        // GET, POST and PATCH /api/recipes[/:id] and Mark cooked; see `keepingExtras(from:)`.
         var course: String? = nil
         var toTry: Bool? = nil
         var ratings: CookbookRatings? = nil

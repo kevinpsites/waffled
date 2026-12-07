@@ -41,14 +41,23 @@ private func card(_ id: String, badge: String? = nil, cooked: Int = 0, plannedOn
 
 @Suite struct SaveToTryRuleTests {
     @Test func aNewRecipeCarriesTheToggle() {
-        #expect(ToTryLogic.saveFields(creating: true, saveToTry: true, keepOnSave: false) == ["toTry": .bool(true)])
-        #expect(ToTryLogic.saveFields(creating: true, saveToTry: false, keepOnSave: false) == ["toTry": .bool(false)])
+        #expect(ToTryLogic.saveFields(creating: true, saveToTry: true, keepOnSave: false, loaded: nil) == ["toTry": .bool(true)])
+        #expect(ToTryLogic.saveFields(creating: true, saveToTry: false, keepOnSave: false, loaded: nil) == ["toTry": .bool(false)])
     }
 
-    /// Editing never touches To try, except "Edit, then keep".
-    @Test func anEditLeavesToTryAlone() {
-        #expect(ToTryLogic.saveFields(creating: false, saveToTry: true, keepOnSave: false) == [:])
-        #expect(ToTryLogic.saveFields(creating: false, saveToTry: true, keepOnSave: true) == ["toTry": .bool(false)])
+    /// An edit sends To try only when the switch moved, so the recipe page's Keep isn't undone.
+    @Test func anEditSendsToTryOnlyWhenChanged() {
+        #expect(ToTryLogic.saveFields(creating: false, saveToTry: true, keepOnSave: false, loaded: true) == [:])
+        #expect(ToTryLogic.saveFields(creating: false, saveToTry: true, keepOnSave: false, loaded: false) == ["toTry": .bool(true)])
+        #expect(ToTryLogic.saveFields(creating: false, saveToTry: false, keepOnSave: false, loaded: true) == ["toTry": .bool(false)])
+    }
+
+    /// "Edit, then keep" starts the switch off and always sends it.
+    @Test func editThenKeepKeeps() {
+        #expect(ToTryLogic.initialSaveToTry(creating: false, keepOnSave: true, loaded: true) == false)
+        #expect(ToTryLogic.initialSaveToTry(creating: false, keepOnSave: false, loaded: true) == true)
+        #expect(ToTryLogic.initialSaveToTry(creating: true, keepOnSave: false, loaded: nil) == true)
+        #expect(ToTryLogic.saveFields(creating: false, saveToTry: false, keepOnSave: true, loaded: true) == ["toTry": .bool(false)])
     }
 }
 
