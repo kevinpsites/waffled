@@ -90,8 +90,26 @@ struct CookbookTagLine: View {
 struct CookbookCardLink: View {
     let card: WaffledAPI.CookbookCard
     var imageHeight: CGFloat = 128
+    /// Set by the Plan's picker: the card picks itself instead of opening.
+    var onPick: ((WaffledAPI.CookbookCard) -> Void)? = nil
 
     var body: some View {
+        if let onPick {
+            Button { onPick(card) } label: { tile }
+                .buttonStyle(.plain)
+        } else {
+            link
+        }
+    }
+
+    @ViewBuilder private var tile: some View {
+        switch card {
+        case .recipe(let r): CookbookRecipeTile(card: r, imageHeight: imageHeight)
+        case .meal(let m): CookbookMealTile(card: m, imageHeight: imageHeight)
+        }
+    }
+
+    @ViewBuilder private var link: some View {
         switch card {
         case .recipe(let r):
             NavigationLink(value: MealsRoute.recipe(r.summary)) { CookbookRecipeTile(card: r, imageHeight: imageHeight) }

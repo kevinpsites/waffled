@@ -18,6 +18,10 @@ final class CookbookModel {
 
     private let api = WaffledAPI()
 
+    init(filters: CookbookFilters = CookbookFilters()) {
+        self.filters = filters
+    }
+
     var rows: [WaffledAPI.CookbookRow] { home?.rows ?? [] }
     var rowOptions: [WaffledAPI.CookbookRowOption] { home?.rowOptions ?? [] }
     var hiddenRowTitles: [String] { rowOptions.filter(\.hidden).map(\.title) }
@@ -79,5 +83,47 @@ final class CookbookModel {
         try await api.addToCollection(id: collectionId, recipeIds: recipeId.map { [$0] } ?? [],
                                       mealIds: mealId.map { [$0] } ?? [])
         await load()
+    }
+}
+
+/// The Plan's day picker: the Cookbook home in pick mode. What a choice writes, the title
+/// and the slot's starting filter are kept here so the week and month agree.
+enum PlanSlotPick {
+    enum Choice: Equatable {
+        case recipe(String)
+        case meal(String)
+        /// Eating out, leftovers, try something new: a titled night with no recipe.
+        case placeholder(String)
+
+        init(_ card: WaffledAPI.CookbookCard) {
+            switch card {
+            case .recipe(let r): self = .recipe(r.id)
+            case .meal(let m): self = .meal(m.id)
+            }
+        }
+
+        func write(date: String, mealType: String) -> MealPlanApply.Op {
+            switch self {
+            case .recipe(let id): return MealPlanApply.pick(.recipe(id), date: date, mealType: mealType)
+            case .meal(let id): return MealPlanApply.pick(.plate(id), date: date, mealType: mealType)
+            case .placeholder(let title): return .set(date: date, mealType: mealType, recipeId: nil, title: title)
+            }
+        }
+    }
+
+    static let placeholders: [PlanEntryKind] = [.eatingOut, .leftovers, .tryNew]
+
+    /// "Add a dinner · Tue Dec 8", or "Change dinner · …" when it replaces the night.
+    static func title(mealType: String, date: String, change: Bool) -> String {
+        let day = DateFmt.date(date, "yyyy-MM-dd", DateFmt.utc).map { DateFmt.string($0, "EEE MMM d", DateFmt.utc) } ?? date
+        let meal = mealType.lowercased()
+        return change ? "Change \(meal) · \(day)" : "Add a \(meal) · \(day)"
+    }
+
+    /// The Cookbook has no breakfast or lunch facet, so only a snack slot starts filtered.
+    static func initialFilters(mealType: String) -> CookbookFilters {
+        var f = CookbookFilters()
+        if mealType == "snack" { f.course = "snack" }
+        return f
     }
 }

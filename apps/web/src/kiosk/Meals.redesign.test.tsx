@@ -243,10 +243,11 @@ describe('Plan week — dinner cells', () => {
     expect(within(out).getByText('The Thai place downtown')).toBeInTheDocument()
   })
 
-  it('keeps the remove × on a card', async () => {
+  it('removes a card from its ⋯ menu', async () => {
     mockApi()
     renderMeals()
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove Honey Walnut Shrimp night' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'More for Honey Walnut Shrimp night' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
     await waitFor(() => expect(sent((c) => c.method === 'DELETE' && c.url.includes('date=2026-12-09&mealType=dinner')).length).toBe(1))
   })
 })

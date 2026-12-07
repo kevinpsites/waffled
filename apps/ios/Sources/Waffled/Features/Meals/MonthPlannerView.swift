@@ -52,9 +52,8 @@ struct MonthPlannerView: View {
             }, title: "Swap for this night only")
         }
         .sheet(item: $picking) { target in
-            RecipePickerSheet(model: recipes,
-                              onPick: { recipe in plan(.recipe(recipe.id), target.date, target.mealType) },
-                              onPickMeal: { meal in plan(.plate(meal.id), target.date, target.mealType) })
+            PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),
+                            mealType: target.mealType, recipes: recipes) { plan($0, target.date, target.mealType) }
         }
         .sheet(item: $markingCooked) { e in
             PlanMarkCookedSheet(entry: e, tz: sync.householdTz) { replace($0) }
@@ -76,7 +75,7 @@ struct MonthPlannerView: View {
             if PlanNight(e, today: layout.today).canMarkCooked {
                 Button("Mark cooked") { markingCooked = e }
             }
-            Button("Change") { picking = .init(date: e.date, mealType: "dinner") }
+            Button("Change") { picking = .init(date: e.date, mealType: "dinner", change: true) }
             Button("Remove", role: .destructive) {
                 Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() }
             }
@@ -361,7 +360,7 @@ struct MonthPlannerView: View {
             markCooked: { markingCooked = e },
             reroll: { pick in nightWrite(e, pick, failure: "Couldn't reroll that. Try again.") { await PlanCommands.reroll(e, pick) } },
             toggleLock: { pick in nightWrite(e, pick, failure: "Couldn't change that lock. Try again.") { await PlanCommands.toggleLock(e, pick) } },
-            change: { picking = .init(date: e.date, mealType: "dinner") },
+            change: { picking = .init(date: e.date, mealType: "dinner", change: true) },
             remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() } },
             swap: { pick in swappingPick = PlanPickSwap(entry: e, pick: pick) })
     }
@@ -411,9 +410,9 @@ struct MonthPlannerView: View {
         }
     }
 
-    private func plan(_ choice: MealPlanApply.Pick, _ date: String, _ mealType: String) {
+    private func plan(_ choice: PlanSlotPick.Choice, _ date: String, _ mealType: String) {
         Task {
-            await sync.perform(MealPlanApply.pick(choice, date: date, mealType: mealType))
+            await sync.perform(choice.write(date: date, mealType: mealType))
             await load()
         }
     }

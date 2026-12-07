@@ -58,9 +58,8 @@ struct WeekPlannerView: View {
                               title: "Swap for this night only")
         }
         .sheet(item: $picking) { target in
-            RecipePickerSheet(model: recipes,
-                              onPick: { recipe in plan(.recipe(recipe.id), target) },
-                              onPickMeal: { meal in plan(.plate(meal.id), target) })
+            PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),
+                            mealType: target.mealType, recipes: recipes) { plan($0, target) }
         }
         .sheet(item: $markingCooked) { e in
             PlanMarkCookedSheet(entry: e, tz: sync.householdTz) { replace($0) }
@@ -401,7 +400,7 @@ struct WeekPlannerView: View {
             markCooked: { markingCooked = e },
             reroll: { pick in rerollPick(e, pick) },
             toggleLock: { pick in toggleLock(e, pick) },
-            change: { picking = PlanTarget(date: e.date, mealType: e.mealType) },
+            change: { picking = PlanTarget(date: e.date, mealType: e.mealType, change: true) },
             remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: e.mealType); await load() } },
             swap: { pick in swappingPick = PlanPickSwap(entry: e, pick: pick) })
     }
@@ -586,12 +585,14 @@ struct WeekPlannerView: View {
 
     struct PlanTarget: Identifiable {
         let date: String; let mealType: String
+        /// Replacing a planned night (⋯ Change), which only changes the picker's title.
+        var change = false
         var id: String { "\(date)|\(mealType)" }
     }
 
-    private func plan(_ choice: MealPlanApply.Pick, _ target: PlanTarget) {
+    private func plan(_ choice: PlanSlotPick.Choice, _ target: PlanTarget) {
         Task {
-            await sync.perform(MealPlanApply.pick(choice, date: target.date, mealType: target.mealType))
+            await sync.perform(choice.write(date: target.date, mealType: target.mealType))
             await load()
         }
     }

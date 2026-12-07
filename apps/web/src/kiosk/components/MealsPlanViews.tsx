@@ -1,4 +1,4 @@
-import type { WeekEntry } from '../../lib/api'
+import type { EntryDish, WeekEntry } from '../../lib/api'
 import { MEALS, MEAL_LABEL, type MealType } from './RecipeBrowser'
 import { AddCell, MonthCell, PlannedCell, type CellProps } from './MealsPlanCells'
 
@@ -16,8 +16,10 @@ export const dayName = (d: Date) => `${DOW[d.getDay()]} ${d.getDate()}`
 type CellActions = Pick<CellProps, 'onCook'> & {
   onOpen: (entry: WeekEntry, d: Date, mealType: MealType) => void
   onAdd: (d: Date, mealType: MealType) => void
+  onChange: (d: Date, mealType: MealType) => void
   onRemove: (date: string, mealType: MealType) => void
   onMarkCooked: (entry: WeekEntry) => void
+  onSwap: (entry: WeekEntry, pick: EntryDish) => void
 }
 
 interface WeekProps extends CellActions {
@@ -27,7 +29,10 @@ interface WeekProps extends CellActions {
   today: string
 }
 
-function cellFor(p: CellActions & { today: string }, entry: WeekEntry, d: Date, mealType: MealType) {
+// The ⋯ menu opens toward the middle of the week so it stays on the grid.
+const alignFor = (col: number): 'left' | 'right' => (col < 3 ? 'left' : 'right')
+
+function cellFor(p: CellActions & { today: string }, entry: WeekEntry, d: Date, mealType: MealType, menuAlign: 'left' | 'right' = 'right') {
   const date = ymd(d)
   return (
     <PlannedCell
@@ -36,10 +41,13 @@ function cellFor(p: CellActions & { today: string }, entry: WeekEntry, d: Date, 
       mealType={mealType}
       slotKey={`${date}|${mealType}`}
       today={p.today}
+      menuAlign={menuAlign}
       onOpen={() => p.onOpen(entry, d, mealType)}
+      onChange={() => p.onChange(d, mealType)}
       onRemove={() => p.onRemove(date, mealType)}
       onCook={p.onCook}
       onMarkCooked={() => p.onMarkCooked(entry)}
+      onSwap={(pick) => p.onSwap(entry, pick)}
     />
   )
 }
@@ -70,9 +78,9 @@ export function MealsWeekGrid(p: WeekProps) {
         return (
           <div key={mealType} className={thin ? 'meals-strip' : 'meals-row'} data-meal={mealType}>
             <div className="meals-rowlabel eyebrow">{MEAL_LABEL[mealType]}</div>
-            {days.map((d) => {
+            {days.map((d, col) => {
               const entry = bySlot.get(`${ymd(d)}|${mealType}`)
-              if (entry) return cellFor(p, entry, d, mealType)
+              if (entry) return cellFor(p, entry, d, mealType, alignFor(col))
               return <AddCell key={ymd(d)} slotKey={`${ymd(d)}|${mealType}`} onAdd={() => p.onAdd(d, mealType)} label={addLabel(mealType, d)} thin={thin} />
             })}
           </div>
@@ -133,6 +141,7 @@ export function MealsMonthGrid({
   today,
   onOpen,
   onAdd,
+  onChange,
   onRemove,
 }: {
   cells: Date[]
@@ -142,6 +151,7 @@ export function MealsMonthGrid({
   today: string
   onOpen: (entry: WeekEntry, d: Date) => void
   onAdd: (d: Date) => void
+  onChange: (d: Date) => void
   onRemove: (date: string) => void
 }) {
   return (
@@ -151,7 +161,7 @@ export function MealsMonthGrid({
           {d}
         </div>
       ))}
-      {cells.map((d) => {
+      {cells.map((d, i) => {
         const date = ymd(d)
         const entry = bySlot.get(`${date}|dinner`)
         return (
@@ -163,8 +173,10 @@ export function MealsMonthGrid({
             isToday={date === today}
             today={today}
             entry={entry}
+            menuAlign={alignFor(i % 7)}
             onOpen={() => entry && onOpen(entry, d)}
             onAdd={() => onAdd(d)}
+            onChange={() => onChange(d)}
             onRemove={() => onRemove(date)}
           />
         )

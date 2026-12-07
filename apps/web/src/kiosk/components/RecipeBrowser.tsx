@@ -114,19 +114,6 @@ export function RecipeBrowser({
   // Builder screen: the slot lives in the caller's closure, and navigating away
   // would abandon it (and, in Weekly Planning, the session behind it).
   const [building, setBuilding] = useState(false)
-  // The id of the plate this modal brought into existence, if it got that far. The
-  // builder creates lazily — on the first dish, not on opening — and `onIdChange` is
-  // that moment. Held so cancelling can take it back out.
-  const abandonedPlate = useRef<string | null>(null)
-  const closeBuilder = () => {
-    const id = abandonedPlate.current
-    abandonedPlate.current = null
-    setBuilding(false)
-    // Cancel means cancel — the same contract "＋ New recipe" keeps. Without this,
-    // every half-built plate stays in the library as a saved, empty "New meal".
-    // Best-effort: a failed cleanup must not block closing the modal.
-    if (id) void mealBuilderApi.remove(id).catch(() => {})
-  }
   const query = q.trim().toLowerCase()
   // Free-text search across title + metadata, then the meal-type filter chip.
   const matchesQuery = (r: Recipe) =>
@@ -275,51 +262,75 @@ export function RecipeBrowser({
       )}
 
       {building && onPickMeal && (
-        <div className="modal-overlay picker-plate-overlay">
-          <div className="modal-card picker-new-card picker-plate-card" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="modal-close" aria-label="Close" onClick={closeBuilder}>×</button>
-            {/* No heading of our own: the builder's first line IS the plate's name,
-                editable in place, and a "New meal" title above a name field whose
-                placeholder is also "New meal" just says it twice. */}
-            <Suspense fallback={<div className="muted" style={{ padding: 30 }}>Loading…</div>}>
-              <MealBuilderBody
-                // A plate built here goes in the library, like a recipe written here
-                // does — and being saved is what makes scheduling copy it.
-                startSaved
-                onIdChange={(id) => {
-                  abandonedPlate.current = id
-                }}
-                onUse={(meal) => {
-                  // Chosen, so it is no longer abandoned.
-                  abandonedPlate.current = null
-                  setBuilding(false)
-                  onPickMeal(meal)
-                }}
-                useLabel={selectLabel ?? 'Use this plate'}
-              />
-            </Suspense>
-          </div>
-        </div>
+        <NewMealModal
+          useLabel={selectLabel ?? 'Use this plate'}
+          onClose={() => setBuilding(false)}
+          onUse={(meal) => {
+            setBuilding(false)
+            onPickMeal(meal)
+          }}
+        />
       )}
 
       {creating && onPick && (
-        <div className="modal-overlay">
-          <div className="modal-card picker-new-card" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="modal-close" aria-label="Close" onClick={() => setCreating(false)}>×</button>
-            <div className="wf-serif picker-new-h">New recipe</div>
-            <Suspense fallback={<div className="muted" style={{ padding: 30 }}>Loading…</div>}>
-              <RecipeEditorBody
-                mode="create"
-                // Saving fills the slot with what was just written — that's the
-                // whole point of creating from here, so there's no second "now
-                // select it".
-                onSaved={(saved) => { setCreating(false); onPick(saved) }}
-                onCancel={() => setCreating(false)}
-              />
-            </Suspense>
-          </div>
-        </div>
+        <NewRecipeModal
+          onClose={() => setCreating(false)}
+          onSaved={(saved) => {
+            setCreating(false)
+            onPick(saved)
+          }}
+        />
       )}
+    </div>
+  )
+}
+
+// Writing a recipe for a pick: saving hands the new recipe straight back, so there is no
+// second "now select it". Shared by every picker that can create one.
+export function NewRecipeModal({ onSaved, onClose }: { onSaved: (recipe: Recipe) => void; onClose: () => void }) {
+  return (
+    <div className="modal-overlay">
+      <div className="modal-card picker-new-card" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>×</button>
+        <div className="wf-serif picker-new-h">New recipe</div>
+        <Suspense fallback={<div className="muted" style={{ padding: 30 }}>Loading…</div>}>
+          <RecipeEditorBody mode="create" onSaved={onSaved} onCancel={onClose} />
+        </Suspense>
+      </div>
+    </div>
+  )
+}
+
+// Building a plate for a pick with the real plate editor. The builder creates lazily (on
+// the first dish), so closing without using it deletes that half-built plate: cancel
+// means cancel, or every abandoned "New meal" stays in the library.
+export function NewMealModal({ useLabel, onUse, onClose }: { useLabel: string; onUse: (meal: Meal) => void; onClose: () => void }) {
+  const abandonedPlate = useRef<string | null>(null)
+  const close = () => {
+    const id = abandonedPlate.current
+    abandonedPlate.current = null
+    onClose()
+    if (id) void mealBuilderApi.remove(id).catch(() => {})
+  }
+  return (
+    <div className="modal-overlay picker-plate-overlay">
+      <div className="modal-card picker-new-card picker-plate-card" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="modal-close" aria-label="Close" onClick={close}>×</button>
+        {/* No heading: the builder's first line is the plate's editable name. */}
+        <Suspense fallback={<div className="muted" style={{ padding: 30 }}>Loading…</div>}>
+          <MealBuilderBody
+            startSaved
+            onIdChange={(id) => {
+              abandonedPlate.current = id
+            }}
+            onUse={(meal) => {
+              abandonedPlate.current = null
+              onUse(meal)
+            }}
+            useLabel={useLabel}
+          />
+        </Suspense>
+      </div>
     </div>
   )
 }

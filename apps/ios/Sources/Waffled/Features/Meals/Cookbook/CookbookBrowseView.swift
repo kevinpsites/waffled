@@ -1,10 +1,12 @@
 import SwiftUI
 
 /// Browse all / See all: one set as a grid. The title is a menu that switches set in
-/// place (All recipes, All meals, every shelf, every collection, New collection).
+/// place (All recipes, All meals, every shelf, every collection, New collection). In the
+/// Plan's picker (`onPick`) cards pick instead of opening, and nothing is created or added.
 struct CookbookBrowseView: View {
     let home: CookbookModel
     let recipes: RecipesModel
+    let onPick: ((WaffledAPI.CookbookCard) -> Void)?
 
     @Environment(SyncManager.self) private var sync
 
@@ -24,9 +26,11 @@ struct CookbookBrowseView: View {
     @State private var message: String?
     @FocusState private var searchFocused: Bool
 
-    init(set: CookbookSet, home: CookbookModel, recipes: RecipesModel) {
+    init(set: CookbookSet, home: CookbookModel, recipes: RecipesModel,
+         onPick: ((WaffledAPI.CookbookCard) -> Void)? = nil) {
         self.home = home
         self.recipes = recipes
+        self.onPick = onPick
         _set = State(initialValue: set)
         _filters = State(initialValue: home.filters)
     }
@@ -133,8 +137,10 @@ struct CookbookBrowseView: View {
                         }
                     }
                 }
-                Section {
-                    Button { namingCollection = true } label: { Label("New collection", systemImage: "plus") }
+                if onPick == nil {
+                    Section {
+                        Button { namingCollection = true } label: { Label("New collection", systemImage: "plus") }
+                    }
                 }
             } label: {
                 HStack(spacing: 8) {
@@ -238,8 +244,8 @@ struct CookbookBrowseView: View {
                     .font(.system(size: 14)).foregroundStyle(WF.ink3)
             }
             LazyVGrid(columns: cols, alignment: .leading, spacing: 16) {
-                ForEach(items) { card in CookbookCardLink(card: card, imageHeight: compact ? 110 : 128) }
-                if let id = set.collectionId {
+                ForEach(items) { card in CookbookCardLink(card: card, imageHeight: compact ? 110 : 128, onPick: onPick) }
+                if let id = set.collectionId, onPick == nil {
                     DashedAddTile(label: "Add to collection") { addingTo = id }
                         .frame(minHeight: compact ? 220 : 240)
                 }

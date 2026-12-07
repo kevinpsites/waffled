@@ -1,11 +1,13 @@
 import SwiftUI
 
 /// The Cookbook home: a filter row, tonight's hero, then one horizontal shelf per row in
-/// the household's order. Cards open the existing recipe / meal detail.
+/// the household's order. Cards open the existing recipe / meal detail, or, in the Plan's
+/// picker (`pick`), choose themselves: no hero, no editing, plus the no-recipe nights.
 struct CookbookHomeView: View {
     let model: CookbookModel
     let recipes: RecipesModel
     @Binding var path: [MealsRoute]
+    var pick: CookbookPickMode? = nil
 
     @Environment(SyncManager.self) private var sync
     @Environment(CookSessionStore.self) private var cook
@@ -19,6 +21,9 @@ struct CookbookHomeView: View {
     @State private var rerolling = false
     @State private var creatingRecipe = false
     @State private var buildingMeal: MealBuilderStart?
+    /// Made in the picker: handed back once its cover is gone (two dismissals in one frame drop the animation).
+    @State private var createdRecipe: String?
+    @State private var createdMeal: String?
     @State private var message: String?
 
     private var compact: Bool { width < CookbookLayout.compactLimit }
@@ -27,11 +32,12 @@ struct CookbookHomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: compact ? 22 : 28) {
+                if pick != nil { pickExtras }
                 filterRow
                 if let message {
                     DismissibleErrorBanner(message: message) { self.message = nil }.padding(.horizontal, edge)
                 }
-                if let hero = model.hero { heroCard(hero).padding(.horizontal, edge) }
+                if pick == nil, let hero = model.hero { heroCard(hero).padding(.horizontal, edge) }
                 content
             }
             .padding(.top, compact ? 8 : 4)
@@ -60,12 +66,22 @@ struct CookbookHomeView: View {
         } message: {
             Text("Group recipes and meals your way. Add to it from any collection row.")
         }
-        .fullScreenCover(isPresented: $creatingRecipe) {
-            RecipeEditorView(mode: .create) { _ in Task { await recipes.load(); await model.load() } }
+        .fullScreenCover(isPresented: $creatingRecipe, onDismiss: {
+            if let id = createdRecipe { createdRecipe = nil; pick?.onChoose(.recipe(id)) }
+        }) {
+            RecipeEditorView(mode: .create) { saved in
+                Task { await recipes.load(); await model.load() }
+                if pick != nil { createdRecipe = saved.id }
+            }
         }
-        .fullScreenCover(item: $buildingMeal) { start in
-            NavigationStack { MealBuilderView(start: start, recipes: recipes) }
-                .onDisappear { Task { await recipes.load(); await model.load() } }
+        .fullScreenCover(item: $buildingMeal, onDismiss: {
+            if let id = createdMeal { createdMeal = nil; pick?.onChoose(.meal(id)) }
+        }) { start in
+            NavigationStack {
+                MealBuilderView(start: start, recipes: recipes,
+                                onUse: pick == nil ? nil : { createdMeal = $0.id })
+            }
+            .onDisappear { Task { await recipes.load(); await model.load() } }
         }
     }
 
@@ -77,7 +93,7 @@ struct CookbookHomeView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     CookbookTypePicker(type: $model.filters.type)
-                    newMenu
+                    if pick == nil { newMenu }
                 }
                 .padding(.horizontal, edge)
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -85,7 +101,7 @@ struct CookbookHomeView: View {
                         browseAllButton
                         CookbookFilterMenus(filters: $model.filters, facets: model.facets)
                         clearButton
-                        editRowsButton
+                        if pick == nil { editRowsButton }
                     }
                     .padding(.horizontal, edge)
                 }
@@ -98,8 +114,10 @@ struct CookbookHomeView: View {
                     clearButton
                     Spacer(minLength: 16)
                     browseAllButton
-                    editRowsButton
-                    newMenu
+                    if pick == nil {
+                        editRowsButton
+                        newMenu
+                    }
                 }
                 .padding(.horizontal, edge)
                 .frame(minWidth: width)
@@ -145,6 +163,37 @@ struct CookbookHomeView: View {
                 .overlay(Circle().strokeBorder(WF.hair, lineWidth: 1))
         }
         .accessibilityLabel("New recipe, meal or collection")
+    }
+
+    // MARK: pick mode
+
+    /// The nights that need no recipe, then New recipe / New meal for this night.
+    private var pickExtras: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(PlanSlotPick.placeholders, id: \.self) { kind in
+                    Button { pick?.onChoose(.placeholder(kind.label)) } label: {
+                        HStack(spacing: 10) {
+                            Text(kind.emoji).font(.system(size: 22))
+                            Text(kind.label).font(.system(size: 15, weight: .semibold)).foregroundStyle(WF.ink)
+                        }
+                        .padding(.horizontal, 16).frame(minHeight: 50)
+                        .background(WF.panel)
+                        .clipShape(RoundedRectangle(cornerRadius: WF.rLG, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button { creatingRecipe = true } label: {
+                    WaffledFilterPill(text: "New recipe", systemImage: "plus", chevron: false)
+                }
+                .buttonStyle(.plain)
+                Button { buildingMeal = .fresh } label: {
+                    WaffledFilterPill(text: "New meal", systemImage: "plus", chevron: false)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, edge)
+        }
     }
 
     // MARK: hero
@@ -225,7 +274,7 @@ struct CookbookHomeView: View {
             emptyState
         } else {
             ForEach(model.rows) { row in shelf(row) }
-            footer.padding(.horizontal, edge)
+            if pick == nil { footer.padding(.horizontal, edge) }
         }
     }
 
@@ -259,16 +308,18 @@ struct CookbookHomeView: View {
         let mealW = CookbookLayout.mealCardWidth(width: width)
         let imageH: CGFloat = compact ? 110 : 128
         return VStack(alignment: .leading, spacing: 10) {
+            // The To try page plans and keeps; the picker only needs the shelf as a grid.
             ShelfRowHeader(eyebrow: eyebrow(row.kind), title: row.title, count: row.count,
-                           onSeeAll: row.set.map { set in { path.append(row.key == "to_try" ? .toTry : .browse(set)) } })
+                           onSeeAll: row.set.map { set in { path.append(row.key == "to_try" && pick == nil ? .toTry : .browse(set)) } })
                 .padding(.horizontal, edge)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: CookbookLayout.gap) {
                     ForEach(row.items) { card in
-                        CookbookCardLink(card: card, imageHeight: imageH)
+                        CookbookCardLink(card: card, imageHeight: imageH,
+                                         onPick: pick.map { p in { p.onChoose(PlanSlotPick.Choice($0)) } })
                             .frame(width: card.isMeal ? mealW : recipeW)
                     }
-                    if let id = row.collectionId {
+                    if let id = row.collectionId, pick == nil {
                         DashedAddTile(label: "Add to collection") { addingTo = id }
                             .frame(width: recipeW, height: imageH + 110)
                     }
@@ -359,6 +410,51 @@ struct CookbookHomeView: View {
             do { try await model.add(recipeId: recipeId, mealId: mealId, to: collectionId) }
             catch { message = "Couldn’t add that to the collection." }
         }
+    }
+}
+
+/// What the Cookbook home hands back in the Plan's picker.
+struct CookbookPickMode {
+    let onChoose: (PlanSlotPick.Choice) -> Void
+}
+
+/// The Plan's day picker (a day's +, the month's tap, a night's ⋯ Change): the Cookbook home
+/// in pick mode in its own stack, so See all opens the browse grid in pick mode too. Its own
+/// model keeps the Cookbook tab's filters untouched.
+struct PlanPickerSheet: View {
+    let title: String
+    let recipes: RecipesModel
+    let onChoose: (PlanSlotPick.Choice) -> Void
+
+    @State private var model: CookbookModel
+    @State private var path: [MealsRoute] = []
+    /// The sheet's own dismiss: one read inside the pushed grid would only pop the grid.
+    @Environment(\.dismiss) private var dismiss
+
+    init(title: String, mealType: String, recipes: RecipesModel, onChoose: @escaping (PlanSlotPick.Choice) -> Void) {
+        self.title = title
+        self.recipes = recipes
+        self.onChoose = onChoose
+        _model = State(initialValue: CookbookModel(filters: PlanSlotPick.initialFilters(mealType: mealType)))
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            CookbookHomeView(model: model, recipes: recipes, path: $path, pick: CookbookPickMode(onChoose: choose))
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+                .navigationDestination(for: MealsRoute.self) { route in
+                    if case .browse(let set) = route {
+                        CookbookBrowseView(set: set, home: model, recipes: recipes) { choose(PlanSlotPick.Choice($0)) }
+                    }
+                }
+        }
+    }
+
+    private func choose(_ choice: PlanSlotPick.Choice) {
+        onChoose(choice)
+        dismiss()
     }
 }
 

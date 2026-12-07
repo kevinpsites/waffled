@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { rowSet, useCookbookBrowse, useCookbookHome, type CookbookBrowse as Browse, type CookbookFilters, type CookbookSort } from '../lib/api'
 import { CookbookFilterRow, filterQuery, filtersFrom, hasFilters, withFilters } from './components/CookbookFilters'
-import { AddTile, CookbookCardTile } from './components/CookbookCards'
+import { AddTile, CookbookCardTile, type PickCard } from './components/CookbookCards'
 import { AddToCollectionModal, NewCollectionModal } from './components/CookbookModals'
 import { CHEVRON_DOWN, MenuGroup, MenuItem, PillMenu, PopMenu, usePopover } from './components/PopMenu'
 import '../styles/cookbook.css'
@@ -20,8 +20,8 @@ function countLine(b: Browse): string {
 }
 
 // The title doubles as a menu of every set: all recipes, all meals, each smart shelf and
-// each collection (hidden rows included), plus New collection.
-function SetMenu({ title, set, onPick, onNew }: { title: string; set: string; onPick: (set: string) => void; onNew: () => void }) {
+// each collection (hidden rows included), plus New collection (not while picking).
+function SetMenu({ title, set, onPick, onNew }: { title: string; set: string; onPick: (set: string) => void; onNew?: () => void }) {
   const { open, setOpen, ref } = usePopover()
   const home = useCookbookHome({})
   const options = home.data?.rowOptions ?? []
@@ -56,14 +56,16 @@ function SetMenu({ title, set, onPick, onNew }: { title: string; set: string; on
               {o.title}
             </MenuItem>
           ))}
-          <MenuItem
-            onSelect={() => {
-              setOpen(false)
-              onNew()
-            }}
-          >
-            ＋ New collection
-          </MenuItem>
+          {onNew && (
+            <MenuItem
+              onSelect={() => {
+                setOpen(false)
+                onNew()
+              }}
+            >
+              ＋ New collection
+            </MenuItem>
+          )}
         </PopMenu>
       )}
     </div>
@@ -75,6 +77,33 @@ function SetMenu({ title, set, onPick, onNew }: { title: string; set: string; on
 export function CookbookBrowse() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
+  return (
+    <CookbookBrowseView
+      params={params}
+      setParams={(p) => setParams(p, { replace: true })}
+      onSet={(p) => navigate(`/meals/cookbook/browse?${p.toString()}`)}
+      onBack={(f) => navigate(`/meals/cookbook${filterQuery(f)}`)}
+    />
+  )
+}
+
+// The grid's body, wired by its caller: the routed page keeps its state in the URL, the
+// Plan's picker in its own state (with `onPick`, cards pick instead of opening).
+export function CookbookBrowseView({
+  params,
+  setParams,
+  onSet,
+  onBack,
+  backLabel = 'Cookbook',
+  onPick,
+}: {
+  params: URLSearchParams
+  setParams: (p: URLSearchParams) => void
+  onSet: (p: URLSearchParams) => void
+  onBack: (filters: CookbookFilters) => void
+  backLabel?: string
+  onPick?: PickCard
+}) {
   const set = params.get('set') || 'recipes'
   const q = params.get('q') ?? ''
   const sortParam = params.get('sort') as CookbookSort | null
@@ -96,7 +125,7 @@ export function CookbookBrowse() {
       const next = new URLSearchParams(latest.current)
       if (text.trim()) next.set('q', text.trim())
       else next.delete('q')
-      setParams(next, { replace: true })
+      setParams(next)
     }, 250)
     return () => clearTimeout(t)
   }, [text]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -107,13 +136,12 @@ export function CookbookBrowse() {
       if (v) next.set(k, v)
       else next.delete(k)
     }
-    setParams(next, { replace: true })
+    setParams(next)
   }
-  const setFilters = (f: CookbookFilters) => setParams(withFilters(params, f), { replace: true })
+  const setFilters = (f: CookbookFilters) => setParams(withFilters(params, f))
   const goSet = (s: string) => {
-    const next = withFilters(new URLSearchParams({ set: s }), filters)
     setText('')
-    navigate(`/meals/cookbook/browse?${next.toString()}`)
+    onSet(withFilters(new URLSearchParams({ set: s }), filters))
   }
 
   const title = data?.title ?? (set === 'meals' ? 'All meals' : set === 'recipes' ? 'All recipes' : '')
@@ -125,13 +153,13 @@ export function CookbookBrowse() {
   return (
     <div className={`cb-page${stale ? ' is-stale' : ''}`} aria-busy={stale}>
       <header className="cb-browse-top">
-        <button type="button" className="cb-back" aria-label="Back to Cookbook" onClick={() => navigate(`/meals/cookbook${filterQuery(filters)}`)}>
+        <button type="button" className="cb-back" aria-label={`Back to ${backLabel}`} onClick={() => onBack(filters)}>
           <span className="icon-btn" aria-hidden="true">
             <svg viewBox="0 0 24 24">
               <path d="M15 6l-6 6 6 6" />
             </svg>
           </span>
-          Cookbook
+          {backLabel}
         </button>
         <input
           type="search"
@@ -146,7 +174,7 @@ export function CookbookBrowse() {
       <div className="cb-browse-head">
         <div className="cb-browse-title">
           <span className="eyebrow">{data?.label ?? 'Browse'}</span>
-          <SetMenu title={title} set={set} onPick={goSet} onNew={() => setCreating(true)} />
+          <SetMenu title={title} set={set} onPick={goSet} onNew={onPick ? undefined : () => setCreating(true)} />
           {data && (
             <span className="cb-browse-sub tiny muted">
               <span>{countLine(data)}</span>
@@ -178,7 +206,7 @@ export function CookbookBrowse() {
               className="btn btn-ghost"
               onClick={() => {
                 setText('')
-                setParams(new URLSearchParams({ set }), { replace: true })
+                setParams(new URLSearchParams({ set }))
               }}
             >
               Clear search and filters
@@ -190,9 +218,9 @@ export function CookbookBrowse() {
       {data && (data.count > 0 || isCollection) && (
         <div className="cb-grid">
           {data.items.map((c) => (
-            <CookbookCardTile key={`${c.type}:${c.id}`} card={c} />
+            <CookbookCardTile key={`${c.type}:${c.id}`} card={c} onPick={onPick} />
           ))}
-          {isCollection && collectionId && !narrowed && <AddTile label="Add to collection" onClick={() => setAdding(true)} />}
+          {!onPick && isCollection && collectionId && !narrowed && <AddTile label="Add to collection" onClick={() => setAdding(true)} />}
         </div>
       )}
 

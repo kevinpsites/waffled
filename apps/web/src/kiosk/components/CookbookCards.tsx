@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { CookbookCard, CookbookMealCard, CookbookRecipeCard } from '../../lib/api'
 
@@ -93,11 +94,29 @@ export function poolLines(pools: Array<{ label: string }>): string[] {
   return [...counts].map(([label, n]) => (n > 1 ? `+ ${n} ${label}` : `+ ${label}`))
 }
 
-export function RecipeCardTile({ card, className }: { card: CookbookRecipeCard; className?: string }) {
+// A card opens its recipe or meal, or, in a picker (`onPick`), hands the card back instead.
+export type PickCard = (card: CookbookCard) => void
+
+function CardShell({ to, card, onPick, className, children }: { to: string; card: CookbookCard; onPick?: PickCard; className: string; children: ReactNode }) {
+  if (onPick) {
+    return (
+      <button type="button" className={`${className} cb-card-pick`} onClick={() => onPick(card)}>
+        {children}
+      </button>
+    )
+  }
+  return (
+    <Link to={to} className={className}>
+      {children}
+    </Link>
+  )
+}
+
+export function RecipeCardTile({ card, className, onPick }: { card: CookbookRecipeCard; className?: string; onPick?: PickCard }) {
   const tags = [cap(card.course), card.tags[0] ?? card.cuisine].filter((t): t is string => !!t).slice(0, 2)
   const badge = card.badge === 'keep' ? 'Keep it?' : card.badge === 'planned' && card.plannedOn ? `Planned ${weekdayOf(card.plannedOn)}` : null
   return (
-    <Link to={`/meals/recipe/${card.id}`} className={`rc cb-card ${className ?? ''}`}>
+    <CardShell to={`/meals/recipe/${card.id}`} card={card} onPick={onPick} className={`rc cb-card ${className ?? ''}`}>
       <span className={`rc-img ${cardGradient(card.id, card.course)}`}>
         {card.imageUrl ? <img src={card.imageUrl} alt="" /> : <span aria-hidden="true">{card.emoji ?? '🍽️'}</span>}
         {badge && <span className="rc-when">{badge}</span>}
@@ -113,14 +132,14 @@ export function RecipeCardTile({ card, className }: { card: CookbookRecipeCard; 
           </span>
         )}
       </span>
-    </Link>
+    </CardShell>
   )
 }
 
-export function MealCardTile({ card, className }: { card: CookbookMealCard; className?: string }) {
+export function MealCardTile({ card, className, onPick }: { card: CookbookMealCard; className?: string; onPick?: PickCard }) {
   const dishes = card.dishes.map((d) => d.title).filter(Boolean).slice(0, 3).join(' · ')
   return (
-    <Link to={`/meals/build/${card.id}`} className={`rc cb-card cb-card-meal ${className ?? ''}`}>
+    <CardShell to={`/meals/build/${card.id}`} card={card} onPick={onPick} className={`rc cb-card cb-card-meal ${className ?? ''}`}>
       <MealCollage tiles={mealTiles(card)} label={card.title} />
       <span className="rc-b">
         <span className="rc-t">{card.title}</span>
@@ -134,12 +153,12 @@ export function MealCardTile({ card, className }: { card: CookbookMealCard; clas
           <span className="tag">Meal</span>
         </span>
       </span>
-    </Link>
+    </CardShell>
   )
 }
 
-export function CookbookCardTile({ card, className }: { card: CookbookCard; className?: string }) {
-  return card.type === 'meal' ? <MealCardTile card={card} className={className} /> : <RecipeCardTile card={card} className={className} />
+export function CookbookCardTile({ card, className, onPick }: { card: CookbookCard; className?: string; onPick?: PickCard }) {
+  return card.type === 'meal' ? <MealCardTile card={card} className={className} onPick={onPick} /> : <RecipeCardTile card={card} className={className} onPick={onPick} />
 }
 
 export function AddTile({ label, onClick, className }: { label: string; onClick: () => void; className?: string }) {

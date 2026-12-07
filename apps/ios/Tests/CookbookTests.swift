@@ -541,3 +541,37 @@ private let mealCardJSON = """
         #expect(m.withPoolPicks.recipes[1].role == "side")
     }
 }
+
+/// The Plan's day picker is the Cookbook home in pick mode; these are its rules.
+@Suite struct PlanSlotPickTests {
+    @Test func theTitleNamesTheSlotAndTheDay() {
+        #expect(PlanSlotPick.title(mealType: "dinner", date: "2026-12-08", change: false) == "Add a dinner · Tue Dec 8")
+        #expect(PlanSlotPick.title(mealType: "breakfast", date: "2026-12-12", change: true) == "Change breakfast · Sat Dec 12")
+    }
+
+    /// The Cookbook has no breakfast or lunch facet; a snack slot opens filtered to snacks.
+    @Test func aSnackSlotOpensOnSnacks() {
+        #expect(PlanSlotPick.initialFilters(mealType: "snack").course == "snack")
+        #expect(PlanSlotPick.initialFilters(mealType: "dinner") == CookbookFilters())
+    }
+
+    @Test func aCardPicksItsRecipeOrItsMeal() throws {
+        let recipe = try decode(WaffledAPI.CookbookCard.self, recipeCardJSON)
+        let meal = try decode(WaffledAPI.CookbookCard.self, mealCardJSON)
+        #expect(PlanSlotPick.Choice(recipe) == .recipe("r1"))
+        #expect(PlanSlotPick.Choice(meal) == .meal("m1"))
+    }
+
+    @Test func eachChoiceWritesItsSlot() {
+        #expect(PlanSlotPick.Choice.recipe("r1").write(date: "2026-12-08", mealType: "dinner")
+                == .set(date: "2026-12-08", mealType: "dinner", recipeId: "r1", title: nil))
+        #expect(PlanSlotPick.Choice.meal("m1").write(date: "2026-12-08", mealType: "lunch")
+                == .schedulePlate(mealId: "m1", date: "2026-12-08", mealType: "lunch"))
+        #expect(PlanSlotPick.Choice.placeholder("Eating out").write(date: "2026-12-08", mealType: "dinner")
+                == .set(date: "2026-12-08", mealType: "dinner", recipeId: nil, title: "Eating out"))
+    }
+
+    @Test func theNoRecipeNightsAreTheWebPickersThree() {
+        #expect(PlanSlotPick.placeholders.map(\.label) == ["Eating out", "Leftovers", "Try something new"])
+    }
+}

@@ -1,0 +1,291 @@
+// The Plan's day picker is the Cookbook home in pick mode (shelves, filters, search, See all),
+// and each planned card carries a ⋯ menu: Open, Change, Remove. The grid's pick box adds
+// Swap once.
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { Meals } from './Meals'
+import { TopbarSlotProvider } from './topbar-slot'
+import { home, mealCard, params, recipeCard, row, stubFetch, tonight, type Call } from './cookbook.fixtures'
+
+// Wednesday 9 Dec 2026; a Sunday household's week is Sun 6 to Sat 12.
+const TODAY = new Date(2026, 11, 9, 12, 0, 0)
+
+const shrimp = recipeCard({ id: 'r1', title: 'Honey walnut shrimp', cookedCount: 3 })
+const rice = recipeCard({ id: 'r2', title: 'White rice', course: 'side' })
+const shrimpNight = mealCard({
+  id: 'm1',
+  title: 'Shrimp night',
+  dishes: [{ recipeId: 'r1', title: 'Honey walnut shrimp', emoji: '🍤', imageUrl: null, role: 'main' }],
+})
+const HOME = home({
+  hero: { kind: 'suggestion', recipe: shrimp },
+  rows: [
+    row({ key: 'recently_viewed', title: 'Recently viewed', items: [shrimp, rice], count: 2 }),
+    row({ key: 'meals', kind: 'meals', title: 'Your meals', items: [shrimpNight], count: 1 }),
+    row({ key: 'to_try', title: 'To try', items: [rice], count: 1 }),
+    row({ key: 'collection:c1', kind: 'collection', title: 'Rice dishes', collectionId: 'c1', items: [rice], count: 1 }),
+  ],
+})
+const BROWSE = {
+  set: 'shelf:recently_viewed',
+  label: 'Smart shelf',
+  title: 'Recently viewed',
+  rule: null,
+  collectionId: null,
+  count: 2,
+  items: [shrimp, rice],
+  filterOptions: HOME.filterOptions,
+}
+
+function pickNight() {
+  return tonight({ id: 'e-wed', date: '2026-12-09', meal: { id: 'm-copy', name: 'Honey Walnut Shrimp night', servings: 4, recipes: [] } })
+}
+function recipeNight(id: string, date: string, title: string) {
+  return {
+    id, date, mealType: 'dinner', title: null, kind: 'recipe', detail: null, status: 'planned',
+    recipeId: `r-${id}`, mealId: null, cook: null, meal: null,
+    recipe: { title, emoji: '🌮', category: null, prepTimeMinutes: 10, cookTimeMinutes: 20, servings: 4, imageUrl: null },
+    dishes: [{ recipeId: `r-${id}`, title, emoji: '🌮', imageUrl: null, course: 'main', role: 'main', source: 'recipe', slotId: null, pickIndex: null, locked: false }],
+  }
+}
+const WEEK = [pickNight(), recipeNight('e-tue', '2026-12-08', 'Weeknight pasta')]
+
+let calls: Call[] = []
+function mockApi(entries: unknown[] = WEEK) {
+  calls = stubFetch([
+    [(u, m) => m === 'GET' && u.includes('/api/meals/week'), () => ({ start: '', entries })],
+    [(u, m) => m === 'GET' && u.includes('/api/cookbook/home'), () => HOME],
+    [(u, m) => m === 'GET' && u.includes('/api/cookbook/browse'), () => BROWSE],
+    [(u, m) => m === 'GET' && /\/api\/meals(\?|$)/.test(u), () => ({ meals: [] })],
+    [(u, m) => m === 'GET' && u.startsWith('/api/recipes'), () => ({ recipes: [{ id: 'r9', title: 'Garlic green beans', emoji: '🫛', category: 'dinner', tags: [], cookTimeMinutes: 10 }] })],
+  ])
+}
+
+function Where() {
+  const l = useLocation()
+  return <div data-testid="where">{l.pathname + l.search}</div>
+}
+
+function renderMeals() {
+  return render(
+    <MemoryRouter initialEntries={['/meals']}>
+      <TopbarSlotProvider>
+        <Routes>
+          <Route path="/meals" element={<><Meals /><Where /></>} />
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </TopbarSlotProvider>
+    </MemoryRouter>,
+  )
+}
+
+const where = () => screen.getByTestId('where').textContent ?? ''
+const sent = (pred: (c: Call) => boolean) => calls.filter(pred)
+const planWrites = () => sent((c) => c.method === 'POST' && c.url.endsWith('/api/meals/plan'))
+
+async function openSaturdayDinner() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Add dinner for Sat 12' }))
+  return screen.findByRole('region', { name: 'Recently viewed' })
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(TODAY)
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('Plan picker — the Cookbook in pick mode', () => {
+  it('opens the Cookbook shelves for the night, without the hero or the editing controls', async () => {
+    mockApi()
+    renderMeals()
+    await openSaturdayDinner()
+    expect(screen.getByRole('heading', { name: 'Add a dinner · Sat Dec 12' })).toBeInTheDocument()
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    expect(titles).toEqual(expect.arrayContaining(['Recently viewed', 'Your meals', 'To try', 'Rice dishes']))
+    expect(screen.queryByText('Nothing planned tonight · how about')).not.toBeInTheDocument()
+    expect(document.querySelector('.cb-hero')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit rows' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add a recipe or meal' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add to collection' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /New collection/ })).not.toBeInTheDocument()
+    // The filter row stays.
+    expect(screen.getByRole('button', { name: /^Course/ })).toBeInTheDocument()
+    expect(where()).toBe('/meals')
+  })
+
+  it('plans a recipe card into the slot instead of opening it', async () => {
+    mockApi()
+    renderMeals()
+    const recent = await openSaturdayDinner()
+    fireEvent.click(within(recent).getByRole('button', { name: /Honey walnut shrimp/ }))
+    await waitFor(() => expect(planWrites()).toHaveLength(1))
+    expect(planWrites()[0].body).toMatchObject({ date: '2026-12-12', mealType: 'dinner', recipeId: 'r1' })
+    expect(where()).toBe('/meals')
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Recently viewed' })).not.toBeInTheDocument())
+  })
+
+  it('schedules a meal card onto the slot', async () => {
+    mockApi()
+    renderMeals()
+    await openSaturdayDinner()
+    const meals = screen.getByRole('region', { name: 'Your meals' })
+    fireEvent.click(within(meals).getByRole('button', { name: /Shrimp night/ }))
+    await waitFor(() => expect(sent((c) => c.url.includes('/api/meals/m1/schedule')).length).toBe(1))
+    expect(sent((c) => c.url.includes('/api/meals/m1/schedule'))[0].body).toMatchObject({ date: '2026-12-12', mealType: 'dinner' })
+  })
+
+  it('See all opens the browse grid inside the picker, and its cards pick too', async () => {
+    mockApi()
+    renderMeals()
+    const recent = await openSaturdayDinner()
+    fireEvent.click(within(recent).getByRole('button', { name: /See all/ }))
+    await waitFor(() => expect(sent((c) => c.url.includes('/api/cookbook/browse')).length).toBeGreaterThan(0))
+    expect(params(sent((c) => c.url.includes('/api/cookbook/browse'))[0].url).get('set')).toBe('shelf:recently_viewed')
+    expect(where()).toBe('/meals')
+    const grid = await waitFor(() => {
+      const el = document.querySelector('.cb-grid') as HTMLElement
+      expect(el).not.toBeNull()
+      return el
+    })
+    fireEvent.click(within(grid).getByRole('button', { name: /White rice/ }))
+    await waitFor(() => expect(planWrites()).toHaveLength(1))
+    expect(planWrites()[0].body).toMatchObject({ date: '2026-12-12', mealType: 'dinner', recipeId: 'r2' })
+  })
+
+  it('the To try row’s See all stays in the picker as a grid', async () => {
+    mockApi()
+    renderMeals()
+    await openSaturdayDinner()
+    fireEvent.click(within(screen.getByRole('region', { name: 'To try' })).getByRole('button', { name: /See all/ }))
+    await waitFor(() => expect(sent((c) => c.url.includes('/api/cookbook/browse') && c.url.includes('shelf%3Ato_try')).length).toBe(1))
+    expect(where()).toBe('/meals')
+  })
+
+  it.each([
+    ['Eating out', 'Eating out'],
+    ['Leftovers', 'Leftovers'],
+    ['Try something new', 'Try something new'],
+  ])('plans a %s night with no recipe', async (button, title) => {
+    mockApi()
+    renderMeals()
+    await openSaturdayDinner()
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${button}`) }))
+    await waitFor(() => expect(planWrites()).toHaveLength(1))
+    expect(planWrites()[0].body).toMatchObject({ date: '2026-12-12', mealType: 'dinner', title })
+    expect((planWrites()[0].body as { recipeId?: string }).recipeId).toBeUndefined()
+  })
+
+  it('offers New recipe and New meal for the night', async () => {
+    mockApi()
+    renderMeals()
+    await openSaturdayDinner()
+    expect(screen.getByRole('button', { name: /New recipe/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /New meal/ })).toBeInTheDocument()
+  })
+
+  it('a snack slot opens on snacks, a filter that can be cleared', async () => {
+    mockApi()
+    renderMeals()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add snack for Sat 12' }))
+    expect(await screen.findByRole('heading', { name: 'Add a snack · Sat Dec 12' })).toBeInTheDocument()
+    await waitFor(() => expect(sent((c) => c.url.includes('/api/cookbook/home') && c.url.includes('course=snack')).length).toBe(1))
+    expect(screen.getByRole('button', { name: 'Course: Snack' })).toBeInTheDocument()
+  })
+
+  it('Back returns to the plan without writing', async () => {
+    mockApi()
+    renderMeals()
+    await openSaturdayDinner()
+    fireEvent.click(screen.getByRole('button', { name: /Back to Plan/ }))
+    expect(await screen.findByRole('button', { name: 'Add dinner for Sat 12' })).toBeInTheDocument()
+    expect(planWrites()).toHaveLength(0)
+  })
+})
+
+describe('Plan cards — the ⋯ menu', () => {
+  const more = async (title: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: `More for ${title}` }))
+    return screen.getByRole('menu', { name: title })
+  }
+
+  it('Open opens the night’s meal', async () => {
+    mockApi()
+    renderMeals()
+    fireEvent.click(within(await more('Honey Walnut Shrimp night')).getByRole('menuitem', { name: 'Open' }))
+    expect(where()).toBe('/meals/build/m-copy?entry=e-wed')
+  })
+
+  it('Change opens the picker for that night and replaces it', async () => {
+    mockApi()
+    renderMeals()
+    fireEvent.click(within(await more('Weeknight pasta')).getByRole('menuitem', { name: 'Change' }))
+    expect(await screen.findByRole('heading', { name: 'Change dinner · Tue Dec 8' })).toBeInTheDocument()
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Recently viewed' })).getByRole('button', { name: /Honey walnut shrimp/ }))
+    await waitFor(() => expect(planWrites()).toHaveLength(1))
+    expect(planWrites()[0].body).toMatchObject({ date: '2026-12-08', mealType: 'dinner', recipeId: 'r1' })
+  })
+
+  it('Remove clears the night, and the old × is gone', async () => {
+    mockApi()
+    renderMeals()
+    fireEvent.click(within(await more('Weeknight pasta')).getByRole('menuitem', { name: 'Remove' }))
+    await waitFor(() => expect(sent((c) => c.method === 'DELETE' && c.url.includes('date=2026-12-08&mealType=dinner')).length).toBe(1))
+    expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument()
+  })
+
+  it('choosing from the menu never opens the card underneath', async () => {
+    mockApi()
+    renderMeals()
+    fireEvent.click(within(await more('Weeknight pasta')).getByRole('menuitem', { name: 'Remove' }))
+    expect(where()).toBe('/meals')
+  })
+
+  it('a press on ⋯ never turns into a drag', async () => {
+    mockApi()
+    renderMeals()
+    const btn = await screen.findByRole('button', { name: 'More for Weeknight pasta' })
+    const target = document.querySelector('[data-slot="2026-12-12|dinner"]') as HTMLElement
+    const had = document.elementFromPoint
+    document.elementFromPoint = () => target
+    const at = (type: string, x: number) => new MouseEvent(type, { bubbles: true, clientX: x, clientY: x })
+    act(() => {
+      btn.dispatchEvent(at('pointerdown', 10))
+      window.dispatchEvent(at('pointermove', 80))
+      window.dispatchEvent(at('pointerup', 80))
+    })
+    document.elementFromPoint = had
+    await new Promise((r) => setTimeout(r, 20))
+    expect(planWrites()).toHaveLength(0)
+  })
+
+  it('the month cells carry the same menu', async () => {
+    mockApi()
+    renderMeals()
+    await screen.findByRole('button', { name: 'More for Weeknight pasta' })
+    fireEvent.click(screen.getByRole('button', { name: 'Month' }))
+    const cell = await waitFor(() => {
+      const el = document.querySelector('.mm-cell[data-slot="2026-12-08|dinner"]') as HTMLElement
+      expect(el).not.toBeNull()
+      return el
+    })
+    fireEvent.click(within(cell).getByRole('button', { name: 'More for Weeknight pasta' }))
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Weeknight pasta' })).getByRole('menuitem', { name: 'Change' }))
+    expect(await screen.findByRole('heading', { name: 'Change dinner · Tue Dec 8' })).toBeInTheDocument()
+  })
+})
+
+describe('Plan grid — Swap once on the pick box', () => {
+  it('swaps a pick for this night only', async () => {
+    mockApi()
+    renderMeals()
+    fireEvent.click(await screen.findByRole('button', { name: 'Swap Bok choy with garlic once' }))
+    expect(await screen.findByText('Swap once · this night only')).toBeInTheDocument()
+    const card = (await screen.findByText('Garlic green beans')).closest('.mp-card') as HTMLElement
+    fireEvent.click(within(card).getByRole('button', { name: 'Select' }))
+    await waitFor(() => expect(sent((c) => c.method === 'PATCH' && c.url.endsWith('/api/meals/entries/e-wed/picks')).length).toBe(1))
+    expect(sent((c) => c.method === 'PATCH' && c.url.endsWith('/api/meals/entries/e-wed/picks'))[0].body).toEqual({ slotId: 's1', index: 0, recipeId: 'r9' })
+  })
+})

@@ -577,3 +577,90 @@
     justify-content: flex-start;
   }
 }
+
+/* Pick mode (the Plan's day picker): a card is a button, so it drops the browser's button look. */
+.cb-card-pick {
+  border: 0;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cb-pick-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.cb-pick-h {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  min-width: 0;
+}
+/* The nights that need no recipe, as tinted panel tiles (the Plan draws them the same way),
+   then New recipe / New meal. */
+.cb-pick-extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+}
+.cb-pick-extra {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 16px 10px 12px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+.cb-pick-extra:hover {
+  background: var(--card);
+  box-shadow: var(--sh-1);
+}
+.cb-pick-extra:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+.cb-pick-extra-e {
+  font-size: 24px;
+  line-height: 1;
+}
+.cb-pick-extra-t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cb-pick-new {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+@media (max-width: 720px) {
+  .cb-pick-h {
+    font-size: 19px;
+  }
+  .cb-picking .cb-browse-top {
+    flex-wrap: wrap;
+  }
+  .cb-pick-extras {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .cb-pick-extra {
+    flex: none;
+  }
+  .cb-pick-new {
+    margin-left: 0;
+    flex: none;
+  }
+}
