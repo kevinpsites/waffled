@@ -8,7 +8,10 @@ import Observation
 final class CookbookModel {
     var filters = CookbookFilters()
     private(set) var home: WaffledAPI.CookbookHome?
-    private(set) var hero: CookbookHeroContent?
+    /// The hero carousel: this week's planned dinners (tonight's suggestion in its place),
+    /// and the card it opens on.
+    private(set) var heroes: [CookbookHeroContent] = []
+    private(set) var heroStart = 0
     /// Row counts by row key, only from an unfiltered load (a filtered count would mislead
     /// the browse menu). `recipes` is the whole library.
     private(set) var counts: [String: Int] = [:]
@@ -47,7 +50,7 @@ final class CookbookModel {
 
     private func apply(_ h: WaffledAPI.CookbookHome) {
         home = h
-        hero = h.hero.map(CookbookHeroContent.init)
+        (heroes, heroStart) = CookbookHeroContent.slides(hero: h.hero, week: h.week, today: h.today)
         // The whole library's values whatever the filters, so every load refreshes them.
         facets = CookbookFacets(h.filterOptions)
         if !filters.isActive {
@@ -61,9 +64,8 @@ final class CookbookModel {
         counts["recipes"] = recipes.count
     }
 
-    func reroll() async -> Bool {
-        guard case .tonight(let entry)? = home?.hero else { return false }
-        guard (try? await api.rerollNight(entryId: entry.id)) != nil else { return false }
+    func reroll(entryId: String) async -> Bool {
+        guard (try? await api.rerollNight(entryId: entryId)) != nil else { return false }
         await load()
         return true
     }

@@ -178,7 +178,7 @@ function CookbookHomeView({
       {error && <p className="muted cb-note">{data ? 'Couldn’t refresh the Cookbook. Showing what loaded last.' : 'Couldn’t load the Cookbook. Try again in a moment.'}</p>}
       {loading && !data && <p className="muted cb-note">Loading…</p>}
 
-      {!pick && data?.hero && <CookbookHero hero={data.hero} />}
+      {!pick && data && (data.hero || !!data.week?.length) && <CookbookHero hero={data.hero} week={data.week} today={data.today} />}
 
       {emptyBook && (
         <div className="card cb-empty">

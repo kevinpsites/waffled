@@ -86,6 +86,9 @@ export interface CookbookFilterOptions {
 export interface CookbookHome {
   today: string
   hero: CookbookHero | null
+  // This household week's planned dinners in date order, for the hero carousel. Optional:
+  // an older server omits it, and the hero is then the single card.
+  week?: WeekEntry[]
   rows: CookbookRow[]
   rowOptions: CookbookRowOption[]
   filterOptions: CookbookFilterOptions

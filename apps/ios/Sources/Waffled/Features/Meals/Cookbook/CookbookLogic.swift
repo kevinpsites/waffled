@@ -179,8 +179,9 @@ struct CookbookRowEditor: Equatable {
     }
 }
 
-/// What the hero shows and offers, from either tonight's planned night or a suggestion.
-struct CookbookHeroContent {
+/// One hero card: a planned night of this week, or tonight's suggestion. The Cookbook home
+/// swipes through the week's cards starting on tonight; only tonight's card cooks.
+struct CookbookHeroContent: Identifiable {
     enum Open: Equatable { case meal(id: String), recipe(id: String) }
 
     /// What Start cooking cooks: the night's own plate when the server listed its dishes,
@@ -191,38 +192,103 @@ struct CookbookHeroContent {
         case recipe(id: String)
     }
 
+    /// The planned night's entry id, or "suggestion".
+    let id: String
+    let entry: WaffledAPI.WeekEntryDTO?
+    let suggestion: WaffledAPI.CookbookRecipeCard?
+    /// "Tonight", "Tomorrow" or the weekday: the card's accessibility name and page dot.
+    let dayLabel: String
     let eyebrow: String
     let title: String
     let dishLine: String?
     let meta: String?
     let cookTarget: CookTarget?
-    var canCook: Bool { cookTarget != nil }
+    let isTonight: Bool
+    var canCook: Bool { isTonight && cookTarget != nil }
     let canReroll: Bool
     let open: Open?
     let tiles: [CollageTile]
 
+    /// The hero as the server sends it: tonight's night, or the suggestion.
     init(_ hero: WaffledAPI.CookbookHero) {
         switch hero {
         case .tonight(let e):
-            let dishes = e.dishes ?? []
-            eyebrow = "Tonight · from your plan"
-            title = e.displayTitle
-            dishLine = dishes.isEmpty ? e.detail : dishes.compactMap(\.title).joined(separator: " · ")
-            meta = e.meal?.servings.map { "Serves \($0)" }
-            cookTarget = Self.cookTarget(e)
-            canReroll = dishes.contains { $0.source == "pick" && $0.locked != true }
-            open = e.mealId.map { .meal(id: $0) } ?? e.recipeId.map { .recipe(id: $0) }
-            tiles = dishes.map { CollageTile(emoji: $0.emoji, imageUrl: $0.imageUrl, course: $0.course ?? $0.role) }
+            self.init(night: e, today: e.date)
         case .suggestion(let r):
-            eyebrow = "Nothing planned tonight · how about"
-            title = r.title
-            dishLine = r.cuisine?.capitalized
-            meta = CookbookFormat.meta(minutes: r.totalMinutes, cookedCount: r.cookedCount)
-            cookTarget = .recipe(id: r.id)
-            canReroll = false
-            open = .recipe(id: r.id)
-            tiles = [CollageTile(emoji: r.emoji, imageUrl: r.imageUrl, course: r.course)]
+            self.init(suggestion: r)
         }
+    }
+
+    private init(suggestion r: WaffledAPI.CookbookRecipeCard) {
+        id = "suggestion"
+        entry = nil
+        suggestion = r
+        dayLabel = "Tonight"
+        eyebrow = "Nothing planned tonight · how about"
+        title = r.title
+        dishLine = r.cuisine?.capitalized
+        meta = CookbookFormat.meta(minutes: r.totalMinutes, cookedCount: r.cookedCount)
+        cookTarget = .recipe(id: r.id)
+        isTonight = true
+        canReroll = false
+        open = .recipe(id: r.id)
+        tiles = [CollageTile(emoji: r.emoji, imageUrl: r.imageUrl, course: r.course)]
+    }
+
+    /// A planned night, named by its day relative to `today` (both `yyyy-MM-dd`).
+    init(night e: WaffledAPI.WeekEntryDTO, today: String) {
+        let dishes = e.dishes ?? []
+        let target = Self.cookTarget(e)
+        let day = Self.day(e.date, today: today)
+        id = e.id
+        entry = e
+        suggestion = nil
+        dayLabel = day.label
+        switch day.when {
+        case .tonight: eyebrow = "Tonight · from your plan"
+        case .tomorrow: eyebrow = "Tomorrow"
+        case .later: eyebrow = "\(day.label) · from your plan"
+        case .past where target == nil: eyebrow = "\(day.label) · from your plan"
+        case .past: eyebrow = e.status == "cooked" ? "\(day.label) · cooked ✓" : "\(day.label) · not cooked"
+        }
+        title = e.displayTitle
+        dishLine = dishes.isEmpty ? e.detail : dishes.compactMap(\.title).joined(separator: " · ")
+        meta = e.meal?.servings.map { "Serves \($0)" }
+        cookTarget = target
+        isTonight = day.when == .tonight
+        canReroll = day.when != .past && dishes.contains { $0.source == "pick" && $0.locked != true }
+        open = e.mealId.map { .meal(id: $0) } ?? e.recipeId.map { .recipe(id: $0) }
+        tiles = dishes.map { CollageTile(emoji: $0.emoji, imageUrl: $0.imageUrl, course: $0.course ?? $0.role) }
+    }
+
+    private enum When { case past, tonight, tomorrow, later }
+
+    private static func day(_ date: String, today: String) -> (label: String, when: When) {
+        if date == today { return ("Tonight", .tonight) }
+        let d = DateFmt.date(date, "yyyy-MM-dd", DateFmt.utc)
+        let weekday = d.map { DateFmt.string($0, "EEE", DateFmt.utc) } ?? date
+        if date < today { return (weekday, .past) }
+        let tomorrow = DateFmt.date(today, "yyyy-MM-dd", DateFmt.utc)
+            .map { DateFmt.string($0.addingTimeInterval(86_400), "yyyy-MM-dd", DateFmt.utc) }
+        return date == tomorrow ? ("Tomorrow", .tomorrow) : (weekday, .later)
+    }
+
+    /// The week's dinners in date order, with the hero in tonight's place when the week has
+    /// nothing tonight. Starts on tonight, else the next planned night, else the last.
+    static func slides(hero: WaffledAPI.CookbookHero?, week: [WaffledAPI.WeekEntryDTO],
+                       today: String) -> (slides: [CookbookHeroContent], start: Int) {
+        var slides = week.map { CookbookHeroContent(night: $0, today: today) }
+        var dates = week.map(\.date)
+        if let hero, !dates.contains(today) {
+            let at = dates.firstIndex { $0 > today } ?? dates.count
+            switch hero {
+            case .tonight(let e): slides.insert(CookbookHeroContent(night: e, today: e.date), at: at)
+            case .suggestion: slides.insert(CookbookHeroContent(hero), at: at)
+            }
+            dates.insert(today, at: at)
+        }
+        let start = dates.firstIndex(of: today) ?? dates.firstIndex { $0 > today } ?? max(0, slides.count - 1)
+        return (slides, start)
     }
 
     /// `dishes` nil is an older server: it can't say what the night holds, so go by id.

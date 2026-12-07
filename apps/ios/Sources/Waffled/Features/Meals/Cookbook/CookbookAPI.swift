@@ -217,18 +217,22 @@ extension WaffledAPI {
     struct CookbookHome: Decodable, Sendable {
         let today: String
         let hero: CookbookHero?
+        /// This household week's planned dinners in date order, for the hero carousel.
+        /// Empty from a server that predates it: the hero is then the single card.
+        let week: [WeekEntryDTO]
         let rows: [CookbookRow]
         let rowOptions: [CookbookRowOption]
         /// Nil from a server that predates it, or one this build can't read.
         let filterOptions: CookbookFilterOptions?
 
-        private enum CodingKeys: String, CodingKey { case today, hero, rows, rowOptions, filterOptions }
+        private enum CodingKeys: String, CodingKey { case today, hero, week, rows, rowOptions, filterOptions }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             today = try c.decodeIfPresent(String.self, forKey: .today) ?? ""
             // A hero this build can't read is no hero, not a failed home.
             hero = (try? c.decodeIfPresent(CookbookHero.self, forKey: .hero)) ?? nil
+            week = (try? c.decodeIfPresent([WeekEntryDTO].self, forKey: .week)) ?? []
             rows = try c.decodeIfPresent([CookbookRow].self, forKey: .rows) ?? []
             rowOptions = try c.decodeIfPresent([CookbookRowOption].self, forKey: .rowOptions) ?? []
             filterOptions = (try? c.decodeIfPresent(CookbookFilterOptions.self, forKey: .filterOptions)) ?? nil

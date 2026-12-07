@@ -18,7 +18,11 @@ struct CookbookHomeView: View {
     @State private var newCollectionName = ""
     @State private var addingTo: String?
     @State private var starting = false
-    @State private var rerolling = false
+    /// The hero card being rerolled, by id.
+    @State private var rerolling: String?
+    /// The hero carousel's visible card, by id; nil until the home loads.
+    @State private var heroPage: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var creatingRecipe = false
     @State private var buildingMeal: MealBuilderStart?
     /// Made in the picker: handed back once its cover is gone (two dismissals in one frame drop the animation).
@@ -37,7 +41,7 @@ struct CookbookHomeView: View {
                 if let message {
                     DismissibleErrorBanner(message: message) { self.message = nil }.padding(.horizontal, edge)
                 }
-                if pick == nil, let hero = model.hero { heroCard(hero).padding(.horizontal, edge) }
+                if pick == nil, !model.heroes.isEmpty { heroCarousel }
                 content
             }
             .padding(.top, compact ? 8 : 4)
@@ -198,8 +202,46 @@ struct CookbookHomeView: View {
 
     // MARK: hero
 
-    private func heroCard(_ hero: CookbookHeroContent) -> some View {
-        HeroCard(stacked: compact, mediaHeight: compact ? 190 : 300) {
+    /// One card per planned dinner this week, paged, opening on tonight. A lone card has no
+    /// pager. Keeps its card across reloads; a changed week falls back to the start card.
+    @ViewBuilder private var heroCarousel: some View {
+        let heroes = model.heroes
+        if heroes.count == 1, let only = heroes.first {
+            heroCard(only).padding(.horizontal, edge)
+        } else {
+            let startId = heroes.indices.contains(model.heroStart) ? heroes[model.heroStart].id : heroes.first?.id
+            let current = heroes.firstIndex { $0.id == (heroPage ?? startId) } ?? model.heroStart
+            VStack(spacing: 6) {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(heroes) { hero in
+                            heroCard(hero, fillsHeight: true)
+                                .padding(.horizontal, edge)
+                                .containerRelativeFrame(.horizontal)
+                        }
+                    }
+                    .scrollTargetLayout()
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .scrollTargetBehavior(.paging)
+                .scrollIndicators(.hidden)
+                // Pages are full width, so only the card shadow escapes the frame.
+                .scrollClipDisabled()
+                // Read through the start card so the first layout already opens on tonight.
+                .scrollPosition(id: Binding(get: { heroPage ?? startId }, set: { heroPage = $0 }))
+                PageDots(labels: heroes.map(\.dayLabel), current: current,
+                         accessibilityName: "This week’s dinners") { i in
+                    withAnimation(reduceMotion ? nil : .snappy) { heroPage = heroes[i].id }
+                }
+            }
+            .onChange(of: heroes.map(\.id)) { _, ids in
+                if let page = heroPage, !ids.contains(page) { heroPage = nil }
+            }
+        }
+    }
+
+    private func heroCard(_ hero: CookbookHeroContent, fillsHeight: Bool = false) -> some View {
+        HeroCard(stacked: compact, mediaHeight: compact ? 190 : 300, fillsHeight: fillsHeight) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: hero.eyebrow)
                 Text(hero.title).font(WF.serif(compact ? 24 : 32)).foregroundStyle(WF.ink)
@@ -215,7 +257,7 @@ struct CookbookHomeView: View {
             }
         } media: {
             // The collage also opens the night: on iPhone there is no room for a third button.
-            Button { if let open = hero.open { openHero(open) } } label: {
+            Button { if let open = hero.open { openHero(open, hero) } } label: {
                 MealCollage(tiles: hero.tiles.isEmpty ? [CollageTile(emoji: "🍽️", course: "main")] : hero.tiles,
                             mainEmojiSize: compact ? 64 : 84)
             }
@@ -223,12 +265,14 @@ struct CookbookHomeView: View {
             .allowsHitTesting(hero.open != nil)
             .accessibilityLabel(hero.open?.isMeal == true ? "Open meal" : "Open recipe")
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(hero.dayLabel)
     }
 
     private func heroActions(_ hero: CookbookHeroContent) -> some View {
         HStack(spacing: 10) {
             if hero.canCook {
-                Button { startCooking() } label: {
+                Button { startCooking(hero) } label: {
                     HStack(spacing: 7) {
                         if starting { ProgressView().controlSize(.small).tint(.white) }
                         else { Image(systemName: "play.fill").font(.system(size: 12)) }
@@ -240,12 +284,12 @@ struct CookbookHomeView: View {
                 }
                 .buttonStyle(.plain).disabled(starting)
             }
-            if hero.canReroll {
-                ghostButton(rerolling ? "Rerolling…" : "Reroll", systemImage: "shuffle") { reroll() }
-                    .disabled(rerolling)
+            if hero.canReroll, let entryId = hero.entry?.id {
+                ghostButton(rerolling == entryId ? "Rerolling…" : "Reroll", systemImage: "shuffle") { reroll(hero, entryId: entryId) }
+                    .disabled(rerolling != nil)
             }
-            if let open = hero.open, !(compact && hero.canReroll) {
-                ghostButton(open.isMeal ? "Open meal" : "Open recipe") { openHero(open) }
+            if let open = hero.open, !(compact && hero.canReroll && hero.canCook) {
+                ghostButton(open.isMeal ? "Open meal" : "Open recipe") { openHero(open, hero) }
             }
         }
     }
@@ -354,11 +398,10 @@ struct CookbookHomeView: View {
         return .placeholder(id: id, title: "Recipe", emoji: nil, category: nil, cookTimeMinutes: nil, servings: nil)
     }
 
-    private func startCooking() {
-        // Tonight's hero is a planned night: its entry id makes Mark cooked log the night.
-        var entryId: String?
-        if case .tonight(let e)? = model.home?.hero { entryId = e.id }
-        switch model.hero?.cookTarget {
+    private func startCooking(_ hero: CookbookHeroContent) {
+        // A planned night's entry id makes Mark cooked log the night.
+        let entryId = hero.entry?.id
+        switch hero.cookTarget {
         case .plate(let plate)?:
             starting = true
             Task { await cook.startPlate(plate, entryId: entryId); starting = false }
@@ -366,32 +409,34 @@ struct CookbookHomeView: View {
             starting = true
             Task { await cook.startPlate(mealId: id, entryId: entryId); starting = false }
         case .recipe(let id)?:
-            if case .suggestion(let r)? = model.home?.hero { path.append(.recipeCook(summary(for: id, fallback: r))) }
+            if let r = hero.suggestion { path.append(.recipeCook(summary(for: id, fallback: r))) }
             else { path.append(.recipeCook(summary(for: id), entryId: entryId)) }
         case nil:
             break
         }
     }
 
-    private func openHero(_ open: CookbookHeroContent.Open) {
+    private func openHero(_ open: CookbookHeroContent.Open, _ hero: CookbookHeroContent) {
         switch open {
         case .meal(let id):
-            if case .tonight(let e)? = model.home?.hero, let plate = e.platePlaceholder {
+            if let plate = hero.entry?.platePlaceholder {
                 path.append(.meal(plate))
             } else {
-                path.append(.meal(.placeholder(id: id, name: model.hero?.title ?? "Meal")))
+                path.append(.meal(.placeholder(id: id, name: hero.title)))
             }
         case .recipe(let id):
-            if case .suggestion(let r)? = model.home?.hero { path.append(.recipe(summary(for: id, fallback: r))) }
+            if let r = hero.suggestion { path.append(.recipe(summary(for: id, fallback: r))) }
             else { path.append(.recipe(summary(for: id))) }
         }
     }
 
-    private func reroll() {
-        rerolling = true
+    private func reroll(_ hero: CookbookHeroContent, entryId: String) {
+        rerolling = entryId
         Task {
-            if !(await model.reroll()) { message = "Couldn’t reroll tonight’s picks." }
-            rerolling = false
+            if !(await model.reroll(entryId: entryId)) {
+                message = hero.isTonight ? "Couldn’t reroll tonight’s picks." : "Couldn’t reroll these picks."
+            }
+            rerolling = nil
         }
     }
 

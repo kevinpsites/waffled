@@ -133,6 +133,90 @@
   font-size: 110px;
 }
 
+/* hero carousel: one full-width card per planned night, snapped; arrows for a mouse */
+.cb-hero-track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  /* room for the card shadow, which the scroller would otherwise clip */
+  padding: 6px 0 16px;
+  margin: -6px 0 -16px;
+}
+.cb-hero-track::-webkit-scrollbar {
+  display: none;
+}
+.cb-hero-track:focus-visible {
+  outline: none;
+}
+.cb-hero-carousel:has(.cb-hero-track:focus-visible) .cb-hero-dot.on::before {
+  box-shadow: 0 0 0 4px var(--ring);
+}
+.cb-hero-slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.cb-hero-slide > .cb-hero {
+  height: 100%;
+}
+.cb-hero-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.cb-hero-nav {
+  cursor: pointer;
+  width: 34px;
+  height: 34px;
+}
+.cb-hero-nav:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cb-hero-dots {
+  display: flex;
+  align-items: center;
+}
+.cb-hero-dot {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.cb-hero-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ink-3);
+  opacity: 0.5;
+  transition: width 0.2s ease, background 0.2s ease;
+}
+.cb-hero-dot.on::before {
+  width: 20px;
+  background: var(--primary);
+  opacity: 1;
+}
+@media (hover: none) {
+  .cb-hero-nav {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cb-hero-dot::before {
+    transition: none;
+  }
+}
+
 /* cards */
 .cb-card {
   flex: none;

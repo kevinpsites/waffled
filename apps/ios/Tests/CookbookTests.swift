@@ -112,6 +112,19 @@ private let mealCardJSON = """
         {"today":"2026-12-02","hero":null,"rows":[],"rowOptions":[]}
         """)
         #expect(none.hero == nil)
+        #expect(none.week.isEmpty)
+    }
+
+    @Test func decodesTheWeeksDinners() throws {
+        let home = try decode(WaffledAPI.CookbookHome.self, """
+        {"today":"2026-12-02","hero":null,"rows":[],"rowOptions":[],
+         "week":[{"id":"e1","date":"2026-12-01","mealType":"dinner","title":"Tacos","recipeId":"r1",
+                  "mealId":null,"meal":null,"recipe":null,"cook":null,"kind":"recipe","status":"cooked"},
+                 {"id":"e2","date":"2026-12-03","mealType":"dinner","title":null,"recipeId":null,
+                  "mealId":"m7","meal":null,"recipe":null,"cook":null}]}
+        """)
+        #expect(home.week.map(\.id) == ["e1", "e2"])
+        #expect(home.week.first?.status == "cooked")
     }
 
     @Test func decodesABrowseResult() throws {
@@ -401,6 +414,69 @@ private let mealCardJSON = """
         #expect(plate.id == "m7")
         #expect(plate.recipes.map(\.recipeId) == ["r2", "r5"])
         #expect(plate.recipes.map(\.role) == ["main", "side"])
+    }
+
+    // The week carousel. Today, 2026-12-02, is a Wednesday.
+    private func night(_ id: String, _ date: String, status: String = "planned", picks: Bool = true) -> WaffledAPI.WeekEntryDTO {
+        var e = WaffledAPI.WeekEntryDTO(id: id, date: date, mealType: "dinner", title: nil, recipeId: nil, mealId: "m7",
+                                        meal: .init(id: "m7", name: "Shrimp night", servings: 4, recipes: []),
+                                        recipe: nil, cook: nil)
+        e.kind = "meal"
+        e.status = status
+        e.dishes = [dish("r2", "Shrimp", source: "fixed", role: "main")] + (picks ? [dish("r5", "Bok choy", source: "pick")] : [])
+        return e
+    }
+
+    private let today = "2026-12-02"
+
+    @Test func eachNightIsNamedByItsDay() {
+        #expect(CookbookHeroContent(night: night("a", "2026-11-30", status: "cooked"), today: today).eyebrow == "Mon · cooked ✓")
+        #expect(CookbookHeroContent(night: night("b", "2026-12-01"), today: today).eyebrow == "Tue · not cooked")
+        #expect(CookbookHeroContent(night: night("c", today), today: today).eyebrow == "Tonight · from your plan")
+        #expect(CookbookHeroContent(night: night("d", "2026-12-03"), today: today).eyebrow == "Tomorrow")
+        #expect(CookbookHeroContent(night: night("e", "2026-12-04"), today: today).eyebrow == "Fri · from your plan")
+        #expect(CookbookHeroContent(night: night("d", "2026-12-03"), today: today).dayLabel == "Tomorrow")
+    }
+
+    @Test func onlyTonightCooks() {
+        #expect(CookbookHeroContent(night: night("c", today), today: today).canCook)
+        let tomorrow = CookbookHeroContent(night: night("d", "2026-12-03"), today: today)
+        #expect(!tomorrow.canCook)
+        #expect(tomorrow.open == .meal(id: "m7"))
+        #expect(tomorrow.entry?.id == "d")
+    }
+
+    @Test func upcomingNightsRerollButPastOnesDoNot() {
+        #expect(CookbookHeroContent(night: night("d", "2026-12-03"), today: today).canReroll)
+        #expect(!CookbookHeroContent(night: night("b", "2026-12-01"), today: today).canReroll)
+    }
+
+    @Test func theCarouselStartsOnTonight() {
+        let week = [night("b", "2026-12-01"), night("c", today), night("d", "2026-12-03")]
+        let c = CookbookHeroContent.slides(hero: .tonight(week[1]), week: week, today: today)
+        #expect(c.slides.map(\.id) == ["b", "c", "d"])
+        #expect(c.start == 1)
+    }
+
+    @Test func theSuggestionTakesTonightsPlaceWhenNothingIsPlanned() throws {
+        let r = try decode(WaffledAPI.CookbookRecipeCard.self, recipeCardJSON)
+        let week = [night("b", "2026-12-01"), night("d", "2026-12-03")]
+        let c = CookbookHeroContent.slides(hero: .suggestion(r), week: week, today: today)
+        #expect(c.slides.map(\.id) == ["b", "suggestion", "d"])
+        #expect(c.start == 1)
+        #expect(c.slides[1].eyebrow == "Nothing planned tonight · how about")
+    }
+
+    @Test func anEmptyWeekIsTheSingleHero() {
+        let c = CookbookHeroContent.slides(hero: .tonight(night("c", today)), week: [], today: today)
+        #expect(c.slides.map(\.id) == ["c"])
+        #expect(c.start == 0)
+    }
+
+    @Test func withNothingTonightItStartsOnTheNextNight() {
+        let week = [night("b", "2026-12-01"), night("d", "2026-12-03")]
+        let c = CookbookHeroContent.slides(hero: nil, week: week, today: today)
+        #expect(c.start == 1)
     }
 }
 

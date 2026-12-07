@@ -141,6 +141,8 @@ struct WaffledFilterPill: View {
 struct HeroCard<Copy: View, Media: View>: View {
     var stacked: Bool
     var mediaHeight: CGFloat = 300
+    /// Stretch to the height offered, so cards side by side in a carousel match.
+    var fillsHeight = false
     @ViewBuilder var copy: () -> Copy
     @ViewBuilder var media: () -> Media
 
@@ -158,8 +160,47 @@ struct HeroCard<Copy: View, Media: View>: View {
                 }
             }
         }
+        .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
         .background(WF.card)
         .clipShape(RoundedRectangle(cornerRadius: WF.rXL, style: .continuous))
         .wfShadow1()
+    }
+}
+
+/// Page dots under a paged carousel: the current page is a wider coral pill, a tap jumps.
+/// To VoiceOver it is one adjustable element ("2 of 5, Tomorrow"); swipe up/down pages.
+struct PageDots: View {
+    let labels: [String]
+    let current: Int
+    var accessibilityName = "Pages"
+    let select: (Int) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(labels.indices, id: \.self) { i in
+                Button { select(i) } label: {
+                    Capsule()
+                        .fill(i == current ? WF.primary : WF.ink3.opacity(0.5))
+                        .frame(width: i == current ? 20 : 8, height: 8)
+                        .frame(width: 26, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy, value: current)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityName)
+        .accessibilityValue(labels.indices.contains(current) ? "\(current + 1) of \(labels.count), \(labels[current])" : "")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: if current + 1 < labels.count { select(current + 1) }
+            case .decrement: if current > 0 { select(current - 1) }
+            @unknown default: break
+            }
+        }
     }
 }
