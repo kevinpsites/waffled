@@ -71,12 +71,6 @@ function useBrowserMeals(enabled: boolean, q: string): Meal[] {
 // lists plates — but only when `onPickMeal` is supplied. The target date lives in
 // the caller's `onPick` closure and is never passed down here, so a caller that
 // can't schedule a plate simply doesn't advertise meals.
-//
-// `onFreeText` is a RENDER CONTRACT, not a passive hook: supply it and the grid
-// grows one more card, shown whenever the search box has something in it, offering
-// to use what was typed verbatim. It exists for the caller that must be able to plan
-// a one-off dish that is in neither the library nor the placeholder nights. Callers
-// that don't pass it are unchanged.
 export function RecipeBrowser({
   recipes,
   loading,
@@ -84,10 +78,6 @@ export function RecipeBrowser({
   onPick,
   onPickMeal,
   onView,
-  onEatingOut,
-  onLeftovers,
-  onTrySomething,
-  onFreeText,
   selectLabel,
 }: {
   recipes: Recipe[]
@@ -96,10 +86,6 @@ export function RecipeBrowser({
   onPick?: (recipe: Recipe) => void
   onPickMeal?: (meal: Meal) => void
   onView?: (recipe: Recipe) => void
-  onEatingOut?: () => void
-  onLeftovers?: () => void
-  onTrySomething?: () => void
-  onFreeText?: (title: string) => void
   selectLabel?: string
 }) {
   const browse = !onPick
@@ -128,10 +114,6 @@ export function RecipeBrowser({
   // A plate has no breakfast/lunch/dinner category of its own, so the meal-type
   // chips leave saved meals alone — they show whenever meals are on offer.
   const meals = useBrowserMeals(!!onPickMeal, q)
-  // The typed text, exactly as typed — `query` is lower-cased for matching, and
-  // planning a dish should keep the capitals somebody wrote.
-  const typed = q.trim()
-  const freeText = !!onFreeText && !!typed
 
   return (
     <div className="meals-picker">
@@ -164,56 +146,6 @@ export function RecipeBrowser({
       </div>
 
       <div className="picker-grid">
-        {/* First in the grid, because it is the answer to "it isn't in here" and
-            that is exactly what somebody typing a dish nobody saved is asking. */}
-        {freeText && (
-          <div className="rc mp-card" role="button" tabIndex={0} onClick={() => onFreeText!(typed)}>
-            <div className="rc-img" style={{ background: 'linear-gradient(135deg,#e8e3d7,#d0c7b3)', fontSize: 34, display: 'grid', placeItems: 'center' }}>✍️</div>
-            <div className="rc-b" style={{ padding: '12px 14px 14px' }}>
-              <div className="rc-t" style={{ fontSize: 16 }}>“{typed}”</div>
-              <div className="rc-m"><span>Plan it as typed — no recipe needed</span></div>
-              <div className="mp-actions">
-                <button type="button" className="pill btn-primary mp-select" onClick={(e) => { e.stopPropagation(); onFreeText!(typed) }}>Select</button>
-              </div>
-            </div>
-          </div>
-        )}
-        {onEatingOut && (
-          <div className="rc mp-card" role="button" tabIndex={0} onClick={onEatingOut}>
-            <div className="rc-img" style={{ background: 'linear-gradient(135deg,#d9e7f6,#bcd0e9)', fontSize: 34, display: 'grid', placeItems: 'center' }}>🍴</div>
-            <div className="rc-b" style={{ padding: '12px 14px 14px' }}>
-              <div className="rc-t" style={{ fontSize: 16 }}>Eating out</div>
-              <div className="rc-m"><span>No cooking tonight</span></div>
-              <div className="mp-actions">
-                <button type="button" className="pill btn-primary mp-select" onClick={(e) => { e.stopPropagation(); onEatingOut() }}>Select</button>
-              </div>
-            </div>
-          </div>
-        )}
-        {onLeftovers && (
-          <div className="rc mp-card" role="button" tabIndex={0} onClick={onLeftovers}>
-            <div className="rc-img" style={{ background: 'linear-gradient(135deg,#f0e6d2,#e0cfa8)', fontSize: 34, display: 'grid', placeItems: 'center' }}>🥡</div>
-            <div className="rc-b" style={{ padding: '12px 14px 14px' }}>
-              <div className="rc-t" style={{ fontSize: 16 }}>Leftovers</div>
-              <div className="rc-m"><span>Finish up a previous meal</span></div>
-              <div className="mp-actions">
-                <button type="button" className="pill btn-primary mp-select" onClick={(e) => { e.stopPropagation(); onLeftovers() }}>Select</button>
-              </div>
-            </div>
-          </div>
-        )}
-        {onTrySomething && (
-          <div className="rc mp-card" role="button" tabIndex={0} onClick={onTrySomething}>
-            <div className="rc-img" style={{ background: 'linear-gradient(135deg,#efdcf3,#d9bce9)', fontSize: 34, display: 'grid', placeItems: 'center' }}>✨</div>
-            <div className="rc-b" style={{ padding: '12px 14px 14px' }}>
-              <div className="rc-t" style={{ fontSize: 16 }}>Try something new</div>
-              <div className="rc-m"><span>Cook a brand-new dish</span></div>
-              <div className="mp-actions">
-                <button type="button" className="pill btn-primary mp-select" onClick={(e) => { e.stopPropagation(); onTrySomething() }}>Select</button>
-              </div>
-            </div>
-          </div>
-        )}
         {/* Saved plates — put a whole meal on the slot without a builder round-trip. */}
         {onPickMeal &&
           meals.map((m) => (
@@ -227,7 +159,7 @@ export function RecipeBrowser({
             />
           ))}
         {loading && <div className="muted picker-empty">Loading recipes…</div>}
-        {!loading && shown.length === 0 && meals.length === 0 && !freeText && (
+        {!loading && shown.length === 0 && meals.length === 0 && (
           <div className="muted picker-empty">
             {filter === 'all' ? 'No recipes yet.' : `No ${MEAL_LABEL[filter].toLowerCase()} recipes yet — tag a recipe with this meal to see it here.`}
           </div>

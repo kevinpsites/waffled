@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { mealBuilderApi, mealsApi, personsApi, planningMealsApi, useRecipes, type Meal, type Person } from '../../../lib/api'
+import { mealBuilderApi, mealsApi, personsApi, planningMealsApi, type Person } from '../../../lib/api'
 import { groceryApi, useGroceryBoard, type GroceryBoardItem } from '../../../lib/api/grocery'
-import { isEatingOut } from '../../components/MealsColumn'
+import { CookbookPicker } from '../../Cookbook'
+import { entryKind, NON_COOKING } from '../../components/planEntry'
 import { PlanWeek } from '../../components/PlanWeek'
-import { RecipeBrowser } from '../../components/RecipeBrowser'
 import { CHECK } from '../../components/CheckGlyph'
 import { AISLE_ORDER } from '../../components/share-list'
 import type {
@@ -14,6 +14,7 @@ import type {
   PlanningNightEvent,
   PlanningFilledNight,
   PlanningShoppingTrip,
+  PlanEntryKind,
 } from '../../../lib/api'
 import type { PlanningStepModule, StepBodyProps } from '../registry'
 import '../../../styles/grocery.css'
@@ -309,7 +310,9 @@ async function runUndo(weekStart: string, refresh: () => void) {
 
 // ── A night, decided by hand ─────────────────────────────────────────────────────
 
-async function planNight(weekStart: string, date: string, slot: { recipeId?: string | null; title?: string | null }, refresh: () => void) {
+type NightSlot = { recipeId?: string | null; title?: string | null; kind?: PlanEntryKind; detail?: string | null }
+
+async function planNight(weekStart: string, date: string, slot: NightSlot, refresh: () => void) {
   if (state.busy) {
     set({ error: "Something else was still saving — that night wasn't planned. Try again." })
     return
@@ -383,6 +386,7 @@ function attribution(d: PlanningNightDinner, auto: boolean, out: boolean): React
     )
   }
   if (auto) return 'the app picked this'
+  if (d.detail) return d.detail
   if (d.mealId) return 'a whole plate'
   if (d.minutes) return `${d.minutes} min`
   if (out) return 'no cooking'
@@ -518,12 +522,9 @@ function Body(p: StepBodyProps) {
           // Keyed by the night so switching nights starts on a fresh search.
           key={night.date}
           night={night}
+          weekStart={p.weekStart}
+          refresh={p.refresh}
           onClose={() => setEditing(null)}
-          // Close FIRST, write second: `planNight` refuses to run while another write is in
-          // flight, and a picker still on screen invites exactly that second tap.
-          onPick={(slot) => { setEditing(null); void planNight(p.weekStart, night.date, slot, p.refresh) }}
-          onPickMeal={(meal) => { setEditing(null); void planPlate(p.weekStart, night.date, meal.id, p.refresh) }}
-          onClear={() => { setEditing(null); void clearNight(p.weekStart, night.date, p.refresh) }}
         />
       )}
     </div>
@@ -531,8 +532,7 @@ function Body(p: StepBodyProps) {
 }
 
 // Four states, each legible at a glance across seven columns: planned, empty, auto-filled,
-// eating out. `isEatingOut` is the classifier the Meals screen already uses on recipe-less
-// placeholder rows — the same night must not read differently on the two screens.
+// eating out. The kind is read the way the Plan reads it, so a night looks the same on both.
 function NightColumn({ night, auto, disabled, onOpen }: {
   night: PlanningMealsNight
   auto: boolean
@@ -540,10 +540,9 @@ function NightColumn({ night, auto, disabled, onOpen }: {
   onOpen: () => void
 }) {
   const d = night.dinner
-  // A PLATE IS NEVER TAKEOUT. `isEatingOut` reads a recipe-less row's title, and a plate is
-  // recipe-less with the plate's NAME as its title — so a plate called "Takeout Tuesday"
-  // would otherwise claim "no cooking". `!recipeId && mealId` is MealsColumn's plate branch.
-  const out = !!d && !d.mealId && isEatingOut({ recipeId: d.recipeId, title: d.title })
+  // A plate is never takeout, whatever it's called: `entryKind` reads a meal before a title.
+  const kind = d ? entryKind(d) : null
+  const out = kind === 'eating_out'
   const cls = d ? (auto ? ' auto' : out ? ' out' : '') : ' empty'
   const attrib = d ? attribution(d, auto, out) : null
   return (
@@ -573,7 +572,7 @@ function NightColumn({ night, auto, disabled, onOpen }: {
       >
         {d ? (
           <>
-            <span className="wpm-dish-e" aria-hidden>{d.emoji ?? (out ? '🥡' : '🍽️')}</span>
+            <span className="wpm-dish-e" aria-hidden>{d.emoji ?? (kind && NON_COOKING[kind]?.emoji) ?? '🍽️'}</span>
             <span className="wpm-dish-t">{d.title}</span>
             {attrib && <span className="wpm-dish-c">{attrib}</span>}
             {auto && <span className="wpm-auto">✨ auto</span>}
@@ -589,51 +588,37 @@ function NightColumn({ night, auto, disabled, onOpen }: {
   )
 }
 
-// The library must keep coming through `useRecipes` and must NOT be cached in this file's
-// module state behind `if (recipes) return`: an EMPTY library is a truthy `[]`, so a household
-// that opened the picker before adding its first recipe would be told "no recipes yet" for the
-// rest of the page's life.
-function NightPicker({ night, onClose, onPick, onPickMeal, onClear }: {
+// The Plan's own day picker, over this step's writes. It closes FIRST and writes second:
+// `planNight` refuses to run while another write is in flight, and a picker still on
+// screen invites exactly that second tap.
+function NightPicker({ night, weekStart, refresh, onClose }: {
   night: PlanningMealsNight
+  weekStart: string
+  refresh: () => void
   onClose: () => void
-  onPick: (slot: { recipeId?: string | null; title?: string | null }) => void
-  onPickMeal: (meal: Meal) => void
-  onClear: () => void
 }) {
-  const { recipes, loading, error } = useRecipes()
-
+  const d = night.dinner
+  const label = `${dow(night.date)} ${dayNum(night.date)}`
+  const then = (write: () => Promise<void>) => {
+    onClose()
+    void write()
+  }
+  const title = d ? `Change dinner · ${label}` : `Add a dinner · ${label}`
   return (
-    <div className="wpm-picker" role="dialog" aria-label={`Plan ${dow(night.date)} dinner`}>
-      <div className="wpm-picker-head">
-        <button type="button" className="pill wpm-planner-back" onClick={onClose}>‹ Back to the week</button>
-        <span className="wpm-picker-t wf-serif">{dow(night.date)} dinner · {dayNum(night.date)}</span>
-        <span className="wpm-picker-n">
-          {error
-            ? "Couldn't read your recipes — reload and try again."
-            : night.dinner
-              ? `Currently ${night.dinner.title}`
-              : 'Nothing planned yet'}
-        </span>
-        {night.dinner && (
-          <button type="button" className="btn btn-ghost wpm-picker-clear" onClick={onClear}>Clear this night</button>
-        )}
-      </div>
-      <RecipeBrowser
-        recipes={recipes}
-        loading={loading}
-        slot="dinner"
-        onPick={(r) => onPick({ recipeId: r.id, title: null })}
-        // Plates only appear when a caller can say WHERE one goes — the date lives in this
-        // closure, never in the browser.
-        onPickMeal={onPickMeal}
-        // The same three literals the Meals screen writes, so the classifiers agree.
-        onEatingOut={() => onPick({ title: 'Eating out', recipeId: null })}
-        onLeftovers={() => onPick({ title: 'Leftovers', recipeId: null })}
-        onTrySomething={() => onPick({ title: 'Try something new', recipeId: null })}
-        // KEPT, and only this: the three cards and "＋ New recipe" don't cover the one-off
-        // named dish nobody wants to write a recipe for. It rides the browser's search box.
-        onFreeText={(text) => onPick({ title: text, recipeId: null })}
-        selectLabel={`Plan for ${dow(night.date)}`}
+    <div className="wpm-picker" role="dialog" aria-label={title}>
+      <CookbookPicker
+        title={title}
+        night={label}
+        current={d ? { kind: entryKind(d), detail: d.detail } : null}
+        backLabel="the week"
+        onPickRecipe={(recipeId) => then(() => planNight(weekStart, night.date, { recipeId, title: null }, refresh))}
+        onPickMeal={(mealId) => then(() => planPlate(weekStart, night.date, mealId, refresh))}
+        onPlaceholder={(kind, detail) =>
+          then(() => planNight(weekStart, night.date, { title: NON_COOKING[kind].title, recipeId: null, kind, detail }, refresh))
+        }
+        onFreeText={(title) => then(() => planNight(weekStart, night.date, { title, recipeId: null, kind: 'note', detail: null }, refresh))}
+        onClear={d ? () => then(() => clearNight(weekStart, night.date, refresh)) : undefined}
+        onClose={onClose}
       />
     </div>
   )

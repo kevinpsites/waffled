@@ -54,6 +54,7 @@ interface HomePick {
   onPick: PickCard
   extras: ReactNode
   onFreeText?: (title: string) => void
+  backLabel: string
 }
 
 // The Cookbook home: tonight's hero, then a shelf per row in the household's order.
@@ -142,7 +143,7 @@ function CookbookHomeView({
       {pick ? (
         <header className="cb-browse-top">
           <div className="cb-pick-title">
-            <button type="button" className="cb-back" aria-label="Back to Plan" onClick={pick.onBack}>
+            <button type="button" className="cb-back" aria-label={`Back to ${pick.backLabel}`} onClick={pick.onBack}>
               {BACK_ICON}
             </button>
             <h1 className="wf-serif cb-pick-h">{pick.title}</h1>
@@ -303,6 +304,7 @@ export function CookbookPicker({
   onFreeText,
   onClear,
   onClose,
+  backLabel = 'Plan',
 }: {
   title: string
   night: string
@@ -316,6 +318,7 @@ export function CookbookPicker({
   // Shown only when the night already has something.
   onClear?: () => void
   onClose: () => void
+  backLabel?: string
 }) {
   const [homeParams, setHomeParams] = useState(() => withFilters(new URLSearchParams(), initialFilters ?? {}))
   const [browseParams, setBrowseParams] = useState<URLSearchParams | null>(null)
@@ -373,7 +376,7 @@ export function CookbookPicker({
           setParams={setHomeParams}
           onBrowse={setBrowseParams}
           onToTry={() => setBrowseParams(new URLSearchParams({ set: 'shelf:to_try' }))}
-          pick={{ title, onBack: onClose, onPick, extras, onFreeText }}
+          pick={{ title, onBack: onClose, onPick, extras, onFreeText, backLabel }}
         />
       )}
       {creating === 'recipe' && <NewRecipeModal onClose={() => setCreating(null)} onSaved={(r) => onPickRecipe(r.id)} />}

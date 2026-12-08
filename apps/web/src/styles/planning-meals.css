@@ -180,37 +180,14 @@
   .wpm-planner-n { display: none; }
 }
 
-/* ── One night, by hand: the app's own recipe browser ───────────────────────── */
-/* The step draws no picker: tapping a night opens `RecipeBrowser`, the same component behind the
-   Meals screen. Full-screen because it is a card GRID with its own search and filter rows; same
-   overlay vocabulary as `.wpm-planner`, one layer below it. */
+/* ── One night, by hand: the Plan's day picker ───────────────────────────────── */
+/* Tapping a night opens `CookbookPicker`, the Plan's own picker, full-screen and scrolling;
+   same overlay vocabulary as `.wpm-planner`, one layer below it. */
 .wpm-picker {
   position: fixed;
   inset: 0;
   z-index: 55;
   background: var(--bg);
-  display: flex;
-  flex-direction: column;
-  padding: 12px 0 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.wpm-picker-head {
-  display: flex; align-items: center; gap: 14px; flex: none;
-  padding: 0 30px 12px;
-}
-.wpm-picker-t { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
-/* Overwriting is the common case, so you should see what you are replacing. */
-.wpm-picker-n { font-size: 12.5px; font-weight: 650; color: var(--ink-3); }
-.wpm-picker-clear { margin-left: auto; flex: none; white-space: nowrap; }
-.wpm-picker .meals-picker { flex: 1; min-height: 0; }
-
-/* The browser's grid is a fixed 4-up: right on a kiosk, unreadable on a phone. Scoped here. */
-@media (max-width: 1100px) { .wpm-picker .picker-grid { grid-template-columns: repeat(3, 1fr); } }
-@media (max-width: 860px) { .wpm-picker .picker-grid { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 720px) {
-  .wpm-picker-head { padding: 0 16px 10px; gap: 10px; }
-  .wpm-picker-n { display: none; }
-  .wpm-picker .picker-search,
-  .wpm-picker .picker-filters { padding-left: 16px; padding-right: 16px; }
-  .wpm-picker .picker-grid { padding-left: 16px; padding-right: 16px; }
-}
-@media (max-width: 520px) { .wpm-picker .picker-grid { grid-template-columns: 1fr; } }

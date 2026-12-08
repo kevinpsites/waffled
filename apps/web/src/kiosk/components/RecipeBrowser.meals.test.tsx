@@ -111,17 +111,6 @@ describe('RecipeBrowser — saved meals in the slot picker', () => {
     expect(listMock).not.toHaveBeenCalled()
   })
 
-  it('leaves the leftovers / eating-out / try-something-new placeholders exactly as they were', async () => {
-    const onLeftovers = vi.fn()
-    renderBrowser({ onPick: () => {}, onPickMeal: () => {}, onEatingOut: () => {}, onLeftovers, onTrySomething: () => {} })
-    expect(await screen.findByText('BBQ Sunday')).toBeInTheDocument()
-    expect(screen.getByText('Eating out')).toBeInTheDocument()
-    expect(screen.getByText('Try something new')).toBeInTheDocument()
-    const card = screen.getByText('Leftovers').closest('.mp-card') as HTMLElement
-    fireEvent.click(within(card).getByRole('button', { name: /Select/i }))
-    expect(onLeftovers).toHaveBeenCalled()
-  })
-
   it('asks the server to search meals rather than re-filtering the plate name locally', async () => {
     renderBrowser({ onPick: () => {}, onPickMeal: () => {} })
     await screen.findByText('BBQ Sunday')
@@ -129,41 +118,5 @@ describe('RecipeBrowser — saved meals in the slot picker', () => {
     // "chicken" matches a dish title on BBQ Sunday server-side; the card must stay.
     await waitFor(() => expect(listMock).toHaveBeenCalledWith('chicken'))
     expect(await screen.findByText('BBQ Sunday')).toBeInTheDocument()
-  })
-})
-
-// `onFreeText` is a render contract, not a passive hook: it grows one more card in
-// the grid, and only while the search box has something in it — so a caller that
-// must plan a dish nobody saved can do it through THIS box instead of a second text
-// field beside it.
-describe('RecipeBrowser — planning what was typed', () => {
-  const type = (v: string) => fireEvent.change(document.querySelector('.picker-search input')!, { target: { value: v } })
-
-  it('offers no such card to a caller that did not ask for one', () => {
-    renderBrowser({ onPick: () => {} })
-    type('Grandma')
-    expect(screen.queryByText(/plan it as typed/i)).not.toBeInTheDocument()
-  })
-
-  it('offers it only once something is typed, and hands back exactly that', () => {
-    const picked: string[] = []
-    renderBrowser({ onPick: () => {}, onFreeText: (t) => picked.push(t) })
-    expect(screen.queryByText(/plan it as typed/i)).not.toBeInTheDocument()
-
-    type("  Grandma's lasagne  ")
-    expect(screen.getByText(/plan it as typed/i)).toBeInTheDocument()
-    // Trimmed, but not lower-cased: the filter folds case, a planned dish shouldn't.
-    expect(screen.getByText(/“Grandma's lasagne”/)).toBeInTheDocument()
-
-    const card = screen.getByText(/plan it as typed/i).closest('.mp-card') as HTMLElement
-    fireEvent.click(within(card).getByRole('button', { name: /select/i }))
-    expect(picked).toEqual(["Grandma's lasagne"])
-  })
-
-  it('replaces the "no recipes" line rather than sitting under it', () => {
-    renderBrowser({ recipes: [], onPick: () => {}, onFreeText: () => {} })
-    type('zzz')
-    expect(screen.getByText(/plan it as typed/i)).toBeInTheDocument()
-    expect(document.querySelector('.picker-empty')).toBeNull()
   })
 })
