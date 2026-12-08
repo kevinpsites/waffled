@@ -164,18 +164,52 @@ describe('Plan picker — the Cookbook in pick mode', () => {
     expect(where()).toBe('/meals')
   })
 
+  it('plans a Leftovers night in one tap, with no recipe', async () => {
+    mockApi()
+    renderMeals()
+    await openSaturdayDinner()
+    fireEvent.click(screen.getByRole('button', { name: /^Leftovers/ }))
+    await waitFor(() => expect(planWrites()).toHaveLength(1))
+    expect(planWrites()[0].body).toMatchObject({ date: '2026-12-12', mealType: 'dinner', title: 'Leftovers', kind: 'leftovers' })
+    expect((planWrites()[0].body as { recipeId?: string }).recipeId).toBeUndefined()
+  })
+
   it.each([
-    ['Eating out', 'Eating out'],
-    ['Leftovers', 'Leftovers'],
-    ['Try something new', 'Try something new'],
-  ])('plans a %s night with no recipe', async (button, title) => {
+    ['Eating out', 'eating_out', 'Where are you eating?', 'Monk’s Café'],
+    ['Try something new', 'try_new', 'What do you want to try?', 'Shakshuka'],
+  ])('%s asks for the place or dish, then plans the night with it', async (button, kind, label, answer) => {
     mockApi()
     renderMeals()
     await openSaturdayDinner()
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${button}`) }))
+    const sheet = screen.getByRole('dialog', { name: `${button} · Sat Dec 12` })
+    expect(planWrites()).toHaveLength(0)
+    fireEvent.change(within(sheet).getByLabelText(label), { target: { value: answer } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add to plan' }))
     await waitFor(() => expect(planWrites()).toHaveLength(1))
-    expect(planWrites()[0].body).toMatchObject({ date: '2026-12-12', mealType: 'dinner', title })
-    expect((planWrites()[0].body as { recipeId?: string }).recipeId).toBeUndefined()
+    expect(planWrites()[0].body).toMatchObject({ date: '2026-12-12', mealType: 'dinner', title: button, kind, detail: answer })
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Recently viewed' })).not.toBeInTheDocument())
+  })
+
+  it('the place is optional: a blank answer plans the night without one', async () => {
+    mockApi()
+    renderMeals()
+    await openSaturdayDinner()
+    fireEvent.click(screen.getByRole('button', { name: /^Eating out/ }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add to plan' }))
+    await waitFor(() => expect(planWrites()).toHaveLength(1))
+    expect(planWrites()[0].body).toMatchObject({ kind: 'eating_out', detail: null })
+  })
+
+  it('Cancel goes back to the picker without writing', async () => {
+    mockApi()
+    renderMeals()
+    await openSaturdayDinner()
+    fireEvent.click(screen.getByRole('button', { name: /^Try something new/ }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Recently viewed' })).toBeInTheDocument()
+    expect(planWrites()).toHaveLength(0)
   })
 
   it('offers New recipe and New meal for the night', async () => {
@@ -227,6 +261,24 @@ describe('Plan cards — the ⋯ menu', () => {
     fireEvent.click(within(await screen.findByRole('region', { name: 'Recently viewed' })).getByRole('button', { name: /Honey walnut shrimp/ }))
     await waitFor(() => expect(planWrites()).toHaveLength(1))
     expect(planWrites()[0].body).toMatchObject({ date: '2026-12-08', mealType: 'dinner', recipeId: 'r1' })
+  })
+
+  it('Change on an Eating out night starts from the place it already has', async () => {
+    const out = {
+      ...recipeNight('e-thu', '2026-12-10', 'x'),
+      kind: 'eating_out', title: 'Eating out', detail: 'Monk’s Café', recipeId: null, recipe: null, dishes: [],
+    }
+    mockApi([...WEEK, out])
+    renderMeals()
+    fireEvent.click(within(await more('Eating out')).getByRole('menuitem', { name: 'Change' }))
+    await screen.findByRole('heading', { name: 'Change dinner · Thu Dec 10' })
+    fireEvent.click(screen.getByRole('button', { name: /^Eating out/ }))
+    const field = within(screen.getByRole('dialog')).getByLabelText('Where are you eating?')
+    expect(field).toHaveValue('Monk’s Café')
+    fireEvent.change(field, { target: { value: 'Tom’s Restaurant' } })
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add to plan' }))
+    await waitFor(() => expect(planWrites()).toHaveLength(1))
+    expect(planWrites()[0].body).toMatchObject({ date: '2026-12-10', kind: 'eating_out', detail: 'Tom’s Restaurant' })
   })
 
   it('Remove clears the night, and the old × is gone', async () => {

@@ -1,12 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { rowSet, useCookbookHome, type CookbookFilters, type CookbookRow } from '../lib/api'
+import { rowSet, useCookbookHome, type CookbookFilters, type CookbookRow, type PlanEntryKind } from '../lib/api'
 import { MealsSwitch } from './components/MealsSwitch'
 import { CookbookFilterRow, filtersFrom, hasFilters, withFilters } from './components/CookbookFilters'
 import { CookbookHero } from './components/CookbookHero'
 import { ShelfRow } from './components/ShelfRow'
 import { AddTile, type PickCard } from './components/CookbookCards'
-import { AddToCollectionModal, EditRowsModal, NewCollectionModal } from './components/CookbookModals'
+import { AddToCollectionModal, EditRowsModal, NewCollectionModal, Sheet } from './components/CookbookModals'
 import { MenuItem, PopMenu, usePopover } from './components/PopMenu'
 import { NewMealModal, NewRecipeModal } from './components/RecipeBrowser'
 import { NON_COOKING } from './components/planEntry'
@@ -223,17 +223,71 @@ function CookbookHomeView({
   )
 }
 
-const PLACEHOLDERS: Array<{ kind: keyof typeof NON_COOKING; sub: string }> = [
+export type Placeholder = 'eating_out' | 'leftovers' | 'try_new'
+
+const PLACEHOLDERS: Array<{ kind: Placeholder; sub: string }> = [
   { kind: 'eating_out', sub: 'No cooking tonight' },
   { kind: 'leftovers', sub: 'Finish up a previous meal' },
   { kind: 'try_new', sub: 'Cook a brand-new dish' },
 ]
 
+// The one line a placeholder night can carry. Leftovers needs none, so it plans in one tap.
+const ASK: Partial<Record<Placeholder, { label: string; hint: string }>> = {
+  eating_out: { label: 'Where are you eating?', hint: 'Monk’s Café' },
+  try_new: { label: 'What do you want to try?', hint: 'Shakshuka' },
+}
+
+function PlaceholderSheet({
+  kind,
+  night,
+  initial,
+  onAdd,
+  onClose,
+}: {
+  kind: Placeholder
+  night: string
+  initial: string
+  onAdd: (detail: string | null) => Promise<void> | void
+  onClose: () => void
+}) {
+  const ask = ASK[kind]!
+  const [value, setValue] = useState(initial)
+  const [saving, setSaving] = useState(false)
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (saving) return
+    setSaving(true)
+    try {
+      await onAdd(value.trim() || null)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <Sheet title={`${NON_COOKING[kind].title} · ${night}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        <label className="field">
+          <span>{ask.label}</span>
+          <input value={value} onChange={(e) => setValue(e.target.value)} placeholder={ask.hint} autoFocus maxLength={200} />
+        </label>
+        <p className="tiny muted">Optional. It shows on the night’s card.</p>
+        <div className="cb-sheet-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={saving}>Add to plan</button>
+        </div>
+      </form>
+    </Sheet>
+  )
+}
+
 // The Plan's day picker: the Cookbook home and its browse grid in pick mode, plus the
 // nights that need no recipe and New recipe / New meal for this night. Nothing here
 // navigates; every choice comes back through a callback and the caller closes it.
+// `current` is the night being changed, so a placeholder of the same kind starts from its line.
 export function CookbookPicker({
   title,
+  night,
+  current,
   initialFilters,
   onPickRecipe,
   onPickMeal,
@@ -241,21 +295,25 @@ export function CookbookPicker({
   onClose,
 }: {
   title: string
+  night: string
+  current?: { kind: PlanEntryKind; detail: string | null } | null
   initialFilters?: CookbookFilters
   onPickRecipe: (recipeId: string) => void
   onPickMeal: (mealId: string) => void
-  onPlaceholder: (title: string) => void
+  onPlaceholder: (kind: Placeholder, detail: string | null) => Promise<void> | void
   onClose: () => void
 }) {
   const [homeParams, setHomeParams] = useState(() => withFilters(new URLSearchParams(), initialFilters ?? {}))
   const [browseParams, setBrowseParams] = useState<URLSearchParams | null>(null)
   const [creating, setCreating] = useState<'recipe' | 'meal' | null>(null)
+  const [asking, setAsking] = useState<Placeholder | null>(null)
   const onPick: PickCard = (card) => (card.type === 'meal' ? onPickMeal(card.id) : onPickRecipe(card.id))
+  const choose = (kind: Placeholder) => (ASK[kind] ? setAsking(kind) : onPlaceholder(kind, null))
 
   const extras = (
     <div className="cb-pick-extras" role="group" aria-label="Other ways to fill this night">
       {PLACEHOLDERS.map(({ kind, sub }) => (
-        <button key={kind} type="button" className="cb-pick-extra" onClick={() => onPlaceholder(NON_COOKING[kind].title)}>
+        <button key={kind} type="button" className="cb-pick-extra" onClick={() => choose(kind)}>
           <span className="cb-pick-extra-e" aria-hidden="true">
             {NON_COOKING[kind].emoji}
           </span>
@@ -301,6 +359,15 @@ export function CookbookPicker({
       )}
       {creating === 'recipe' && <NewRecipeModal onClose={() => setCreating(null)} onSaved={(r) => onPickRecipe(r.id)} />}
       {creating === 'meal' && <NewMealModal useLabel="Use this meal" onClose={() => setCreating(null)} onUse={(m) => onPickMeal(m.id)} />}
+      {asking && (
+        <PlaceholderSheet
+          kind={asking}
+          night={night}
+          initial={current?.kind === asking ? (current.detail ?? '') : ''}
+          onAdd={(detail) => onPlaceholder(asking, detail)}
+          onClose={() => setAsking(null)}
+        />
+      )}
     </>
   )
 }

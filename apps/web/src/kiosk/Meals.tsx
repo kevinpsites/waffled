@@ -5,7 +5,7 @@ import { PlanWeek } from './components/PlanWeek'
 import { PlanMonth } from './components/PlanMonth'
 import { MEALS, MEAL_LABEL, type MealType } from './components/RecipeBrowser'
 import { MealsSwitch } from './components/MealsSwitch'
-import { CookbookPicker } from './Cookbook'
+import { CookbookPicker, type Placeholder } from './Cookbook'
 import { RecipePickOverlay } from './components/MealTemplate'
 import {
   api,
@@ -22,7 +22,7 @@ import {
 import { CookSheet } from './components/RecipeSheets'
 import { entryEmoji, entryLabel } from './components/MealsPlanCells'
 import { MealsDayList, MealsMonthGrid, MealsWeekGrid, ymd } from './components/MealsPlanViews'
-import { isCookingNight } from './components/planEntry'
+import { entryKind, isCookingNight, NON_COOKING } from './components/planEntry'
 import { CHEVRON_DOWN, MenuItem, PopMenu, usePopover } from './components/PopMenu'
 import { useNarrow } from './useNarrow'
 import '../styles/meals.css'
@@ -289,9 +289,9 @@ export function Meals() {
     refetch()
   }
 
-  async function planTitled(title: string) {
+  async function planPlaceholder(kind: Placeholder, detail: string | null) {
     if (!picking) return
-    await api.planSlot({ date: picking.date, mealType: picking.mealType, title })
+    await api.planSlot({ date: picking.date, mealType: picking.mealType, title: NON_COOKING[kind].title, kind, detail })
     setPicking(null)
     refetch()
   }
@@ -485,14 +485,17 @@ export function Meals() {
 
   if (picking) {
     const meal = MEAL_LABEL[picking.mealType].toLowerCase()
+    const current = picking.change ? bySlot.get(`${picking.date}|${picking.mealType}`) : undefined
     return (
       <CookbookPicker
         title={picking.change ? `Change ${meal} · ${picking.dayLabel}` : `Add a ${meal} · ${picking.dayLabel}`}
+        night={picking.dayLabel}
+        current={current ? { kind: entryKind(current), detail: current.detail ?? null } : null}
         // The Cookbook has no breakfast or lunch facet; a snack slot opens on snacks.
         initialFilters={picking.mealType === 'snack' ? { course: 'snack' } : undefined}
         onPickRecipe={pick}
         onPickMeal={pickMeal}
-        onPlaceholder={planTitled}
+        onPlaceholder={planPlaceholder}
         onClose={() => setPicking(null)}
       />
     )
