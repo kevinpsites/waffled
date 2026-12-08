@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { rowSet, useCookbookBrowse, useCookbookHome, type CookbookBrowse as Browse, type CookbookFilters, type CookbookSort } from '../lib/api'
 import { CookbookFilterRow, filterQuery, filtersFrom, hasFilters, withFilters } from './components/CookbookFilters'
-import { AddTile, CookbookCardTile, type PickCard } from './components/CookbookCards'
+import { AddTile, CookbookCardTile, FreeTextPick, type PickCard } from './components/CookbookCards'
 import { AddToCollectionModal, NewCollectionModal } from './components/CookbookModals'
 import { CHEVRON_DOWN, MenuGroup, MenuItem, PillMenu, PopMenu, usePopover } from './components/PopMenu'
 import '../styles/cookbook.css'
@@ -96,6 +96,7 @@ export function CookbookBrowseView({
   onBack,
   backLabel = 'Cookbook',
   onPick,
+  onFreeText,
 }: {
   params: URLSearchParams
   setParams: (p: URLSearchParams) => void
@@ -103,6 +104,7 @@ export function CookbookBrowseView({
   onBack: (filters: CookbookFilters) => void
   backLabel?: string
   onPick?: PickCard
+  onFreeText?: (title: string) => void
 }) {
   const set = params.get('set') || 'recipes'
   const q = params.get('q') ?? ''
@@ -193,6 +195,12 @@ export function CookbookBrowseView({
           />
         </CookbookFilterRow>
       </div>
+
+      {onFreeText && text.trim() && (
+        <div className="cb-pick-extras">
+          <FreeTextPick text={text.trim()} onPick={onFreeText} />
+        </div>
+      )}
 
       {error && <p className="muted cb-note">{data ? 'Couldn’t refresh this set. Showing what loaded last.' : 'Couldn’t load this set. It may have been deleted.'}</p>}
       {loading && !data && <p className="muted cb-note">Loading…</p>}

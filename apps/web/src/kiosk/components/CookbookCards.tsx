@@ -161,6 +161,21 @@ export function CookbookCardTile({ card, className, onPick }: { card: CookbookCa
   return card.type === 'meal' ? <MealCardTile card={card} className={className} onPick={onPick} /> : <RecipeCardTile card={card} className={className} onPick={onPick} />
 }
 
+// The picker's way to plan a dish that's in no recipe: what was typed in the search, as is.
+export function FreeTextPick({ text, onPick }: { text: string; onPick: (title: string) => void }) {
+  return (
+    <button type="button" className="cb-pick-extra cb-pick-free" onClick={() => onPick(text)}>
+      <span className="cb-pick-extra-e" aria-hidden="true">
+        ✍️
+      </span>
+      <span className="cb-pick-extra-t">
+        <strong>{`Plan “${text}” without a recipe`}</strong>
+        <span className="tiny muted">It shows on the plan as typed</span>
+      </span>
+    </button>
+  )
+}
+
 export function AddTile({ label, onClick, className }: { label: string; onClick: () => void; className?: string }) {
   return (
     <button type="button" className={`add-tile ${className ?? ''}`} onClick={onClick}>

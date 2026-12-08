@@ -297,6 +297,20 @@ export function Meals() {
     refetch()
   }
 
+  async function planTyped(title: string) {
+    if (!picking) return
+    await api.planSlot({ date: picking.date, mealType: picking.mealType, title, kind: 'note', detail: null })
+    setPicking(null)
+    refetch()
+  }
+
+  async function clearPicked() {
+    if (!picking) return
+    await api.clearSlot(picking.date, picking.mealType)
+    setPicking(null)
+    refetch()
+  }
+
   function openPicker(d: Date, mealType: MealType, change = false) {
     setPicking({ date: ymd(d), mealType, dayLabel: `${DOW[d.getDay()]} ${MON(d)} ${d.getDate()}`, change })
   }
@@ -500,6 +514,8 @@ export function Meals() {
         onPickRecipe={pick}
         onPickMeal={pickMeal}
         onPlaceholder={planPlaceholder}
+        onFreeText={planTyped}
+        onClear={current ? clearPicked : undefined}
         onClose={() => setPicking(null)}
       />
     )
