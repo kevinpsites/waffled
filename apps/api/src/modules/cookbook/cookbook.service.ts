@@ -195,7 +195,8 @@ export async function cookbookHome(tenant: Tenant, q: Record<string, unknown> | 
     })
     .filter((r) => r.count > 0 || (r.kind === 'collection' && !filtering(f)))
 
-  // The hero carousel swipes through the household week (its own first day), tonight first.
+  // The hero carousel swipes through the household week (its own first day) in date order;
+  // clients open it on tonight.
   const weekStart = await householdWeekStartFor(tenant.householdId, today)
   const week = (await weekEntries(tenant.householdId, weekStart, 7)).filter((e) => e.mealType === 'dinner')
   const tonight = week.find((e) => e.date === today) ?? null
