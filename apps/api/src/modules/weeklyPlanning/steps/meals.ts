@@ -76,6 +76,9 @@ export interface NightDinner {
   cookColor: string | null
   // Total hands-on + cook time when the recipe knows it — the tile's fallback sub-line.
   minutes: number | null
+  // The plan entry's typed kind and one-line detail ("Monk's Café"), as the Plan reads them.
+  kind: string
+  detail: string | null
 }
 
 export interface MealsNight {
@@ -217,6 +220,8 @@ export async function mealsStepView(tenant: Tenant, weekStart: string, hintChore
       cookAvatar: e.cook?.avatarEmoji ?? null,
       cookColor: e.cook?.colorHex ?? null,
       minutes: (e.recipe?.prepTimeMinutes ?? 0) + (e.recipe?.cookTimeMinutes ?? 0) || null,
+      kind: e.kind,
+      detail: e.detail,
     })
   }
 

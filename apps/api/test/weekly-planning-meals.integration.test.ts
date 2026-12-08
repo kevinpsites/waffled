@@ -223,6 +223,13 @@ describe('weekly planning · meals · the week as it stands', () => {
     expect(view.nights[1].dinner?.minutes).toBeNull()
   })
 
+  it('carries a night’s kind and its line, so the step shows and changes it like the Plan', async () => {
+    expect((await planDinner(days[4], { kind: 'eating_out', title: 'Eating out', detail: 'Monk’s Café' })).statusCode).toBe(200)
+    const view = await stepView()
+    expect(view.nights[4].dinner).toMatchObject({ kind: 'eating_out', detail: 'Monk’s Café', title: 'Eating out' })
+    expect(view.nights[0].dinner).toMatchObject({ kind: 'recipe', detail: null })
+  })
+
   it('reports the grocery list as one number, not a panel', async () => {
     const view = await stepView()
     expect(typeof view.groceries.items).toBe('number')
