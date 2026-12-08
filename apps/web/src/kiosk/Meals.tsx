@@ -221,6 +221,7 @@ export function Meals() {
   const [view, setView] = useState<'week' | 'month'>('week')
   // One anchor date; the week view reads its week, the month view its month.
   const [anchor, setAnchor] = useState<Date>(() => new Date())
+  const [extraRows, setExtraRows] = useState<{ start: string; rows: MealType[] }>({ start: '', rows: [] })
   const [picking, setPicking] = useState<{ date: string; mealType: MealType; dayLabel: string; change: boolean } | null>(null)
   const [swapping, setSwapping] = useState<{ entryId: string; slotId: string; index: number } | null>(null)
   const [swapFailed, setSwapFailed] = useState(false)
@@ -472,8 +473,11 @@ export function Meals() {
     }
   }, [bySlot]) // rebind so the swap reads the current slots
 
-  // Dinner always; breakfast, lunch and snack only when the week uses them (a day header adds one).
-  const rows: MealType[] = MEALS.filter((m) => m === 'dinner' || days.some((d) => bySlot.has(`${ymd(d)}|${m}`)))
+  // Dinner always; breakfast, lunch and snack once the week uses them, or while the row bar
+  // has put one up empty for this week. Nothing is saved: an unfilled row goes with the week.
+  const shownExtra = extraRows.start === startStr ? extraRows.rows : []
+  const rows: MealType[] = MEALS.filter((m) => m === 'dinner' || shownExtra.includes(m) || days.some((d) => bySlot.has(`${ymd(d)}|${m}`)))
+  const hiddenRows = MEALS.filter((m) => !rows.includes(m))
 
   if (planning) {
     return <PlanWeek startStr={startStr} days={days} initialUseUp={seedUseUp} onClose={() => { setPlanning(false); setSeedUseUp([]) }} onApplied={refetch} />
@@ -623,7 +627,15 @@ export function Meals() {
         ) : narrow ? (
           <MealsDayList days={days} rows={rows} bySlot={bySlot} today={today} {...cellActions} />
         ) : (
-          <MealsWeekGrid days={days} rows={rows} bySlot={bySlot} today={today} {...cellActions} />
+          <MealsWeekGrid
+            days={days}
+            rows={rows}
+            hiddenRows={hiddenRows}
+            onAddRow={(m) => setExtraRows({ start: startStr, rows: [...shownExtra, m] })}
+            bySlot={bySlot}
+            today={today}
+            {...cellActions}
+          />
         )}
       </div>
 

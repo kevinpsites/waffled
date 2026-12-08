@@ -226,9 +226,19 @@ export function DayAddMenu({
   const { open, setOpen, ref } = usePopover()
   if (!slots.length) return null
   const label = `Add a meal on ${dayLabel}`
+  const names = slots.map((m) => MEAL_LABEL[m].toLowerCase())
+  const hint = `Add ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}` : names[0]}`
   return (
     <div ref={ref} className={`pop-wrap pg-dayadd${open ? ' is-open' : ''}`} data-no-drag="1">
-      <button type="button" className="pg-dayadd-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button
+        type="button"
+        className="pg-dayadd-btn"
+        aria-label={label}
+        title={hint}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
         <Icon name="plus" />
       </button>
       {open && (

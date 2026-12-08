@@ -58,10 +58,10 @@ const addLabel = (mealType: MealType, d: Date) => `Add ${MEAL_LABEL[mealType].to
 const addable = (bySlot: Map<string, WeekEntry>, d: Date): MealType[] => MEALS.filter((m) => m !== 'dinner' && !bySlot.has(`${ymd(d)}|${m}`))
 
 // Seven day columns. `rows` is Dinner plus whichever meals the week uses; each day header's ＋
-// adds one of the others.
-export function MealsWeekGrid(p: WeekProps) {
-  const { days, rows, bySlot, today } = p
-  const template = ['auto', ...rows.map((m) => (m === 'dinner' ? 'minmax(240px, auto)' : 'auto'))].join(' ')
+// adds one of the others to that day, and the bar under the grid puts up a whole empty row.
+export function MealsWeekGrid(p: WeekProps & { hiddenRows: MealType[]; onAddRow: (mealType: MealType) => void }) {
+  const { days, rows, bySlot, today, hiddenRows } = p
+  const template = ['auto', ...rows.map((m) => (m === 'dinner' ? 'minmax(240px, auto)' : 'auto')), ...(hiddenRows.length ? ['auto'] : [])].join(' ')
   return (
     <div className="meals-grid" style={{ gridTemplateRows: template }}>
       <div />
@@ -86,6 +86,15 @@ export function MealsWeekGrid(p: WeekProps) {
           })}
         </div>
       ))}
+      {hiddenRows.length > 0 && (
+        <div className="pg-addrows" role="group" aria-label="Add a row">
+          {hiddenRows.map((m) => (
+            <button key={m} type="button" className="pill" onClick={() => p.onAddRow(m)}>
+              {`＋ ${MEAL_LABEL[m]}`}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

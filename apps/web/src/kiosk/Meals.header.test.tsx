@@ -160,6 +160,36 @@ describe('Plan week rows', () => {
     expect([...document.querySelectorAll('.meals-row')].map((r) => r.getAttribute('data-meal'))).toEqual(['dinner'])
   })
 
+  it('the day header’s ＋ names what it adds when hovered', async () => {
+    mockApi([])
+    renderMeals()
+    const add = await screen.findByRole('button', { name: 'Add a meal on Thu 10' })
+    expect(add).toHaveAttribute('title', 'Add breakfast, lunch or snack')
+  })
+
+  it('offers the rows the week doesn’t show, under the grid', async () => {
+    mockApi()
+    renderMeals()
+    await ready()
+    const bar = screen.getByRole('group', { name: 'Add a row' })
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['＋ Breakfast', '＋ Snack'])
+  })
+
+  it('adding a row shows it empty to fill, for the week on screen only', async () => {
+    mockApi()
+    renderMeals()
+    await ready()
+    fireEvent.click(within(screen.getByRole('group', { name: 'Add a row' })).getByRole('button', { name: '＋ Breakfast' }))
+    const rows = () => [...document.querySelectorAll('.meals-row')].map((r) => r.getAttribute('data-meal'))
+    expect(rows()).toEqual(['breakfast', 'lunch', 'dinner'])
+    fireEvent.click(screen.getByRole('button', { name: 'Add breakfast for Thu 10' }))
+    expect(await screen.findByRole('heading', { name: 'Add a breakfast · Thu Dec 10' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Back to Plan/ }))
+    await screen.findByRole('button', { name: 'Add breakfast for Thu 10' })
+    fireEvent.click(screen.getByRole('button', { name: 'Next week' }))
+    await waitFor(() => expect(rows()).toEqual(['dinner']))
+  })
+
   it('adds a breakfast, lunch or snack from the day header', async () => {
     mockApi()
     renderMeals()

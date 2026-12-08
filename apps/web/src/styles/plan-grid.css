@@ -277,6 +277,14 @@
   font-family: var(--sans);
   letter-spacing: 0;
 }
+/* Under the grid: put up an empty breakfast, lunch or snack row for the week on screen. */
+.pg-addrows {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+}
 .meals-rowlabel {
   padding-top: 12px;
 }
