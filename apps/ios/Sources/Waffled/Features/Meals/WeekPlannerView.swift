@@ -20,6 +20,8 @@ struct WeekPlannerView: View {
     @State private var loading = true
     @State private var loadedOnce = false
     @State private var picking: PlanTarget?
+    /// Rows the bar under the iPad grid put up empty for the week on screen; never saved.
+    @State private var extraRows: [String] = []
     @State private var planningWeek = false
     /// A write the server rejected (a drop, a reroll, Mark cooked) — the dismissible banner.
     @State private var message: String?
@@ -43,13 +45,13 @@ struct WeekPlannerView: View {
 
     var body: some View {
         // Derived once per render and handed down, so no cell recomputes it.
-        let layout = WeekLayout(entries: entries, days: days, today: ymd(Date()), tz: sync.householdTz)
+        let layout = WeekLayout(entries: entries, days: days, today: ymd(Date()), tz: sync.householdTz, extraRows: extraRows)
         Group {
             if isKiosk { kioskWeek(layout) } else { phoneWeek(layout) }
         }
         .background(WF.canvas)
         .task { await load(); autoPlanOnceIfNeeded() }
-        .onChange(of: weekOffset) { _, _ in reloadIfAllowed() }
+        .onChange(of: weekOffset) { _, _ in extraRows = []; reloadIfAllowed() }
         .onChange(of: sync.mealsRev) { _, _ in reloadIfAllowed() }
         .onChange(of: cook.loggedRev) { _, _ in reloadIfAllowed() }
         .sheet(item: $swappingPick) { s in
@@ -205,6 +207,26 @@ struct WeekPlannerView: View {
                 // Equal-height cells: each row takes its tallest card.
                 .fixedSize(horizontal: false, vertical: true)
             }
+            rowBar(layout)
+        }
+    }
+
+    /// Under the grid: put up an empty breakfast, lunch or snack row for this week.
+    @ViewBuilder
+    private func rowBar(_ layout: WeekLayout) -> some View {
+        let hidden = PlanRows.hidden(shown: layout.rows)
+        if !hidden.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(hidden, id: \.self) { slot in
+                    Button { extraRows.append(slot) } label: {
+                        WaffledFilterPill(text: PlanRows.label(slot), systemImage: "plus", chevron: false)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add a \(slot) row")
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 4)
         }
     }
 
@@ -526,7 +548,7 @@ private struct WeekLayout {
     let rerollBlocker: String?
     private let nights: [String: PlanNight]
 
-    init(entries: [WaffledAPI.WeekEntryDTO], days: [Date], today: String, tz: TimeZone) {
+    init(entries: [WaffledAPI.WeekEntryDTO], days: [Date], today: String, tz: TimeZone, extraRows: [String] = []) {
         func fmt(_ d: Date, _ pattern: String) -> String { DateFmt.string(d, pattern, tz) }
         self.days = days
         self.today = today
@@ -537,7 +559,7 @@ private struct WeekLayout {
         summary = PlanWeekSummary.line(entries: week, dates: dates, today: today)
         dayTitle = Dictionary(zip(dates, days.map { fmt($0, "EEE d") }), uniquingKeysWith: { a, _ in a })
         byDate = Dictionary(grouping: week, by: \.date)
-        rows = PlanRows.week(entries: week, dates: inWeek)
+        rows = PlanRows.week(entries: week, dates: inWeek, extra: extraRows)
         rerollBlocker = PlanReroll.blocker(week, dates: dates, today: today)
         nights = Dictionary(week.map { ("\($0.date)|\($0.mealType)", PlanNight($0, today: today)) },
                             uniquingKeysWith: { a, _ in a })

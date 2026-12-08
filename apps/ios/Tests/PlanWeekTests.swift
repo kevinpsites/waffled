@@ -222,6 +222,18 @@ struct PlanRowsTests {
         #expect(PlanRows.phone(dayEntries: []) == ["dinner"])
     }
 
+    /// The row bar under the grid puts up an empty row; it sits in meal order like any other.
+    @Test func aRowPutUpFromTheBarShowsInMealOrder() throws {
+        let entries = [try recipeNight(date: "2026-12-09", mealType: "lunch")]
+        #expect(PlanRows.week(entries: entries, dates: Set(week), extra: ["snack", "breakfast"])
+                == ["breakfast", "lunch", "dinner", "snack"])
+    }
+
+    @Test func theBarOffersTheRowsNotShown() {
+        #expect(PlanRows.hidden(shown: ["lunch", "dinner"]) == ["breakfast", "snack"])
+        #expect(PlanRows.hidden(shown: PlanRows.all) == [])
+    }
+
     @Test func aDayHeaderAddsTheMealsThatDayLacks() throws {
         let day = [try recipeNight(date: "2026-12-07", mealType: "lunch"),
                    try recipeNight(date: "2026-12-07", mealType: "dinner")]

@@ -172,12 +172,15 @@ enum PlanRows {
 
     static func label(_ slot: String) -> String { slot.prefix(1).uppercased() + slot.dropFirst() }
 
-    /// The week grid's rows, in meal order: dinner always, the others only when some day
-    /// that week has one. A day header's + adds the first.
-    static func week(entries: [WaffledAPI.WeekEntryDTO], dates: Set<String>) -> [String] {
-        let used = Set(entries.filter { dates.contains($0.date) }.map(\.mealType))
+    /// The week grid's rows, in meal order: dinner always, the others when some day that week
+    /// has one or the row bar put one up empty (`extra`, never saved). A day header's + adds one too.
+    static func week(entries: [WaffledAPI.WeekEntryDTO], dates: Set<String>, extra: [String] = []) -> [String] {
+        let used = Set(entries.filter { dates.contains($0.date) }.map(\.mealType)).union(extra)
         return all.filter { $0 == "dinner" || used.contains($0) }
     }
+
+    /// What the row bar under the grid offers: the rows the week isn't showing.
+    static func hidden(shown: [String]) -> [String] { all.filter { !shown.contains($0) } }
 
     /// iPhone day card: dinner first (an open dinner is its dashed add), then the day's other meals.
     static func phone(dayEntries: [WaffledAPI.WeekEntryDTO]) -> [String] {
