@@ -176,7 +176,7 @@ struct CookbookHomeView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(PlanSlotPick.placeholders, id: \.self) { kind in
-                    Button { pick?.onChoose(.placeholder(kind.label)) } label: {
+                    Button { pick?.onChoose(.placeholder(kind, detail: nil)) } label: {
                         HStack(spacing: 10) {
                             Text(kind.emoji).font(.system(size: 22))
                             Text(kind.label).font(.system(size: 15, weight: .semibold)).foregroundStyle(WF.ink)
@@ -473,16 +473,22 @@ struct CookbookPickMode {
 struct PlanPickerSheet: View {
     let title: String
     let recipes: RecipesModel
+    /// The night being changed, if any: Eating out / Try something new start from its line.
+    let current: WaffledAPI.WeekEntryDTO?
     let onChoose: (PlanSlotPick.Choice) -> Void
 
     @State private var model: CookbookModel
     @State private var path: [MealsRoute] = []
+    @State private var asking: PlanEntryKind?
+    @State private var answer = ""
     /// The sheet's own dismiss: one read inside the pushed grid would only pop the grid.
     @Environment(\.dismiss) private var dismiss
 
-    init(title: String, mealType: String, recipes: RecipesModel, onChoose: @escaping (PlanSlotPick.Choice) -> Void) {
+    init(title: String, mealType: String, current: WaffledAPI.WeekEntryDTO? = nil, recipes: RecipesModel,
+         onChoose: @escaping (PlanSlotPick.Choice) -> Void) {
         self.title = title
         self.recipes = recipes
+        self.current = current
         self.onChoose = onChoose
         _model = State(initialValue: CookbookModel(filters: PlanSlotPick.initialFilters(mealType: mealType)))
     }
@@ -499,9 +505,25 @@ struct PlanPickerSheet: View {
                     }
                 }
         }
+        .alert(asking.map(\.label) ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
+            TextField(asking.flatMap(PlanSlotPick.ask)?.hint ?? "", text: $answer)
+            Button("Cancel", role: .cancel) { asking = nil }
+            Button("Add to plan") {
+                if let kind = asking { onChoose(.placeholder(kind, detail: answer)); dismiss() }
+                asking = nil
+            }
+        } message: {
+            Text("Optional. It shows on the night’s card.")
+        }
     }
 
+    /// Eating out and Try something new ask for their line first; everything else writes now.
     private func choose(_ choice: PlanSlotPick.Choice) {
+        if case let .placeholder(kind, nil) = choice, PlanSlotPick.ask(kind) != nil {
+            answer = PlanSlotPick.startingDetail(kind, current: current)
+            asking = kind
+            return
+        }
         onChoose(choice)
         dismiss()
     }

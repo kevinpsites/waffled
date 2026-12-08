@@ -643,11 +643,37 @@ private let mealCardJSON = """
                 == .set(date: "2026-12-08", mealType: "dinner", recipeId: "r1", title: nil))
         #expect(PlanSlotPick.Choice.meal("m1").write(date: "2026-12-08", mealType: "lunch")
                 == .schedulePlate(mealId: "m1", date: "2026-12-08", mealType: "lunch"))
-        #expect(PlanSlotPick.Choice.placeholder("Eating out").write(date: "2026-12-08", mealType: "dinner")
-                == .set(date: "2026-12-08", mealType: "dinner", recipeId: nil, title: "Eating out"))
+        #expect(PlanSlotPick.Choice.placeholder(.eatingOut, detail: "Monk’s Café").write(date: "2026-12-08", mealType: "dinner")
+                == .placeholder(date: "2026-12-08", mealType: "dinner", kind: "eating_out", title: "Eating out", detail: "Monk’s Café"))
+        #expect(PlanSlotPick.Choice.placeholder(.leftovers, detail: nil).write(date: "2026-12-08", mealType: "lunch")
+                == .placeholder(date: "2026-12-08", mealType: "lunch", kind: "leftovers", title: "Leftovers", detail: nil))
+    }
+
+    /// A blank answer plans the night without a line rather than with an empty one.
+    @Test func aBlankDetailIsNoDetail() {
+        #expect(PlanSlotPick.Choice.placeholder(.tryNew, detail: "   ").write(date: "2026-12-08", mealType: "dinner")
+                == .placeholder(date: "2026-12-08", mealType: "dinner", kind: "try_new", title: "Try something new", detail: nil))
     }
 
     @Test func theNoRecipeNightsAreTheWebPickersThree() {
         #expect(PlanSlotPick.placeholders.map(\.label) == ["Eating out", "Leftovers", "Try something new"])
+    }
+
+    /// Eating out asks where and Try something new asks what, as on the web; Leftovers asks nothing.
+    @Test func eatingOutAndTryNewAskForALine() {
+        #expect(PlanSlotPick.ask(.eatingOut)?.label == "Where are you eating?")
+        #expect(PlanSlotPick.ask(.tryNew)?.label == "What do you want to try?")
+        #expect(PlanSlotPick.ask(.leftovers) == nil)
+    }
+
+    /// Changing a night of the same kind starts from the line it already has.
+    @Test func changingANightStartsFromItsLine() throws {
+        let out = try decode(WaffledAPI.WeekEntryDTO.self, """
+        {"id":"e1","date":"2026-12-08","mealType":"dinner","title":"Eating out","recipeId":null,"mealId":null,
+         "kind":"eating_out","detail":"Monk’s Café"}
+        """)
+        #expect(PlanSlotPick.startingDetail(.eatingOut, current: out) == "Monk’s Café")
+        #expect(PlanSlotPick.startingDetail(.tryNew, current: out) == "")
+        #expect(PlanSlotPick.startingDetail(.eatingOut, current: nil) == "")
     }
 }

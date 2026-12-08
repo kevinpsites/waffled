@@ -17,6 +17,9 @@ enum MealPlanApply {
         /// Upsert one night. `recipeId` and `title` are mutually exclusive: a card backed
         /// by a recipe sends the id, a free-text card sends the words.
         case set(date: String, mealType: String, recipeId: String?, title: String?)
+        /// A night with no recipe (eating out, leftovers, try something new): its typed kind
+        /// and one-line detail. A nil detail clears the line the night had.
+        case placeholder(date: String, mealType: String, kind: String, title: String, detail: String?)
         /// Put a plate on a night through `POST /api/meals/:id/schedule`, which copies a SAVED
         /// plate so editing this night never rewrites the library one.
         case schedulePlate(mealId: String, date: String, mealType: String)

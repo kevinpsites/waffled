@@ -380,13 +380,19 @@ struct WaffledAPI: Sendable {
     /// puts a Meal Builder plate in the slot instead of a recipe, and is how a planner
     /// drag relocates a plate (`scheduleMeal` deliberately *copies* a saved plate
     /// instead). A slot holds one or the other, never both.
+    /// `placeholder` types a no-recipe night and always sends its detail, so nil clears the line.
     func planMeal(date: String, mealType: String, recipeId: String?, title: String?,
-                  cookPersonId: String? = nil, mealId: String? = nil) async throws {
+                  cookPersonId: String? = nil, mealId: String? = nil,
+                  placeholder: (kind: String, detail: String?)? = nil) async throws {
         var body: [String: JSONValue] = ["date": .string(date), "mealType": .string(mealType)]
         if let recipeId { body["recipeId"] = .string(recipeId) }
         if let mealId { body["mealId"] = .string(mealId) }
         if let title { body["title"] = .string(title) }
         if let cookPersonId { body["cookPersonId"] = .string(cookPersonId) }
+        if let placeholder {
+            body["kind"] = .string(placeholder.kind)
+            body["detail"] = placeholder.detail.map(JSONValue.string) ?? .null
+        }
         try await send("POST", "/api/meals/plan", body: body)
     }
 

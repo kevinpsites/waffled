@@ -58,7 +58,7 @@ struct WeekPlannerView: View {
         }
         .sheet(item: $picking) { target in
             PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),
-                            mealType: target.mealType, recipes: recipes) { plan($0, target) }
+                            mealType: target.mealType, current: changing(target), recipes: recipes) { plan($0, target) }
         }
         .sheet(item: $markingCooked) { e in
             PlanMarkCookedSheet(entry: e, tz: sync.householdTz) { replace($0) }
@@ -498,6 +498,11 @@ struct WeekPlannerView: View {
         /// Replacing a planned night (⋯ Change), which only changes the picker's title.
         var change = false
         var id: String { "\(date)|\(mealType)" }
+    }
+
+    /// The night ⋯ Change replaces, so the picker can start from its line.
+    private func changing(_ target: PlanTarget) -> WaffledAPI.WeekEntryDTO? {
+        target.change ? entries.first { $0.date == target.date && $0.mealType == target.mealType } : nil
     }
 
     private func plan(_ choice: PlanSlotPick.Choice, _ target: PlanTarget) {

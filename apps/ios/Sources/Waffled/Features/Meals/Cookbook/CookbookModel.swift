@@ -94,8 +94,9 @@ enum PlanSlotPick {
     enum Choice: Equatable {
         case recipe(String)
         case meal(String)
-        /// Eating out, leftovers, try something new: a titled night with no recipe.
-        case placeholder(String)
+        /// Eating out, leftovers, try something new: a night with no recipe, and its one line
+        /// (where you're eating, what you'll try).
+        case placeholder(PlanEntryKind, detail: String?)
 
         init(_ card: WaffledAPI.CookbookCard) {
             switch card {
@@ -108,12 +109,35 @@ enum PlanSlotPick {
             switch self {
             case .recipe(let id): return MealPlanApply.pick(.recipe(id), date: date, mealType: mealType)
             case .meal(let id): return MealPlanApply.pick(.plate(id), date: date, mealType: mealType)
-            case .placeholder(let title): return .set(date: date, mealType: mealType, recipeId: nil, title: title)
+            case let .placeholder(kind, detail):
+                let line = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
+                return .placeholder(date: date, mealType: mealType, kind: kind.rawValue, title: kind.label,
+                                    detail: line?.isEmpty == false ? line : nil)
             }
         }
     }
 
     static let placeholders: [PlanEntryKind] = [.eatingOut, .leftovers, .tryNew]
+
+    /// The one optional line a placeholder night asks for; the web picker asks the same.
+    struct Ask: Equatable {
+        let label: String
+        let hint: String
+    }
+
+    static func ask(_ kind: PlanEntryKind) -> Ask? {
+        switch kind {
+        case .eatingOut: return Ask(label: "Where are you eating?", hint: "Monk’s Café")
+        case .tryNew: return Ask(label: "What do you want to try?", hint: "Shakshuka")
+        default: return nil
+        }
+    }
+
+    /// The line the question starts from: the changed night's own, when it is the same kind.
+    static func startingDetail(_ kind: PlanEntryKind, current: WaffledAPI.WeekEntryDTO?) -> String {
+        guard let current, PlanEntryKind.of(current) == kind else { return "" }
+        return current.detail ?? ""
+    }
 
     /// "Add a dinner · Tue Dec 8", or "Change dinner · …" when it replaces the night.
     static func title(mealType: String, date: String, change: Bool) -> String {

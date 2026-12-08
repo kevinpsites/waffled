@@ -53,7 +53,9 @@ struct MonthPlannerView: View {
         }
         .sheet(item: $picking) { target in
             PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),
-                            mealType: target.mealType, recipes: recipes) { plan($0, target.date, target.mealType) }
+                            mealType: target.mealType,
+                            current: target.change ? entries.first { $0.date == target.date && $0.mealType == target.mealType } : nil,
+                            recipes: recipes) { plan($0, target.date, target.mealType) }
         }
         .sheet(item: $markingCooked) { e in
             PlanMarkCookedSheet(entry: e, tz: sync.householdTz) { replace($0) }
