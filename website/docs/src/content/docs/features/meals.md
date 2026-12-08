@@ -48,8 +48,10 @@ The **Plan** is your week (or month) of meals.
   night shows **Cooked**, or offers **Mark cooked** — the same date, note and ratings sheet as
   the recipe page, dated to that night.
 - **Leftovers, eating out and notes** are quiet tinted cells, so cooking nights stand out.
-- **Dinner** always shows. Breakfast, lunch and snack rows appear once the week has one; add
-  one from the **＋** on a day's header.
+- **Dinner** always shows. Breakfast, lunch and snack rows appear once the week has one. To
+  start one, use **＋ Breakfast**, **＋ Lunch** or **＋ Snack** under the grid (it puts an empty
+  row up for that week), or the **＋** on a day's header for one day. On a phone, use the day
+  card's **＋**.
 - **The header**: the **Plan | Cookbook** switch, the dates (‹ › to move; off this week, tap
   the dates to jump back), a **Week / Month** menu, and **Plan my week**. **Grocery list** shows how much is left to buy for the week you're looking at and opens that
   week's list. It's hidden when Lists is turned off.
@@ -57,7 +59,8 @@ The **Plan** is your week (or month) of meals.
   cooked. On iPhone it's a compact calendar: tap a day to see its dinner below.
 - **Tap an empty night** to pick from your Cookbook: the same rows, filters and search, with
   **Eating out**, **Leftovers**, **Try something new**, **New recipe** and **New meal** at the
-  top. Tap a card to plan it.
+  top. Tap a card to plan it. **Eating out** asks where you're eating and **Try something new**
+  asks what you want to try; both are optional and show on the night's card.
 - Each planned card's **⋯** menu opens it, **Change**s it (the same picker) or **Remove**s it.
   Drag a meal to another slot to swap.
 

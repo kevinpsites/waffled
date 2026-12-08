@@ -218,7 +218,9 @@ family already makes).
   the page, the editor and the filters agree.
 - **The Plan's day picker is the Cookbook** in pick mode: the same filters, search and rows, no
   hero or editing; a row of tinted tiles for Eating out / Leftovers / Try something new, then
-  New recipe and New meal; a back button with the slot title ("Add a dinner · Tue Dec 8",
+  New recipe and New meal (Eating out asks "Where are you eating?" and Try something new "What
+  do you want to try?", one optional line saved as the entry's `detail`; ⋯ Change on a night of
+  the same kind starts from its line; Leftovers stays one tap); a back button with the slot title ("Add a dinner · Tue Dec 8",
   "Change dinner · …"). A snack slot opens with Course: Snack set. Breakfast and lunch slots
   are no longer filtered (the Cookbook has no such facet). Weekly Planning, add-to-collection,
   Swap once and the hand-picked pool keep the library picker.
@@ -229,7 +231,9 @@ family already makes).
   Week / Month is one menu; Plan my week is a split button whose ▾ holds Reroll unlocked picks
   (disabled with a reason); the All meals / Dinners toggle and the help line are gone. Dinner
   always shows and breakfast / lunch / snack rows appear once the week has one, added from a
-  day header's ＋ menu (iPhone day cards too). Phone: ‹ range › and one tools row with Week ▾,
+  day header's ＋ menu (iPhone day cards too). Web and iPad grids end with ＋ Breakfast / ＋ Lunch
+  / ＋ Snack for the rows not shown, which put one up empty for the week on screen (not saved,
+  so the approved "rows only when used" rule holds); the header's ＋ alone was too easy to miss. Phone: ‹ range › and one tools row with Week ▾,
   a compact Grocery pill and Plan my week ▾. Month has no reroll menu.
 - **Hero carousel**: one hero card per dinner planned this week (`week` on
   `GET /api/cookbook/home`), opening on tonight; the suggestion takes tonight's place when
