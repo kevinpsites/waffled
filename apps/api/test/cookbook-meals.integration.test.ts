@@ -216,6 +216,21 @@ describe('typed plan entries', () => {
     expect(by.snack.kind).toBe('note')
   })
 
+  it('a night’s detail is replaced, cleared, or dropped when the night stops being that kind', async () => {
+    const day = isoDay(10)
+    const dinner = async () => (await week(day)).find((e) => e.date === day && e.mealType === 'dinner')!
+    const plan = (body: Record<string, unknown>) => h.call('POST', '/api/meals/plan', { date: day, mealType: 'dinner', ...body })
+    await plan({ kind: 'eating_out', title: 'Eating out', detail: '  Monk’s Café  ' })
+    expect((await dinner()).detail).toBe('Monk’s Café')
+    await plan({ kind: 'eating_out', title: 'Eating out', detail: 'x'.repeat(250) })
+    expect((await dinner()).detail).toHaveLength(200)
+    await plan({ kind: 'eating_out', title: 'Eating out', detail: null })
+    expect((await dinner()).detail).toBeNull()
+    await plan({ kind: 'try_new', title: 'Try something new', detail: 'Shakshuka' })
+    await plan({ recipeId: shrimp })
+    expect(await dinner()).toMatchObject({ kind: 'recipe', detail: null })
+  })
+
   it('rejects an unknown kind', async () => {
     expect((await h.call('POST', '/api/meals/plan', { date: isoDay(9), mealType: 'dinner', kind: 'potluck', title: 'x' })).statusCode).toBe(400)
   })
