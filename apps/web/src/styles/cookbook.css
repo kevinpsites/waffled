@@ -662,8 +662,10 @@
   }
 }
 
-/* Pick mode (the Plan's day picker): a card is a button, so it drops the browser's button look. */
+/* Pick mode (the Plan's day picker): a card is a button, so it drops the browser's button look.
+   Safari 18's button style sets align-items: flex-start, which shrinks the art to the emoji. */
 .cb-card-pick {
+  align-items: stretch;
   border: 0;
   padding: 0;
   font: inherit;
