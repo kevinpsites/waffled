@@ -55,4 +55,10 @@ describe('Meals planner — a plate night', () => {
     const slot = slotFor('2026-12-10', 'dinner', untitledPlate as unknown as WeekEntry)
     expect(slot).toEqual({ date: '2026-12-10', mealType: 'dinner', mealId: 'm1', title: 'BBQ Sunday', cookPersonId: null })
   })
+
+  it('keeps a placeholder night’s kind and detail line when dragged', () => {
+    const out = { ...untitledPlate, mealId: null, meal: null, title: 'Eating out', kind: 'eating_out', detail: 'The Thai place downtown' }
+    const slot = slotFor('2026-12-10', 'dinner', out as unknown as WeekEntry)
+    expect(slot).toEqual({ date: '2026-12-10', mealType: 'dinner', title: 'Eating out', kind: 'eating_out', detail: 'The Thai place downtown', cookPersonId: null })
+  })
 })

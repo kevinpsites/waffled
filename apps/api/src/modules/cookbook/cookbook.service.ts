@@ -9,6 +9,7 @@ import type { Tenant } from '../households/households'
 import { mealCards, recipeCards, type Card, type MealCard, type RecipeCard } from './cards'
 import { collectionContents, collectionIdsForRecipe, getCollection } from './collections'
 import { logCook, presentCook, ratingsFor, readCookInput } from './cook-log'
+import { householdWeekStartFor } from '../lists/lists.service'
 
 export const NOT_LATELY_DAYS = 60
 const ROW_ITEMS = 20
@@ -194,7 +195,11 @@ export async function cookbookHome(tenant: Tenant, q: Record<string, unknown> | 
     })
     .filter((r) => r.count > 0 || (r.kind === 'collection' && !filtering(f)))
 
-  const tonight = (await weekEntries(tenant.householdId, today, 1)).find((e) => e.mealType === 'dinner') ?? null
+  // The hero carousel swipes through the household week (its own first day) in date order;
+  // clients open it on tonight.
+  const weekStart = await householdWeekStartFor(tenant.householdId, today)
+  const week = (await weekEntries(tenant.householdId, weekStart, 7)).filter((e) => e.mealType === 'dinner')
+  const tonight = week.find((e) => e.date === today) ?? null
   let hero: { kind: 'tonight'; entry: unknown } | { kind: 'suggestion'; recipe: RecipeCard } | null = null
   if (tonight) hero = { kind: 'tonight', entry: tonight }
   else {
@@ -206,6 +211,7 @@ export async function cookbookHome(tenant: Tenant, q: Record<string, unknown> | 
   return {
     today,
     hero,
+    week,
     rows,
     rowOptions: ordered.map((r) => ({ key: r.key, title: r.title, kind: r.kind, hidden: r.hidden })),
     filterOptions: await filterOptions(tenant.householdId),
@@ -264,6 +270,11 @@ export async function cookbookBrowse(tenant: Tenant, q: Record<string, unknown> 
     items = set === 'recipes'
       ? await recipeCards(tenant.householdId, await allRecipes(tenant.householdId), today)
       :await savedMeals(tenant.householdId)
+    sort ??= 'az'
+  } else if (set === 'all') {
+    // The Cookbook's search under Everything: one list of both, so a meal is found by name too.
+    title = 'Recipes and meals'
+    items = [...(await recipeCards(tenant.householdId, await allRecipes(tenant.householdId), today)), ...(await savedMeals(tenant.householdId))]
     sort ??= 'az'
   } else if (set.startsWith('shelf:') && set.slice(6) in SHELVES) {
     const key = set.slice(6) as ShelfKey

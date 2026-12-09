@@ -127,8 +127,11 @@ struct RateAndNoteSheet: View {
 
 // MARK: - add to collection
 
+/// With a `recipeId` every toggle saves at once (the recipe page). Without one (the recipe
+/// editor) toggles only report the choice through `onChange`, saved with the recipe; New
+/// collection still creates the collection straight away.
 struct AddToCollectionSheet: View {
-    let recipeId: String
+    let recipeId: String?
     let recipeTitle: String
     let onChange: ([String]) -> Void
 
@@ -142,7 +145,7 @@ struct AddToCollectionSheet: View {
 
     private let api = WaffledAPI()
 
-    init(recipeId: String, recipeTitle: String, selected: [String], onChange: @escaping ([String]) -> Void) {
+    init(recipeId: String?, recipeTitle: String, selected: [String], onChange: @escaping ([String]) -> Void) {
         self.recipeId = recipeId
         self.recipeTitle = recipeTitle
         self.onChange = onChange
@@ -216,6 +219,7 @@ struct AddToCollectionSheet: View {
         selected = next.ids
         onChange(next.ids)
         failed = false
+        guard let recipeId else { return }
         Task {
             do {
                 if next.adding { try await api.addToCollection(id: id, recipeIds: [recipeId]) }

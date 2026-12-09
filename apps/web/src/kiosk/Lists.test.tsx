@@ -101,6 +101,30 @@ async function exitBoard() {
   fireEvent.click(await screen.findByRole('button', { name: '‹ Lists' }))
 }
 
+describe('Lists screen — opened from the Plan on another week', () => {
+  it('opens that week once; leaving and reopening the grocery list goes back to this week', async () => {
+    const sent: Sent[] = []
+    mockApi({ lists: [grocery, packing], items: packItems, sent })
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/lists', state: { groceryWeek: '2026-12-06' } }]}>
+        <TopbarSlotProvider>
+          <Slots />
+          <Lists />
+        </TopbarSlotProvider>
+      </MemoryRouter>
+    )
+    const boards = () => sent.filter((c) => c.url.includes('/api/lists/grocery/board'))
+    await waitFor(() => expect(boards().length).toBeGreaterThan(0))
+    expect(boards()[0].url).toContain('weekStart=2026-12-06')
+
+    await exitBoard()
+    const before = boards().length
+    fireEvent.click(await screen.findByText('Grocery'))
+    await waitFor(() => expect(boards().length).toBeGreaterThan(before))
+    expect(boards().at(-1)!.url).not.toContain('2026-12-06')
+  })
+})
+
 describe('Lists screen', () => {
   it('renders the sidebar, header, summary, suggestions, and sectioned items', async () => {
     mockApi({ lists: [grocery, packing], items: packItems })

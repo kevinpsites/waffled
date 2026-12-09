@@ -23,17 +23,20 @@ type Ratings = { taste: number | null; filling: number | null; cost: number | nu
 // New cooks send only what was filled in; an edit sends every field so a cleared one clears.
 export function CookSheet({
   cook,
+  defaultDate,
   onClose,
   onSave,
   onDelete,
 }: {
   cook?: RecipeCook
+  // A planned night logs on its own date, not today.
+  defaultDate?: string
   onClose: () => void
   onSave: (input: RecipeCookInput) => Promise<void>
   onDelete?: () => Promise<void>
 }) {
   const editing = !!cook
-  const [date, setDate] = useState(cook?.cookedOn ?? localToday())
+  const [date, setDate] = useState(cook?.cookedOn ?? defaultDate ?? localToday())
   const [note, setNote] = useState(cook?.note ?? '')
   const [r, setR] = useState<Ratings>({ taste: cook?.taste ?? null, filling: cook?.filling ?? null, cost: cook?.cost ?? null })
   const [busy, setBusy] = useState(false)
@@ -102,16 +105,20 @@ const countLine = (c: CookbookCollection) =>
     .join(' · ') || 'Empty'
 
 // Every collection with a switch: on adds this recipe, off takes it out, straight away.
+// Without a recipeId (the recipe editor) the switches only report the choice, which the
+// editor saves with the recipe; New collection is still made at once.
 export function CollectionsSheet({
   recipeId,
   memberOf,
   onClose,
   onChange,
+  onCreated,
 }: {
-  recipeId: string
+  recipeId?: string
   memberOf: string[]
   onClose: () => void
   onChange: (ids: string[]) => void
+  onCreated?: (c: CookbookCollection) => void
 }) {
   const [list, setList] = useState<CookbookCollection[] | null>(null)
   const [failed, setFailed] = useState(false)
@@ -149,6 +156,7 @@ export function CollectionsSheet({
     const on = idsRef.current.has(c.id)
     flip(c.id, !on)
     setError(null)
+    if (!recipeId) return
     try {
       if (on) await cookbookApi.removeFromCollection(c.id, { recipeIds: [recipeId] })
       else await cookbookApi.addToCollection(c.id, { recipeIds: [recipeId] })
@@ -159,6 +167,12 @@ export function CollectionsSheet({
   }
 
   async function created(c: CookbookCollection) {
+    onCreated?.(c)
+    if (!recipeId) {
+      setList((l) => [...(l ?? []), c])
+      flip(c.id, true)
+      return
+    }
     setList((l) => [...(l ?? []), { ...c, recipeCount: 1 }])
     try {
       await cookbookApi.addToCollection(c.id, { recipeIds: [recipeId] })

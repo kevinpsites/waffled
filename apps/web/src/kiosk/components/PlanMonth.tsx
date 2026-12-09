@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { api, useHousehold, usePersons, useRecipes, type Meal, type PlanCard, type Recipe } from '../../lib/api'
+import { api, useHousehold, usePersons, useRecipes, type PlanCard } from '../../lib/api'
 import { useTopbarFull } from '../topbar-slot'
 import { Icon } from '../icons'
 import { RecipeModal } from './RecipeModal'
-import { RecipeBrowser, type MealType } from './RecipeBrowser'
-import { applyPlanCard, plateCard } from './planCard'
+import { CookbookPicker } from '../Cookbook'
+import { applyPlanCard, pickCurrent, pickedCard, type PlannerPick } from './planCard'
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const DOW1 = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
@@ -219,23 +219,10 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
     const others = cards.filter((c) => c.date !== card.date).map((c) => c.title)
     void draft([card.date], [...rejected.current, ...others])
   }
-  function pickRecipe(date: string, r: Recipe) {
+  function choose(date: string, p: PlannerPick) {
     const old = cards.find((c) => c.date === date)
     if (old) rejected.current.add(old.title)
-    setCards((prev) =>
-      prev.map((c) =>
-        c.date === date
-          ? { ...c, title: r.title, recipeId: r.id, mealId: null, emoji: r.emoji, minutes: r.cookTimeMinutes, note: 'Your pick' }
-          : c
-      )
-    )
-    markDirty(date)
-    setPickForDate(null)
-  }
-  function pickMeal(date: string, m: Meal) {
-    const old = cards.find((c) => c.date === date)
-    if (old) rejected.current.add(old.title)
-    setCards((prev) => prev.map((c) => (c.date === date ? { ...c, ...plateCard(date, 'dinner', m, c.servings) } : c)))
+    setCards((prev) => prev.map((c) => (c.date === date ? pickedCard(c, p) : c)))
     markDirty(date)
     setPickForDate(null)
   }
@@ -636,17 +623,20 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
 
       {viewRecipeId && <RecipeModal recipeId={viewRecipeId} onClose={() => setViewRecipeId(null)} />}
 
+      {/* The Plan's own day picker over the draft, so plan state stays intact. */}
       {pickForDate && (
-        <div className="plan-pick-overlay">
-          <div className="plan-pick-head">
-            <button type="button" className="pill" onClick={() => setPickForDate(null)} style={{ cursor: 'pointer' }}>
-              <Icon name="cl" /> Back
-            </button>
-            <div className="wf-serif" style={{ fontSize: 20, fontWeight: 600, marginLeft: 14 }}>
-              Choose a recipe or meal · {labelFor(pickForDate).dow} {labelFor(pickForDate).dt}
-            </div>
-          </div>
-          <RecipeBrowser recipes={recipes} loading={false} slot={'dinner' as MealType} onPick={(r) => pickRecipe(pickForDate, r)} onPickMeal={(m) => pickMeal(pickForDate, m)} selectLabel="Use this" />
+        <div className="plan-pick-overlay plan-pick-cookbook">
+          <CookbookPicker
+            title={`Change dinner · ${labelFor(pickForDate).dow} ${labelFor(pickForDate).dt}`}
+            night={`${labelFor(pickForDate).dow} ${labelFor(pickForDate).dt}`}
+            current={pickCurrent(cards.find((c) => c.date === pickForDate))}
+            backLabel="the plan"
+            onPickRecipe={(id, dish) => choose(pickForDate, { type: 'recipe', id, dish })}
+            onPickMeal={(id, dish) => choose(pickForDate, { type: 'meal', id, dish })}
+            onPlaceholder={(kind, detail) => choose(pickForDate, { type: 'placeholder', kind, detail })}
+            onFreeText={(title) => choose(pickForDate, { type: 'typed', title })}
+            onClose={() => setPickForDate(null)}
+          />
         </div>
       )}
     </div>
@@ -659,6 +649,9 @@ export function swapDishes<T extends PlanCard>(cards: T[], a: string, b: string)
   const ca = cards.find((c) => c.date === a)
   const cb = cards.find((c) => c.date === b)
   if (!ca || !cb) return cards
-  const dish = (c: T) => ({ title: c.title, recipeId: c.recipeId, mealId: c.mealId ?? null, emoji: c.emoji, minutes: c.minutes, note: c.note })
+  const dish = (c: T) => ({
+    title: c.title, recipeId: c.recipeId, mealId: c.mealId ?? null, emoji: c.emoji, minutes: c.minutes, note: c.note,
+    kind: c.kind ?? null, detail: c.detail ?? null,
+  })
   return cards.map((c) => (c.date === a ? { ...c, ...dish(cb) } : c.date === b ? { ...c, ...dish(ca) } : c))
 }

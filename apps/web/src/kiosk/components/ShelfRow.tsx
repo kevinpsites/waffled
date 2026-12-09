@@ -1,6 +1,6 @@
 import { useId, useRef, type ReactNode } from 'react'
 import type { CookbookCard, CookbookRowKind } from '../../lib/api'
-import { CookbookCardTile } from './CookbookCards'
+import { CookbookCardTile, type PickCard } from './CookbookCards'
 
 // One horizontal shelf: an eyebrow naming the kind of row, a serif title, "See all N",
 // and cards that scroll sideways (trackpad, touch, or the arrow buttons on pointer devices).
@@ -27,6 +27,7 @@ export function ShelfRow({
   action,
   empty,
   end,
+  onPick,
   children,
 }: {
   kind?: CookbookRowKind
@@ -37,6 +38,7 @@ export function ShelfRow({
   action?: ReactNode
   empty?: ReactNode
   end?: ReactNode
+  onPick?: PickCard
   children?: ReactNode
 }) {
   const id = useId()
@@ -75,7 +77,7 @@ export function ShelfRow({
       </div>
       <div className="shelf-track" ref={track}>
         {items.map((c) => (
-          <CookbookCardTile key={`${c.type}:${c.id}`} card={c} />
+          <CookbookCardTile key={`${c.type}:${c.id}`} card={c} onPick={onPick} />
         ))}
         {children}
         {items.length === 0 && !children && empty}

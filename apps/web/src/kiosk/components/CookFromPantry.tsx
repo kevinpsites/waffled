@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { pantryApi, groceryApi, mealsApi, daysUntil, useHousehold, type PantryItem, type CookReady, type CookMain } from '../../lib/api'
-import { MEALS, MEAL_LABEL } from './RecipeBrowser'
+import { MEALS, MEAL_LABEL } from './PickModals'
 import { moduleEnabled } from '../../lib/modules'
 
 const PROTEIN_EMOJI: Record<string, string> = {

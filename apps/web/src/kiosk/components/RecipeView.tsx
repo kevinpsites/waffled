@@ -415,9 +415,7 @@ export function RecipeView({ id, onSelect, selectLabel, fullScreen }: { id: stri
   const chipTags: Array<{ key: string; label: string; params: string }> = []
   if (fav) chipTags.push({ key: 'fav', label: '❤️ Favorites', params: 'fav=1' })
   if (cooked === 0) chipTags.push({ key: 'new', label: '🆕 New', params: 'new=1' })
-  if (recipe.collection) chipTags.push({ key: 'coll', label: `📁 ${recipe.collection}`, params: `collection=${enc(recipe.collection)}` })
   if (recipe.cuisine) chipTags.push({ key: 'cuisine', label: `🌍 ${recipe.cuisine}`, params: `cuisine=${enc(recipe.cuisine)}` })
-  if (recipe.mealType) chipTags.push({ key: 'meal', label: recipe.mealType.replace('-', ' '), params: `q=${enc(recipe.mealType)}` })
   if (recipe.protein) chipTags.push({ key: 'protein', label: `🥩 ${recipe.protein}`, params: `protein=${enc(recipe.protein)}` })
   if (recipe.base) chipTags.push({ key: 'base', label: `🍚 ${recipe.base}`, params: `q=${enc(recipe.base)}` })
   if (recipe.cookMethod) chipTags.push({ key: 'method', label: `🍳 ${recipe.cookMethod}`, params: `q=${enc(recipe.cookMethod)}` })

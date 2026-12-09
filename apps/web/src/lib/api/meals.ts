@@ -47,6 +47,11 @@ export interface RecipeWriteInput {
   collection?: string | null
   ingredients?: IngredientInput[]
   steps?: StepInput[]
+  // On create: land on the To try shelf (the server's default is false).
+  toTry?: boolean
+  course?: string
+  // Replaces the recipe's collection membership in the same write; omitted = unchanged.
+  collectionIds?: string[]
 }
 
 // AI-inferred metadata for the editor's quiet auto-fill (POST /api/recipes/suggest-metadata).
@@ -191,6 +196,8 @@ export interface Recipe extends RecipeMeta {
   isFavorite: boolean
   cookedCount: number
   lastCookedAt: string | null
+  // main | side | dessert | snack. Optional: older fixtures predate it.
+  course?: string
 }
 
 export interface PlanSlot {
@@ -199,6 +206,9 @@ export interface PlanSlot {
   recipeId?: string | null
   mealId?: string | null
   title?: string | null
+  // A placeholder night's kind and its one-line detail ("The Thai place downtown").
+  kind?: PlanEntryKind
+  detail?: string | null
   cookPersonId?: string | null
 }
 
@@ -277,6 +287,9 @@ export interface PlanCard {
   minutes: number | null
   servings: number
   note: string | null
+  // A night picked by hand with no recipe (eating out, a typed dish) and its one line.
+  kind?: PlanEntryKind | null
+  detail?: string | null
 }
 
 export interface PlanWeekRequest {
@@ -321,8 +334,11 @@ export interface MealCalendarSettings {
 }
 
 export const mealsApi = {
-  mealsWeek: (start: string, days?: number) =>
-    apiGet<{ start: string; entries: WeekEntry[] }>(`/api/meals/week?start=${start}${days ? `&days=${days}` : ''}`),
+  // `grocery` adds the week's count to buy; the reply's `grocery` is null when Lists is off.
+  mealsWeek: (start: string, days?: number, opts: { grocery?: boolean } = {}) =>
+    apiGet<{ start: string; entries: WeekEntry[]; grocery?: WeekGrocery | null }>(
+      `/api/meals/week?start=${start}${days ? `&days=${days}` : ''}${opts.grocery ? '&grocery=1' : ''}`
+    ),
   calendarSettings: () => apiGet<{ settings: MealCalendarSettings }>('/api/meals/calendar-settings').then((r) => r.settings),
   setCalendarSettings: (patch: Partial<MealCalendarSettings>) =>
     apiSend<{ settings: MealCalendarSettings }>('PUT', '/api/meals/calendar-settings', patch).then((r) => r.settings),
@@ -391,8 +407,15 @@ export const mealsApi = {
     apiSend<{ suggestion: RecipeMetadataSuggestion | null; via: string; error?: string }>('POST', '/api/recipes/suggest-metadata', input),
 }
 
+export interface WeekGrocery {
+  weekStart: string
+  toBuy: number
+}
+
 export interface MealsState {
   entries: WeekEntry[]
+  // Only asked for with `grocery`; null when the Lists module is off or not asked.
+  grocery: WeekGrocery | null
   loading: boolean
   error: boolean
   refetch: () => void
@@ -401,9 +424,10 @@ export interface MealsState {
 
 // Loads one planned week starting at `start` (YYYY-MM-DD). Refetch after a
 // plan/clear so the grid reflects the mutation.
-export function useMealsWeek(start?: string, days?: number): MealsState {
+export function useMealsWeek(start?: string, days?: number, opts: { grocery?: boolean } = {}): MealsState {
   const day = start ?? localToday()
-  const [state, setState] = useState<Omit<MealsState, 'refetch' | 'mutate'>>({ entries: [], loading: true, error: false })
+  const grocery = !!opts.grocery
+  const [state, setState] = useState<Omit<MealsState, 'refetch' | 'mutate'>>({ entries: [], grocery: null, loading: true, error: false })
   const [nonce, setNonce] = useState(0)
   const refetch = useCallback(() => setNonce((n) => n + 1), [])
   const mutate = useCallback((fn: (prev: WeekEntry[]) => WeekEntry[]) => setState((s) => ({ ...s, entries: fn(s.entries) })), [])
@@ -411,14 +435,15 @@ export function useMealsWeek(start?: string, days?: number): MealsState {
     let alive = true
     setState((s) => ({ ...s, loading: true }))
     mealsApi
-      .mealsWeek(day, days)
-      .then((d) => alive && setState({ entries: d.entries, loading: false, error: false }))
-      .catch(() => alive && setState({ entries: [], loading: false, error: true }))
+      .mealsWeek(day, days, { grocery })
+      .then((d) => alive && setState({ entries: d.entries, grocery: d.grocery ?? null, loading: false, error: false }))
+      .catch(() => alive && setState({ entries: [], grocery: null, loading: false, error: true }))
     return () => {
       alive = false
     }
-  }, [day, days, nonce])
-  useRefetchOn(['meals'], refetch)
+  }, [day, days, grocery, nonce])
+  // A grocery edit changes the count to buy.
+  useRefetchOn(grocery ? ['meals', 'grocery'] : ['meals'], refetch)
   return { ...state, refetch, mutate }
 }
 

@@ -13,7 +13,7 @@ function ymd(d: Date): string {
 }
 
 // Schedule a recipe onto a day + meal slot (this week / next week).
-export function ScheduleModal({ recipe, onClose, onScheduled }: { recipe: RecipeDetail; onClose: () => void; onScheduled: (label: string) => void }) {
+export function ScheduleModal({ recipe, onClose, onScheduled }: { recipe: Pick<RecipeDetail, 'id' | 'title'>; onClose: () => void; onScheduled: (label: string) => void }) {
   const [weekOffset, setWeekOffset] = useState(0)
   const [meal, setMeal] = useState('dinner')
   const [saving, setSaving] = useState('')

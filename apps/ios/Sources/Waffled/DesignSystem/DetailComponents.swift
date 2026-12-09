@@ -68,23 +68,45 @@ struct WaffledActionPill: View {
     var systemImage: String? = nil
     var prominent: Bool = false
     var fullWidth: Bool = false
+    /// Smaller type and padding, for a narrow column (the iPad week grid's day cells).
+    var compact: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                if let systemImage { Image(systemName: systemImage).font(.system(size: 14, weight: .bold)) }
-                Text(label).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+            HStack(spacing: compact ? 5 : 8) {
+                if let systemImage { Image(systemName: systemImage).font(.system(size: compact ? 11 : 14, weight: .bold)) }
+                Text(label).font(.system(size: compact ? 14 : 16, weight: .semibold)).lineLimit(1)
+                    .minimumScaleFactor(compact ? 0.85 : 1)
             }
             // White on coral stays readable in both themes; ink on panel flips with them.
             .foregroundStyle(prominent ? Color.white : WF.ink)
-            .padding(.horizontal, 20)
-            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 48)
+            .padding(.horizontal, compact ? 10 : 20)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: compact ? 44 : 48)
             .background(prominent ? WF.primary : WF.panel)
             .clipShape(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A round `card` icon button (reroll, lock) with a 44 pt tap target.
+struct WaffledIconButton: View {
+    let systemImage: String
+    let label: String
+    var size: CGFloat = 36
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage).font(.system(size: size * 0.38, weight: .bold)).foregroundStyle(WF.ink)
+                .frame(width: size, height: size).background(WF.card).clipShape(Circle())
+                .overlay(Circle().strokeBorder(WF.hair, lineWidth: 1))
+                .frame(width: max(44, size), height: max(44, size)).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 

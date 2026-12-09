@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// **Meal Builder** — compose a plate: a named, multi-recipe meal. Dishes are grouped by role
-/// in a native `List`, and the plate is created **lazily** (`MealBuilderModel`): opening this
-/// screen posts nothing, and every mutation answers with the whole plate.
+/// **Meal Builder** — the meal template editor: one ordered list of slots, each a fixed
+/// recipe or a shuffle pool, in a native `List`. The plate is created **lazily**
+/// (`MealBuilderModel`): opening this screen posts nothing.
 ///
 /// `onUse` is a RENDER CONTRACT as much as a callback: supplying it (the builder was opened
 /// from inside a picker) takes Schedule and Add-to-list off the bar, so the plate cannot be
@@ -13,11 +13,28 @@ struct MealBuilderView: View {
     let onUse: ((WaffledAPI.MealDTO) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(SyncManager.self) private var sync
+    @Environment(CookSessionStore.self) private var cook
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var model: MealBuilderModel
     @State private var adding: PlateRole?
     @State private var scheduling = false
     @State private var seeded = false
+    /// A fixed slot whose recipe is being swapped for another.
+    @State private var changing: TemplateSlot?
+    /// The pool editor: a new shuffle slot of a role, or an existing slot's pool.
+    @State private var poolTarget: PoolTarget?
+    /// Shuffle → Fixed asks which recipe to keep.
+    @State private var fixing: TemplateSlot?
+    @State private var fixingPicker: TemplateSlot?
+    @State private var opening: WaffledAPI.RecipeSummary?
+    @State private var collections: [WaffledAPI.CollectionDTO] = []
     @FocusState private var nameFocused: Bool
+
+    struct PoolTarget: Identifiable {
+        let role: SlotRole
+        var slot: TemplateSlot? = nil
+        var id: String { slot?.id ?? "new:\(role.rawValue)" }
+    }
 
     init(start: MealBuilderStart, recipes: RecipesModel,
          onUse: ((WaffledAPI.MealDTO) -> Void)? = nil) {
@@ -27,32 +44,22 @@ struct MealBuilderView: View {
         _model = State(initialValue: MealBuilderModel(existing: start.existingPlate))
     }
 
+    /// iPad (regular width) puts Suggested + Past instances in a right column; iPhone runs
+    /// them under the slots.
+    private var wide: Bool { sizeClass == .regular }
+
     var body: some View {
-        List {
-            nameSection
-            // ONE flat run — a header row per role, then that role's dishes, then its ＋ —
-            // rather than a Section per role. That is what lets a drag cross a header and
-            // re-file a dish: `.onMove` only reorders *within* a Section, and a `List` silently
-            // refuses `.dropDestination` outright.
-            Section {
-                let byId = Dictionary(uniqueKeysWithValues: model.groups.flatMap { $0.dishes }.map { ($0.recipeId, $0) })
-                ForEach(PlateReorder.slots(model.groups)) { slot in
-                    switch slot {
-                    case .header(let role):
-                        roleHeaderRow(role).moveDisabled(true)
-                    case .dish(let recipeId, _):
-                        if let dish = byId[recipeId] { dishRow(dish) }
-                    case .empty:
-                        emptyDropRow()
-                    case .add(let role):
-                        addRow(role).moveDisabled(true)
-                    }
+        HStack(alignment: .top, spacing: 0) {
+            slotList
+            if wide && hasSidePanels {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) { sidePanels }
+                        .padding(16)
                 }
-                .onMove { from, to in handleMove(from: from, to: to) }
+                .frame(width: 340)
+                .background(WF.canvas)
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .background(WF.canvas)
         .navigationTitle("Build a meal")
         .navigationBarTitleDisplayMode(.inline)
@@ -60,6 +67,8 @@ struct MealBuilderView: View {
         .safeAreaInset(edge: .bottom) { plateBar }
         .overlay(alignment: .top) { toast }
         .task { await seedIfNeeded() }
+        .task { collections = (try? await WaffledAPI().collections()) ?? [] }
+        .task(id: "\(model.mealId ?? "")|\(model.mainRecipeId ?? "")") { await model.loadExtras() }
         .sheet(item: $adding) { role in
             AddDishSheet(role: role, recipes: recipes, excludeMealId: model.mealId) { picked in
                 adding = nil
@@ -71,6 +80,36 @@ struct MealBuilderView: View {
                 }
             }
         }
+        .sheet(item: $changing) { slot in
+            CookbookRecipePickSheet(title: "Change the \(slot.role.label.lowercased())", recipes: recipes) { id in
+                Task { await model.changeRecipe(slot, to: id) }
+            }
+        }
+        .sheet(item: $fixingPicker) { slot in
+            CookbookRecipePickSheet(title: "Keep which \(slot.role.label.lowercased())?", recipes: recipes) { id in
+                Task { await model.toFixed(slot, recipeId: id) }
+            }
+        }
+        .sheet(item: $poolTarget) { t in
+            PoolEditorSheet(role: t.role, initial: t.slot?.pool, recipes: recipes, collections: collections) { pool in
+                Task {
+                    if let slot = t.slot { await model.updatePool(slot, PoolSlotPatch(pool: pool)) }
+                    else { await model.addPoolSlot(role: t.role, pool: pool) }
+                }
+            }
+        }
+        .confirmationDialog("Keep which recipe?",
+                            isPresented: Binding(get: { fixing != nil }, set: { if !$0 { fixing = nil } }),
+                            titleVisibility: .visible, presenting: fixing) { slot in
+            ForEach(slot.poolRecipes.prefix(6), id: \.id) { r in
+                Button(r.title ?? "Recipe") { Task { await model.toFixed(slot, recipeId: r.id) } }
+            }
+            Button("Choose another…") { fixingPicker = slot }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This slot will always be the same recipe.")
+        }
+        .navigationDestination(item: $opening) { r in RecipeDetailView(summary: r, model: recipes) }
         .sheet(isPresented: $scheduling) {
             RecipeScheduleSheet(title: model.displayName, recipeId: model.mealId ?? "",
                                 eyebrow: "Schedule this meal",
@@ -83,6 +122,108 @@ struct MealBuilderView: View {
             }
             .presentationDetents([.medium, .large])
         }
+    }
+
+    // MARK: slots
+
+    private var slotList: some View {
+        List {
+            nameSection
+            // ONE ordered run of fixed and shuffle slots — the meal's one order, which a
+            // drag rewrites (`MealTemplate.reorder` picks the dishes or the slots endpoint).
+            Section {
+                let dishes = Dictionary(model.meal?.recipes.map { ($0.recipeId, $0) } ?? [], uniquingKeysWith: { a, _ in a })
+                ForEach(model.slots) { slot in
+                    slotRow(slot, dish: slot.recipeId.flatMap { dishes[$0] })
+                }
+                .onMove { from, to in Task { await model.moveSlots(from: from, to: to) } }
+                addSlotRow.moveDisabled(true)
+            } header: {
+                if !model.slots.isEmpty { Text("Slots") }
+            }
+            if !wide && hasSidePanels {
+                Section { sidePanels.listRowBackground(WF.card) }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+    }
+
+    private func slotRow(_ slot: TemplateSlot, dish: WaffledAPI.MealDishDTO?) -> some View {
+        let collectionName: String? = {
+            if case .collection(let id)? = slot.pool { return collections.first { $0.id == id }?.name }
+            return nil
+        }()
+        return TemplateSlotRow(
+            slot: slot, dish: dish, members: sync.members, collectionName: collectionName,
+            onRole: { role in Task { await model.setRole(slot, role) } },
+            onShuffle: { on in
+                if on {
+                    let tags = recipes.recipes.first { $0.id == slot.recipeId }?.tags ?? []
+                    Task { await model.toShuffle(slot, tags: tags) }
+                } else if slot.poolRecipes.isEmpty {
+                    fixingPicker = slot
+                } else {
+                    fixing = slot
+                }
+            },
+            onAssignCook: { id in if let rid = slot.recipeId { Task { await model.assignCook(rid, personId: id) } } },
+            onOpen: { open(slot) },
+            onChange: { changing = slot },
+            onRemove: { Task { await model.removeSlot(slot) } },
+            onPool: { patch in Task { await model.updatePool(slot, patch) } },
+            onEditPool: { poolTarget = PoolTarget(role: slot.role, slot: slot) })
+            .listRowBackground(WF.card)
+            .swipeActions(edge: .trailing) {
+                Button(role: .destructive) { Task { await model.removeSlot(slot) } } label: { Label("Remove", systemImage: "trash") }
+            }
+    }
+
+    /// Add slot: pick the role, then Fixed (a recipe) or Shuffle (a pool).
+    private var addSlotRow: some View {
+        Menu {
+            ForEach(SlotRole.allCases) { role in
+                Menu(role.hint.map { "\(role.label) (\($0))" } ?? role.label) {
+                    Button { adding = role.plateRole } label: { Label("Fixed: pick a recipe", systemImage: "fork.knife") }
+                    Button { poolTarget = PoolTarget(role: role) } label: { Label("Shuffle: pick a pool", systemImage: "shuffle") }
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "plus.circle.fill").font(.system(size: 17)).foregroundStyle(WF.primary)
+                Text("Add slot").font(.system(size: 15, weight: .semibold)).foregroundStyle(WF.ink2)
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .listRowBackground(WF.card2)
+    }
+
+    private var hasSidePanels: Bool { !model.suggestions.isEmpty || !model.instances.isEmpty }
+
+    @ViewBuilder private var sidePanels: some View {
+        if !model.suggestions.isEmpty {
+            TemplateSuggestionsPanel(
+                suggestions: model.suggestions,
+                onAddFixed: { s in if case .recipe(let r) = s.kind { Task { await model.addFixed(r.id, role: s.role) } } },
+                onAddShuffle: { s in
+                    switch s.kind {
+                    case .tag(let t): Task { await model.addPoolSlot(role: s.role, pool: .tag(t)) }
+                    case .recipe(let r):
+                        // A recipe pairing shuffles by its first tag, like Fixed → Shuffle does.
+                        Task { await model.addPoolSlot(role: s.role, pool: MealTemplate.defaultPool(recipeId: r.id, tags: r.tags)) }
+                    }
+                })
+        }
+        if !model.instances.isEmpty {
+            TemplateInstancesPanel(instances: model.instances)
+        }
+    }
+
+    private func open(_ slot: TemplateSlot) {
+        guard let id = slot.recipeId else { return }
+        opening = recipes.recipes.first { $0.id == id }
+            ?? .placeholder(id: id, title: slot.title ?? "Recipe", emoji: slot.emoji, category: nil, cookTimeMinutes: nil, servings: nil)
     }
 
     // MARK: name
@@ -102,72 +243,13 @@ struct MealBuilderView: View {
                     }
                 Text("Tap the name to rename this meal.")
                     .font(.system(size: 12)).foregroundStyle(WF.ink3)
+                if let meal = model.meal, let line = MealTemplate.inheritsLine(meal, now: Date()) {
+                    Text("Inherits from its recipes: \(line)")
+                        .font(.system(size: 12.5)).foregroundStyle(WF.ink2).padding(.top, 4)
+                }
             }
             .listRowBackground(WF.card)
         }
-    }
-
-    // MARK: one role group
-
-    private func handleMove(from: IndexSet, to: Int) {
-        guard let move = PlateReorder.move(model.groups, from: from, to: to) else { return }
-        Task { await model.apply(move) }
-    }
-
-    @ViewBuilder private func roleHeaderRow(_ role: PlateRole) -> some View {
-        let count = model.groups.first { $0.role.key == role.key }?.dishes.count ?? 0
-        HStack(spacing: 6) {
-            SectionLabel(text: role.label)
-            if count > 0 {
-                Text("\(count)")
-                    .font(.system(size: 11, weight: .heavy)).foregroundStyle(WF.ink3)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(WF.panel).clipShape(Capsule())
-            }
-            Spacer()
-        }
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
-    }
-
-    private func dishRow(_ dish: WaffledAPI.MealDishDTO) -> some View {
-        PlateDishRow(dish: dish, members: sync.members,
-                     onAssignCook: { id in Task { await model.assignCook(dish.recipeId, personId: id) } },
-                     onMove: { role in Task { await model.moveDish(dish.recipeId, to: role) } })
-            .listRowBackground(WF.card)
-            .swipeActions(edge: .trailing) {
-                Button(role: .destructive) {
-                    Task { await model.removeDish(dish.recipeId) }
-                } label: { Label("Remove", systemImage: "trash") }
-            }
-    }
-
-    /// Deliberately movable, so SwiftUI treats an empty role as a valid drop destination.
-    private func emptyDropRow() -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "tray").font(.system(size: 14))
-                .foregroundStyle(WF.ink3)
-            Text("Drag a dish here")
-                .font(.system(size: 13)).foregroundStyle(WF.ink3)
-            Spacer()
-        }
-        .listRowBackground(WF.card)
-    }
-
-    /// The trailing ＋ carries THIS group's role. Sending no role files everything under
-    /// the server default — the "I can't add a main" bug.
-    private func addRow(_ role: PlateRole) -> some View {
-        Button { adding = role } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "plus.circle.fill").font(.system(size: 17))
-                    .foregroundStyle(WF.primary)
-                Text(role.addLabel)
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(WF.ink2)
-                Spacer()
-            }
-        }
-        .buttonStyle(.plain)
-        .listRowBackground(WF.card2)
     }
 
     // MARK: the pinned plate bar
@@ -208,13 +290,25 @@ struct MealBuilderView: View {
                         }
                     }
                 } else {
-                    barButton("Add plate to list", filled: false) { Task { await model.addToGrocery() } }
-                    barButton("Schedule", filled: true) { scheduling = true }
+                    barButton("Add to list", filled: false) { Task { await model.addToGrocery() } }
+                    barButton("Add to plan", filled: false) { scheduling = true }
+                    barButton("Start cooking", filled: true) { startCooking() }
+                        .disabled(model.meal?.recipes.isEmpty ?? true)
                 }
             }
         }
         .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
         .background(WF.ink)
+    }
+
+    /// Cook mode is a cover on the app root, so this cover goes away first.
+    private func startCooking() {
+        guard let plate = model.meal else { return }
+        dismiss()
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            await cook.startPlate(plate)
+        }
     }
 
     private func stat(_ label: String, _ value: String) -> some View {

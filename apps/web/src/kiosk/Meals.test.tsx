@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router'
 import { Meals } from './Meals'
 import { TopbarSlotProvider, useTopbarSlots } from './topbar-slot'
@@ -106,71 +106,25 @@ describe('Meals weekly planner', () => {
     expect(await screen.findByText('Ravioli & Sausage Bake')).toBeInTheDocument()
     expect(screen.getByText('German Pancakes')).toBeInTheDocument()
 
-    // all four meal rows present
+    // Dinner plus the rows this week uses: breakfast (Sunday's pancakes), not lunch or snack
     expect(screen.getByText('Breakfast')).toBeInTheDocument()
-    expect(screen.getByText('Lunch')).toBeInTheDocument()
     expect(screen.getByText('Dinner')).toBeInTheDocument()
-    expect(screen.getByText('Snack')).toBeInTheDocument()
+    expect(screen.queryByText('Lunch')).not.toBeInTheDocument()
+    expect(screen.queryByText('Snack')).not.toBeInTheDocument()
 
     // cook avatar shown on the planned dinner
     expect(screen.getByText('🦊')).toBeInTheDocument()
 
-    // empty slots render as add buttons (7 days × 4 meals − 2 planned = 26)
-    expect(screen.getAllByRole('button', { name: /^Add /i })).toHaveLength(26)
+    // empty slots render as add buttons (7 days × 2 rows − 2 planned = 12)
+    expect(screen.getAllByRole('button', { name: /^Add (breakfast|dinner) for /i })).toHaveLength(12)
 
-    // in-page planner controls (moved off the topbar so the capture bar lives there)
-    expect(screen.getByText('Explore recipes')).toBeInTheDocument()
+    // in-page planner controls (moved off the topbar so the capture bar lives there); the
+    // Plan | Cookbook switch replaces Explore recipes. The rest of the header: Meals.header.test.tsx
+    expect(screen.queryByText('Explore recipes')).not.toBeInTheDocument()
     expect(screen.getByText('Plan my week')).toBeInTheDocument()
-    expect(screen.getByText('This week')).toBeInTheDocument()
   })
 
-  it('filters to dinners only', async () => {
-    mockApi({ entries: [entry(wed, 'dinner', ravioli)], recipes: [ravioli] })
-    renderMeals()
-    await screen.findByText('Ravioli & Sausage Bake')
-
-    fireEvent.click(screen.getByText('Dinners'))
-    expect(screen.queryByText('Breakfast')).not.toBeInTheDocument()
-    expect(screen.getByText('Dinner')).toBeInTheDocument()
-  })
-
-  it('opens the picker on + and plans the chosen recipe into that slot', async () => {
-    const planned: unknown[] = []
-    mockApi({ entries: [], recipes: [ravioli, tacos, pancakes], planned })
-    renderMeals()
-
-    // open the picker for a dinner slot
-    const adds = await screen.findAllByRole('button', { name: /^Add dinner/i })
-    fireEvent.click(adds[0])
-
-    // picker chrome + dinner-filtered cards
-    expect(await screen.findByText(/Add a dinner ·/)).toBeInTheDocument()
-    expect(screen.getByText('Chorizo Street Tacos')).toBeInTheDocument()
-    // breakfast-only recipe is filtered out of the dinner list
-    expect(screen.queryByText('German Pancakes')).not.toBeInTheDocument()
-
-    // cards now open a preview; the quick "Select" button plans it
-    const card = screen.getByText('Ravioli & Sausage Bake').closest('.mp-card') as HTMLElement
-    fireEvent.click(within(card).getByRole('button', { name: 'Select' }))
-    await waitFor(() => expect(planned).toHaveLength(1))
-    expect(planned[0]).toMatchObject({ mealType: 'dinner', recipeId: 'r1' })
-  })
-
-  it('plans a recipe-less "Try something new" night from the picker card', async () => {
-    const planned: unknown[] = []
-    mockApi({ entries: [], recipes: [ravioli], planned })
-    renderMeals()
-
-    const adds = await screen.findAllByRole('button', { name: /^Add dinner/i })
-    fireEvent.click(adds[0])
-
-    // The placeholder "Try something new" card + its Select button.
-    const card = (await screen.findByText('Try something new')).closest('.mp-card') as HTMLElement
-    fireEvent.click(within(card).getByRole('button', { name: 'Select' }))
-    await waitFor(() => expect(planned).toHaveLength(1))
-    expect(planned[0]).toMatchObject({ mealType: 'dinner', title: 'Try something new' })
-    expect((planned[0] as { recipeId?: string }).recipeId).toBeUndefined()
-  })
+  // Picking for a slot (recipes, meals, the no-recipe nights) is covered in Meals.picker.test.tsx.
 
   it('navigates to the recipe detail when tapping a planned meal', async () => {
     mockApi({ entries: [entry(wed, 'dinner', ravioli)], recipes: [ravioli] })

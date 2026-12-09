@@ -73,10 +73,13 @@ struct RecipeDetailView: View {
     /// When true, jump straight into Cook Mode once the steps load (the iPad Today
     /// card's "Cook Mode" button uses this). Default false — normal callers unaffected.
     let autoCook: Bool
+    /// The planned night Cook mode was started for, so Mark cooked logs that night.
+    let cookEntryId: String?
 
-    init(summary: WaffledAPI.RecipeSummary, model: RecipesModel, autoCook: Bool = false) {
+    init(summary: WaffledAPI.RecipeSummary, model: RecipesModel, autoCook: Bool = false, cookEntryId: String? = nil) {
         self.model = model
         self.autoCook = autoCook
+        self.cookEntryId = cookEntryId
         _recipe = State(initialValue: summary)
         _userNotesDraft = State(initialValue: summary.userNotes ?? "")
     }
@@ -737,25 +740,7 @@ struct RecipeDetailView: View {
 
     // MARK: tag chips
 
-    /// The displayable chips (course + New lead, then metadata + veg + dietary), most
-    /// meaningful first so the ones shown before "+N more" are the useful ones. Free-text
-    /// #hashtags are split out to `hashtags` and shown as a quiet line instead.
-    private var chipTags: [TagChip.Chip] {
-        var out: [TagChip.Chip] = []
-        if let c = r.course { out.append(.init(text: c.capitalized, style: .plain)) }
-        // Favorite stays the heart in the toolbar (no redundant tag); New leads the row.
-        if r.cookedCount == 0 { out.append(.init(text: "🆕 New", style: .new)) }
-        if let c = r.cuisine { out.append(.init(text: c, style: .plain)) }
-        if let e = r.effort { out.append(.init(text: "⏱️ \(e)", style: .plain)) }
-        for v in r.vegetables ?? [] { out.append(.init(text: "🥬 \(v)", style: .veg)) }
-        if let c = r.collection { out.append(.init(text: "📁 \(c)", style: .collection)) }
-        if let m = r.mealType { out.append(.init(text: m.replacingOccurrences(of: "-", with: " "), style: .plain)) }
-        if let p = r.protein { out.append(.init(text: "🥩 \(p)", style: .plain)) }
-        if let b = r.base { out.append(.init(text: "🍚 \(b)", style: .plain)) }
-        if let cm = r.cookMethod { out.append(.init(text: "🍳 \(cm)", style: .plain)) }
-        for d in r.dietary ?? [] { out.append(.init(text: d, style: .dietary)) }
-        return out
-    }
+    private var chipTags: [TagChip.Chip] { RecipeDetailChips.chips(r) }
 
     private var hashtags: [String] { r.tags ?? [] }
 
@@ -815,7 +800,8 @@ struct RecipeDetailView: View {
     /// from the root (durable across backgrounding).
     private func startCookMode() {
         guard !steps.isEmpty else { return }
-        cook.start(id: recipe.id, title: r.title, steps: steps, ingredients: ingredients)
+        cook.start(id: recipe.id, title: r.title, steps: steps, ingredients: ingredients,
+                   entryId: autoCook ? cookEntryId : nil)
     }
 
     /// Mark cooked: log the cook, then (once the sheet is gone) offer the pantry update.

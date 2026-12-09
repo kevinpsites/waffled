@@ -112,6 +112,19 @@ private let mealCardJSON = """
         {"today":"2026-12-02","hero":null,"rows":[],"rowOptions":[]}
         """)
         #expect(none.hero == nil)
+        #expect(none.week.isEmpty)
+    }
+
+    @Test func decodesTheWeeksDinners() throws {
+        let home = try decode(WaffledAPI.CookbookHome.self, """
+        {"today":"2026-12-02","hero":null,"rows":[],"rowOptions":[],
+         "week":[{"id":"e1","date":"2026-12-01","mealType":"dinner","title":"Tacos","recipeId":"r1",
+                  "mealId":null,"meal":null,"recipe":null,"cook":null,"kind":"recipe","status":"cooked"},
+                 {"id":"e2","date":"2026-12-03","mealType":"dinner","title":null,"recipeId":null,
+                  "mealId":"m7","meal":null,"recipe":null,"cook":null}]}
+        """)
+        #expect(home.week.map(\.id) == ["e1", "e2"])
+        #expect(home.week.first?.status == "cooked")
     }
 
     @Test func decodesABrowseResult() throws {
@@ -219,16 +232,17 @@ private let mealCardJSON = """
     }
 
     @Test func roundTripsTheQueryValue() {
-        for s in [CookbookSet.recipes, .meals, .shelf("to_try"), .collection("c9")] {
+        for s in [CookbookSet.recipes, .meals, .all, .shelf("to_try"), .collection("c9")] {
             #expect(CookbookSet(queryValue: s.queryValue) == s)
         }
         #expect(CookbookSet(queryValue: "nonsense") == nil)
     }
 
-    /// Browse all opens All meals when the home shows only meals, else All recipes.
+    /// Browse all opens what the home shows: recipes and meals together, or just one.
     @Test func browseAllFollowsTheTypeFilter() {
         var f = CookbookFilters()
-        #expect(f.browseAllSet == .recipes)
+        #expect(CookbookSet.all.queryValue == "all")
+        #expect(f.browseAllSet == .all)
         f.type = .recipes
         #expect(f.browseAllSet == .recipes)
         f.type = .meals
@@ -237,6 +251,7 @@ private let mealCardJSON = """
 
     @Test func defaultSortFollowsTheSet() {
         #expect(CookbookSet.recipes.defaultSortLabel == "A to Z")
+        #expect(CookbookSet.all.defaultSortLabel == "A to Z")
         #expect(CookbookSet.shelf("not_lately").defaultSortLabel == "Shelf order")
     }
 }
@@ -253,7 +268,8 @@ private let mealCardJSON = """
     @Test func listsAllRecipesMealsEveryShelfAndEveryCollection() {
         let sections = CookbookBrowseMenu.sections(rowOptions: options, counts: [:])
         #expect(sections.map(\.title) == [nil, "Smart shelves", "Your collections"])
-        #expect(sections[0].items.map(\.set) == [.recipes, .meals])
+        #expect(sections[0].items.map(\.set) == [.all, .recipes, .meals])
+        #expect(sections[0].items.first?.title == "Recipes and meals")
         #expect(sections[1].items.map(\.title) == ["Recently viewed", "To try", "Haven't made lately"])
         // A hidden row is hidden on the home only; the menu still reaches it.
         #expect(sections[2].items.map(\.set) == [.collection("c1")])
@@ -402,6 +418,69 @@ private let mealCardJSON = """
         #expect(plate.recipes.map(\.recipeId) == ["r2", "r5"])
         #expect(plate.recipes.map(\.role) == ["main", "side"])
     }
+
+    // The week carousel. Today, 2026-12-02, is a Wednesday.
+    private func night(_ id: String, _ date: String, status: String = "planned", picks: Bool = true) -> WaffledAPI.WeekEntryDTO {
+        var e = WaffledAPI.WeekEntryDTO(id: id, date: date, mealType: "dinner", title: nil, recipeId: nil, mealId: "m7",
+                                        meal: .init(id: "m7", name: "Shrimp night", servings: 4, recipes: []),
+                                        recipe: nil, cook: nil)
+        e.kind = "meal"
+        e.status = status
+        e.dishes = [dish("r2", "Shrimp", source: "fixed", role: "main")] + (picks ? [dish("r5", "Bok choy", source: "pick")] : [])
+        return e
+    }
+
+    private let today = "2026-12-02"
+
+    @Test func eachNightIsNamedByItsDay() {
+        #expect(CookbookHeroContent(night: night("a", "2026-11-30", status: "cooked"), today: today).eyebrow == "Mon · cooked ✓")
+        #expect(CookbookHeroContent(night: night("b", "2026-12-01"), today: today).eyebrow == "Tue · not cooked")
+        #expect(CookbookHeroContent(night: night("c", today), today: today).eyebrow == "Tonight · from your plan")
+        #expect(CookbookHeroContent(night: night("d", "2026-12-03"), today: today).eyebrow == "Tomorrow")
+        #expect(CookbookHeroContent(night: night("e", "2026-12-04"), today: today).eyebrow == "Fri · from your plan")
+        #expect(CookbookHeroContent(night: night("d", "2026-12-03"), today: today).dayLabel == "Tomorrow")
+    }
+
+    @Test func onlyTonightCooks() {
+        #expect(CookbookHeroContent(night: night("c", today), today: today).canCook)
+        let tomorrow = CookbookHeroContent(night: night("d", "2026-12-03"), today: today)
+        #expect(!tomorrow.canCook)
+        #expect(tomorrow.open == .meal(id: "m7"))
+        #expect(tomorrow.entry?.id == "d")
+    }
+
+    @Test func upcomingNightsRerollButPastOnesDoNot() {
+        #expect(CookbookHeroContent(night: night("d", "2026-12-03"), today: today).canReroll)
+        #expect(!CookbookHeroContent(night: night("b", "2026-12-01"), today: today).canReroll)
+    }
+
+    @Test func theCarouselStartsOnTonight() {
+        let week = [night("b", "2026-12-01"), night("c", today), night("d", "2026-12-03")]
+        let c = CookbookHeroContent.slides(hero: .tonight(week[1]), week: week, today: today)
+        #expect(c.slides.map(\.id) == ["b", "c", "d"])
+        #expect(c.start == 1)
+    }
+
+    @Test func theSuggestionTakesTonightsPlaceWhenNothingIsPlanned() throws {
+        let r = try decode(WaffledAPI.CookbookRecipeCard.self, recipeCardJSON)
+        let week = [night("b", "2026-12-01"), night("d", "2026-12-03")]
+        let c = CookbookHeroContent.slides(hero: .suggestion(r), week: week, today: today)
+        #expect(c.slides.map(\.id) == ["b", "suggestion", "d"])
+        #expect(c.start == 1)
+        #expect(c.slides[1].eyebrow == "Nothing planned tonight · how about")
+    }
+
+    @Test func anEmptyWeekIsTheSingleHero() {
+        let c = CookbookHeroContent.slides(hero: .tonight(night("c", today)), week: [], today: today)
+        #expect(c.slides.map(\.id) == ["c"])
+        #expect(c.start == 0)
+    }
+
+    @Test func withNothingTonightItStartsOnTheNextNight() {
+        let week = [night("b", "2026-12-01"), night("d", "2026-12-03")]
+        let c = CookbookHeroContent.slides(hero: nil, week: week, today: today)
+        #expect(c.start == 1)
+    }
 }
 
 @Suite struct CookbookFormatTests {
@@ -539,5 +618,158 @@ private let mealCardJSON = """
         #expect(m.slots?.count == 1)
         #expect(m.withPoolPicks.recipes.map(\.recipeId) == ["r2", "r5", "r3"])
         #expect(m.withPoolPicks.recipes[1].role == "side")
+    }
+}
+
+/// The Plan's day picker is the Cookbook home in pick mode; these are its rules.
+@Suite struct PlanSlotPickTests {
+    @Test func theTitleNamesTheSlotAndTheDay() {
+        #expect(PlanSlotPick.title(mealType: "dinner", date: "2026-12-08", change: false) == "Add a dinner · Tue Dec 8")
+        #expect(PlanSlotPick.title(mealType: "breakfast", date: "2026-12-12", change: true) == "Change breakfast · Sat Dec 12")
+    }
+
+    /// The Cookbook has no breakfast or lunch facet; a snack slot opens filtered to snacks.
+    @Test func aSnackSlotOpensOnSnacks() {
+        #expect(PlanSlotPick.initialFilters(mealType: "snack").course == "snack")
+        #expect(PlanSlotPick.initialFilters(mealType: "dinner") == CookbookFilters())
+    }
+
+    @Test func aCardPicksItsRecipeOrItsMeal() throws {
+        let recipe = try decode(WaffledAPI.CookbookCard.self, recipeCardJSON)
+        let meal = try decode(WaffledAPI.CookbookCard.self, mealCardJSON)
+        #expect(PlanSlotPick.Choice(recipe) == .recipe("r1"))
+        #expect(PlanSlotPick.Choice(meal) == .meal("m1"))
+    }
+
+    @Test func eachChoiceWritesItsSlot() {
+        #expect(PlanSlotPick.Choice.recipe("r1").write(date: "2026-12-08", mealType: "dinner")
+                == .set(date: "2026-12-08", mealType: "dinner", recipeId: "r1", title: nil))
+        #expect(PlanSlotPick.Choice.meal("m1").write(date: "2026-12-08", mealType: "lunch")
+                == .schedulePlate(mealId: "m1", date: "2026-12-08", mealType: "lunch"))
+        #expect(PlanSlotPick.Choice.placeholder(.eatingOut, detail: "Monk’s Café").write(date: "2026-12-08", mealType: "dinner")
+                == .placeholder(date: "2026-12-08", mealType: "dinner", kind: "eating_out", title: "Eating out", detail: "Monk’s Café"))
+        #expect(PlanSlotPick.Choice.placeholder(.leftovers, detail: nil).write(date: "2026-12-08", mealType: "lunch")
+                == .placeholder(date: "2026-12-08", mealType: "lunch", kind: "leftovers", title: "Leftovers", detail: nil))
+    }
+
+    /// A blank answer plans the night without a line rather than with an empty one.
+    @Test func aBlankDetailIsNoDetail() {
+        #expect(PlanSlotPick.Choice.placeholder(.tryNew, detail: "   ").write(date: "2026-12-08", mealType: "dinner")
+                == .placeholder(date: "2026-12-08", mealType: "dinner", kind: "try_new", title: "Try something new", detail: nil))
+    }
+
+    @Test func theNoRecipeNightsAreTheWebPickersThree() {
+        #expect(PlanSlotPick.placeholders.map(\.label) == ["Eating out", "Leftovers", "Try something new"])
+    }
+
+    /// Each no-recipe night asks for its optional line, as on the web.
+    @Test func eachPlaceholderAsksForALine() {
+        #expect(PlanSlotPick.ask(.eatingOut).label == "Where are you eating?")
+        #expect(PlanSlotPick.ask(.leftovers).label == "What’s left over?")
+        #expect(PlanSlotPick.ask(.tryNew).label == "What do you want to try?")
+    }
+
+    /// What was typed in the search plans a note night with that title, trimmed.
+    @Test func typedTextPlansANoteNight() {
+        #expect(PlanSlotPick.Choice.typed("  Tacos at Mom’s ").write(date: "2026-12-08", mealType: "dinner")
+                == .placeholder(date: "2026-12-08", mealType: "dinner", kind: "note", title: "Tacos at Mom’s", detail: nil))
+    }
+
+    /// Changing a night of the same kind starts from the line it already has.
+    @Test func changingANightStartsFromItsLine() throws {
+        let out = try decode(WaffledAPI.WeekEntryDTO.self, """
+        {"id":"e1","date":"2026-12-08","mealType":"dinner","title":"Eating out","recipeId":null,"mealId":null,
+         "kind":"eating_out","detail":"Monk’s Café"}
+        """)
+        #expect(PlanSlotPick.startingDetail(.eatingOut, current: .init(out)) == "Monk’s Café")
+        #expect(PlanSlotPick.startingDetail(.tryNew, current: .init(out)) == "")
+        #expect(PlanSlotPick.startingDetail(.eatingOut, current: nil) == "")
+    }
+}
+
+// The Cookbook as a picker held to recipes (Swap once, a Meal Builder dish) and as the way
+// to fill a collection (each tap adds; what is in is marked).
+@Suite struct CookbookPickScopeTests {
+    private let options: [WaffledAPI.CookbookRowOption] = [
+        .init(key: "to_try", title: "To try", kind: "shelf", hidden: false),
+        .init(key: "collection:c1", title: "Rice dishes", kind: "collection", hidden: false),
+        .init(key: "collection:c2", title: "Noodles", kind: "collection", hidden: false),
+    ]
+
+    @Test func aRecipesOnlyMenuOffersNoMealSets() {
+        let sections = CookbookBrowseMenu.sections(rowOptions: options, counts: [:], recipesOnly: true)
+        #expect(sections[0].items.map(\.set) == [.recipes])
+    }
+
+    @Test func theCollectionBeingFilledIsNotASetToPullFrom() {
+        let sections = CookbookBrowseMenu.sections(rowOptions: options, counts: [:], hiding: "c1")
+        #expect(sections.last?.items.map(\.set) == [.collection("c2")])
+    }
+
+    @Test func aRecipesOnlyPickerNeverOpensAMealSet() {
+        #expect(CookbookSet.meals.limited(recipesOnly: true) == .recipes)
+        #expect(CookbookSet.all.limited(recipesOnly: true) == .recipes)
+        #expect(CookbookSet.shelf("to_try").limited(recipesOnly: true) == .shelf("to_try"))
+        #expect(CookbookSet.meals.limited(recipesOnly: false) == .meals)
+    }
+
+    /// Clear keeps the lock, and the lock alone is not a filter to clear.
+    @Test func clearKeepsARecipesOnlyLock() {
+        var f = CookbookFilters()
+        f.type = .recipes
+        #expect(!f.isNarrowed(locked: .recipes))
+        #expect(f.isNarrowed(locked: nil))
+        f.course = "side"
+        #expect(f.isNarrowed(locked: .recipes))
+        let cleared = f.cleared(locked: .recipes)
+        #expect(cleared.type == .recipes)
+        #expect(cleared.course == nil)
+        #expect(f.cleared(locked: nil) == CookbookFilters())
+    }
+}
+
+@MainActor
+@Suite struct CookbookCollectStateTests {
+    private func cards() throws -> (WaffledAPI.CookbookCard, WaffledAPI.CookbookCard) {
+        (try decode(WaffledAPI.CookbookCard.self, recipeCardJSON), try decode(WaffledAPI.CookbookCard.self, mealCardJSON))
+    }
+
+    @Test func marksWhatIsAlreadyInTheCollection() throws {
+        let (recipe, meal) = try cards()
+        let state = CookbookCollectState(name: "Rice dishes")
+        #expect(state.status == "Tap a recipe or meal to add it to Rice dishes.")
+        state.loaded([recipe])
+        #expect(state.mark(recipe) == "✓ Added")
+        #expect(state.mark(meal) == nil)
+    }
+
+    @Test func aTapAddsAtOnceAndMarksTheCard() async throws {
+        let (_, meal) = try cards()
+        let state = CookbookCollectState(name: "Rice dishes")
+        var sent: [String] = []
+        await state.add(meal) { sent.append($0.id) }
+        #expect(sent == ["meal:m1"])
+        #expect(state.mark(meal) == "✓ Added")
+        #expect(state.status == "Added Honey Walnut Shrimp night")
+        #expect(!state.failed)
+        // Already in: a second tap sends nothing.
+        await state.add(meal) { sent.append($0.id) }
+        #expect(sent == ["meal:m1"])
+    }
+
+    @Test func saysSoWhenAddingFailsAndLeavesTheCardToTryAgain() async throws {
+        let (recipe, _) = try cards()
+        let state = CookbookCollectState(name: "Rice dishes")
+        struct Boom: Error {}
+        await state.add(recipe) { _ in throw Boom() }
+        #expect(state.mark(recipe) == nil)
+        #expect(state.failed)
+        #expect(state.status == "Couldn’t add Miso glazed salmon to Rice dishes.")
+    }
+
+    @Test func saysSoWhenItCantTellWhatIsIn() {
+        let state = CookbookCollectState(name: "Rice dishes")
+        state.lookupFailed()
+        #expect(state.status == "Couldn’t check what’s already in Rice dishes, so nothing is shown as added.")
     }
 }
