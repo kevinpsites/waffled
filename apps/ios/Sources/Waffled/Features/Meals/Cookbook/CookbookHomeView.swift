@@ -532,9 +532,8 @@ struct PlanPickerSheet: View {
         .alert("What’s for \(mealWord)?", isPresented: $naming) {
             TextField("Tacos at Mom’s", text: $answer)
             Button("Cancel", role: .cancel) {}
-            Button("Add to plan") {
-                if !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { onChoose(.typed(answer)); dismiss() }
-            }
+            Button("Add to plan") { onChoose(.typed(answer)); dismiss() }
+                .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
             Text("It shows on the plan as typed, with no recipe.")
         }
