@@ -287,6 +287,9 @@ export interface PlanCard {
   minutes: number | null
   servings: number
   note: string | null
+  // A night picked by hand with no recipe (eating out, a typed dish) and its one line.
+  kind?: PlanEntryKind | null
+  detail?: string | null
 }
 
 export interface PlanWeekRequest {

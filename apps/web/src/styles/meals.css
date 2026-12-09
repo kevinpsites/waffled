@@ -643,6 +643,20 @@
   flex: 1;
   min-height: 0;
 }
+/* The planners' "choose it yourself": the Plan's Cookbook picker, which brings its own padding. */
+.plan-pick-overlay.plan-pick-cookbook {
+  display: block;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Once the planner stacks (860px, as .plan-screen) it scrolls as one page, so the picker covers
+   the screen instead, above the app header and Weekly Planning's planner (z 105, planning-meals.css). */
+@media (max-width: 860px) {
+  .plan-pick-overlay.plan-pick-cookbook { position: fixed; z-index: 106; }
+  .server-unreachable .plan-pick-overlay.plan-pick-cookbook { top: var(--unreachable-h, 56px); }
+}
 
 /* Narrow / mobile: stack the two panes and let the whole screen scroll. */
 @media (max-width: 860px) {

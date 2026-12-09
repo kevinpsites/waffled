@@ -288,6 +288,15 @@ function PlaceholderSheet({
   )
 }
 
+// What a picked card or a recipe / meal made in the picker carries back, for a caller (the
+// planners) that builds a card rather than writing the night.
+export interface PickedDish {
+  title: string
+  emoji: string | null
+  minutes: number | null
+  servings?: number | null
+}
+
 // The Plan's day picker: the Cookbook home and its browse grid in pick mode, plus the
 // nights that need no recipe and New recipe / New meal for this night. Nothing here
 // navigates; every choice comes back through a callback and the caller closes it.
@@ -310,8 +319,8 @@ export function CookbookPicker({
   night: string
   current?: { kind: PlanEntryKind; detail: string | null } | null
   initialFilters?: CookbookFilters
-  onPickRecipe: (recipeId: string) => void
-  onPickMeal: (mealId: string) => void
+  onPickRecipe: (recipeId: string, dish: PickedDish) => void
+  onPickMeal: (mealId: string, dish: PickedDish) => void
   onPlaceholder: (kind: Placeholder, detail: string | null) => Promise<void> | void
   // What was typed in the search, planned as a night with no recipe.
   onFreeText: (title: string) => void
@@ -324,7 +333,10 @@ export function CookbookPicker({
   const [browseParams, setBrowseParams] = useState<URLSearchParams | null>(null)
   const [creating, setCreating] = useState<'recipe' | 'meal' | null>(null)
   const [asking, setAsking] = useState<Placeholder | null>(null)
-  const onPick: PickCard = (card) => (card.type === 'meal' ? onPickMeal(card.id) : onPickRecipe(card.id))
+  const onPick: PickCard = (card) =>
+    card.type === 'meal'
+      ? onPickMeal(card.id, { title: card.title, emoji: null, minutes: card.totalMinutes })
+      : onPickRecipe(card.id, { title: card.title, emoji: card.emoji, minutes: card.totalMinutes })
 
   const extras = (
     <div className="cb-pick-extras" role="group" aria-label="Other ways to fill this night">
@@ -379,8 +391,8 @@ export function CookbookPicker({
           pick={{ title, onBack: onClose, onPick, extras, onFreeText, backLabel }}
         />
       )}
-      {creating === 'recipe' && <NewRecipeModal onClose={() => setCreating(null)} onSaved={(r) => onPickRecipe(r.id)} />}
-      {creating === 'meal' && <NewMealModal useLabel="Use this meal" onClose={() => setCreating(null)} onUse={(m) => onPickMeal(m.id)} />}
+      {creating === 'recipe' && <NewRecipeModal onClose={() => setCreating(null)} onSaved={(r) => onPickRecipe(r.id, { title: r.title, emoji: r.emoji, minutes: r.cookTimeMinutes ?? null })} />}
+      {creating === 'meal' && <NewMealModal useLabel="Use this meal" onClose={() => setCreating(null)} onUse={(m) => onPickMeal(m.id, { title: m.name, emoji: null, minutes: m.totalMinutes ?? null, servings: m.servings })} />}
       {asking && (
         <PlaceholderSheet
           kind={asking}
