@@ -221,6 +221,12 @@ create unique index uq_events_ics_feed_uid on events (origin_ref_id, google_even
 create index ix_events_household_start on events (household_id, starts_at) where deleted_at is null;
 create index ix_events_recurrence on events (household_id, recurrence_end_at) where rrule is not null;
 
+create table event_push_failures (                -- why an event is push_failed (not on events: PowerSync syncs events.*)
+  event_id uuid primary key references events(id) on delete cascade,
+  cause text not null,                             -- auth | rejected | other — drives the health hint
+  status int, message text not null, failed_at timestamptz not null default now()
+);                                                 -- deleted when the push succeeds
+
 create table event_overrides (                     -- per-occurrence edits/cancellations
   <base>,
   event_id uuid not null references events(id),

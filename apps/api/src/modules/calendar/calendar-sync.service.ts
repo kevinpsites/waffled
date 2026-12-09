@@ -486,6 +486,29 @@ async function storeWriteResult(eventId: string, r: GoogleWriteResult): Promise<
   )
 }
 
+// Adapters throw `… -> <status> <body>`. A refused sign-in (401, or invalid_grant
+// from the token endpoint) is 'auth'; any other 4xx is the provider rejecting
+// this event; 5xx and network errors are 'other' (likely transient).
+export type PushFailureCause = 'auth' | 'rejected' | 'other'
+export function classifyPushError(err: unknown): { cause: PushFailureCause; status: number | null; message: string } {
+  const message = (err instanceof Error ? err.message : String(err)).slice(0, 1000)
+  const m = message.match(/ -> (\d{3})\b/)
+  const status = m ? Number(m[1]) : null
+  if (status === 401 || /invalid_grant|invalid_token|unauthorized_client/.test(message)) return { cause: 'auth', status, message }
+  if (status !== null && status >= 400 && status < 500) return { cause: 'rejected', status, message }
+  return { cause: 'other', status, message }
+}
+
+async function recordPushFailure(eventId: string, err: unknown): Promise<void> {
+  const f = classifyPushError(err)
+  await query(
+    `insert into event_push_failures (event_id, cause, status, message) values ($1, $2, $3, $4)
+     on conflict (event_id) do update set cause = excluded.cause, status = excluded.status,
+       message = excluded.message, failed_at = now()`,
+    [eventId, f.cause, f.status, f.message]
+  )
+}
+
 type PushOutcome = 'created' | 'updated' | 'deleted' | 'skipped' | 'failed'
 
 // Push one event: insert (new), patch (has google_event_id), or delete (soft-
@@ -502,21 +525,24 @@ async function pushById(
   try {
     const adapter = providerFor(ev.provider)
     const accessToken = await getToken(ev.provider, ev.account_id, ev.refresh_token_encrypted)
+    let outcome: PushOutcome
     if (ev.deleted_at) {
       if (ev.google_event_id) await adapter.deleteEvent(accessToken, ev.google_calendar_id, ev.google_event_id)
       await query(`update events set sync_state = 'synced' where id = $1`, [ev.id])
-      return 'deleted'
+      outcome = 'deleted'
+    } else if (ev.google_event_id) {
+      await storeWriteResult(ev.id, await adapter.patchEvent(accessToken, ev.google_calendar_id, ev.google_event_id, buildWriteBody(ev)))
+      outcome = 'updated'
+    } else {
+      await storeWriteResult(ev.id, await adapter.insertEvent(accessToken, ev.google_calendar_id, buildWriteBody(ev)))
+      outcome = 'created'
     }
-    const body = buildWriteBody(ev)
-    if (ev.google_event_id) {
-      await storeWriteResult(ev.id, await adapter.patchEvent(accessToken, ev.google_calendar_id, ev.google_event_id, body))
-      return 'updated'
-    }
-    await storeWriteResult(ev.id, await adapter.insertEvent(accessToken, ev.google_calendar_id, body))
-    return 'created'
+    await query(`delete from event_push_failures where event_id = $1`, [ev.id])
+    return outcome
   } catch (err) {
     console.error('calendar push failed', eventId, err)
     await query(`update events set sync_state = 'push_failed' where id = $1`, [eventId])
+    await recordPushFailure(eventId, err)
     return 'failed'
   }
 }

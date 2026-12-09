@@ -83,33 +83,64 @@ function checkSchedulers(): { status: Status } & Record<string, unknown> {
   return out
 }
 
-// Google calendar push backlog — a stuck push (push_failed) is worth surfacing.
-// Scoped to one household when the caller is a household admin (the /api/health
-// route); the operator CLI passes nothing and still gets the instance-wide view.
+// Calendar push backlog. Scoped to one household when the caller is a household
+// admin (the /api/health route); the operator CLI passes nothing and gets the
+// instance-wide view. The hint follows the recorded cause of each failed push
+// (event_push_failures), so a rejected event isn't misread as an expired sign-in.
 async function checkCalendar(householdId?: string): Promise<{ status: Status } & Record<string, unknown>> {
   try {
+    const scope = [householdId ?? null]
     const { rows } = await query<{ sync_state: string; count: string }>(
       `select sync_state, count(*)::int as count from events
         where sync_state in ('pending_push','push_failed')
           and ($1::uuid is null or household_id = $1)
         group by sync_state`,
-      [householdId ?? null]
+      scope
     )
     const pending = Number(rows.find((r) => r.sync_state === 'pending_push')?.count ?? 0)
     const failed = Number(rows.find((r) => r.sync_state === 'push_failed')?.count ?? 0)
+    const { rows: causes } = await query<{ cause: string; count: string }>(
+      `select coalesce(f.cause, 'other') as cause, count(*)::int as count
+         from events e left join event_push_failures f on f.event_id = e.id
+        where e.sync_state = 'push_failed' and ($1::uuid is null or e.household_id = $1)
+        group by 1`,
+      scope
+    )
+    const byCause = { auth: 0, rejected: 0, other: 0 }
+    for (const c of causes) byCause[c.cause as keyof typeof byCause] += Number(c.count)
+    const { rows: last } = await query<{ message: string }>(
+      `select f.message from event_push_failures f join events e on e.id = f.event_id
+        where e.sync_state = 'push_failed' and ($1::uuid is null or e.household_id = $1)
+        order by f.failed_at desc limit 1`,
+      scope
+    )
     const { rows: stale } = await query<{ count: string }>(
       `select count(*)::int as count from calendars
         where sync_token is not null and last_synced_at < now() - interval '1 hour'
           and ($1::uuid is null or household_id = $1)`,
-      [householdId ?? null]
+      scope
     )
     const staleCalendars = Number(stale[0]?.count ?? 0)
     const status: Status = failed > 0 || staleCalendars > 0 ? 'degraded' : 'ok'
-    const hint =
-      failed > 0 || staleCalendars > 0
-        ? 'Google sync is failing — almost always an expired/revoked Google sign-in (invalid_grant). Reconnect each account in Settings → Calendars; the backlog drains on the next sync. (Tip: a Google OAuth consent screen in "Testing" mode expires refresh tokens after 7 days — publish it to avoid repeats.)'
-        : undefined
-    return { status, pendingPush: pending, failedPush: failed, staleCalendars, ...(hint ? { hint } : {}) }
+    const hints: string[] = []
+    if (byCause.auth > 0 || staleCalendars > 0) {
+      hints.push('Calendar sign-in is failing — usually an expired/revoked Google sign-in (invalid_grant). Reconnect the affected account in Settings → Calendars; the backlog drains on the next sync. (Tip: a Google OAuth consent screen in "Testing" mode expires refresh tokens after 7 days — publish it to avoid repeats.)')
+    }
+    if (byCause.rejected > 0) {
+      hints.push(`${byCause.rejected} event(s) were rejected by the calendar provider (see lastPushError) — reconnecting won't fix this. Editing the event in Waffled retries it; \`./waffled logs api\` has each failure.`)
+    }
+    if (byCause.other > 0) {
+      hints.push(`${byCause.other} event push(es) failed on a server or network error, or before failure reasons were recorded. They retry on every sync; see \`./waffled logs api\` if they don't clear.`)
+    }
+    return {
+      status,
+      pendingPush: pending,
+      failedPush: failed,
+      failedPushByCause: byCause,
+      staleCalendars,
+      ...(last[0] ? { lastPushError: last[0].message } : {}),
+      ...(hints.length ? { hint: hints.join(' ') } : {}),
+    }
   } catch (err) {
     // Calendar tables always exist post-migrate; a query error is a real problem.
     return { status: 'down', error: err instanceof Error ? err.message : String(err) }

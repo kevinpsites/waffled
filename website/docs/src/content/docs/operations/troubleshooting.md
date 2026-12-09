@@ -152,11 +152,20 @@ one, the problem is the service, not the browser — see
 **Symptom:** calendars stale / not updating; health `calendar` degraded; jobs log
 `push_failed` or `invalid_grant`.
 
-**Diagnose:** an `invalid_grant` from Google means the stored refresh token was
-**expired or revoked** — the connected account's authorization is no longer valid.
+**Diagnose:** the health `calendar` check counts stuck pushes by cause in
+`failedPushByCause` and shows the newest provider error in `lastPushError`:
 
-**Fix:** reconnect the account in **Settings → Calendars** (re-runs the Google
-consent flow and stores a fresh token).
+- **`auth`** (or calendars going stale) — an `invalid_grant` from Google means the
+  stored refresh token was **expired or revoked**; the connected account's
+  authorization is no longer valid.
+- **`rejected`** — the provider refused that event's data (a 4xx such as Google's
+  "Invalid start time."). The sign-in is fine; reconnecting won't fix it.
+- **`other`** — a server or network error, or a failure from before causes were
+  recorded. These retry on every sync.
+
+**Fix:** for `auth`, reconnect the account in **Settings → Calendars** (re-runs the
+Google consent flow and stores a fresh token). For `rejected`, edit the event in
+Waffled (which retries the push) and check `./waffled logs api` for the full error.
 
 > **Heads-up on repeated failures:** if your Google OAuth app is still in
 > **"Testing"** on the consent screen, Google **expires refresh tokens after 7

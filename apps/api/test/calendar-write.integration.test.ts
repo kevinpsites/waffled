@@ -240,9 +240,15 @@ describe('outbound write-back', () => {
     const created = JSON.parse((await call('POST', '/api/events', kevin, { title: 'Flaky', startsAt: '2026-07-06T16:00:00Z', personId: kevinId })).body).event
     expect(created.id).toBeTruthy() // create still succeeds despite the push failing
 
+    const { query } = await import('../src/platform/db')
+    const failure = async () => (await query<{ cause: string; status: number | null; message: string }>(
+      `select cause, status, message from event_push_failures where event_id = $1`, [created.id])).rows[0]
+    expect(await failure()).toMatchObject({ cause: 'other', status: 500, message: expect.stringContaining('boom') })
+
     const n = writeCalls.length
     const sync = JSON.parse((await call('POST', '/api/calendar/sync', kevin, {})).body)
     expect(sync.pushed.created).toBe(1) // the queued event was pushed on sync
+    expect(await failure()).toBeUndefined() // a successful push clears the recorded reason
     const retried = writesSince(n).filter((w) => w.method === 'POST')
     expect(retried).toHaveLength(1)
     expect(retried[0].calendar).toBe('work@group.calendar.google.com')
