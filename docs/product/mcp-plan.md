@@ -119,8 +119,8 @@ Lists are capped (`{ items, total, truncated }`, and the summary says when it cu
 | `list_goals(personId?)` | `goals:read` | goals | `listGoals` + `visibleGoalLists`, `goalDisplay` |
 | `get_reward_balances` | `rewards:read` | rewards | `balancesSummary` |
 | `list_family` | `family:read` | — | `listPersons` (no account emails) |
-| `search_recipes(query, limit?)` | `meals:read` | meals | `listRecipes` ranked by `rankCandidates` |
-| `search_meals(query?, limit?)` | `meals:read` | meals | `listMeals` (saved meals; name or any dish's title) |
+| `search_recipes(query?, limit?)` | `meals:read` | meals | `listRecipes` ranked by `rankCandidates`, or A–Z with no query; `librarySize` is the whole library |
+| `search_meals(query?, limit?)` | `meals:read` | meals | `listMeals` (saved meals; name or any dish's title); `librarySize` from `countSavedMeals` |
 | `whats_new(since)` | `family:read` + each section's own | per section | §6 tier A |
 
 `get_today`'s sections are events (`calendar:read`), chores (`chores:read`, chores on),

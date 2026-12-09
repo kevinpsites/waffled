@@ -1,5 +1,5 @@
 import { createRecipeFromInput, listRecipes, planMealSlot, presentEntry, presentRecipe, weekEntries } from '../../meals/meals.service'
-import { createMealFromInput, getMeal, listMeals, presentMeal, scheduleMeal } from '../../meals/meal-builder.service'
+import { countSavedMeals, createMealFromInput, getMeal, listMeals, presentMeal, scheduleMeal } from '../../meals/meal-builder.service'
 import type { IngredientInput, StepInput } from '../../meals/meals.types'
 import { householdWeekStart, householdWeekStartFor } from '../../lists/lists.service'
 import { rankCandidates } from '../../capture/candidate-match'
@@ -104,7 +104,7 @@ function presentMealForAgent(m: Awaited<ReturnType<typeof presentMeal>>) {
 defineTool({
   name: 'search_meals',
   description:
-    "Search the household's saved meals — named combinations of recipes, such as \"Taco Tuesday\" = tacos + rice + salad — by the meal's name or any dish's title. A meal id works with plan_meal and add_recipe_to_grocery_list." +
+    "Search the household's saved meals — named combinations of recipes, such as \"Taco Tuesday\" = tacos + rice + salad — by the meal's name or any dish's title. librarySize is how many saved meals there are in all. A meal id works with plan_meal and add_recipe_to_grocery_list." +
     DATA_NOTE,
   scope: 'meals:read',
   module: 'meals',
@@ -121,12 +121,13 @@ defineTool({
     const q = optString(args, 'query', 200) ?? ''
     const limit = optNumber(args, 'limit') ?? DEFAULT_RECIPES
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_RECIPES) throw new ToolInputError(`limit must be 1–${MAX_RECIPES}`)
-    const meals = await listMeals(tenant.householdId, { q, limit: limit + 1 })
+    const [meals, librarySize] = await Promise.all([listMeals(tenant.householdId, { q, limit: limit + 1 }), countSavedMeals(tenant.householdId)])
     const items = meals.slice(0, limit).map(presentMealForAgent)
     const truncated = meals.length > limit
+    const head = q ? `${items.length}${truncated ? '+' : ''} of ${librarySize} saved meal(s) match "${q}"` : `${librarySize} saved meal(s) in all; showing the ${items.length} newest`
     return {
-      data: { query: q, items, truncated },
-      summary: `${items.length} saved meal(s)${q ? ` match "${q}"` : ''}${truncated ? ' (more exist; narrow the query)' : ''}.`,
+      data: { query: q, librarySize, items, truncated },
+      summary: `${head}${truncated ? ' (more exist; narrow the query)' : ''}.`,
     }
   },
 })
@@ -288,7 +289,7 @@ defineTool({
 defineTool({
   name: 'search_recipes',
   description:
-    "Search the household's recipe library by words in the title, tags, cuisine or protein. Returns the best matches first; a recipe id works with plan_meal, create_meal and add_recipe_to_grocery_list. For combinations of recipes, use search_meals." +
+    "Search the household's recipe library by words in the title, tags, cuisine or protein, best matches first; leave out query to list the library A–Z. librarySize is how many recipes there are in all. A recipe id works with plan_meal, create_meal and add_recipe_to_grocery_list. For combinations of recipes, use search_meals." +
     DATA_NOTE,
   scope: 'meals:read',
   module: 'meals',
@@ -296,29 +297,30 @@ defineTool({
   inputSchema: {
     type: 'object',
     properties: {
-      query: { type: 'string', description: 'Words to look for, e.g. "chicken tacos"' },
+      query: { type: 'string', description: 'Words to look for, e.g. "chicken tacos"; leave out to list every recipe A–Z' },
       limit: { type: 'integer', minimum: 1, maximum: MAX_RECIPES, description: `Default ${DEFAULT_RECIPES}` },
     },
-    required: ['query'],
     additionalProperties: false,
   },
   run: async (tenant, args) => {
-    const q = reqString(args, 'query', 200)
+    const q = optString(args, 'query', 200)
     const limit = optNumber(args, 'limit') ?? DEFAULT_RECIPES
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_RECIPES) throw new ToolInputError(`limit must be 1–${MAX_RECIPES}`)
+    // listRecipes is already in title order, which is the no-query listing.
     const recipes = (await listRecipes(tenant.householdId)).map(presentRecipe)
+    const librarySize = recipes.length
     const byId = new Map(recipes.map((r) => [r.id, r]))
-    const ranked = rankCandidates(
-      q,
-      recipes.map((r) => ({ id: r.id, title: r.title, keywords: [...r.tags, r.cuisine, r.protein, r.category].filter((k): k is string => !!k) }))
-    )
+    const matched = q
+      ? rankCandidates(
+          q,
+          recipes.map((r) => ({ id: r.id, title: r.title, keywords: [...r.tags, r.cuisine, r.protein, r.category].filter((k): k is string => !!k) }))
+        ).map((m) => byId.get(m.id)!)
+      : recipes
     const c = capped(
-      ranked.map((m) => {
-        const r = byId.get(m.id)!
-        return { id: r.id, title: r.title, tags: r.tags, cuisine: r.cuisine, prepTimeMinutes: r.prepTimeMinutes, cookTimeMinutes: r.cookTimeMinutes, servings: r.servings, isFavorite: r.isFavorite }
-      }),
+      matched.map((r) => ({ id: r.id, title: r.title, tags: r.tags, cuisine: r.cuisine, prepTimeMinutes: r.prepTimeMinutes, cookTimeMinutes: r.cookTimeMinutes, servings: r.servings, isFavorite: r.isFavorite })),
       limit
     )
-    return { data: { query: q, ...c }, summary: `${c.total} recipe(s) match "${q}"${truncNote(c)}.` }
+    const head = q ? `${c.total} of ${librarySize} recipe(s) match "${q}"` : `${librarySize} recipe(s) in the library`
+    return { data: { query: q ?? '', librarySize, ...c }, summary: `${head}${truncNote(c)}.` }
   },
 })

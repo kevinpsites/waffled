@@ -111,6 +111,14 @@ describe('create_meal + search_meals', () => {
     expect((await h.tool(bearer(kevin), 'search_meals', { query: 'lime rice' })).structuredContent.items.map((m: { id: string }) => m.id)).toContain(meal.id)
   })
 
+  it('says how many saved meals there are, with or without a query', async () => {
+    const [{ n }] = await h.sql<{ n: number }>(`select count(*)::int n from meals where household_id = $1 and is_saved and deleted_at is null`, [h.householdId])
+    const all = await h.tool(bearer(kevin), 'search_meals', {})
+    expect(all.structuredContent.librarySize).toBe(n)
+    expect(all.content[0].text).toMatch(new RegExp(`^${n} saved meal\\(s\\)`))
+    expect((await h.tool(bearer(kevin), 'search_meals', { query: 'taco' })).structuredContent.librarySize).toBe(n)
+  })
+
   it('an unknown or foreign recipe id is an error and leaves no half-built meal behind', async () => {
     const before = await mealCount()
     const res = await h.tool(bearer(kevin), 'create_meal', { name: 'Broken', recipeIds: [tacos, rice, '11111111-2222-4333-8444-555555555555'] })

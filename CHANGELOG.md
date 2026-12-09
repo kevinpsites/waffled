@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   left to buy (checked items only when asked for) and names them in its one-line summary, which
   every tool result now puts first. `list_lists` gives the grocery list the same count, for this
   week, instead of a total across every week.
+- **An AI agent can say how many recipes you have.** The MCP `search_recipes` tool needed a
+  search word and only counted matches, so "how many recipes do I have" got a guess. It now
+  lists the library A–Z when no search word is given, and both `search_recipes` and
+  `search_meals` report how many recipes or saved meals there are in all.
 
 ## [0.17.0] - 2026-12-08
 

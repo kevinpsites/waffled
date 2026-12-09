@@ -224,8 +224,20 @@ describe('search_recipes', () => {
     expect(one.structuredContent.items).toHaveLength(1)
   })
 
-  it('requires a query', async () => {
-    expect((await h.tool(bearer(kevin), 'search_recipes', {})).isError).toBe(true)
+  it('says how many recipes the library holds, with or without a query', async () => {
+    const all = await h.tool(bearer(kevin), 'search_recipes', {})
+    expect(all.isError, JSON.stringify(all.content)).toBeFalsy()
+    expect(all.structuredContent).toMatchObject({ librarySize: 3, total: 3, truncated: false })
+    expect(names(all.structuredContent.items)).toEqual(['Chicken Tacos', 'Fish Tacos', 'Pancakes'])
+    expect(all.content[0].text).toMatch(/^3 recipe\(s\) in the library/)
+
+    const first = await h.tool(bearer(kevin), 'search_recipes', { limit: 1 })
+    expect(first.structuredContent).toMatchObject({ librarySize: 3, truncated: true })
+    expect(first.structuredContent.items).toHaveLength(1)
+
+    const tacos = await h.tool(bearer(kevin), 'search_recipes', { query: 'tacos' })
+    expect(tacos.structuredContent).toMatchObject({ librarySize: 3, total: 2 })
+    expect(tacos.content[0].text).toMatch(/2 of 3 recipe\(s\) match "tacos"/)
   })
 })
 
