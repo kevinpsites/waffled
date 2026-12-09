@@ -52,8 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   always shows; breakfast, lunch and snack rows appear once the week has one, and **＋ Breakfast**,
   **＋ Lunch** or **＋ Snack** under the grid puts one up to fill (a day's ＋ adds one to that day).
   Tapping an empty night opens the Cookbook's own rows, filters and search to pick from, with
-  Eating out, Leftovers and Try something new at the top; Eating out asks where you're going
-  and Try something new asks what, and the card shows it. Each planned card has a
+  Eating out, Leftovers and Try something new at the top; each asks one optional line (where
+  you're going, what's left over, what you'll try) and the card shows it. Type a dish that isn't
+  in a recipe and plan it as typed, or (changing a night) **Clear this night**. Weekly
+  Planning's Meals step opens this same picker, on the web, iPhone and iPad. Each planned card has a
   ⋯ menu (Open, Change, Remove), and its pick box offers **Swap once**. The month view shows
   each night's dinner, its pick and whether it was cooked; on iPhone it's a compact calendar
   with the chosen day's dinner below.

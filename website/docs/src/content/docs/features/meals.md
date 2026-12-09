@@ -59,8 +59,11 @@ The **Plan** is your week (or month) of meals.
   cooked. On iPhone it's a compact calendar: tap a day to see its dinner below.
 - **Tap an empty night** to pick from your Cookbook: the same rows, filters and search, with
   **Eating out**, **Leftovers**, **Try something new**, **New recipe** and **New meal** at the
-  top. Tap a card to plan it. **Eating out** asks where you're eating and **Try something new**
-  asks what you want to try; both are optional and show on the night's card.
+  top. Tap a card to plan it. **Eating out** asks where you're eating, **Leftovers** what's left
+  over and **Try something new** what you want to try; each line is optional and shows on the
+  night's card. For a dish that isn't in a recipe, type it in the search and pick **Plan "…"
+  without a recipe** (on iPhone and iPad, **Name it yourself**). Changing a night also offers
+  **Clear this night**. Weekly Planning's Meals step opens this same picker.
 - Each planned card's **⋯** menu opens it, **Change**s it (the same picker) or **Remove**s it.
   Drag a meal to another slot to swap.
 

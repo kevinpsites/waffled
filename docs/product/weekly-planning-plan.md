@@ -178,6 +178,12 @@ are now on both clients; each bullet records the web shape first and then how iO
   a plate abandoned mid-build cannot leak because there is nothing to clean up. It was
   found by a tester on the planning step's night picker: "I clicked the + and it made a new
   recipe, but I should also be able to make a meal."
+- **The meals step's night picker is now the Plan's own** (2026-12-08, Cookbook redesign): web
+  `CookbookPicker`, iOS `PlanPickerSheet`, the same Cookbook-in-pick-mode the meal plan opens, so
+  a night is planned the same way from either. The step keeps its own writes (`planNight` with
+  `kind` / `detail`, `planPlate`, `clearNight`), and its nights carry the entry's `kind` and
+  `detail`, so an Eating out night shows where. The free-text dish and Clear this night moved
+  into the shared picker. See `cookbook-redesign-plan.md`, decision 18.
 
 ## Schema (0101)
 

@@ -144,8 +144,10 @@ lists it, and next week's recap reads it back. Habits already have a target per 
 
 **7 · Meals** — *"What's planned, and what's still open?"* The week's dinners in the same
 seven columns, with each night's events above the dish, so you can see why Thursday is a bad
-night to cook. Tap a night to pick a recipe or a saved plate, or build a new plate on the spot
-with the [Meal Builder](/features/meals/). **✨ Plan the rest for me** opens the meal planner's
+night to cook. Tap a night to open the same Cookbook picker the meal plan uses: a recipe, a
+saved meal, a new plate built on the spot with the [Meal Builder](/features/meals/), Eating out
+(with where), Leftovers, Try something new, or a dish typed in as is. Tapping a planned night
+changes it, or clears it. **✨ Plan the rest for me** opens the meal planner's
 "Plan my week" review, narrowed to the empty nights — it never touches a night somebody
 already decided, and only writes the nights you approve. Afterwards **Undo the three** (or
 however many) takes back exactly what it wrote; a night changed by hand since is left alone,
