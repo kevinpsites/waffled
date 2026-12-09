@@ -80,7 +80,6 @@ struct MealsStepView: View {
             props.setDecisionData(model.crumb)
         }
         // The Plan's own day picker, so a night is planned the same way from either place.
-        // Its shelves come from the server per mount; the library model only backs lookups.
         .sheet(item: editingBinding) { target in
             PlanPickerSheet(
                 title: PlanSlotPick.title(mealType: PlanningMealsModel.mealType, date: target.date, change: target.dinner != nil),
@@ -92,6 +91,8 @@ struct MealsStepView: View {
                 }) { choice in
                 write { await model.planNight(weekStart: props.weekStart, date: target.date, choice: choice) }
             }
+            // The library sets the picker's recipe count; read it fresh each time, never cached.
+            .task { await plannerRecipes.load() }
         }
         .sheet(isPresented: $groceryList) {
             MealsStepGroceryListSheet(model: model, weekStart: props.weekStart)
