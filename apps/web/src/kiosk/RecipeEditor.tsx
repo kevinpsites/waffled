@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTopbarFull } from './topbar-slot'
 import { ChipEditor } from './components/ChipEditor'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { RECIPE_TEMPLATE, RECIPE_EXAMPLE } from './components/recipe-template'
 import { PhotoImportModal, DescribeImportModal } from './components/RecipeImportModals'
-import { mealsApi, uploadImage, useRecipe, type IngredientInput, type RecipeDetail, type RecipeMetadataSuggestion, type RecipeWriteInput, type StepInput } from '../lib/api'
+import { CollectionsSheet } from './components/RecipeSheets'
+import { cookbookApi, mealsApi, uploadImage, useRecipe, type CookbookCollection, type IngredientInput, type RecipeDetail, type RecipeMetadataSuggestion, type RecipeWriteInput, type StepInput } from '../lib/api'
 import { fmtAmt, parseAmt } from '../lib/amount'
+import { COURSES, asCourse, courseFromMealType, type Course } from '../lib/course'
 import { ApiSendError } from '../lib/api/client'
 import '../styles/recipe.css'
 
@@ -40,16 +42,18 @@ const DEFAULT_SECTIONS = [
   'Herbs', 'Nuts & seeds', 'Beverages', 'Sauce', 'Garnish', 'For serving',
 ]
 
+// Meal type and the free-text collection are left out on purpose: course and real
+// collections replace them, and the columns stay as ingest provenance (never sent).
 const META_FIELDS: { key: keyof RecipeWriteInput; label: string; placeholder: string }[] = [
   { key: 'cuisine', label: 'Cuisine', placeholder: 'Italian, Thai…' },
   { key: 'protein', label: 'Protein', placeholder: 'chicken, beef, tofu…' },
-  { key: 'mealType', label: 'Meal type', placeholder: 'dinner, breakfast…' },
   { key: 'base', label: 'Base', placeholder: 'rice, pasta, noodles…' },
   { key: 'effort', label: 'Effort', placeholder: 'weeknight, weekend…' },
   { key: 'cookMethod', label: 'Cook method', placeholder: 'sheet-pan, skillet…' },
   { key: 'flavorProfile', label: 'Flavor', placeholder: 'savory, spicy…' },
-  { key: 'collection', label: 'Collection', placeholder: 'Weeknight favorites…' },
 ]
+
+const sameIds = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join()
 
 // Save and delete failures used to be swallowed. Surface the server's own reason when it
 // sent one (same shape the import modals read), otherwise a plain "try again".
@@ -114,6 +118,10 @@ export function RecipeEditor() {
   const { id } = useParams()
   const isEdit = !!id
   const navigate = useNavigate()
+  // From the To try screen: `?capture=photo|describe` opens that import at once, and
+  // `?keep=1` (Edit then keep) takes the recipe off the shelf when it saves.
+  const [params] = useSearchParams()
+  const capture = params.get('capture')
 
   useTopbarFull(
     () => (
@@ -132,6 +140,8 @@ export function RecipeEditor() {
       // turn "new recipe" into an edit of whatever that id happens to be.
       mode={isEdit ? 'edit' : 'create'}
       recipeId={id ?? null}
+      initialImport={capture === 'photo' || capture === 'describe' ? capture : undefined}
+      keepOnSave={isEdit && params.get('keep') === '1'}
       // replace: true so the editor page doesn't linger in history — otherwise
       // "‹ Recipes" from the saved recipe would walk back INTO the editor.
       onSaved={(saved) => navigate(`/meals/recipe/${saved.id}`, { replace: true })}
@@ -149,9 +159,13 @@ export function RecipeEditorBody({
   onSaved,
   onDeleted,
   onCancel,
+  initialImport,
+  keepOnSave = false,
 }: {
   mode: 'create' | 'edit'
   recipeId?: string | null
+  initialImport?: 'photo' | 'describe'
+  keepOnSave?: boolean
   onSaved: (recipe: RecipeDetail) => void
   onDeleted?: () => void
   onCancel: () => void
@@ -165,6 +179,13 @@ export function RecipeEditorBody({
   const [servings, setServings] = useState('4')
   const [prep, setPrep] = useState('')
   const [cook, setCook] = useState('')
+  const [course, setCourse] = useState<Course>('main')
+  // Once the cook picks a course, an AI guess no longer offers to change it.
+  const [courseTouched, setCourseTouched] = useState(false)
+  const [collectionIds, setCollectionIds] = useState<string[]>([])
+  const [collections, setCollections] = useState<CookbookCollection[]>([])
+  const [collSheet, setCollSheet] = useState(false)
+  const [source, setSource] = useState('')
   const [meta, setMeta] = useState<Record<string, string>>({})
   const [dietary, setDietary] = useState<string[]>([])
   const [vegetables, setVegetables] = useState<string[]>([])
@@ -192,8 +213,11 @@ export function RecipeEditorBody({
   const [pasteOpen, setPasteOpen] = useState(false)
   // AI import (new-recipe only): which paths this household can use + open modal.
   const [importCfg, setImportCfg] = useState<{ text: boolean; vision: boolean }>({ text: false, vision: false })
-  const [photoOpen, setPhotoOpen] = useState(false)
-  const [describeOpen, setDescribeOpen] = useState(false)
+  const [photoOpen, setPhotoOpen] = useState(initialImport === 'photo')
+  const [describeOpen, setDescribeOpen] = useState(initialImport === 'describe')
+  // Decision 9: a new capture lands on To try unless switched off here. Editing starts
+  // from the recipe's own flag (prefill below); "Edit then keep" starts it off.
+  const [toTry, setToTry] = useState(true)
   const [markdown, setMarkdown] = useState('')
   const [parsing, setParsing] = useState(false)
   const [parseErr, setParseErr] = useState<string | null>(null)
@@ -234,10 +258,15 @@ export function RecipeEditorBody({
     setServings(String(recipe.servings ?? 4))
     setPrep(recipe.prepTimeMinutes != null ? String(recipe.prepTimeMinutes) : '')
     setCook(recipe.cookTimeMinutes != null ? String(recipe.cookTimeMinutes) : '')
+    setCourse(asCourse(recipe.course ?? courseFromMealType(recipe.mealType)))
+    setCourseTouched(true)
+    setCollectionIds(recipe.collectionIds ?? [])
+    setToTry(keepOnSave ? false : !!recipe.toTry)
+    setSource(recipe.sourceName ?? '')
     setMeta({
-      cuisine: recipe.cuisine ?? '', protein: recipe.protein ?? '', mealType: recipe.mealType ?? '',
+      cuisine: recipe.cuisine ?? '', protein: recipe.protein ?? '',
       base: recipe.base ?? '', effort: recipe.effort ?? '', cookMethod: recipe.cookMethod ?? '',
-      flavorProfile: recipe.flavorProfile ?? '', collection: recipe.collection ?? '',
+      flavorProfile: recipe.flavorProfile ?? '',
     })
     setDietary(recipe.dietary ?? [])
     setVegetables(recipe.vegetables ?? [])
@@ -269,21 +298,31 @@ export function RecipeEditorBody({
         : [blankStep()]
     )
     setPrefilled(true)
-  }, [isEdit, prefilled, recipe, ingredients, steps])
+  }, [isEdit, prefilled, recipe, ingredients, steps, keepOnSave])
+
+  // Names for the Collections chips; the sheet loads its own copy.
+  useEffect(() => {
+    let alive = true
+    cookbookApi.collections().then((c) => alive && setCollections(c)).catch(() => {})
+    return () => { alive = false }
+  }, [])
 
   function applyParsed(p: Awaited<ReturnType<typeof mealsApi.parseMarkdown>>) {
     setTitle(p.recipe.title)
     setEmoji(p.recipe.emoji ?? '')
     setServings(String(p.recipe.servings ?? 4))
+    const parsedCourse = courseFromMealType(p.recipe.mealType)
+    if (parsedCourse) setCourse(parsedCourse)
     setMeta({
-      cuisine: p.recipe.cuisine ?? '', protein: p.recipe.protein ?? '', mealType: p.recipe.mealType ?? '',
+      cuisine: p.recipe.cuisine ?? '', protein: p.recipe.protein ?? '',
       base: p.recipe.base ?? '', effort: p.recipe.effort ?? '', cookMethod: p.recipe.cookMethod ?? '',
-      flavorProfile: p.recipe.flavorProfile ?? '', collection: '',
+      flavorProfile: p.recipe.flavorProfile ?? '',
     })
     setDietary(p.recipe.dietary ?? [])
     setVegetables(p.recipe.vegetables ?? [])
     setTags(p.recipe.tags ?? [])
     setNotes(p.recipe.notes ?? '')
+    if (p.recipe.sourceName) setSource(p.recipe.sourceName)
     const ingRows: EditIng[] = p.ingredients.length
       ? p.ingredients.map((i) => ({
           uid: newUid(), name: i.name, amount: i.amount != null ? fmtAmt(i.amount) : '', unit: i.unit ?? '',
@@ -332,14 +371,13 @@ export function RecipeEditorBody({
       servings: num(servings) ?? 4,
       prepTimeMinutes: num(prep),
       cookTimeMinutes: num(cook),
+      course,
       cuisine: meta.cuisine?.trim() || null,
       protein: meta.protein?.trim() || null,
-      mealType: meta.mealType?.trim() || null,
       base: meta.base?.trim() || null,
       effort: meta.effort?.trim() || null,
       cookMethod: meta.cookMethod?.trim() || null,
       flavorProfile: meta.flavorProfile?.trim() || null,
-      collection: meta.collection?.trim() || null,
       dietary,
       vegetables,
       tags,
@@ -364,9 +402,14 @@ export function RecipeEditorBody({
         // edits it too. Clearing still works: '' differs from the loaded note, and ''
         // (not null) is what the API takes as "empty this column".
         const notesPatch = userNotes !== (recipe?.userNotes ?? '') ? { userNotes } : {}
-        onSaved(await mealsApi.updateRecipe(id!, { ...payload, ...notesPatch }))
+        // Same rule for membership and To try: the recipe page changes both on its own.
+        const collPatch = sameIds(collectionIds, recipe?.collectionIds ?? []) ? {} : { collectionIds }
+        const toTryPatch = keepOnSave || toTry !== !!recipe?.toTry ? { toTry } : {}
+        // "Edit then keep" keeps the import's source unless the cook retypes it.
+        const sourcePatch = source.trim() !== (recipe?.sourceName ?? '') ? { sourceName: source.trim() || null } : {}
+        onSaved(await mealsApi.updateRecipe(id!, { ...payload, ...notesPatch, ...collPatch, ...toTryPatch, ...sourcePatch }))
       } else {
-        onSaved(await mealsApi.createRecipe(payload))
+        onSaved(await mealsApi.createRecipe({ ...payload, toTry, collectionIds, sourceName: source.trim() || null }))
       }
     } catch (e) {
       // Say so — a silently re-enabled button looked exactly like a successful save,
@@ -453,7 +496,7 @@ export function RecipeEditorBody({
   })
 
   // ── quiet AI auto-fill ──
-  const META_AI_KEYS = ['cuisine', 'protein', 'mealType', 'base', 'effort', 'cookMethod', 'flavorProfile'] as const
+  const META_AI_KEYS = ['cuisine', 'protein', 'base', 'effort', 'cookMethod', 'flavorProfile'] as const
   const ingNames = ings.map((g) => g.name.trim()).filter(Boolean)
   const stepTexts = stps.map((s) => s.instruction.trim()).filter(Boolean)
   const aiSig = JSON.stringify([title.trim(), ingNames, stepTexts])
@@ -490,10 +533,15 @@ export function RecipeEditorBody({
   const sugDietary = suggestion ? sugItems('dietary', dietary, suggestion.dietary) : []
   const sugVeg = suggestion ? sugItems('veg', vegetables, suggestion.vegetables) : []
   const sugTags = suggestion ? sugItems('tag', tags, suggestion.tags) : []
+  // The AI still answers in meal types; offer it as a course when it names one.
+  const sugCourseRaw = suggestion && !courseTouched && !dismissed.has('course') ? courseFromMealType(suggestion.mealType) : null
+  const sugCourse = sugCourseRaw && sugCourseRaw !== course ? sugCourseRaw : null
   const aiPending =
-    (suggestion ? META_AI_KEYS.filter((k) => sugScalar(k)).length : 0) + sugDietary.length + sugVeg.length + sugTags.length
+    (suggestion ? META_AI_KEYS.filter((k) => sugScalar(k)).length : 0) + (sugCourse ? 1 : 0) + sugDietary.length + sugVeg.length + sugTags.length
 
   const dismiss = (key: string) => setDismissed((d) => new Set(d).add(key))
+  const pickCourse = (c: Course) => { setCourse(c); setCourseTouched(true) }
+  const courseLabel = (c: Course) => COURSES.find((x) => x.key === c)?.label ?? c
   const acceptScalar = (key: string, val: string) => setMeta((m) => ({ ...m, [key]: val }))
   const acceptItem = (set: typeof setDietary, cur: string[], val: string) => set([...cur, val])
 
@@ -504,6 +552,7 @@ export function RecipeEditorBody({
       for (const k of META_AI_KEYS) { const v = sugScalar(k); if (v) next[k] = v }
       return next
     })
+    if (sugCourse) pickCourse(sugCourse)
     if (sugDietary.length) setDietary((d) => [...d, ...sugDietary])
     if (sugVeg.length) setVegetables((v) => [...v, ...sugVeg])
     if (sugTags.length) setTags((t) => [...t, ...sugTags])
@@ -599,6 +648,24 @@ export function RecipeEditorBody({
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Recipe title" />
           </label>
         </div>
+        <div className="re-f re-course">
+          <span>Course</span>
+          <div className="re-course-row">
+            <div className="seg" role="group" aria-label="Course">
+              {COURSES.map((c) => (
+                <button key={c.key} type="button" className={course === c.key ? 'on' : ''} aria-pressed={course === c.key} onClick={() => pickCourse(c.key)}>
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            {sugCourse && (
+              <span className="re-sug-chip">
+                <button type="button" className="re-sug-chip-add" aria-label={`Use ${courseLabel(sugCourse)}`} onClick={() => pickCourse(sugCourse)}>✨ {courseLabel(sugCourse)}</button>
+                <button type="button" className="re-sug-chip-x" aria-label="Dismiss course suggestion" onClick={() => dismiss('course')}>×</button>
+              </span>
+            )}
+          </div>
+        </div>
         <div className="re-row">
           <label className="re-f re-num"><span>Servings</span><input type="number" min={1} value={servings} onChange={(e) => setServings(e.target.value)} /></label>
           <label className="re-f re-num"><span>Prep (min)</span><input type="number" min={0} value={prep} onChange={(e) => setPrep(e.target.value)} /></label>
@@ -638,6 +705,10 @@ export function RecipeEditorBody({
               </label>
             )
           })}
+          <label className="re-f">
+            <span>Source</span>
+            <input value={source} onChange={(e) => setSource(e.target.value)} placeholder="NYT Cooking, Grandma…" />
+          </label>
         </div>
         <div className="re-chips">
           <div className="re-chip-f">
@@ -654,6 +725,23 @@ export function RecipeEditorBody({
             <div className="cz-label">Tags</div>
             <ChipEditor items={tags} onChange={setTags} placeholder="family-favorite…" color="#e9eef6" />
             <SugChips items={sugTags} onAccept={(v) => acceptItem(setTags, tags, v)} onDismiss={(v) => dismiss(`tag:${v.toLowerCase()}`)} />
+          </div>
+        </div>
+        <div className="re-chip-f re-colls">
+          <div className="cz-label">Collections</div>
+          <div className="cz-chips">
+            {collectionIds.map((cid) => {
+              const c = collections.find((x) => x.id === cid)
+              const name = c?.name ?? 'Collection'
+              return (
+                <span key={cid} className="cz-chip">
+                  <span aria-hidden="true">{c?.emoji ?? '📁'}</span><span>{name}</span>
+                  <button type="button" aria-label={`Remove from ${name}`} onClick={() => setCollectionIds((ids) => ids.filter((x) => x !== cid))}>×</button>
+                </span>
+              )
+            })}
+            {collectionIds.length === 0 && <span className="tiny muted re-colls-empty">Not in a collection yet.</span>}
+            <button type="button" className="re-tag-add" aria-label="Add to collection" onClick={() => setCollSheet(true)}>＋ Add to collection</button>
           </div>
         </div>
         <label className="re-f" style={{ marginTop: 14 }}>
@@ -802,13 +890,36 @@ export function RecipeEditorBody({
       )}
       <div className="re-actions">
         {isEdit && <button type="button" className="pill re-delete-btn" onClick={() => setConfirmDelete(true)}>🗑 Delete recipe</button>}
+        <div className="re-totry">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={toTry}
+            aria-label="Save to To try"
+            className={`toggle ${toTry ? 'on' : ''}`}
+            onClick={() => setToTry((v) => !v)}
+          />
+          <span className="re-totry-b">
+            <span className="re-totry-t">Save to To try</span>
+            <span className="tiny muted">{toTry ? 'It joins your cookbook once you keep it.' : 'Straight into your cookbook.'}</span>
+          </span>
+        </div>
         <div className="re-actions-right">
           <button type="button" className="pill" onClick={onCancel}>Cancel</button>
           <button type="button" className="pill btn-primary" style={{ color: 'var(--on-accent)', border: 0 }} disabled={!title.trim() || saving} onClick={save}>
-            {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create recipe'}
+            {saving ? 'Saving…' : isEdit ? (keepOnSave && !toTry ? 'Save and keep' : 'Save changes') : 'Create recipe'}
           </button>
         </div>
       </div>
+
+      {collSheet && (
+        <CollectionsSheet
+          memberOf={collectionIds}
+          onClose={() => setCollSheet(false)}
+          onChange={setCollectionIds}
+          onCreated={(c) => setCollections((cs) => [...cs, c])}
+        />
+      )}
 
       {confirmDelete && (
         <ConfirmDialog

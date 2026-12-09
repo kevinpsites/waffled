@@ -193,6 +193,21 @@ describe('pairings', () => {
   })
 })
 
+describe('meals that include a recipe', () => {
+  it('lists saved meals with it as a dish or in a hand-picked pool, not one-off plates or nights', async () => {
+    const main = (await recipe('Include me')).id
+    const side = (await recipe('Its side', { course: 'side' })).id
+    const saved = json(await h.call('POST', '/api/meals', { name: 'Fixed night', isSaved: true, recipes: [{ recipeId: main, role: 'main' }] })).meal
+    const pooled = json(await h.call('POST', '/api/meals', { name: 'Pool night', isSaved: true, recipes: [{ recipeId: side, role: 'side' }] })).meal
+    await h.call('POST', `/api/meals/${pooled.id}/pool-slots`, { role: 'main', pool: { kind: 'recipes', recipeIds: [main] } })
+    await h.call('POST', '/api/meals', { name: 'One-off plate', recipes: [{ recipeId: main, role: 'main' }] })
+    await h.call('POST', `/api/meals/${saved.id}/schedule`, { date: isoDay(9), mealType: 'dinner' })
+    const body = json(await h.call('GET', `/api/recipes/${main}`)).recipe
+    expect(body.meals.map((m: { title: string }) => m.title).sort()).toEqual(['Fixed night', 'Pool night'])
+    expect(body.meals[0]).toMatchObject({ type: 'meal', dishes: expect.any(Array) })
+  })
+})
+
 describe('collections', () => {
   let rice = ''
   let fried = ''

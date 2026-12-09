@@ -183,6 +183,8 @@ export interface GroceryMealDish {
   emoji: string | null
   // 'main' | 'side' | 'dessert' today, but free text by design.
   role: string
+  // 'pick' = this night's shuffled draw from a pool slot.
+  source?: 'fixed' | 'pick'
 }
 
 // A planned slot. It holds EITHER a single recipe (`recipeId` set, `mealId` null,
@@ -228,10 +230,19 @@ export interface PantryHit {
   amount: string
   unit: string
 }
+// A recipe a grocery row was built for, by name, and the planned meal it sits on.
+export interface GroceryItemSource {
+  recipeId: string
+  title: string
+  mealTitle: string | null
+  pick: boolean
+}
 export interface GroceryBoardItem extends ListItem {
   aisle: string
   source: string
   sourceRecipeIds: string[]
+  // Optional so a server predating it still renders ("from meal plan").
+  sources?: GroceryItemSource[]
   // The week this row belongs to (meal-derived + off-plan rows); null = global manual row.
   weekStart: string | null
   // Non-null ⇒ something on hand matches this row. null ⇒ either nothing matches or the

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from '
 import { useNavigate } from 'react-router'
 import { Icon } from '../icons'
 import { useTopbarFull } from '../topbar-slot'
-import { groceryApi, mealBuilderApi, useGroceryBoard, type GroceryBoardItem, type GroceryMealDish } from '../../lib/api'
+import { groceryApi, mealBuilderApi, useGroceryBoard, type GroceryBoardItem, type GroceryItemSource, type GroceryMealDish } from '../../lib/api'
 import { StaplesModal } from './StaplesModal'
 import { ShareListModal } from './ShareListModal'
 // The canonical aisle walking order lives with the share formatter, which needs
@@ -78,8 +78,28 @@ function PantryBadge({ item }: { item: GroceryBoardItem }) {
   )
 }
 
-function ItemAttribution({ item }: { item: GroceryBoardItem }) {
-  const fromMeal = item.source === 'auto' || (item.sourceRecipeIds?.length ?? 0) > 0
+// "Honey walnut shrimp", "Shrimp night · shuffled side", or "Combined from 2 recipes" (the
+// names in its title). `pickRoles` names a pick's slot role from the week's meals.
+function sourceLine(sources: GroceryItemSource[], pickRoles: Map<string, string>): { text: string; title?: string } | null {
+  if (sources.length === 0) return null
+  if (sources.length > 1) return { text: `Combined from ${sources.length} recipes`, title: sources.map((s) => s.title).join(', ') }
+  const s = sources[0]
+  if (s.pick && s.mealTitle) return { text: `${s.mealTitle} · shuffled ${pickRoles.get(s.recipeId) ?? 'pick'}` }
+  return { text: s.title }
+}
+
+function ItemAttribution({ item, pickRoles }: { item: GroceryBoardItem; pickRoles: Map<string, string> }) {
+  if (item.sources) {
+    const line = sourceLine(item.sources, pickRoles)
+    if (line) {
+      return (
+        <span className="gattr gattr-meal gattr-src" title={line.title}>
+          <span aria-hidden>🍽</span> {line.text}
+        </span>
+      )
+    }
+  }
+  const fromMeal = !item.sources && (item.source === 'auto' || (item.sourceRecipeIds?.length ?? 0) > 0)
   if (fromMeal) {
     return (
       <span className="gattr gattr-meal">
@@ -171,6 +191,7 @@ function PlateRow({
           >
             <span className="gdinner-c gdish-c" style={{ background: color }} />
             <span className="gdinner-t">{d.title ?? '—'}</span>
+            {d.source === 'pick' && <span className="gdish-pick tiny muted">This week’s pick</span>}
             <span className="gdinner-chev">›</span>
             <span className="gdinner-e" style={{ background: `${color}1f` }}>{d.emoji ?? '🍽️'}</span>
           </div>
@@ -181,6 +202,7 @@ function PlateRow({
 
 function ItemRow({
   item,
+  pickRoles,
   colors,
   storeOptions,
   onToggle,
@@ -188,6 +210,7 @@ function ItemRow({
   onDelete,
 }: {
   item: GroceryBoardItem
+  pickRoles: Map<string, string>
   colors: string[]
   storeOptions: string[]
   onToggle: () => void
@@ -231,7 +254,7 @@ function ItemRow({
       <span className="gck" aria-hidden>{item.checked ? CHECK : null}</span>
       <span className="gitem-body">
         <span className="gnm">{item.name}</span>
-        <ItemAttribution item={item} />
+        <ItemAttribution item={item} pickRoles={pickRoles} />
         {/* Inside the body column, NOT a fourth trailing chip. The row already carries
             meal dots, a quantity, sometimes a store, and two action buttons, and in the
             board's two-column layout there is no horizontal room left: as a sibling of
@@ -328,10 +351,10 @@ function addDaysISO(iso: string, n: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-export function GroceryBoard({ onBack }: { onBack: () => void }) {
+export function GroceryBoard({ onBack, initialWeek }: { onBack: () => void; initialWeek?: string | null }) {
   // null = the current week (server default); a date pins a specific week so you can
   // shop ahead without touching this week's list.
-  const [weekStart, setWeekStart] = useState<string | null>(null)
+  const [weekStart, setWeekStart] = useState<string | null>(initialWeek ?? null)
   const { board, loading, error, refetch } = useGroceryBoard(weekStart ?? undefined)
   const navigate = useNavigate()
   const [view, setView] = useState<'aisle' | 'meal' | 'store'>('aisle')
@@ -426,6 +449,12 @@ export function GroceryBoard({ onBack }: { onBack: () => void }) {
       for (const id of item.sourceRecipeIds ?? []) { const c = byRecipe.get(id); if (c) out.add(c) }
       return [...out]
     }
+  }, [board])
+
+  const pickRoles = useMemo(() => {
+    const m = new Map<string, string>()
+    board?.meals.forEach((d) => d.recipes?.forEach((r) => { if (r.source === 'pick' && !m.has(r.recipeId)) m.set(r.recipeId, r.role) }))
+    return m
   }, [board])
 
   // Load the durable store quick-select (refetched when the board changes so a
@@ -709,6 +738,7 @@ export function GroceryBoard({ onBack }: { onBack: () => void }) {
           <ItemRow
             key={it.id}
             item={it}
+            pickRoles={pickRoles}
             colors={colorFor(it)}
             storeOptions={storeOptions}
             onToggle={() => toggle(it)}
@@ -732,6 +762,8 @@ export function GroceryBoard({ onBack }: { onBack: () => void }) {
     acc += weights[i]
     if (acc >= totalWeight / 2) { splitIdx = i + 1; break }
   }
+  // One per planned slot (a meal night counts once, however many dishes it has).
+  const plannedCount = new Set(board.meals.map((m) => `${m.date}|${m.mealType}`)).size
   const colA = sections.slice(0, splitIdx)
   const colB = sections.slice(splitIdx)
 
@@ -743,6 +775,11 @@ export function GroceryBoard({ onBack }: { onBack: () => void }) {
           <div className="muted grocery-count" style={{ fontWeight: 600 }}>
             {allActive.length} to get{allCompleted.length > 0 ? ` · ${allCompleted.length} done` : ''}
           </div>
+          {board.items.length > 0 && (
+            <div className="tiny muted grocery-from">
+              {`from ${plannedCount} planned meal${plannedCount === 1 ? '' : 's'}`}
+            </div>
+          )}
           {/* Same search control as the custom-list header (classes defined in
               lists.css) — one definition so the two list surfaces don't drift. */}
           <div className="lists-search-wrap" style={{ marginLeft: 'auto' }}>

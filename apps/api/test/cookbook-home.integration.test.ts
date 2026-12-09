@@ -132,6 +132,40 @@ describe('hero', () => {
     expect(body.hero).toMatchObject({ kind: 'tonight', entry: { date: today, mealType: 'dinner', kind: 'meal' } })
     expect(body.hero.entry.dishes.map((d: { recipeId: string }) => d.recipeId)).toEqual([id.recent])
   })
+
+  it("lists this week's planned dinners in date order for the hero carousel", async () => {
+    const { today } = await home()
+    const dow = new Date(`${today}T00:00:00Z`).getUTCDay()
+    const day = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+    const weekStart = day(-dow) // the household default week starts on Sunday
+    const lastDay = day(6 - dow)
+    await h.call('POST', `/api/meals/plan`, { date: lastDay, mealType: 'dinner', recipeId: id.lately })
+    await h.call('POST', `/api/meals/plan`, { date: weekStart, mealType: 'lunch', recipeId: id.longAgo })
+    await h.call('POST', `/api/meals/plan`, { date: day(7 - dow), mealType: 'dinner', recipeId: id.longAgo })
+    const { week } = (await home()) as unknown as { week: Array<{ date: string; mealType: string; recipeId: string | null }> }
+    expect(week.every((e) => e.mealType === 'dinner')).toBe(true)
+    const dates = week.map((e) => e.date)
+    expect(dates).toEqual([...dates].sort())
+    expect(dates).toContain(today)
+    expect(dates).toContain(lastDay)
+    expect(dates.every((d) => d >= weekStart && d <= lastDay)).toBe(true)
+    expect(week.find((e) => e.date === lastDay)?.recipeId).toBe(id.lately)
+  })
+})
+
+describe('filter options', () => {
+  it('lists every course, cuisine and tag in the library, not just what the rows show', async () => {
+    const gone = await recipe('Gagh stew', { cuisine: 'Klingon', tags: ['Live'] })
+    await h.call('DELETE', `/api/recipes/${gone}`)
+    await h.sql(`update recipes set overrides = jsonb_build_object('meta', jsonb_build_object('cuisine', 'Thai')) where id = $1`, [id.never])
+    const { filterOptions } = json(await h.call('GET', '/api/cookbook/home?type=meals')) as { filterOptions: { courses: string[]; cuisines: string[]; tags: string[] } }
+    expect(filterOptions.courses).toEqual(['main', 'side'])
+    expect(filterOptions.cuisines).toEqual(['American', 'Indian', 'Italian', 'Mexican', 'Thai'])
+    expect(filterOptions.tags).toContain('Pasta')
+    expect(filterOptions.tags).not.toContain('Live')
+    const browse = json(await h.call('GET', '/api/cookbook/browse?set=shelf:to_try'))
+    expect(browse.filterOptions).toEqual(filterOptions)
+  })
 })
 
 describe('browse', () => {
@@ -159,6 +193,20 @@ describe('browse', () => {
     expect(c).toMatchObject({ label: 'Your collection', title: 'Weeknight', count: 3 })
     const m = json(await h.call('GET', '/api/cookbook/browse?set=meals'))
     expect(m.items.map((x: Card) => x.id)).toEqual([id.meal])
+  })
+
+  // "Everything" searches as one: a meal is found by its name or a dish, a recipe by its name.
+  it('recipes and meals together, A to Z, with search', async () => {
+    const all = json(await h.call('GET', '/api/cookbook/browse?set=all'))
+    expect(all).toMatchObject({ label: 'Browse', title: 'Recipes and meals' })
+    const recipes = json(await h.call('GET', '/api/cookbook/browse?set=recipes'))
+    expect(all.count).toBe(recipes.count + 1)
+    expect(all.items.some((c: Card) => c.id === id.meal && c.type === 'meal')).toBe(true)
+    const titles = all.items.map((c: Card) => c.title.toLowerCase())
+    expect(titles).toEqual([...titles].sort((a: string, b: string) => a.localeCompare(b)))
+    const meal = all.items.find((c: Card) => c.id === id.meal)
+    const q = json(await h.call('GET', `/api/cookbook/browse?set=all&q=${encodeURIComponent(meal.title.slice(0, 5))}`))
+    expect(q.items.some((c: Card) => c.id === id.meal)).toBe(true)
   })
 
   it('an unknown set is a 404', async () => {

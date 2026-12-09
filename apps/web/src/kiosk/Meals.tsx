@@ -3,33 +3,36 @@ import { useNavigate } from 'react-router'
 import { Icon } from './icons'
 import { PlanWeek } from './components/PlanWeek'
 import { PlanMonth } from './components/PlanMonth'
-import { RecipeBrowser, MEALS, MEAL_LABEL, type MealType } from './components/RecipeBrowser'
-import { useTopbarFull } from './topbar-slot'
+import { MEALS, MEAL_LABEL, type MealType } from './components/PickModals'
+import { MealsSwitch } from './components/MealsSwitch'
+import { CookbookPicker, type Placeholder } from './Cookbook'
+import { RecipePickOverlay } from './components/MealTemplate'
 import {
   api,
+  cookbookApi,
   mealBuilderApi,
   useHousehold,
   useMealsWeek,
-  useRecipes,
   localToday,
   dishTitle,
-  type Meal,
+  type EntryDish,
   type PlanSlot,
-  type Recipe,
   type WeekEntry,
 } from '../lib/api'
-import { isEatingOut, isLeftovers, isTryNew } from './components/MealsColumn'
+import { CookSheet } from './components/RecipeSheets'
+import { entryEmoji, entryLabel } from './components/MealsPlanCells'
+import { MealsDayList, MealsMonthGrid, MealsWeekGrid, ymd } from './components/MealsPlanViews'
+import { entryKind, isCookingNight, NON_COOKING } from './components/planEntry'
+import { CHEVRON_DOWN, MenuItem, PopMenu, usePopover } from './components/PopMenu'
+import { useNarrow } from './useNarrow'
 import '../styles/meals.css'
+import '../styles/cookbook.css'
+import '../styles/plan-grid.css'
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 // The weekday headings, read from whichever day the household starts its week on.
 function dowFrom(firstDay: number): string[] {
   return Array.from({ length: 7 }, (_, i) => DOW[(firstDay + i) % 7])
-}
-
-// Local YYYY-MM-DD (kiosk timezone).
-function ymd(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 // The day that starts the week containing `d`, cut on the household's own first day
 // (0 = Sunday, 1 = Monday). This isn't only cosmetic: the grocery list is keyed by the
@@ -47,117 +50,6 @@ function addDays(d: Date, n: number): Date {
   return x
 }
 
-function PlannedCell({ entry, mealType, slotKey, onOpen, onRemove }: { entry: WeekEntry; mealType: MealType; slotKey: string; onOpen: () => void; onRemove: () => void }) {
-  const title = dishTitle(entry) ?? 'Planned'
-  return (
-    <div className={`meals-cell ${mealType}`} data-slot={slotKey} data-planned="1" onClick={onOpen} role="button" tabIndex={0} aria-label={`${MEAL_LABEL[mealType]}: ${title}`}>
-      {entry.cook && (
-        <div
-          className="meal-cook"
-          style={{ background: entry.cook.colorHex ? `${entry.cook.colorHex}22` : undefined }}
-          title={entry.cook.name ? `Cooking: ${entry.cook.name}` : 'Cooking'}
-        >
-          {entry.cook.avatarEmoji ?? '🧑‍🍳'}
-        </div>
-      )}
-      <button
-        type="button"
-        className="meal-remove"
-        aria-label={`Remove ${title}`}
-        title="Remove from this day"
-        onClick={(e) => {
-          e.stopPropagation()
-          onRemove()
-        }}
-      >
-        ×
-      </button>
-      <div className="meal-t">{title}</div>
-    </div>
-  )
-}
-
-function AddCell({ onAdd, label, slotKey }: { onAdd: () => void; label: string; slotKey: string }) {
-  return (
-    <div className="meals-cell meals-add" data-slot={slotKey} onClick={onAdd} role="button" tabIndex={0} aria-label={label}>
-      <Icon name="plus" />
-    </div>
-  )
-}
-
-// The full-screen recipe picker shown when tapping "+" on an empty slot
-// (mock: meals-picker.png, "Add a dinner · this day"). Replaces the topbar with
-// a back / title / search chrome and fills the body with a 4-up recipe grid.
-function MealPicker({
-  slot,
-  dayLabel,
-  recipes,
-  loading,
-  onPick,
-  onPickMeal,
-  onView,
-  onEatingOut,
-  onLeftovers,
-  onTrySomething,
-  onClose,
-}: {
-  slot: MealType
-  dayLabel: string
-  recipes: Recipe[]
-  loading: boolean
-  onPick?: (recipe: Recipe) => void
-  // Saved plates only appear when a caller can say WHERE to put one — the target
-  // date lives in the caller's closure, not in the browser.
-  onPickMeal?: (meal: Meal) => void
-  onView?: (recipe: Recipe) => void
-  onEatingOut?: () => void
-  onLeftovers?: () => void
-  onTrySomething?: () => void
-  onClose: () => void
-}) {
-  const browse = !onPick
-
-  useTopbarFull(
-    () => (
-      <>
-        <div className="pill" onClick={onClose} style={{ padding: '9px 14px 9px 11px', cursor: 'pointer' }}>
-          <Icon name="cl" />
-          Meals
-        </div>
-        <div className="wf-serif" style={{ fontSize: 20, fontWeight: 600, marginLeft: 14 }}>
-          {browse ? 'Explore recipes' : `Add a ${MEAL_LABEL[slot].toLowerCase()} · ${dayLabel}`}
-        </div>
-        <div className="tb-right" style={{ marginLeft: 'auto' }}>
-          <div className="ai-bar" style={{ width: 280, padding: '8px 10px 8px 14px' }}>
-            <div className="ai-spark" style={{ width: 26, height: 26 }}>
-              <Icon name="spark" />
-            </div>
-            <div className="ph" style={{ fontSize: 14 }}>
-              Search or paste a recipe…
-            </div>
-          </div>
-        </div>
-      </>
-    ),
-    [slot, dayLabel]
-  )
-
-  return (
-    <RecipeBrowser
-      recipes={recipes}
-      loading={loading}
-      slot={slot}
-      onPick={onPick}
-      onPickMeal={onPickMeal}
-      onView={onView}
-      onEatingOut={onEatingOut}
-      onLeftovers={onLeftovers}
-      onTrySomething={onTrySomething}
-      selectLabel={`Select for ${MEAL_LABEL[slot]}`}
-    />
-  )
-}
-
 // First day of the month containing `d`.
 function monthStartOf(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), 1)
@@ -169,7 +61,153 @@ export function slotFor(date: string, mealType: string, entry: WeekEntry): PlanS
   const cookPersonId = entry.cook?.personId ?? null
   if (entry.recipeId) return { date, mealType, recipeId: entry.recipeId, cookPersonId }
   if (entry.mealId) return { date, mealType, mealId: entry.mealId, title: dishTitle(entry) ?? 'Planned', cookPersonId }
-  return { date, mealType, title: entry.title ?? 'Planned', cookPersonId }
+  const slot: PlanSlot = { date, mealType, title: entry.title ?? 'Planned', cookPersonId }
+  if (entry.kind) slot.kind = entry.kind
+  if (entry.detail) slot.detail = entry.detail
+  return slot
+}
+
+const CART = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 5h2l2 11h10l2-8H7" />
+    <circle cx="10" cy="19" r="1" />
+    <circle cx="17" cy="19" r="1" />
+  </svg>
+)
+
+const MON = (d: Date) => d.toLocaleDateString('en-US', { month: 'short' })
+
+// "Dec 6 to 12", or "Nov 29 to Dec 5" across a month boundary.
+function rangeLabel(first: Date, last: Date): string {
+  return first.getMonth() === last.getMonth()
+    ? `${MON(first)} ${first.getDate()} to ${last.getDate()}`
+    : `${MON(first)} ${first.getDate()} to ${MON(last)} ${last.getDate()}`
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+// The week's one-line summary, counted from today on: a night already behind us is neither
+// left to cook nor open.
+function weekSummary(days: Date[], bySlot: Map<string, WeekEntry>, today: string): string {
+  let toCook = 0
+  let open = 0
+  let cooked = 0
+  for (const d of days) {
+    const date = ymd(d)
+    const e = bySlot.get(`${date}|dinner`)
+    if (e?.status === 'cooked') cooked++
+    if (date < today) continue
+    if (!e) open++
+    else if (isCookingNight(e) && e.status !== 'cooked') toCook++
+  }
+  if (!toCook && open === days.length) return 'Nothing planned yet'
+  const parts: string[] = []
+  if (toCook) parts.push(`${plural(toCook, 'dinner')} to cook`)
+  if (open) parts.push(plural(open, 'open night'))
+  if (!parts.length) parts.push(cooked ? `${plural(cooked, 'dinner')} cooked` : 'Nothing left to cook')
+  return parts.join(' · ')
+}
+
+const BACK_TO_NOW = (
+  <svg viewBox="0 0 24 24">
+    <path d="M9 14L4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </svg>
+)
+
+// Any unlocked pick on a night from `from` on that isn't cooked yet.
+function hasUnlockedPick(entries: WeekEntry[], from: string): boolean {
+  return entries.some((e) => e.date >= from && e.status !== 'cooked' && (e.dishes ?? []).some((d) => d.source === 'pick' && !d.locked))
+}
+
+// Week / Month as one small menu beside the date.
+function ViewMenu({ month, onChange }: { month: boolean; onChange: (month: boolean) => void }) {
+  const { open, setOpen, ref } = usePopover()
+  const label = month ? 'Month' : 'Week'
+  const pick = (m: boolean) => {
+    setOpen(false)
+    onChange(m)
+  }
+  return (
+    <div className="pop-wrap" ref={ref}>
+      <button type="button" className="pill pg-view" aria-label={`View: ${label}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {label}
+        {CHEVRON_DOWN}
+      </button>
+      {open && (
+        <PopMenu label="View">
+          <MenuItem checked={!month} onSelect={() => pick(false)}>
+            Week
+          </MenuItem>
+          <MenuItem checked={month} onSelect={() => pick(true)}>
+            Month
+          </MenuItem>
+        </PopMenu>
+      )}
+    </div>
+  )
+}
+
+// Plan my week runs the planner; its ▾ holds Reroll unlocked picks, off with the reason
+// when there is nothing it could change. Reroll works a week at a time, so the month has no ▾.
+function PlanMenuButton({
+  label,
+  onPlan,
+  rerolling,
+  blocker,
+  onReroll,
+}: {
+  label: string
+  onPlan: () => void
+  rerolling: boolean
+  blocker: string | null
+  onReroll?: () => void
+}) {
+  const { open, setOpen, ref } = usePopover()
+  if (!onReroll)
+    return (
+      <button type="button" className="btn btn-ai pg-ai" onClick={onPlan}>
+        <Icon name="spark" />
+        {label}
+      </button>
+    )
+  return (
+    <div className="pop-wrap pg-split" ref={ref}>
+      <button type="button" className="btn btn-ai pg-ai" onClick={onPlan}>
+        <Icon name="spark" />
+        {label}
+      </button>
+      <button
+        type="button"
+        className="btn btn-ai pg-ai-more"
+        aria-label="More planning options"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {CHEVRON_DOWN}
+      </button>
+      {open && (
+        <PopMenu label="More planning options" align="right">
+          <button
+            type="button"
+            role="menuitem"
+            className="pop-item pg-menu-item"
+            disabled={rerolling || !!blocker}
+            onClick={() => {
+              setOpen(false)
+              onReroll()
+            }}
+          >
+            <span className="pg-menu-t">
+              {rerolling ? 'Rerolling…' : 'Reroll unlocked picks'}
+              {blocker && <span className="tiny muted pg-menu-why">{blocker}</span>}
+            </span>
+          </button>
+        </PopMenu>
+      )}
+    </div>
+  )
 }
 
 export function Meals() {
@@ -179,13 +217,19 @@ export function Meals() {
   // and a Monday one settles into place as soon as the setting arrives.
   const { household } = useHousehold()
   const firstDay = household?.weekStart === 'monday' ? 1 : 0
+  const narrow = useNarrow()
   const [view, setView] = useState<'week' | 'month'>('week')
   // One anchor date; the week view reads its week, the month view its month.
   const [anchor, setAnchor] = useState<Date>(() => new Date())
-  const [filter, setFilter] = useState<'all' | 'dinner'>('all')
-  const [picking, setPicking] = useState<{ date: string; mealType: MealType; dayLabel: string } | null>(null)
+  const [extraRows, setExtraRows] = useState<{ start: string; rows: MealType[] }>({ start: '', rows: [] })
+  const [picking, setPicking] = useState<{ date: string; mealType: MealType; dayLabel: string; change: boolean } | null>(null)
+  const [swapping, setSwapping] = useState<{ entryId: string; slotId: string; index: number } | null>(null)
+  const [swapFailed, setSwapFailed] = useState(false)
   const [planning, setPlanning] = useState(false)
   const [planningMonth, setPlanningMonth] = useState(false)
+  const [markingCooked, setMarkingCooked] = useState<WeekEntry | null>(null)
+  const [rerolling, setRerolling] = useState(false)
+  const [rerollFailed, setRerollFailed] = useState(false)
   // "Plan from pantry" (from the Pantry screen) seeds the planner with use-up items.
   const [seedUseUp, setSeedUseUp] = useState<string[]>([])
   useEffect(() => {
@@ -210,8 +254,9 @@ export function Meals() {
   const startStr = ymd(weekStartD)
   const fetchStart = view === 'month' ? ymd(gridStartD) : startStr
   const fetchDays = view === 'month' ? 42 : 7
-  const { entries, refetch, mutate } = useMealsWeek(fetchStart, fetchDays)
-  const { recipes, loading: recipesLoading } = useRecipes()
+  // The month asks for the grocery block too, only to learn whether Lists is on.
+  const { entries, grocery, loading, error, refetch, mutate } = useMealsWeek(fetchStart, fetchDays, { grocery: true })
+  const today = localToday()
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStartD, i)), [weekStartD])
   const monthCells = useMemo(() => Array.from({ length: 42 }, (_, i) => addDays(gridStartD, i)), [gridStartD])
@@ -223,9 +268,9 @@ export function Meals() {
     return m
   }, [entries])
 
-  async function pick(recipe: Recipe) {
+  async function pick(recipeId: string) {
     if (!picking) return
-    await api.planSlot({ date: picking.date, mealType: picking.mealType, recipeId: recipe.id })
+    await api.planSlot({ date: picking.date, mealType: picking.mealType, recipeId })
     setPicking(null)
     refetch()
   }
@@ -233,9 +278,9 @@ export function Meals() {
   // A saved plate goes on the slot whole — its own endpoint, not planSlot, because
   // the entry points at the meal rather than a recipe. Scheduling a saved plate
   // copies it server-side, so editing the library plate later won't rewrite this.
-  async function pickMeal(meal: Meal) {
+  async function pickMeal(mealId: string) {
     if (!picking) return
-    await mealBuilderApi.schedule(meal.id, { date: picking.date, mealType: picking.mealType })
+    await mealBuilderApi.schedule(mealId, { date: picking.date, mealType: picking.mealType })
     setPicking(null)
     refetch()
   }
@@ -245,33 +290,62 @@ export function Meals() {
     refetch()
   }
 
-  async function eatOut() {
+  async function planPlaceholder(kind: Placeholder, detail: string | null) {
     if (!picking) return
-    await api.planSlot({ date: picking.date, mealType: picking.mealType, title: 'Eating out' })
+    await api.planSlot({ date: picking.date, mealType: picking.mealType, title: NON_COOKING[kind].title, kind, detail })
     setPicking(null)
     refetch()
   }
 
-  async function planLeftovers() {
+  async function planTyped(title: string) {
     if (!picking) return
-    await api.planSlot({ date: picking.date, mealType: picking.mealType, title: 'Leftovers' })
+    await api.planSlot({ date: picking.date, mealType: picking.mealType, title, kind: 'note', detail: null })
     setPicking(null)
     refetch()
   }
 
-  async function planTrySomething() {
+  async function clearPicked() {
     if (!picking) return
-    await api.planSlot({ date: picking.date, mealType: picking.mealType, title: 'Try something new' })
+    await api.clearSlot(picking.date, picking.mealType)
     setPicking(null)
     refetch()
   }
 
-  function openPicker(d: Date, mealType: MealType) {
-    setPicking({
-      date: ymd(d),
-      mealType,
-      dayLabel: `${DOW[d.getDay()]} ${d.toLocaleDateString('en-US', { month: 'short' })} ${d.getDate()}`,
-    })
+  function openPicker(d: Date, mealType: MealType, change = false) {
+    setPicking({ date: ymd(d), mealType, dayLabel: `${DOW[d.getDay()]} ${MON(d)} ${d.getDate()}`, change })
+  }
+
+  // Swap once: this night's pick becomes another recipe; the meal template is untouched.
+  function swapTo(recipeId: string) {
+    const s = swapping
+    setSwapping(null)
+    if (!s) return
+    setSwapFailed(false)
+    cookbookApi.swapPick(s.entryId, { slotId: s.slotId, index: s.index }, recipeId).catch(() => setSwapFailed(true))
+  }
+
+  // A plate → open the plate; a recipe → open it; neither ("Fish" / eating out) → the slot
+  // picker, so you can attach something.
+  function openEntry(entry: WeekEntry, d: Date, mealType: MealType) {
+    if (entry.mealId) navigate(`/meals/build/${entry.mealId}?entry=${entry.id}`)
+    else if (entry.recipeId) navigate(`/meals/recipe/${entry.recipeId}`)
+    else openPicker(d, mealType)
+  }
+
+  // Reshuffles from today on (the whole window when it is all ahead): the server rerolls
+  // whatever nights it is given, and a night already eaten keeps what was eaten.
+  const pastDays = days.filter((d) => ymd(d) < today).length
+  async function rerollUnlocked() {
+    if (pastDays >= 7) return
+    setRerolling(true)
+    setRerollFailed(false)
+    try {
+      await cookbookApi.rerollPlan(ymd(days[pastDays]), 7 - pastDays)
+    } catch {
+      setRerollFailed(true)
+    } finally {
+      setRerolling(false)
+    }
   }
 
   // Prev/next steps a week or a month depending on the view; "today" recenters.
@@ -308,21 +382,19 @@ export function Meals() {
   }
 
   function gridPointerDown(e: React.PointerEvent) {
-    const cell = (e.target as Element).closest('[data-slot][data-planned]')
-    if (!cell) return
+    const target = e.target as Element
+    const cell = target.closest('[data-slot][data-planned]')
+    if (!cell || target.closest('[data-no-drag]')) return
+    // A press on a card's own button (reroll, lock, Start cooking, ×) is a tap, never a drag.
+    const btn = target.closest('button')
+    if (btn && cell.contains(btn)) return
     const key = cell.getAttribute('data-slot')!
     const entry = bySlot.get(key)
     if (!entry) return
-    const out = isEatingOut(entry)
-    const left = isLeftovers(entry)
-    const tryNew = isTryNew(entry)
     pending.current = { key, x: e.clientX, y: e.clientY }
     didDrag.current = false
     // Stash the label for the ghost (only shown once a drag actually starts).
-    pendingLabel.current = {
-      emoji: entry.recipe?.emoji ?? (out ? '🍴' : left ? '🥡' : tryNew ? '✨' : '🍽️'),
-      title: out ? 'Eating out' : left ? 'Leftovers' : tryNew ? 'Try something new' : dishTitle(entry) ?? 'Planned',
-    }
+    pendingLabel.current = { emoji: entryEmoji(entry), title: entryLabel(entry) }
   }
 
   // A click right after a drag (pointerup → click) is suppressed so dropping
@@ -415,7 +487,11 @@ export function Meals() {
     }
   }, [bySlot]) // rebind so the swap reads the current slots
 
-  const rows: MealType[] = filter === 'dinner' ? ['dinner'] : [...MEALS]
+  // Dinner always; breakfast, lunch and snack once the week uses them, or while the row bar
+  // has put one up empty for this week. Nothing is saved: an unfilled row goes with the week.
+  const shownExtra = extraRows.start === startStr ? extraRows.rows : []
+  const rows: MealType[] = MEALS.filter((m) => m === 'dinner' || shownExtra.includes(m) || days.some((d) => bySlot.has(`${ymd(d)}|${m}`)))
+  const hiddenRows = MEALS.filter((m) => !rows.includes(m))
 
   if (planning) {
     return <PlanWeek startStr={startStr} days={days} initialUseUp={seedUseUp} onClose={() => { setPlanning(false); setSeedUseUp([]) }} onApplied={refetch} />
@@ -426,114 +502,169 @@ export function Meals() {
   }
 
   if (picking) {
+    const meal = MEAL_LABEL[picking.mealType].toLowerCase()
+    const current = picking.change ? bySlot.get(`${picking.date}|${picking.mealType}`) : undefined
     return (
-      <MealPicker
-        slot={picking.mealType}
-        dayLabel={picking.dayLabel}
-        recipes={recipes}
-        loading={recipesLoading}
-        onPick={pick}
+      <CookbookPicker
+        title={picking.change ? `Change ${meal} · ${picking.dayLabel}` : `Add a ${meal} · ${picking.dayLabel}`}
+        night={picking.dayLabel}
+        current={current ? { kind: entryKind(current), detail: current.detail ?? null } : null}
+        // The Cookbook has no breakfast or lunch facet; a snack slot opens on snacks.
+        initialFilters={picking.mealType === 'snack' ? { course: 'snack' } : undefined}
+        onPickRecipe={pick}
         onPickMeal={pickMeal}
-        onEatingOut={eatOut}
-        onLeftovers={planLeftovers}
-        onTrySomething={planTrySomething}
+        onPlaceholder={planPlaceholder}
+        onFreeText={planTyped}
+        onClear={current ? clearPicked : undefined}
         onClose={() => setPicking(null)}
       />
     )
   }
 
-  const monthLabel = monthStartD.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+  const month = view === 'month'
+  const title = month ? monthStartD.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : rangeLabel(days[0], days[6])
+  const summary = month ? 'Dinners only' : weekSummary(days, bySlot, today)
+  const nowStart = month ? ymd(monthStartOf(new Date())) : ymd(weekStart(new Date(), firstDay))
+  const offNow = (month ? ymd(monthStartD) : startStr) !== nowStart
+  const rerollBlocker =
+    pastDays >= 7
+      ? 'This week is over'
+      : !hasUnlockedPick(entries, ymd(days[pastDays]))
+        ? 'No unlocked picks left this week'
+        : null
+  const cellActions = {
+    onOpen: openEntry,
+    onAdd: openPicker,
+    onChange: (d: Date, mealType: MealType) => openPicker(d, mealType, true),
+    onRemove: clearMeal,
+    onCook: (path: string) => navigate(path),
+    onMarkCooked: setMarkingCooked,
+    onSwap: (entry: WeekEntry, p: EntryDish) => setSwapping({ entryId: entry.id, slotId: p.slotId!, index: p.pickIndex ?? 0 }),
+  }
+
+  // The count is the visible week's, so the month shows the button without one.
+  const groceryLabel = month ? 'Grocery list' : `Grocery list · ${grocery?.toBuy ?? 0}`
+  const groceryButton = grocery && (
+    <button
+      type="button"
+      className="pill pg-grocery"
+      aria-label={groceryLabel}
+      onClick={() => navigate('/lists', { state: month ? null : { groceryWeek: grocery.weekStart } })}
+    >
+      {CART}
+      {narrow ? (month ? 'Grocery' : grocery.toBuy) : groceryLabel}
+    </button>
+  )
+
+  const viewMenu = <ViewMenu month={month} onChange={(m) => setView(m ? 'month' : 'week')} />
 
   return (
-    <div className="meals-screen">
-      <div className="meals-head">
-        <div className="card-h wf-serif" style={{ fontSize: 20 }}>{view === 'month' ? monthLabel : 'Meal plan'}</div>
-        <div className="seg">
-          <button className={view === 'week' ? 'on' : ''} onClick={() => setView('week')}>Week</button>
-          <button className={view === 'month' ? 'on' : ''} onClick={() => setView('month')}>Month</button>
-        </div>
-        {view === 'week' && (
-          <div className="seg">
-            <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>All meals</button>
-            <button className={filter === 'dinner' ? 'on' : ''} onClick={() => setFilter('dinner')}>Dinners</button>
-          </div>
-        )}
-        <button type="button" className="pill" style={{ cursor: 'pointer' }} onClick={() => navigate('/meals/recipes')}>
-          <Icon name="recipes" />
-          <span>Explore recipes</span>
-        </button>
-        <button type="button" className="btn btn-ai" style={{ fontSize: 14, padding: '10px 18px' }} onClick={() => (view === 'month' ? setPlanningMonth(true) : setPlanning(true))}>
-          <Icon name="spark" />
-          {view === 'month' ? 'Plan my month' : 'Plan my week'}
-        </button>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 10, alignItems: 'center' }}>
-          <button type="button" className="pill meals-nav" aria-label={view === 'month' ? 'Previous month' : 'Previous week'} onClick={() => step(-1)}>
+    <div className={`meals-screen pg-screen${narrow ? ' is-narrow' : ''}`}>
+      {/* No page title: the Plan | Cookbook switch says where you are. Wide, it keeps the
+          Cookbook header's centered spot so flipping between the two never moves it. */}
+      <header className={narrow ? 'pg-top' : 'cb-top'}>
+        {!narrow && <span aria-hidden="true" />}
+        <MealsSwitch current="plan" />
+        <div className="cb-top-end">{!narrow && groceryButton}</div>
+      </header>
+
+      <div className="pg-head">
+        <div className="pg-nav">
+          <button type="button" className="icon-btn meals-nav" aria-label={month ? 'Previous month' : 'Previous week'} onClick={() => step(-1)}>
             <Icon name="cl" />
           </button>
-          <button type="button" className="pill" onClick={() => setAnchor(new Date())}>{view === 'month' ? 'This month' : 'This week'}</button>
-          <button type="button" className="pill meals-nav" aria-label={view === 'month' ? 'Next month' : 'Next week'} onClick={() => step(1)}>
+          <div className="pg-title">
+            <h2 className="wf-serif">
+              {offNow ? (
+                <button
+                  type="button"
+                  className="pg-title-btn"
+                  aria-label={`${title} · Back to ${month ? 'this month' : 'this week'}`}
+                  title={`Back to ${month ? 'this month' : 'this week'}`}
+                  onClick={() => setAnchor(new Date())}
+                >
+                  {title}
+                  <span className="pg-now" aria-hidden="true">
+                    {BACK_TO_NOW}
+                  </span>
+                </button>
+              ) : (
+                title
+              )}
+            </h2>
+            <span className="tiny muted">{summary}</span>
+          </div>
+          <button type="button" className="icon-btn meals-nav" aria-label={month ? 'Next month' : 'Next week'} onClick={() => step(1)}>
             <Icon name="cr" />
           </button>
+          {!narrow && viewMenu}
+        </div>
+        <div className="pg-tools">
+          {narrow && viewMenu}
+          {narrow && groceryButton}
+          <PlanMenuButton
+            label={month ? 'Plan my month' : 'Plan my week'}
+            onPlan={() => (month ? setPlanningMonth(true) : setPlanning(true))}
+            rerolling={rerolling}
+            blocker={rerollBlocker}
+            onReroll={month ? undefined : rerollUnlocked}
+          />
         </div>
       </div>
-      <div className="meals-hint">
-        {view === 'month' ? 'Dinners for the month · tap a night to add or open a recipe · drag a meal onto another day to swap' : "Tap a meal for the recipe · tap + to add one · drag a meal to another slot to swap"}
-      </div>
 
-      {view === 'month' ? (
-        <div className="meals-month" onPointerDown={gridPointerDown} onClickCapture={gridClickCapture}>
-          {dowLabels.map((d) => (
-            <div key={d} className="mm-dow">{d}</div>
-          ))}
-          {monthCells.map((d) => {
-            const dateStr = ymd(d)
-            const entry = bySlot.get(`${dateStr}|dinner`)
-            const inMonth = d.getMonth() === monthStartD.getMonth()
-            const isToday = dateStr === localToday()
-            return (
-              <MonthCell
-                key={dateStr}
-                date={d}
-                slotKey={`${dateStr}|dinner`}
-                inMonth={inMonth}
-                isToday={isToday}
-                entry={entry}
-                onOpen={() =>
-                  entry?.mealId
-                    ? navigate(`/meals/build/${entry.mealId}`)
-                    : entry?.recipeId
-                      ? navigate(`/meals/recipe/${entry.recipeId}`)
-                      : openPicker(d, 'dinner')
-                }
-                onAdd={() => openPicker(d, 'dinner')}
-                onRemove={() => clearMeal(dateStr, 'dinner')}
-              />
-            )
-          })}
+      {error ? (
+        <div className="pg-note" role="alert">
+          <span>Couldn’t load the plan.</span>
+          <button type="button" className="pill" onClick={refetch}>
+            Try again
+          </button>
         </div>
       ) : (
-        <div className="meals-grid" style={{ gridTemplateRows: `auto repeat(${rows.length}, 1fr)` }} onPointerDown={gridPointerDown} onClickCapture={gridClickCapture}>
-          <div />
-          {days.map((d) => (
-            <div key={d.toISOString()} className="meals-dow">
-              <div className="dow">{DOW[d.getDay()]}</div>
-              <div className="date">{d.getDate()}</div>
-            </div>
-          ))}
+        (rerollFailed || swapFailed) && (
+          <div className="pg-note" role="alert">
+            <span>{rerollFailed ? 'Couldn’t reroll the unlocked picks. Try again.' : 'Couldn’t swap that pick. Try again.'}</span>
+          </div>
+        )
+      )}
 
-          {rows.map((mealType) => (
-            <Row
-              key={mealType}
-              mealType={mealType}
-              days={days}
-              bySlot={bySlot}
-              onOpen={(id) => navigate(`/meals/recipe/${id}`)}
-              onOpenMeal={(id) => navigate(`/meals/build/${id}`)}
-              onAdd={(d) => openPicker(d, mealType)}
-              onRemove={clearMeal}
-            />
-          ))}
-        </div>
+      <div className={`pg-scroll${loading ? ' is-loading' : ''}`} onPointerDown={gridPointerDown} onClickCapture={gridClickCapture}>
+        {month ? (
+          <MealsMonthGrid
+            cells={monthCells}
+            month={monthStartD.getMonth()}
+            dowLabels={dowLabels}
+            bySlot={bySlot}
+            today={today}
+            onOpen={(entry, d) => openEntry(entry, d, 'dinner')}
+            onAdd={(d) => openPicker(d, 'dinner')}
+            onChange={(d) => openPicker(d, 'dinner', true)}
+            onRemove={(date) => clearMeal(date, 'dinner')}
+          />
+        ) : narrow ? (
+          <MealsDayList days={days} rows={rows} bySlot={bySlot} today={today} {...cellActions} />
+        ) : (
+          <MealsWeekGrid
+            days={days}
+            rows={rows}
+            hiddenRows={hiddenRows}
+            onAddRow={(m) => setExtraRows({ start: startStr, rows: [...shownExtra, m] })}
+            bySlot={bySlot}
+            today={today}
+            {...cellActions}
+          />
+        )}
+      </div>
+
+      {swapping && <RecipePickOverlay title="Swap once · this night only" onPick={swapTo} onClose={() => setSwapping(null)} />}
+
+      {markingCooked && (
+        <CookSheet
+          defaultDate={markingCooked.date}
+          onClose={() => setMarkingCooked(null)}
+          onSave={async (input) => {
+            await cookbookApi.cookEntry(markingCooked.id, input)
+          }}
+        />
       )}
 
       {dragLabel && (
@@ -546,107 +677,3 @@ export function Meals() {
   )
 }
 
-// One day in the month grid (dinner only). Empty cell shows a +; a planned night
-// shows the emoji + title (clamped), with a remove ×. Recipe nights open the
-// recipe; recipe-less / eating-out nights re-open the picker.
-function MonthCell({
-  date,
-  slotKey,
-  inMonth,
-  isToday,
-  entry,
-  onOpen,
-  onAdd,
-  onRemove,
-}: {
-  date: Date
-  slotKey: string
-  inMonth: boolean
-  isToday: boolean
-  entry: WeekEntry | undefined
-  onOpen: () => void
-  onAdd: () => void
-  onRemove: () => void
-}) {
-  const out = entry ? isEatingOut(entry) : false
-  const left = entry ? isLeftovers(entry) : false
-  const tryNew = entry ? isTryNew(entry) : false
-  const title = out ? 'Eating out' : tryNew ? 'Try something new' : entry ? dishTitle(entry) : null
-  const emoji = entry?.recipe?.emoji ?? (out ? '🍴' : left ? '🥡' : tryNew ? '✨' : '🍽️')
-  return (
-    <div className={`mm-cell ${inMonth ? '' : 'mm-out'} ${isToday ? 'mm-today' : ''}`} data-slot={slotKey} data-planned={entry ? '1' : undefined} onClick={entry ? onOpen : onAdd} role="button" tabIndex={0}>
-      <div className="mm-date">{date.getDate()}</div>
-      {entry ? (
-        <div className="mm-meal" title={title ?? undefined}>
-          <span className="mm-emoji">{emoji}</span>
-          <span className="mm-title">{title}</span>
-          <button
-            type="button"
-            className="mm-remove"
-            aria-label="Remove dinner"
-            onClick={(e) => {
-              e.stopPropagation()
-              onRemove()
-            }}
-          >
-            ×
-          </button>
-        </div>
-      ) : (
-        inMonth && <div className="mm-add"><Icon name="plus" /></div>
-      )}
-    </div>
-  )
-}
-
-function Row({
-  mealType,
-  days,
-  bySlot,
-  onOpen,
-  onOpenMeal,
-  onAdd,
-  onRemove,
-}: {
-  mealType: MealType
-  days: Date[]
-  bySlot: Map<string, WeekEntry>
-  onOpen: (recipeId: string) => void
-  onOpenMeal: (mealId: string) => void
-  onAdd: (d: Date) => void
-  onRemove: (date: string, mealType: MealType) => void
-}) {
-  return (
-    <>
-      <div className="meals-rowlabel">
-        <span>{MEAL_LABEL[mealType]}</span>
-      </div>
-      {days.map((d) => {
-        const dateStr = ymd(d)
-        const entry = bySlot.get(`${dateStr}|${mealType}`)
-        if (entry) {
-          return (
-            <PlannedCell
-              key={dateStr}
-              entry={entry}
-              mealType={mealType}
-              slotKey={`${dateStr}|${mealType}`}
-              // A plate → open the plate; a recipe → open it; neither ("Fish" /
-              // eating-out) → the slot picker, so you can attach something.
-              onOpen={() => (entry.mealId ? onOpenMeal(entry.mealId) : entry.recipeId ? onOpen(entry.recipeId) : onAdd(d))}
-              onRemove={() => onRemove(dateStr, mealType)}
-            />
-          )
-        }
-        return (
-          <AddCell
-            key={dateStr}
-            slotKey={`${dateStr}|${mealType}`}
-            onAdd={() => onAdd(d)}
-            label={`Add ${MEAL_LABEL[mealType].toLowerCase()} for ${DOW[d.getDay()]} ${d.getDate()}`}
-          />
-        )
-      })}
-    </>
-  )
-}

@@ -4,7 +4,7 @@
 // "this slot is empty" path and opened the picker. The meal was on the calendar and
 // there was no way to get back into it.
 import { render, screen, fireEvent } from '@testing-library/react'
-import { MemoryRouter, Routes, Route, useParams } from 'react-router'
+import { MemoryRouter, Routes, Route, useParams, useSearchParams } from 'react-router'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { Meals } from './Meals'
 import { TopbarSlotProvider } from './topbar-slot'
@@ -69,7 +69,8 @@ beforeEach(() => {
 
 function Probe({ label }: { label: string }) {
   const { id } = useParams()
-  return <div>{`${label}:${id}`}</div>
+  const [q] = useSearchParams()
+  return <div>{`${label}:${id}`}{q.get('entry') ? <span>{`entry:${q.get('entry')}`}</span> : null}</div>
 }
 
 function renderMeals() {
@@ -91,6 +92,13 @@ describe('Meals planner — opening a slot that holds a plate', () => {
     renderMeals()
     fireEvent.click(await screen.findByRole('button', { name: /Dinner: BBQ Sunday/i }))
     expect(await screen.findByText('BUILDER:m1')).toBeInTheDocument()
+  })
+
+  // The builder shows the night's own picks (reroll, lock, swap once) only with the entry.
+  it('tells the builder which night it is', async () => {
+    renderMeals()
+    fireEvent.click(await screen.findByRole('button', { name: /Dinner: BBQ Sunday/i }))
+    expect(await screen.findByText('entry:e1')).toBeInTheDocument()
   })
 
   it('still opens the recipe for a plain single-recipe slot', async () => {

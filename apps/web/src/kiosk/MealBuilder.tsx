@@ -1,9 +1,10 @@
 // Meal Builder — compose a named, multi-recipe plate, then schedule it or send it to the grocery
 // list. See docs/product/meal-builder-plan.md. Every mutation returns the whole updated plate.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
-import { mealBuilderApi, useMeal, usePersons, type Meal } from '../lib/api'
-import { MealBuilderPlate, type DragPayload, type PlateRole } from './components/MealBuilderPlate'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { cookbookApi, mealBuilderApi, mealsApi, useMeal, usePersons, type Meal, type MealPool, type MealPoolSlot, type RecipeDetail } from '../lib/api'
+import { MealBuilderPlate, type DragPayload, type PlateRole, type PoolSlotHandlers } from './components/MealBuilderPlate'
+import { FixSheet, NightPanel, PastInstances, PoolSheet, RecipePickOverlay, SuggestedPanel, useCollectionNames } from './components/MealTemplate'
 import { MealBuilderLibrary } from './components/MealBuilderLibrary'
 import { MealBuilderBar } from './components/MealBuilderBar'
 import { MealBuilderScheduleModal } from './components/MealBuilderScheduleModal'
@@ -18,12 +19,17 @@ type Toast = { text: string; link?: { to: string; label: string } }
 export function MealBuilder() {
   const { id: routeId } = useParams()
   const navigate = useNavigate()
+  // Opened for a planned night (`?entry=` from the Plan): its picks get Reroll / Lock / Swap
+  // once, and Start cooking logs that night.
+  const [params] = useSearchParams()
+  const entryId = params.get('entry')
   return (
     <MealBuilderBody
       mealId={routeId ?? null}
+      entryId={entryId}
       onIdChange={(mealId) => navigate(`/meals/build/${mealId}`, { replace: true })}
       onOpenDish={(recipeId) => navigate(`/meals/recipe/${recipeId}`)}
-      onCook={(mealId) => navigate(`/meals/meal/${mealId}/cook`)}
+      onCook={(mealId) => navigate(`/meals/meal/${mealId}/cook${entryId ? `?entry=${entryId}` : ''}`)}
       onBack={() => navigate('/meals')}
     />
   )
@@ -36,6 +42,7 @@ export function MealBuilder() {
 // send you. Supply `onUse` and the two "now what?" actions come off the bar.
 export function MealBuilderBody({
   mealId: initialId,
+  entryId = null,
   startSaved,
   onIdChange,
   onOpenDish,
@@ -45,6 +52,7 @@ export function MealBuilderBody({
   useLabel,
 }: {
   mealId?: string | null
+  entryId?: string | null
   // Create the plate straight into the library — what "＋ New meal" means. `is_saved` is also what
   // makes scheduling COPY it, so editing the night later can't rewrite the plate.
   startSaved?: boolean
@@ -68,7 +76,7 @@ export function MealBuilderBody({
     if (routeId && routeId !== idStateRef.current) setId(routeId)
   }, [routeId])
 
-  const { meal, loading, error, set } = useMeal(id)
+  const { meal, loading, error, set, refetch } = useMeal(id)
   const { persons } = usePersons()
 
   // Locally-owned bits of the plate so typing/stepping paints instantly, synced only when a
@@ -229,6 +237,67 @@ export function MealBuilderBody({
     }
   }
 
+  // ── template slots: Fixed ↔ Shuffle, pools, this night's picks ─────────────
+  const poolSlots = useMemo(() => (meal?.slots ?? []).filter((s): s is MealPoolSlot => s.kind === 'pool'), [meal])
+  // Cook mode cooks fixed dishes and a night's picks; an unpicked template pool has neither.
+  const cookable = dishes.length > 0 || poolSlots.some((s) => (s.picks?.length ?? 0) > 0)
+  const collections = useCollectionNames(poolSlots.some((s) => s.pool?.kind === 'collection'))
+  const [poolSheet, setPoolSheet] = useState<{ role: string; slot?: MealPoolSlot } | null>(null)
+  const [fixSheet, setFixSheet] = useState<MealPoolSlot | null>(null)
+  const [picking, setPicking] = useState<
+    { kind: 'change'; recipeId: string } | { kind: 'fix'; slot: MealPoolSlot } | { kind: 'swap'; slotId: string; index: number } | null
+  >(null)
+
+  function addShuffle(role: string, pool: MealPool) {
+    void run((mealId) => mealBuilderApi.addPoolSlot(mealId, { role, pickCount: 1, pool }))
+  }
+  function savePool(pool: MealPool) {
+    const target = poolSheet
+    setPoolSheet(null)
+    if (!target) return
+    if (target.slot) void run((mealId) => mealBuilderApi.patchPoolSlot(mealId, target.slot!.id, { pool }))
+    else addShuffle(target.role, pool)
+  }
+  function picked(recipeId: string) {
+    const p = picking
+    setPicking(null)
+    if (!p) return
+    if (p.kind === 'fix') void run((mealId) => mealBuilderApi.toFixed(mealId, p.slot.id, recipeId))
+    else if (p.kind === 'change') {
+      const old = dishes.find((d) => d.recipeId === p.recipeId)
+      if (!old || recipeId === old.recipeId) return
+      // Add the new dish in the old one's place first, so a failure keeps the old dish.
+      void run(async (mealId) => {
+        await mealBuilderApi.addDish(mealId, { recipeId, role: old.role, sortOrder: old.sortOrder })
+        return mealBuilderApi.removeDish(mealId, old.recipeId)
+      })
+    } else if (entryId) {
+      cookbookApi
+        .swapPick(entryId, { slotId: p.slotId, index: p.index }, recipeId)
+        .then(refetch)
+        .catch(() => setToast({ text: 'Couldn’t swap that pick — try again.' }))
+    }
+  }
+
+  const template: PoolSlotHandlers | undefined = meal
+    ? {
+        // The default pool is the dish's first tag, else a hand-picked pool of just it.
+        onToShuffle: (recipeId) =>
+          void run(async (mealId) => {
+            const { recipe } = await mealsApi.recipe(recipeId)
+            const tag = effectiveTags(recipe)[0]
+            return mealBuilderApi.toPool(mealId, recipeId, { pool: tag ? { kind: 'tag', tag } : { kind: 'recipes', recipeIds: [recipeId] } })
+          }),
+        onChangeDish: (recipeId) => setPicking({ kind: 'change', recipeId }),
+        onPickCount: (slot, n) => void run((mealId) => mealBuilderApi.patchPoolSlot(mealId, slot.id, { pickCount: n })),
+        onAvoidLast: (slot, on) => void run((mealId) => mealBuilderApi.patchPoolSlot(mealId, slot.id, { avoidLastPick: on })),
+        onEditPool: (slot) => setPoolSheet({ role: slot.role, slot }),
+        onToFixed: (slot) => setFixSheet(slot),
+        onRemovePool: (slot) => void run((mealId) => mealBuilderApi.removePoolSlot(mealId, slot.id)),
+        onAddShuffle: (role) => setPoolSheet({ role }),
+      }
+    : undefined
+
   // ── drag & drop (web/iPad only — iPhone taps to add) ──────────────────────
   const dragRef = useRef<DragPayload | null>(null)
   function dropOnRole(role: PlateRole) {
@@ -282,7 +351,24 @@ export function MealBuilderBody({
           onDragItem={(payload) => {
             dragRef.current = payload
           }}
-        />
+          poolSlots={poolSlots}
+          collections={collections}
+          template={template}
+        >
+          {meal && (
+            <>
+              <SuggestedPanel
+                meal={meal}
+                onAddFixed={(recipeId, role) => void run((mealId) => mealBuilderApi.addDish(mealId, { recipeId, role }))}
+                onAddShuffle={addShuffle}
+              />
+              {entryId && meal.templateId && (
+                <NightPanel meal={meal} entryId={entryId} onChanged={refetch} onSwap={(p) => setPicking({ kind: 'swap', slotId: p.slotId!, index: p.pickIndex ?? 0 })} />
+              )}
+              <PastInstances mealId={meal.id} />
+            </>
+          )}
+        </MealBuilderPlate>
         <MealBuilderLibrary
           onPlate={onPlate}
           hasMain={dishes.some((d) => d.role === 'main')}
@@ -302,7 +388,7 @@ export function MealBuilderBody({
         totalMinutes={meal?.totalMinutes ?? null}
         toBuy={meal?.toBuy ?? 0}
         isSaved={isSaved}
-        empty={dishes.length === 0}
+        empty={dishes.length === 0 && poolSlots.length === 0}
         busy={busy}
         onServings={changeServings}
         onToggleSaved={toggleSaved}
@@ -310,7 +396,7 @@ export function MealBuilderBody({
         onAddToList={onUse ? undefined : addToList}
         onSchedule={onUse ? undefined : () => setScheduling(true)}
         // A plate only has a cook route once it exists server-side.
-        onCook={onCook && meal ? () => onCook(meal.id) : undefined}
+        onCook={onCook && meal && cookable ? () => onCook(meal.id) : undefined}
         onUse={onUse ? () => meal && onUse(meal) : undefined}
         useLabel={useLabel}
       />
@@ -329,6 +415,37 @@ export function MealBuilderBody({
         />
       ) : null}
 
+      {poolSheet && (
+        <PoolSheet
+          title={poolSheet.slot ? 'Edit pool' : `Shuffle ${poolSheet.role === 'extra' ? 'an extra' : `a ${poolSheet.role}`}`}
+          initial={poolSheet.slot?.pool}
+          onClose={() => setPoolSheet(null)}
+          onSave={savePool}
+        />
+      )}
+      {fixSheet && (
+        <FixSheet
+          slot={fixSheet}
+          onClose={() => setFixSheet(null)}
+          onSave={(recipeId) => {
+            const slot = fixSheet
+            setFixSheet(null)
+            void run((mealId) => mealBuilderApi.toFixed(mealId, slot.id, recipeId))
+          }}
+          onPickOther={() => {
+            setPicking({ kind: 'fix', slot: fixSheet })
+            setFixSheet(null)
+          }}
+        />
+      )}
+      {picking && (
+        <RecipePickOverlay
+          title={picking.kind === 'swap' ? 'Swap once · this night only' : picking.kind === 'fix' ? 'Make it fixed' : 'Change recipe'}
+          onPick={picked}
+          onClose={() => setPicking(null)}
+        />
+      )}
+
       {toast ? (
         <div className="mb-toast" role="status">
           <span>{toast.text}</span>
@@ -341,4 +458,10 @@ export function MealBuilderBody({
       ) : null}
     </div>
   )
+}
+
+// The tags a pool by tag would match: the recipe's own plus the household's edits to them.
+function effectiveTags(r: Pick<RecipeDetail, 'tags' | 'addedTags' | 'overrides'>): string[] {
+  const removed = new Set(r.overrides?.removedTags ?? [])
+  return [...new Set([...(r.tags ?? []), ...(r.addedTags ?? [])])].filter((t) => !removed.has(t))
 }

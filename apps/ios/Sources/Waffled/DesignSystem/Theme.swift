@@ -129,6 +129,16 @@ enum FamilyColor: String, CaseIterable {
         case .person4: return .wash(light: 0xF0E9FD, darkBase: 0x8A5CF0, darkAlpha: 0.22)
         }
     }
+
+    /// Text on the soft `tint` (`--person-N-tx`): deeper in light, lifted in dark.
+    var text: Color {
+        switch self {
+        case .person1: return Color(light: 0x1559B8, dark: 0x6BA6FF)
+        case .person2: return Color(light: 0xB22F66, dark: 0xEC7FAE)
+        case .person3: return Color(light: 0x167A4A, dark: 0x34B87A)
+        case .person4: return Color(light: 0x6A3FC4, dark: 0xB9A3F5)
+        }
+    }
 }
 
 // MARK: - Shadows (--sh-1..3) — deepen in dark so raised surfaces still separate.

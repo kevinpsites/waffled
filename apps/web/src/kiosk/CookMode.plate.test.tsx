@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router'
 import { CookMode } from './CookMode'
 import { TopbarSlotProvider } from './topbar-slot'
@@ -13,9 +13,10 @@ interface DishSpec {
   steps: string[]
 }
 
-function plateJson(name: string, dishes: DishSpec[]) {
+function plateJson(name: string, dishes: DishSpec[], slots?: unknown[]) {
   return {
     meal: {
+      ...(slots ? { slots } : {}),
       id: 'm1',
       name,
       servings: 4,
@@ -46,14 +47,15 @@ function plateJson(name: string, dishes: DishSpec[]) {
   }
 }
 
-// GET /api/meals/:id (the plate) + GET /api/recipes/:id for each dish on it.
-function mockPlate(name: string, dishes: DishSpec[], ingredients: Record<string, string[]> = {}) {
+// GET /api/meals/:id (the plate) + GET /api/recipes/:id for each dish on it. `extra`
+// are recipes only a pool slot's picks point at.
+function mockPlate(name: string, dishes: DishSpec[], ingredients: Record<string, string[]> = {}, slots?: unknown[], extra: DishSpec[] = []) {
   globalThis.fetch = vi.fn(async (url: string) => {
     const u = String(url)
     if (u.endsWith('/api/meals/m1')) {
-      return { ok: true, json: async () => plateJson(name, dishes) }
+      return { ok: true, json: async () => plateJson(name, dishes, slots) }
     }
-    const dish = dishes.find((d) => u.endsWith(`/api/recipes/${d.recipeId}`))
+    const dish = [...dishes, ...extra].find((d) => u.endsWith(`/api/recipes/${d.recipeId}`))
     if (dish) {
       return {
         ok: true,
@@ -144,7 +146,7 @@ describe('CookMode — cooking a plate', () => {
     expect(tabs[0].textContent).toContain('Step 1 of 4')
     expect(tabs[1].textContent).toContain('🥔')
     expect(tabs[1].textContent).toContain('Potato Salad')
-    expect(tabs[1].textContent).toContain('Step 1 of 2')
+    expect(tabs[1].textContent).toContain('Not started')
     // The first dish is the active one.
     expect(tabs[0].getAttribute('aria-selected')).toBe('true')
     expect(tabs[1].getAttribute('aria-selected')).toBe('false')
@@ -162,7 +164,7 @@ describe('CookMode — cooking a plate', () => {
 
     const tabs = screen.getAllByRole('tab')
     expect(tabs[0].textContent).toContain('Step 3 of 4')
-    expect(tabs[1].textContent).toContain('Step 1 of 2')
+    expect(tabs[1].textContent).toContain('Not started')
   })
 
   it('switching tabs returns each dish to exactly where it was left', async () => {
@@ -222,6 +224,44 @@ describe('CookMode — cooking a plate', () => {
     globalThis.fetch = vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })) as unknown as typeof fetch
     renderAt('/meals/meal/m1/cook')
     expect(await screen.findByText(/isn’t available/i)).toBeTruthy()
+  })
+})
+
+describe('CookMode — a planned night’s shuffled picks', () => {
+  const GREENS: DishSpec = { recipeId: 'r3', title: 'Garlic greens', emoji: '🥬', steps: ['Wash the greens'] }
+  const SLAW: DishSpec = { recipeId: 'r4', title: 'Slaw', emoji: '🥗', steps: ['Shred the cabbage'] }
+  const fixed = (d: DishSpec, sortOrder: number) => ({ kind: 'fixed', id: d.recipeId, role: 'side', sortOrder, recipeId: d.recipeId, title: d.title, emoji: d.emoji })
+  const pool = (sortOrder: number, picks: Array<{ index: number; d: DishSpec }>) => ({
+    kind: 'pool',
+    id: 's1',
+    role: 'side',
+    sortOrder,
+    pickCount: picks.length,
+    picks: picks.map(({ index, d }) => ({ index, recipeId: d.recipeId, title: d.title, emoji: d.emoji, locked: false })),
+  })
+
+  it('cooks the fixed dishes and the picks, in slot order', async () => {
+    const salad = { ...SALAD }
+    const slots = [fixed(BBQ, 0), pool(1, [{ index: 1, d: SLAW }, { index: 0, d: GREENS }]), fixed(salad, 2)]
+    mockPlate('BBQ Sunday', [BBQ, salad], {}, slots, [GREENS, SLAW])
+    renderAt('/meals/meal/m1/cook')
+    await screen.findByText('Rub the chicken')
+    await waitFor(() => expect(screen.getAllByRole('tab')).toHaveLength(4))
+    const names = screen.getAllByRole('tab').map((t) => t.textContent ?? '')
+    expect(names[0]).toContain('BBQ Chicken')
+    expect(names[1]).toContain('Garlic greens')
+    expect(names[2]).toContain('Slaw')
+    expect(names[3]).toContain('Potato Salad')
+    fireEvent.click(screen.getAllByRole('tab')[1])
+    await screen.findByText('Wash the greens')
+  })
+
+  it('cooks a recipe once when a pick repeats a fixed dish', async () => {
+    const slots = [fixed(BBQ, 0), fixed(SALAD, 1), pool(2, [{ index: 0, d: SALAD }])]
+    mockPlate('BBQ Sunday', [BBQ, SALAD], {}, slots)
+    renderAt('/meals/meal/m1/cook')
+    await screen.findByText('Rub the chicken')
+    expect(screen.getAllByRole('tab')).toHaveLength(2)
   })
 })
 
