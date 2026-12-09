@@ -191,3 +191,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* On a phone the app header is a z-index 100 grid item; both overlays carry their own back
+   row, so they cover it rather than lose that row under it. */
+@media (max-width: 720px) {
+  .wpm-planner { z-index: 105; }
+  .wpm-picker { z-index: 104; }
+}
