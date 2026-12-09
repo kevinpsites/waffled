@@ -1,55 +1,58 @@
-// Voice lab (env:esp32-p4-voicelab): standalone mic bring-up firmware — no WiFi,
-// no Waffled UI; main.cpp compiles out under WB_VOICELAB. Shows a live level
-// meter, and on a serial "R<secs>" records into PSRAM and sends the clip to
-// tools/audio/mic_capture.py ("S<seq>" resends one chunk). Recording first and
-// sending after is deliberate: this board's CH340 link is only reliable at
-// 115200 baud, a third of what live 16 kHz audio needs.
+// Voice lab (env:esp32-p4-voicelab): push-to-talk Janet over the USB cable.
+// No WiFi, no Waffled UI; main.cpp compiles out under WB_VOICELAB.
 //
-// Mic wiring per Elecrow's V1.0 example (Lesson11 bsp_mic.c): PDM, CLK IO24,
-// DATA IO26, left slot, I2S0.
+// A turn: tap -> record until you go quiet (WbPtt) -> send the clip as CRC'd
+// frames -> tools/voice/janet_bridge.py transcribes it, asks Hermes, speaks the
+// answer -> reply text and audio frames come back -> WbPlayBuffer plays them on
+// the speaker. Corrupt chunks are re-requested in both directions ("S<n>" from
+// the laptop, "WB: resend <n>" from the board): this CH340 link drops bytes.
+//
+// Mic: V1.0 board's PDM mic (CLK IO24, DATA IO26) on I2S0, per Elecrow's
+// Lesson11. Speaker: I2S1, as in Elecrow's playback example, so both can run.
 #if defined(ARDUINO) && defined(WB_VOICELAB)
 
 #include <Arduino.h>
+#include <TAMC_GT911.h>
+#include <Wire.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "driver/i2s_pdm.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "freertos/semphr.h"
 #include "lgfx_device.h"
+#include "wb_audio_pins.h"
 #include "wb_mic.h"
+#include "wb_voice.h"
+
+#ifndef WB_VOICELAB_BAUD
+#define WB_VOICELAB_BAUD 921600
+#endif
 
 static LGFX lcd;
-static i2s_chan_handle_t s_rx;
-static esp_err_t s_micErr = ESP_FAIL;
+static TAMC_GT911 ts(WB_TOUCH_SDA, WB_TOUCH_SCL, WB_TOUCH_INT, WB_TOUCH_RST, 1024, 600);
 
 static constexpr uint32_t RATE_HZ = 16000;
 static constexpr int MAX_SECONDS = 30;
-static constexpr int METER_X = 62, METER_Y = 250, METER_W = 900, METER_H = 80;
-static constexpr float METER_MIN_DB = -90.0f;
+static constexpr size_t PLAY_CAP = 60 * RATE_HZ * 2;
+static constexpr size_t PREROLL_BYTES = RATE_HZ; // 0.5 s
+static constexpr float PLAY_GAIN = 0.6f;
+static constexpr uint32_t REPLY_TIMEOUT_MS = 90000;
 
-enum class Mode { Idle, Recording };
-static Mode s_mode = Mode::Idle;
+// ── mic ─────────────────────────────────────────────────────────────────────
 
-static int16_t s_block[512]; // 32 ms at 16 kHz
-static uint8_t *s_rec;       // PSRAM, MAX_SECONDS long
+static i2s_chan_handle_t s_rx;
+static esp_err_t s_micErr = ESP_FAIL;
+static int16_t s_block[512]; // 32 ms
+static uint8_t *s_rec;
 static size_t s_recLen, s_recTarget;
-static uint8_t s_frame[WB_MIC_CHUNK_BYTES + WB_MIC_FRAME_OVERHEAD];
-static char s_cmd[16];
-static size_t s_cmdLen;
-
-static float s_holdDb = WB_MIC_DBFS_FLOOR;
-static uint32_t s_holdAt, s_textAt;
-static int s_drawnW = -1;
-
-static uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return lcd.color565(r, g, b); }
 
 static esp_err_t mic_init()
 {
   i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
   esp_err_t err = i2s_new_channel(&chan, NULL, &s_rx);
   if (err != ESP_OK) return err;
-
   i2s_pdm_rx_config_t cfg = {};
   cfg.clk_cfg = I2S_PDM_RX_CLK_DEFAULT_CONFIG(RATE_HZ);
   cfg.slot_cfg = I2S_PDM_RX_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
@@ -61,58 +64,169 @@ static esp_err_t mic_init()
   return i2s_channel_enable(s_rx);
 }
 
+// ── speaker ─────────────────────────────────────────────────────────────────
+
+static i2s_chan_handle_t s_tx;
+static uint8_t *s_playMem;
+static WbPlayBuffer s_play;
+static SemaphoreHandle_t s_playLock;
+static volatile bool s_playing, s_stopPlay, s_playDone;
+
+static void write_silence(int blocks)
+{
+  static int16_t zeros[512] = {0};
+  size_t w;
+  for (int i = 0; i < blocks; i++) i2s_channel_write(s_tx, zeros, sizeof(zeros), &w, 100);
+}
+
+// Amp on only once samples are flowing and off only after silence has gone
+// out: toggling the NS4168 mid-waveform pops (see wb_audio_esp32.cpp).
+static void player_task(void *)
+{
+  static int16_t mono[256];
+  static int16_t stereo[512];
+  for (;;)
+  {
+    if (!s_playing)
+    {
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
+    i2s_channel_enable(s_tx);
+    write_silence(2);
+    wb_audio_amp(true);
+    uint32_t played = 0;
+    while (!s_stopPlay)
+    {
+      xSemaphoreTake(s_playLock, portMAX_DELAY);
+      size_t n = s_play.read(mono, 256);
+      bool done = s_play.finished();
+      xSemaphoreGive(s_playLock);
+      if (n == 0)
+      {
+        if (done) break;
+        write_silence(1); // waiting on a resent chunk
+        continue;
+      }
+      for (size_t i = 0; i < n; i++)
+      {
+        float ramp = played + i < 160 ? (played + i) / 160.0f : 1.0f; // 10 ms fade-in
+        int16_t s = (int16_t)(mono[i] * PLAY_GAIN * ramp);
+        stereo[2 * i] = stereo[2 * i + 1] = s;
+      }
+      played += n;
+      size_t w;
+      i2s_channel_write(s_tx, stereo, n * 4, &w, portMAX_DELAY);
+    }
+    write_silence(4);
+    wb_audio_amp(false);
+    i2s_channel_disable(s_tx); // an enabled, starved channel pops continuously
+    s_playing = false;
+    s_stopPlay = false;
+    s_playDone = true;
+  }
+}
+
+static bool speaker_init()
+{
+  wb_audio_amp_pin_init();
+  wb_audio_amp(false);
+  i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
+  chan.auto_clear = true;
+  if (i2s_new_channel(&chan, &s_tx, NULL) != ESP_OK) return false;
+  i2s_std_config_t cfg = wb_audio_std_tx_config(RATE_HZ);
+  if (i2s_channel_init_std_mode(s_tx, &cfg) != ESP_OK) return false;
+  s_playLock = xSemaphoreCreateMutex();
+  xTaskCreatePinnedToCore(player_task, "wb_play", 4096, NULL, 5, NULL, 1);
+  return true;
+}
+
+// ── screen ──────────────────────────────────────────────────────────────────
+
+static constexpr int MX = 48, W = 1024 - 2 * MX;
+static constexpr int METER_Y = 118, METER_H = 14;
+static constexpr int YOU_Y = 160, JANET_Y = 330;
+
+static uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) { return lcd.color565(r, g, b); }
+
 static void status(const char *text, uint16_t color)
 {
-  lcd.fillRect(0, 430, 1024, 40, rgb(0, 0, 0));
-  lcd.setTextSize(3);
-  lcd.setTextColor(color, rgb(0, 0, 0));
-  lcd.drawString(text, METER_X, 430);
+  lcd.fillRect(0, 64, 1024, 44, TFT_BLACK);
+  lcd.setFont(&fonts::FreeSans18pt7b);
+  lcd.setTextColor(color, TFT_BLACK);
+  lcd.drawString(text, MX, 68);
 }
 
-static void draw_static()
+// Word-wraps `text` into a box; GFX fonts are ASCII, so the bridge sends ASCII.
+static void draw_block(const char *label, const char *text, int y, int h, uint16_t color)
 {
-  lcd.fillScreen(rgb(0, 0, 0));
-  lcd.setTextColor(rgb(255, 255, 255), rgb(0, 0, 0));
-  lcd.setTextSize(4);
-  lcd.drawString("Waffled voice lab - mic check", METER_X, 40);
-  lcd.setTextSize(2);
-  lcd.setTextColor(rgb(170, 170, 170), rgb(0, 0, 0));
-  lcd.drawString("Talk to the board and watch the meter. To record a clip from the Mac:", METER_X, 120);
-  lcd.drawString("  ~/.platformio/penv/bin/python tools/audio/mic_capture.py", METER_X, 150);
-  lcd.drawRect(METER_X - 2, METER_Y - 2, METER_W + 4, METER_H + 4, rgb(90, 90, 90));
-  status("Listening", rgb(120, 220, 120));
+  lcd.fillRect(0, y, 1024, h, TFT_BLACK);
+  lcd.setFont(&fonts::FreeSansBold12pt7b);
+  lcd.setTextColor(rgb(140, 140, 140), TFT_BLACK);
+  lcd.drawString(label, MX, y);
+  lcd.setFont(&fonts::FreeSans18pt7b);
+  lcd.setTextColor(color, TFT_BLACK);
+  int lineH = lcd.fontHeight() + 4, ly = y + 30;
+  char line[160] = "";
+  size_t lineLen = 0;
+  const char *p = text;
+  while (*p && ly + lineH <= y + h)
+  {
+    const char *e = p;
+    while (*e && *e != ' ') e++;
+    char word[64];
+    size_t wl = (size_t)(e - p) < sizeof(word) - 1 ? (size_t)(e - p) : sizeof(word) - 1;
+    memcpy(word, p, wl);
+    word[wl] = 0;
+    char trial[224];
+    snprintf(trial, sizeof(trial), "%s%s%s", line, lineLen ? " " : "", word);
+    if (lineLen && lcd.textWidth(trial) > W)
+    {
+      lcd.drawString(line, MX, ly);
+      ly += lineH;
+      snprintf(line, sizeof(line), "%s", word);
+    }
+    else
+    {
+      snprintf(line, sizeof(line), "%s", trial);
+    }
+    lineLen = strlen(line);
+    p = *e ? e + 1 : e;
+  }
+  if (lineLen && ly + lineH <= y + h) lcd.drawString(line, MX, ly);
 }
 
-static void draw_meter(float db, int16_t peak)
+static int s_meterW = -1;
+static void draw_meter(float db, uint16_t color)
 {
-  uint32_t now = millis();
-  if (db > s_holdDb || now - s_holdAt > 1500) s_holdDb = db, s_holdAt = now;
-
-  float frac = (db - METER_MIN_DB) / -METER_MIN_DB;
-  int w = (int)(frac < 0 ? 0 : frac > 1 ? METER_W : frac * METER_W);
-  if (w != s_drawnW)
-  {
-    uint16_t c = db > -6 ? rgb(230, 70, 60) : db > -20 ? rgb(230, 200, 60) : rgb(80, 200, 110);
-    lcd.fillRect(METER_X, METER_Y, w, METER_H, c);
-    lcd.fillRect(METER_X + w, METER_Y, METER_W - w, METER_H, rgb(25, 25, 25));
-    s_drawnW = w;
-  }
-
-  if (now - s_textAt > 200)
-  {
-    s_textAt = now;
-    char line[80];
-    snprintf(line, sizeof(line), "%6.1f dBFS   hold %6.1f   peak %5d  ", db, s_holdDb, peak);
-    lcd.setTextSize(3);
-    lcd.setTextColor(rgb(255, 255, 255), rgb(0, 0, 0));
-    lcd.drawString(line, METER_X, 350);
-  }
+  float frac = (db + 90.0f) / 90.0f;
+  int w = (int)(frac < 0 ? 0 : frac > 1 ? W : frac * W);
+  if (w == s_meterW) return;
+  lcd.fillRect(MX, METER_Y, w, METER_H, color);
+  lcd.fillRect(MX + w, METER_Y, W - w, METER_H, rgb(30, 30, 30));
+  s_meterW = w;
 }
+
+static void draw_frame()
+{
+  lcd.fillScreen(TFT_BLACK);
+  lcd.setFont(&fonts::FreeSansBold24pt7b);
+  lcd.setTextColor(TFT_WHITE, TFT_BLACK);
+  lcd.drawString("Janet", MX, 16);
+  lcd.setFont(&fonts::FreeSans12pt7b);
+  lcd.setTextColor(rgb(120, 120, 120), TFT_BLACK);
+  lcd.drawString("voice lab - push to talk", 230, 34);
+}
+
+// ── link ────────────────────────────────────────────────────────────────────
+
+static uint8_t s_frame[WB_MIC_CHUNK_BYTES + WB_MIC_FRAME_OVERHEAD];
+static WbFrameParser s_parser;
+static volatile uint32_t s_uartFifoOvf, s_uartBufFull;
 
 static void send_frame(uint8_t type, uint16_t seq, const uint8_t *payload, uint16_t len)
 {
-  size_t n = wb_mic_frame_encode(type, seq, payload, len, s_frame);
-  Serial.write(s_frame, n);
+  Serial.write(s_frame, wb_mic_frame_encode(type, seq, payload, len, s_frame));
 }
 
 static void send_chunk(uint16_t seq)
@@ -125,7 +239,6 @@ static void send_chunk(uint16_t seq)
 
 static void send_recording()
 {
-  status("Sending to the Mac...", rgb(120, 170, 255));
   uint8_t info[WB_MIC_INFO_BYTES];
   wb_mic_info_payload(RATE_HZ, (uint32_t)s_recLen, WB_MIC_CHUNK_BYTES, info);
   send_frame(WB_MIC_FRAME_INFO, 0, info, sizeof(info));
@@ -133,113 +246,245 @@ static void send_recording()
   for (uint16_t i = 0; i < count; i++) send_chunk(i);
   send_frame(WB_MIC_FRAME_END, 0, nullptr, 0);
   Serial.flush();
-
-  char line[80];
-  const int16_t *pcm = (const int16_t *)s_rec;
-  snprintf(line, sizeof(line), "Last clip: %.1fs  RMS %.1f dBFS  peak %d", s_recLen / 2.0f / RATE_HZ,
-           wb_mic_dbfs(pcm, s_recLen / 2), wb_mic_peak(pcm, s_recLen / 2));
-  lcd.setTextSize(2);
-  lcd.setTextColor(rgb(170, 170, 170), rgb(0, 0, 0));
-  lcd.fillRect(0, 500, 1024, 30, rgb(0, 0, 0));
-  lcd.drawString(line, METER_X, 500);
-  status("Listening", rgb(120, 220, 120));
 }
 
-// Status lines are plain text: mic_capture.py prints any "WB:" line and its
-// frame decoder skips them, so they can share the UART with the audio frames.
 static void report()
 {
   Serial.printf("WB: ready mic=%s psram=%s\n", s_micErr == ESP_OK ? "ok" : esp_err_to_name(s_micErr),
-                s_rec ? "ok" : "fail");
+                s_rec && s_playMem ? "ok" : "fail");
 }
 
-static void run_command(const char *cmd)
+// ── the turn ────────────────────────────────────────────────────────────────
+
+enum class Turn { Idle, Listening, Capture, Waiting, Replying };
+static Turn s_turn = Turn::Idle;
+static WbPtt s_ptt;
+static uint32_t s_waitSince, s_lastPcmMs, s_lastResendMs;
+static uint16_t s_highestSeq;
+static bool s_wasTouched;
+
+static void go_idle(const char *msg)
+{
+  s_turn = Turn::Idle;
+  s_ptt.reset();
+  status(msg, rgb(120, 220, 120));
+}
+
+static void begin_recording(Turn t, uint32_t target)
+{
+  s_recLen = 0;
+  s_recTarget = target;
+  s_turn = t;
+}
+
+static void handle_line(const char *cmd)
 {
   int n = atoi(cmd + 1);
-  if (cmd[0] == 'P')
-  {
-    report();
-  }
-  else if (cmd[0] == 'R' && (!s_rec || s_micErr != ESP_OK))
-  {
-    report();
-  }
-  else if (cmd[0] == 'R')
+  if (cmd[0] == 'P') report();
+  else if (cmd[0] == 'S' && n >= 0) send_chunk((uint16_t)n);
+  else if (cmd[0] == 'R' && s_turn == Turn::Idle && s_rec && s_micErr == ESP_OK)
   {
     if (n < 1) n = 1;
     if (n > MAX_SECONDS) n = MAX_SECONDS;
     Serial.printf("WB: recording %ds\n", n);
-    s_recLen = 0;
-    s_recTarget = (size_t)n * RATE_HZ * 2;
-    s_mode = Mode::Recording;
-    char line[40];
-    snprintf(line, sizeof(line), "RECORDING %ds - talk now", n);
-    status(line, rgb(230, 70, 60));
-  }
-  else if (cmd[0] == 'S' && n >= 0)
-  {
-    send_chunk((uint16_t)n);
+    begin_recording(Turn::Capture, (size_t)n * RATE_HZ * 2);
+    status("Recording for the Mac...", rgb(230, 70, 60));
   }
 }
 
+static void handle_frame()
+{
+  const uint8_t *p = s_parser.payload();
+  uint16_t len = s_parser.len();
+  switch (s_parser.type())
+  {
+  case WB_FRAME_TEXT:
+  {
+    static char text[WB_FRAME_MAX_PAYLOAD + 1];
+    memcpy(text, p, len);
+    text[len] = 0;
+    if (s_parser.seq() == WB_TEXT_YOU) draw_block("YOU", text, YOU_Y, 160, TFT_WHITE);
+    else if (s_parser.seq() == WB_TEXT_JANET) draw_block("JANET", text, JANET_Y, 260, rgb(150, 200, 255));
+    else status(text, rgb(230, 200, 60));
+    break;
+  }
+  case WB_FRAME_PLAY_INFO:
+  {
+    uint32_t rate, total;
+    uint16_t chunk, count;
+    if (!wb_mic_info_parse(p, len, &rate, &total, &chunk, &count) || rate != RATE_HZ) break;
+    if (s_playing) s_stopPlay = true;
+    while (s_playing) vTaskDelay(1);
+    xSemaphoreTake(s_playLock, portMAX_DELAY);
+    bool ok = s_play.begin(s_playMem, PLAY_CAP, total, chunk);
+    xSemaphoreGive(s_playLock);
+    if (!ok) break;
+    s_playDone = false;
+    s_turn = Turn::Replying;
+    s_highestSeq = 0;
+    s_lastPcmMs = s_lastResendMs = millis();
+    status("Janet is answering", rgb(150, 200, 255));
+    break;
+  }
+  case WB_FRAME_PLAY_PCM:
+  {
+    if (s_turn != Turn::Replying) break;
+    xSemaphoreTake(s_playLock, portMAX_DELAY);
+    s_play.put(s_parser.seq(), p, len);
+    bool ready = s_play.readyToStart(PREROLL_BYTES);
+    xSemaphoreGive(s_playLock);
+    if (s_parser.seq() > s_highestSeq) s_highestSeq = s_parser.seq();
+    s_lastPcmMs = millis();
+    if (ready && !s_playing) s_playing = true;
+    break;
+  }
+  }
+}
+
+// Bulk reads: a per-byte Serial.read() costs a lock and a driver call each, too
+// slow for a 921600-baud reply, and the RX buffer overflows.
 static void poll_serial()
 {
-  while (Serial.available())
+  static uint8_t buf[4096];
+  size_t n;
+  while ((n = Serial.available()) > 0)
   {
-    char c = (char)Serial.read();
-    if (c == '\n' || c == '\r')
+    n = Serial.read(buf, n < sizeof(buf) ? n : sizeof(buf));
+    for (size_t i = 0; i < n; i++)
     {
-      s_cmd[s_cmdLen] = 0;
-      if (s_cmdLen) run_command(s_cmd);
-      s_cmdLen = 0;
-    }
-    else if (s_cmdLen < sizeof(s_cmd) - 1)
-    {
-      s_cmd[s_cmdLen++] = c;
+      WbFrameParser::Event e = s_parser.feed(buf[i]);
+      if (e == WbFrameParser::Line) handle_line(s_parser.line());
+      else if (e == WbFrameParser::Frame) handle_frame();
     }
   }
+}
+
+// Ask again for chunks that skipped a beat. Gaps behind the newest chunk are
+// requested as soon as they show up; trailing ones once the stream goes quiet.
+static void request_missing(uint32_t now)
+{
+  if (s_turn != Turn::Replying || now - s_lastResendMs < 150) return;
+  xSemaphoreTake(s_playLock, portMAX_DELAY);
+  bool complete = s_play.complete();
+  uint16_t upTo = now - s_lastPcmMs > 300 ? s_play.chunkCount() : s_highestSeq;
+  uint16_t miss[8];
+  int n = complete ? 0 : s_play.missing(upTo, miss, 8);
+  xSemaphoreGive(s_playLock);
+  for (int i = 0; i < n; i++) Serial.printf("WB: resend %u\n", miss[i]);
+  if (n) s_lastResendMs = now;
+}
+
+static bool tapped()
+{
+  ts.read();
+  bool down = ts.isTouched;
+  bool tap = down && !s_wasTouched;
+  s_wasTouched = down;
+  return tap;
 }
 
 void setup()
 {
-  Serial.begin(115200);
+  Serial.setRxBufferSize(32768); // must precede begin(); the default 256 B overflows on audio
+  Serial.setTxBufferSize(8192);
+  Serial.begin(WB_VOICELAB_BAUD);
+  Serial.onReceiveError([](hardwareSerial_error_t e) {
+    if (e == UART_FIFO_OVF_ERROR) s_uartFifoOvf++;
+    else if (e == UART_BUFFER_FULL_ERROR) s_uartBufFull++;
+  });
   esp_log_level_set("*", ESP_LOG_WARN); // the console shares the UART with the frames
   pinMode(WB_BACKLIGHT_PIN, OUTPUT);
   digitalWrite(WB_BACKLIGHT_PIN, HIGH);
+  Wire.begin(WB_TOUCH_SDA, WB_TOUCH_SCL);
   lcd.init();
-  draw_static();
+  ts.begin();
+  ts.setRotation(ROTATION_NORMAL);
+  draw_frame();
 
   s_rec = (uint8_t *)heap_caps_malloc((size_t)MAX_SECONDS * RATE_HZ * 2, MALLOC_CAP_SPIRAM);
-  if (!s_rec) status("PSRAM allocation failed - recording disabled", rgb(230, 70, 60));
+  s_playMem = (uint8_t *)heap_caps_malloc(PLAY_CAP, MALLOC_CAP_SPIRAM);
   s_micErr = mic_init();
+  bool spk = speaker_init();
   if (s_micErr != ESP_OK) status("Mic init failed (PDM on IO24/IO26)", rgb(230, 70, 60));
+  else if (!s_rec || !s_playMem) status("PSRAM allocation failed", rgb(230, 70, 60));
+  else if (!spk) status("Speaker init failed", rgb(230, 70, 60));
+  else go_idle("Tap anywhere to talk to Janet");
   report();
 }
 
 void loop()
 {
+  uint32_t now = millis();
+  bool tap = tapped();
   size_t got = 0;
-  if (s_micErr != ESP_OK || i2s_channel_read(s_rx, s_block, sizeof(s_block), &got, 100) != ESP_OK || got == 0)
-  {
-    poll_serial();
-    return;
-  }
-  size_t n = got / 2;
+  bool haveBlock = s_micErr == ESP_OK && i2s_channel_read(s_rx, s_block, sizeof(s_block), &got, 100) == ESP_OK && got;
+  float db = haveBlock ? wb_mic_dbfs(s_block, got / 2) : WB_MIC_DBFS_FLOOR;
 
-  if (s_mode == Mode::Recording)
+  if ((s_turn == Turn::Listening || s_turn == Turn::Capture) && haveBlock)
   {
     size_t take = s_recTarget - s_recLen < got ? s_recTarget - s_recLen : got;
     memcpy(s_rec + s_recLen, s_block, take);
     s_recLen += take;
-    if (s_recLen >= s_recTarget)
-    {
-      s_mode = Mode::Idle;
-      send_recording();
-    }
   }
 
-  draw_meter(wb_mic_dbfs(s_block, n), wb_mic_peak(s_block, n));
+  switch (s_turn)
+  {
+  case Turn::Idle:
+    if (haveBlock) s_ptt.idleLevel(db);
+    draw_meter(db, rgb(60, 120, 80));
+    if (tap && s_rec)
+    {
+      s_ptt.start(now);
+      begin_recording(Turn::Listening, (size_t)MAX_SECONDS * RATE_HZ * 2);
+      status("Listening... (tap to stop)", rgb(230, 70, 60));
+    }
+    break;
+  case Turn::Listening:
+  {
+    draw_meter(db, rgb(230, 70, 60));
+    if (tap) s_ptt.tap(now);
+    WbPttState st = haveBlock ? s_ptt.onBlock(db, now) : s_ptt.state();
+    if (st == WbPttState::Done)
+    {
+      status("Thinking...", rgb(230, 200, 60));
+      draw_meter(WB_MIC_DBFS_FLOOR, 0);
+      send_recording();
+      s_turn = Turn::Waiting;
+      s_waitSince = millis();
+    }
+    else if (st == WbPttState::Cancelled)
+    {
+      Serial.printf("WB: cancelled\n");
+      go_idle("Didn't hear anything - tap to try again");
+    }
+    break;
+  }
+  case Turn::Capture:
+    draw_meter(db, rgb(230, 70, 60));
+    if (s_recLen >= s_recTarget)
+    {
+      send_recording();
+      go_idle("Tap anywhere to talk to Janet");
+    }
+    break;
+  case Turn::Waiting:
+    if (now - s_waitSince > REPLY_TIMEOUT_MS) go_idle("No answer from the Mac - tap to try again");
+    break;
+  case Turn::Replying:
+    if (tap && s_playing) s_stopPlay = true;
+    if (!s_playing && !s_playDone && now - s_lastPcmMs > 10000) go_idle("Janet's answer got lost - tap to try again");
+    if (s_playDone)
+    {
+      s_playDone = false;
+      Serial.printf("WB: played crc=%u fifo_ovf=%u buf_full=%u\n", (unsigned)s_parser.crcErrors(),
+                    (unsigned)s_uartFifoOvf, (unsigned)s_uartBufFull);
+      go_idle("Tap anywhere to talk to Janet");
+    }
+    break;
+  }
+
   poll_serial();
+  request_missing(millis()); // not `now`: poll_serial just stamped s_lastPcmMs later than it
 }
 
 #endif

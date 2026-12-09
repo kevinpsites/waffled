@@ -73,32 +73,48 @@ pio run -e native -t exec
 pio run -e esp32-p4 -t upload
 ```
 
-## Voice lab (mic bring-up)
+## Voice lab (push-to-talk Janet)
 
 `esp32-p4-voicelab` is a separate firmware for the same board, the first step
-toward a voice assistant. It has no WiFi and no Waffled UI: it shows a live mic
-level meter and records clips that a laptop saves as WAV. The mic is a single PDM
-mic on V1.0 boards (CLK IO24, DATA IO26, per Elecrow's `Lesson11` `bsp_mic.c`).
+toward Janet, the whole-home voice assistant. It has no WiFi and no Waffled UI:
+the board is the mic, screen and speaker, and a Mac on the USB cable does the
+thinking. Tap the screen and talk. The board stops listening once you go quiet
+(or on a second tap) and sends the clip. `tools/audio/janet_bridge.py`
+transcribes it (faster-whisper `small.en`), asks Hermes (an OpenAI-compatible
+`/v1/chat/completions`), speaks the answer (Piper) and sends the text and audio
+back for the board to show and play.
 
 ```sh
-pio run -e esp32-p4-voicelab -t upload          # flash it, then unplug/replug
-~/.platformio/penv/bin/python tools/audio/mic_capture.py --seconds 5 --out mic.wav
+pio run -e esp32-p4-voicelab -t upload --upload-port /dev/cu.wchusbserial110
+~/waffled-voicelab/.venv/bin/python tools/audio/janet_bridge.py --echo      # no Hermes: repeats you
+~/waffled-voicelab/.venv/bin/python tools/audio/janet_bridge.py             # Hermes
+~/waffled-voicelab/.venv/bin/python tools/audio/janet_bridge.py --echo --selftest  # one turn, no tap
 pio run -e esp32-p4 -t upload                   # back to the Bite firmware
 ```
 
-The board records into PSRAM and then sends the clip in CRC-checked frames
-(`src/wb_mic.h`), re-sending any chunk that arrives corrupt. That is because this
-board's CH340 serial link is only reliable at 115200 baud, about a third of what
-live 16 kHz audio needs. The same limit makes `esptool read-flash` corrupt above
-115200, so back up flash in small chunks at that speed.
+Hermes settings live in `~/waffled-voicelab/janet.env` (`HERMES_URL`,
+`HERMES_API_KEY`, optional `HERMES_MODEL`; without a model the bridge takes the
+first one `/v1/models` lists). The venv has faster-whisper, piper-tts, pyserial,
+numpy and scipy; models sit in `~/waffled-voicelab/{models,voices}`.
 
-Flashing either env rewrites only the bootloader, partition table and app, never
-`nvs`, so the Bite keeps its WiFi and pairing across the round trip.
+`mic_capture.py` still records a plain WAV (`--seconds 5 --out mic.wav`, with
+`--gain-db 20` for a louder copy: a quiet room measures about -58 dBFS RMS).
 
-Opening the serial port reboots the board, so the script pings (`P`) until the
-board answers `WB: ready mic=ok psram=ok` before recording. The mic is quiet (a
-quiet room measured about -58 dBFS RMS), so `--gain-db 20` writes a louder copy
-to listen to; Elecrow's own example boosts it x10.
+**The link.** The mic is the V1.0 board's PDM mic (CLK IO24, DATA IO26) on I2S0,
+per Elecrow's `Lesson11`. The speaker is the NS4168 on I2S1, so both can run at
+once. Audio crosses the CH340 at 921600 baud as raw 16 kHz PCM in CRC-checked
+frames (`src/wb_mic.h`, laptop side `tools/audio/wb_link.py`). The board-to-Mac
+direction corrupts a few percent of frames, and both ends re-request bad chunks
+(`S<n>` from the Mac, `WB: resend <n>` from the board). The board must drain
+serial in bulk: per-byte `Serial.read()` overflows its RX buffer on a reply
+(`WB: played` reports `crc`, `fifo_ovf` and `buf_full` counts). `esptool
+read-flash` corrupts above 115200 on this link, so back up flash in small chunks
+at that speed.
+
+Opening the serial port reboots the board, so the tools ping (`P`) until it
+answers `WB: ready mic=ok psram=ok`. Flashing either env rewrites only the
+bootloader, partition table and app, never `nvs`, so the Bite keeps its WiFi and
+pairing across the round trip.
 
 ## Networking + pairing (native dev)
 

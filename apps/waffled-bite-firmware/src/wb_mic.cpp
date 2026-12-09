@@ -52,6 +52,74 @@ size_t wb_mic_info_payload(uint32_t sampleRateHz, uint32_t totalBytes, uint16_t 
   return WB_MIC_INFO_BYTES;
 }
 
+bool wb_mic_info_parse(const uint8_t *p, size_t len, uint32_t *sampleRateHz, uint32_t *totalBytes,
+                       uint16_t *chunkBytes, uint16_t *chunkCount)
+{
+  if (len != WB_MIC_INFO_BYTES) return false;
+  *sampleRateHz = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+  *totalBytes = (uint32_t)p[4] | (uint32_t)p[5] << 8 | (uint32_t)p[6] << 16 | (uint32_t)p[7] << 24;
+  *chunkBytes = (uint16_t)(p[8] | p[9] << 8);
+  *chunkCount = (uint16_t)(p[10] | p[11] << 8);
+  return true;
+}
+
+void WbFrameParser::toText()
+{
+  m_inFrame = false;
+  m_have = 0;
+  m_magic = 0;
+}
+
+WbFrameParser::Event WbFrameParser::feed(uint8_t b)
+{
+  static const char MAGIC[] = "WBMC";
+  if (m_inFrame)
+  {
+    m_buf[m_have++] = b;
+    if (m_have == 9 && len() > WB_FRAME_MAX_PAYLOAD)
+    {
+      toText();
+      return None;
+    }
+    if (m_have < 9 || m_have < (size_t)len() + WB_MIC_FRAME_OVERHEAD) return None;
+    size_t body = 5 + (size_t)len();
+    const uint8_t *c = m_buf + 4 + body;
+    uint32_t crc = (uint32_t)c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24;
+    bool ok = crc == wb_mic_crc32(m_buf + 4, body);
+    toText();
+    if (ok) return Frame;
+    m_crcErrors++;
+    return None;
+  }
+
+  if (b == (uint8_t)MAGIC[m_magic])
+  {
+    if (++m_magic == 4)
+    {
+      memcpy(m_buf, MAGIC, 4);
+      m_have = 4;
+      m_inFrame = true;
+      m_magic = 0;
+      m_lineLen = 0;
+    }
+    return None;
+  }
+  // A partial magic that didn't complete was ordinary text after all.
+  for (int i = 0; i < m_magic && m_lineLen < sizeof(m_line) - 1; i++) m_line[m_lineLen++] = MAGIC[i];
+  m_magic = b == (uint8_t)MAGIC[0] ? 1 : 0;
+  if (m_magic) return None;
+
+  if (b == '\n')
+  {
+    m_line[m_lineLen] = 0;
+    bool any = m_lineLen > 0;
+    m_lineLen = 0;
+    return any ? Line : None;
+  }
+  if (b != '\r' && m_lineLen < sizeof(m_line) - 1) m_line[m_lineLen++] = (char)b;
+  return None;
+}
+
 float wb_mic_dbfs(const int16_t *samples, size_t n)
 {
   if (n == 0) return WB_MIC_DBFS_FLOOR;
