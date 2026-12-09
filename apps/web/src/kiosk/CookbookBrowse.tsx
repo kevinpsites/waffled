@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { rowSet, useCookbookBrowse, useCookbookHome, type CookbookBrowse as Browse, type CookbookFilters, type CookbookSort } from '../lib/api'
 import { CookbookFilterRow, filterQuery, filtersFrom, hasFilters, withFilters } from './components/CookbookFilters'
 import { AddTile, CookbookCardTile, FreeTextPick, type PickCard } from './components/CookbookCards'
-import { AddToCollectionModal, NewCollectionModal } from './components/CookbookModals'
+import { NewCollectionModal } from './components/CookbookModals'
+import { CookbookCollectPicker } from './Cookbook'
 import { CHEVRON_DOWN, MenuGroup, MenuItem, PillMenu, PopMenu, usePopover } from './components/PopMenu'
 import '../styles/cookbook.css'
 
@@ -42,6 +43,7 @@ function SetMenu({ title, set, onPick, onNew, recipesOnly }: { title: string; se
       </h1>
       {open && (
         <PopMenu label="Choose a set">
+          {!recipesOnly && <MenuItem checked={set === 'all'} onSelect={() => pick('all')}>Recipes and meals</MenuItem>}
           <MenuItem checked={set === 'recipes'} onSelect={() => pick('recipes')}>All recipes</MenuItem>
           {!recipesOnly && <MenuItem checked={set === 'meals'} count={counts.get('meals')} onSelect={() => pick('meals')}>All meals</MenuItem>}
           {shelves.length > 0 && <MenuGroup label="Smart shelves" />}
@@ -110,7 +112,7 @@ export function CookbookBrowseView({
   only?: 'recipes'
 }) {
   const asked = params.get('set') || 'recipes'
-  const set = only && asked === 'meals' ? 'recipes' : asked
+  const set = only && (asked === 'meals' || asked === 'all') ? 'recipes' : asked
   const q = params.get('q') ?? ''
   const sortParam = params.get('sort') as CookbookSort | null
   const sort = SORTS.some((s) => s.value === sortParam) ? sortParam! : undefined
@@ -150,11 +152,12 @@ export function CookbookBrowseView({
     onSet(withFilters(new URLSearchParams({ set: s }), filters))
   }
 
-  const title = data?.title ?? (set === 'meals' ? 'All meals' : set === 'recipes' ? 'All recipes' : '')
+  const title = data?.title ?? (set === 'meals' ? 'All meals' : set === 'recipes' ? 'All recipes' : set === 'all' ? 'Recipes and meals' : '')
   const isCollection = set.startsWith('collection:')
   const collectionId = data?.collectionId ?? (isCollection ? set.slice(11) : null)
-  const defaultSort = set === 'recipes' || set === 'meals' ? 'az' : undefined
+  const defaultSort = set === 'recipes' || set === 'meals' || set === 'all' ? 'az' : undefined
   const narrowed = !!q || hasFilters(filters)
+  if (adding && collectionId) return <CookbookCollectPicker collectionId={collectionId} name={data?.title ?? 'collection'} onClose={() => setAdding(false)} />
 
   return (
     <div className={`cb-page${stale ? ' is-stale' : ''}`} aria-busy={stale}>
@@ -188,7 +191,7 @@ export function CookbookBrowseView({
             </span>
           )}
         </div>
-        <CookbookFilterRow filters={filters} options={data?.filterOptions} onChange={setFilters} showType={isCollection && !only}>
+        <CookbookFilterRow filters={filters} options={data?.filterOptions} onChange={setFilters} showType={(isCollection || set === 'all') && !only}>
           <PillMenu
             label="Sort"
             value={sort ?? defaultSort}
@@ -237,7 +240,6 @@ export function CookbookBrowseView({
       )}
 
       {creating && <NewCollectionModal onClose={() => setCreating(false)} onCreated={(c) => goSet(`collection:${c.id}`)} />}
-      {adding && collectionId && <AddToCollectionModal collectionId={collectionId} name={data?.title ?? 'collection'} onClose={() => setAdding(false)} />}
     </div>
   )
 }

@@ -1,7 +1,6 @@
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import {
   cookbookApi,
-  useCookbookBrowse,
   type CookbookCard,
   type CookbookCollection,
   type CookbookRowOption,
@@ -12,7 +11,7 @@ import { cardGradient } from './CookbookCards'
 // The Cookbook's three sheets: Edit rows (order + hide, per household), New collection,
 // and the Add-to-collection picker. All use the shared .modal-overlay / .modal-card frame.
 
-const serverMessage = (err: unknown, fallback: string) => (err as { body?: { message?: string } }).body?.message ?? fallback
+export const serverMessage = (err: unknown, fallback: string) => (err as { body?: { message?: string } }).body?.message ?? fallback
 
 // Exported: the recipe page's sheets (Mark cooked, Add to collection, Edit pairings) use the same frame.
 export function Sheet({ title, onClose, wide, children }: { title: string; onClose: () => void; wide?: boolean; children: React.ReactNode }) {
@@ -170,84 +169,3 @@ export function PickRow({ card, checked, already, onToggle }: { card: CookbookCa
   )
 }
 
-// Every recipe and meal, searchable; the ones already in the collection are shown ticked
-// and can't be picked twice.
-export function AddToCollectionModal({ collectionId, name, onClose }: { collectionId: string; name: string; onClose: () => void }) {
-  const [q, setQ] = useState('')
-  const [query, setQuery] = useState('')
-  useEffect(() => {
-    const t = setTimeout(() => setQuery(q.trim()), 200)
-    return () => clearTimeout(t)
-  }, [q])
-  const recipes = useCookbookBrowse({ set: 'recipes', q: query || undefined })
-  const meals = useCookbookBrowse({ set: 'meals', q: query || undefined })
-  const [inside, setInside] = useState<Set<string>>(new Set())
-  const [lookupFailed, setLookupFailed] = useState(false)
-  useEffect(() => {
-    let alive = true
-    cookbookApi
-      .collection(collectionId)
-      .then((d) => alive && setInside(new Set([...d.recipes.map((r) => `recipe:${r.id}`), ...d.meals.map((m) => `meal:${m.id}`)])))
-      .catch(() => alive && setLookupFailed(true))
-    return () => {
-      alive = false
-    }
-  }, [collectionId])
-  const [picked, setPicked] = useState<Set<string>>(new Set())
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const items = useMemo(() => [...(recipes.data?.items ?? []), ...(meals.data?.items ?? [])], [recipes.data, meals.data])
-  const key = (c: CookbookCard) => `${c.type}:${c.id}`
-  const toggle = (k: string) =>
-    setPicked((s) => {
-      const next = new Set(s)
-      if (next.has(k)) next.delete(k)
-      else next.add(k)
-      return next
-    })
-
-  async function add() {
-    const ids = [...picked]
-    const recipeIds = ids.filter((k) => k.startsWith('recipe:')).map((k) => k.slice(7))
-    const mealIds = ids.filter((k) => k.startsWith('meal:')).map((k) => k.slice(5))
-    setSaving(true)
-    setError(null)
-    try {
-      await cookbookApi.addToCollection(collectionId, { recipeIds, mealIds })
-      onClose()
-    } catch (err) {
-      setError(serverMessage(err, `Couldn’t add to ${name}.`))
-      setSaving(false)
-    }
-  }
-
-  const loading = (recipes.loading || meals.loading) && items.length === 0
-  return (
-    <Sheet title={`Add to ${name}`} onClose={onClose} wide>
-      <input
-        type="search"
-        className="cb-search cb-sheet-search"
-        aria-label="Search recipes and meals"
-        placeholder="Search recipes and meals"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        autoFocus
-      />
-      {lookupFailed && <p className="tiny muted">Couldn’t check what’s already in {name}, so nothing is shown as added.</p>}
-      <div className="cb-pick-list">
-        {loading && <p className="muted tiny">Loading…</p>}
-        {!loading && items.length === 0 && <p className="muted tiny">{query ? `Nothing matches “${query}”.` : 'No recipes or meals yet.'}</p>}
-        {items.map((c) => (
-          <PickRow key={key(c)} card={c} checked={picked.has(key(c))} already={inside.has(key(c))} onToggle={() => toggle(key(c))} />
-        ))}
-      </div>
-      {error && <p className="tiny cb-sheet-error" role="alert">{error}</p>}
-      <div className="cb-sheet-actions">
-        <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn btn-primary" disabled={picked.size === 0 || saving} onClick={add}>
-          {picked.size ? `Add ${picked.size}` : 'Add'}
-        </button>
-      </div>
-    </Sheet>
-  )
-}

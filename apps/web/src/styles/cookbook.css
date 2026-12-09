@@ -672,6 +672,28 @@
   text-align: left;
   cursor: pointer;
 }
+/* Already taken by this picker (Add to collection): dimmed, with its mark over the photo. */
+.cb-card-pick { position: relative; }
+.cb-card-marked { cursor: default; }
+.cb-card-marked > :not(.cb-card-mark) { opacity: 0.55; }
+.cb-card-mark {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: var(--sh-1);
+}
+/* Add to collection's bar: what just happened on the left, Done on the right. */
+.cb-collect-bar { align-items: center; }
+.cb-collect-bar [role='alert'] { color: var(--danger); }
+@media (max-width: 720px) {
+  .cb-collect-bar { flex-wrap: wrap; overflow: visible; }
+}
 .cb-pick-title {
   display: flex;
   align-items: center;

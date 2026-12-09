@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { CookbookCard, CookbookMealCard, CookbookRecipeCard } from '../../lib/api'
 
@@ -97,11 +97,17 @@ export function poolLines(pools: Array<{ label: string }>): string[] {
 // A card opens its recipe or meal, or, in a picker (`onPick`), hands the card back instead.
 export type PickCard = (card: CookbookCard) => void
 
+// A picker that keeps cards it has already taken (Add to collection) marks them, and a marked
+// card can't be picked again. Context, so every shelf and grid a picker shows gets it.
+export const PickMarks = createContext<((card: CookbookCard) => string | null) | null>(null)
+
 function CardShell({ to, card, onPick, className, children }: { to: string; card: CookbookCard; onPick?: PickCard; className: string; children: ReactNode }) {
+  const mark = useContext(PickMarks)?.(card) ?? null
   if (onPick) {
     return (
-      <button type="button" className={`${className} cb-card-pick`} onClick={() => onPick(card)}>
+      <button type="button" className={`${className} cb-card-pick${mark ? ' cb-card-marked' : ''}`} disabled={!!mark} onClick={() => onPick(card)}>
         {children}
+        {mark && <span className="cb-card-mark">{mark}</span>}
       </button>
     )
   }

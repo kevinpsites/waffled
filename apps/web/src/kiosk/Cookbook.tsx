@@ -1,12 +1,12 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { rowSet, useCookbookHome, type CookbookFilters, type CookbookRow, type PlanEntryKind } from '../lib/api'
+import { cookbookApi, rowSet, useCookbookHome, type CookbookCard, type CookbookFilters, type CookbookRow, type PlanEntryKind } from '../lib/api'
 import { MealsSwitch } from './components/MealsSwitch'
 import { CookbookFilterRow, filtersFrom, hasFilters, withFilters } from './components/CookbookFilters'
 import { CookbookHero } from './components/CookbookHero'
 import { ShelfRow } from './components/ShelfRow'
-import { AddTile, FreeTextPick, type PickCard } from './components/CookbookCards'
-import { AddToCollectionModal, EditRowsModal, NewCollectionModal, Sheet } from './components/CookbookModals'
+import { AddTile, FreeTextPick, PickMarks, type PickCard } from './components/CookbookCards'
+import { EditRowsModal, NewCollectionModal, Sheet, serverMessage } from './components/CookbookModals'
 import { MenuItem, PopMenu, usePopover } from './components/PopMenu'
 import { NewMealModal, NewRecipeModal } from './components/PickModals'
 import { NON_COOKING } from './components/planEntry'
@@ -100,7 +100,9 @@ function CookbookHomeView({
 
   const setFilters = (f: CookbookFilters) => setParams(withFilters(params, f))
   const browse = (set: string, extra?: Record<string, string>) => onBrowse(withFilters(new URLSearchParams({ set, ...extra }), filters))
-  const allSet = pick?.only ?? (filters.type === 'meals' ? 'meals' : 'recipes')
+  if (adding) return <CookbookCollectPicker collectionId={adding.id} name={adding.name} onClose={() => setAdding(null)} />
+  const allSet = pick?.only ?? (filters.type === 'meals' ? 'meals' : filters.type === 'recipes' ? 'recipes' : 'all')
+  const searchOf = allSet === 'all' ? 'recipes and meals' : allSet
 
   const filtered = hasFilters(pick?.only ? { ...filters, type: undefined } : filters)
   const rows = (data?.rows ?? []).filter((r) => !pick?.hideRow?.(r) && !(pick?.only && r.kind === 'meals'))
@@ -133,8 +135,8 @@ function CookbookHomeView({
       <input
         type="search"
         className="cb-search"
-        aria-label={`Search ${allSet}`}
-        placeholder={allSet === 'meals' ? 'Search meals by name or dish' : 'Search recipes by name or tag'}
+        aria-label={`Search ${searchOf}`}
+        placeholder={allSet === 'all' ? 'Search recipes and meals' : allSet === 'meals' ? 'Search meals by name or dish' : 'Search recipes by name or tag'}
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
@@ -228,7 +230,6 @@ function CookbookHomeView({
 
       {editing && data && <EditRowsModal rows={data.rowOptions} onClose={() => setEditing(false)} />}
       {creating && <NewCollectionModal onClose={() => setCreating(false)} />}
-      {adding && <AddToCollectionModal collectionId={adding.id} name={adding.name} onClose={() => setAdding(null)} />}
     </div>
   )
 }
@@ -311,6 +312,7 @@ function PickFrame({
   extras,
   onFreeText,
   hideRow,
+  marks = null,
   onClose,
 }: {
   title: string
@@ -321,11 +323,12 @@ function PickFrame({
   extras: ReactNode
   onFreeText?: (title: string) => void
   hideRow?: (r: CookbookRow) => boolean
+  marks?: ((card: CookbookCard) => string | null) | null
   onClose: () => void
 }) {
   const [homeParams, setHomeParams] = useState(() => withFilters(new URLSearchParams(), initialFilters ?? {}))
   const [browseParams, setBrowseParams] = useState<URLSearchParams | null>(null)
-  return browseParams ? (
+  return <PickMarks.Provider value={marks}>{browseParams ? (
     <CookbookBrowseView
       params={browseParams}
       setParams={setBrowseParams}
@@ -347,6 +350,72 @@ function PickFrame({
       onToTry={() => setBrowseParams(new URLSearchParams({ set: 'shelf:to_try' }))}
       pick={{ title, onBack: onClose, onPick, extras, onFreeText, backLabel, only, hideRow }}
     />
+  )}</PickMarks.Provider>
+}
+
+// Filling a collection: the Cookbook, so another collection, a shelf or a search is one tap away.
+// Each tap adds at once (no selection to carry between views); what's in is marked ✓ Added.
+export function CookbookCollectPicker({ collectionId, name, onClose }: { collectionId: string; name: string; onClose: () => void }) {
+  const key = (c: { type: string; id: string }) => `${c.type}:${c.id}`
+  const [inside, setInside] = useState<Set<string>>(new Set())
+  const [lookupFailed, setLookupFailed] = useState(false)
+  const [adding, setAdding] = useState<Set<string>>(new Set())
+  const [note, setNote] = useState<{ text: string; error: boolean } | null>(null)
+  useEffect(() => {
+    let alive = true
+    cookbookApi
+      .collection(collectionId)
+      .then((d) => alive && setInside(new Set([...d.recipes.map(key), ...d.meals.map(key)])))
+      .catch(() => alive && setLookupFailed(true))
+    return () => {
+      alive = false
+    }
+  }, [collectionId])
+
+  async function add(card: CookbookCard) {
+    const k = key(card)
+    if (inside.has(k) || adding.has(k)) return
+    setAdding((s) => new Set(s).add(k))
+    try {
+      await cookbookApi.addToCollection(collectionId, card.type === 'meal' ? { mealIds: [card.id] } : { recipeIds: [card.id] })
+      setInside((s) => new Set(s).add(k))
+      setNote({ text: `Added ${card.title}`, error: false })
+    } catch (err) {
+      setNote({ text: serverMessage(err, `Couldn’t add ${card.title} to ${name}.`), error: true })
+    } finally {
+      setAdding((s) => {
+        const next = new Set(s)
+        next.delete(k)
+        return next
+      })
+    }
+  }
+
+  const extras = (
+    <div className="cb-pick-extras cb-collect-bar">
+      <span className="tiny muted" role={note?.error ? 'alert' : 'status'}>
+        {note?.text ?? (lookupFailed ? `Couldn’t check what’s already in ${name}, so nothing is shown as added.` : `Tap a recipe or meal to add it to ${name}.`)}
+      </span>
+      <span className="cb-pick-new">
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          Done
+        </button>
+      </span>
+    </div>
+  )
+  const title = `Add to ${name}`
+  return (
+    <div className="cb-collect" role="dialog" aria-label={title}>
+      <PickFrame
+        title={title}
+        backLabel={name}
+        onPick={(card) => void add(card)}
+        extras={extras}
+        hideRow={(r) => r.collectionId === collectionId}
+        marks={(card) => (inside.has(key(card)) ? '✓ Added' : adding.has(key(card)) ? 'Adding…' : null)}
+        onClose={onClose}
+      />
+    </div>
   )
 }
 

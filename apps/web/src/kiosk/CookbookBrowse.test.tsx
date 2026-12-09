@@ -89,6 +89,7 @@ describe('Cookbook browse grid', () => {
     const menu = await screen.findByRole('menu', { name: 'Choose a set' })
     const items = within(menu).getAllByRole('menuitemradio').map((i) => i.textContent)
     expect(items).toEqual([
+      expect.stringContaining('Recipes and meals'),
       expect.stringContaining('All recipes'),
       expect.stringContaining('All meals'),
       expect.stringContaining('Recently viewed'),
