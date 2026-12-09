@@ -149,7 +149,8 @@ saved meal, a new plate built on the spot with the [Meal Builder](/features/meal
 (with where), Leftovers, Try something new, or a dish typed in as is. Tapping a planned night
 changes it, or clears it. **✨ Plan the rest for me** opens the meal planner's
 "Plan my week" review, narrowed to the empty nights — it never touches a night somebody
-already decided, and only writes the nights you approve. Afterwards **Undo the three** (or
+already decided, and only writes the nights you approve. To change one of its picks, **Choose a
+recipe or meal yourself** opens the same picker as tapping a night. Afterwards **Undo the three** (or
 however many) takes back exactly what it wrote; a night changed by hand since is left alone,
 and the step says so. It uses the AI provider you set up — bring your own model or key. With
 Chores on, **Who's shopping?** turns the grocery trip into a real chore with a person and a

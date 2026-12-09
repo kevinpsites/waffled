@@ -37,7 +37,7 @@ Locked with the product owner on 2026-12-02.
 | 15 | No grocery shortcut in the Cookbook header. The recipe page's add-to-grocery cart stays. |
 | 16 | Grocery stays in Lists; Plan gains a "Grocery list · N" button. |
 | 17 | iPhone: Plan / Cookbook is a switch at the top of the Meals tab; Week / Month move inside Plan. |
-| 18 | ~~Weekly Planning's meals step keeps reusing the library picker.~~ Reversed 2026-12-08: it opens the Plan's own day picker (`CookbookPicker` / `PlanPickerSheet`), so a night is planned the same way from either. The library grid keeps pick mode for Swap once, the hand-picked pool and add-to-collection. |
+| 18 | ~~Weekly Planning's meals step keeps reusing the library picker.~~ Reversed 2026-12-08: it opens the Plan's own day picker (`CookbookPicker` / `PlanPickerSheet`), so a night is planned the same way from either; so do the planners' (Plan my week / month, "Plan the rest") "choose it yourself", whose cards carry `kind` / `detail`. The library grid keeps pick mode for Swap once, the hand-picked pool and add-to-collection. |
 | 19 | Cookbook row order + hidden rows are **per household** (`households.settings.cookbook.rows`). |
 
 ## Data model (PR A, migration `0110_cookbook.sql`)
@@ -225,8 +225,10 @@ family already makes).
   one; a back button with the slot title ("Add a dinner · Tue Dec 8",
   "Change dinner · …"). A snack slot opens with Course: Snack set. Breakfast and lunch slots
   are no longer filtered (the Cookbook has no such facet). Weekly Planning's meals step opens
-  this same picker (its nights carry `kind` and `detail`); add-to-collection, Swap once and the
-  hand-picked pool keep the library picker.
+  this same picker (its nights carry `kind` and `detail`), and so does the planners' "choose it
+  yourself" (a `PlanCard` carries `kind` / `detail`, applied as a placeholder write and sent to the
+  Weekly Planning fill); add-to-collection, Swap once and the hand-picked pool keep the library
+  picker.
 - **Plan card ⋯ menu** on web (Open, Change, Remove, in place of the ×), matching iOS's night
   menu; the web grid's pick box gains Swap once like iOS's.
 - **Plan header**: the Plan | Cookbook switch replaces the title (centred on wide web and iPad so

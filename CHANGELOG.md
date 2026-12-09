@@ -55,7 +55,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Eating out, Leftovers and Try something new at the top; each asks one optional line (where
   you're going, what's left over, what you'll try) and the card shows it. Type a dish that isn't
   in a recipe and plan it as typed, or (changing a night) **Clear this night**. Weekly
-  Planning's Meals step opens this same picker, on the web, iPhone and iPad. Each planned card has a
+  Planning's Meals step opens this same picker, on the web, iPhone and iPad, and so does
+  **Choose a recipe or meal yourself** on a night in Plan my week, Plan my month and Weekly
+  Planning's **Plan the rest**: a night picked there as Eating out (with where) or a typed dish
+  is saved that way. Each planned card has a
   ⋯ menu (Open, Change, Remove), and its pick box offers **Swap once**. The month view shows
   each night's dinner, its pick and whether it was cooked; on iPhone it's a compact calendar
   with the chosen day's dinner below.
