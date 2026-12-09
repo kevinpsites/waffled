@@ -496,8 +496,9 @@ export async function bulkPatchItems(
 // backfilled onto existing custom lists in migration 0089); a NULL value means
 // "never" (the documented sentinel), so those lists are skipped. Deliberately scoped
 // to list_type='custom': on the grocery list a "checked" row means it's in the cart
-// and the weekly rebuild relies on that state, so grocery (and templates) are never
-// touched. Returns how many rows were cleared.
+// and the weekly rebuild relies on that state, so grocery has its own week-based sweep
+// (autoClearCheckedGroceryItems) and templates are never touched. Returns how many rows
+// were cleared.
 export async function autoClearCheckedItems(householdId: string, listId: string): Promise<number> {
   const { rowCount } = await query(
     `update list_items i set deleted_at = now()

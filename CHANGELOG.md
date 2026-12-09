@@ -19,6 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Checked-off grocery items no longer pile up forever.** Items you type onto the grocery list
+  show on every week, and once checked off they stayed there for good, so a list could carry
+  hundreds of long-bought items. A hand-added item you check off now clears when the next
+  household week starts; items built from the meal plan stay with their own week as before.
+- **Asking an AI agent "what's on my grocery list" gets the answer.** The MCP `get_grocery_list`
+  tool returned every item on the week's list, checked ones included, so a long list came back
+  too big for the agent to read and the few items still to buy got lost. It now returns what is
+  left to buy (checked items only when asked for) and names them in its one-line summary, which
+  every tool result now puts first. `list_lists` gives the grocery list the same count, for this
+  week, instead of a total across every week.
+
 ## [0.17.0] - 2026-12-08
 
 ### Added
