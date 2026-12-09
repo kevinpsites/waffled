@@ -146,6 +146,12 @@ enum PlanSlotPick {
 
         init(_ e: WaffledAPI.WeekEntryDTO) { kind = PlanEntryKind.of(e); detail = e.detail }
         init(_ d: WaffledAPI.PlanningNightDinner) { kind = PlanEntryKind.of(d); detail = d.detail }
+        /// A planner's drafted night: only one picked by hand as a no-recipe night has a line.
+        init?(_ c: WaffledAPI.PlanCardDTO) {
+            guard c.recipeId == nil, c.mealId == nil, let k = c.kind.flatMap(PlanEntryKind.init(rawValue:)) else { return nil }
+            kind = k
+            detail = c.detail
+        }
     }
 
     /// The line the question starts from: the changed night's own, when it is the same kind.

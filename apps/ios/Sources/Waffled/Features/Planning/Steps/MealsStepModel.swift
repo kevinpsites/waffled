@@ -171,7 +171,8 @@ enum PlanningMealsPlan {
             out.append(
                 WaffledAPI.PlanningMealsCard(
                     date: card.date, mealType: PlanningMealsModel.mealType,
-                    title: title, recipeId: card.recipeId, mealId: card.mealId))
+                    title: title, recipeId: card.recipeId, mealId: card.mealId,
+                    kind: card.recipeId == nil ? card.kind : nil, detail: card.recipeId == nil ? card.detail : nil))
         }
         return out.sorted { $0.date < $1.date }
     }
