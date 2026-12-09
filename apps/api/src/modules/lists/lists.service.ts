@@ -512,6 +512,24 @@ export async function autoClearCheckedItems(householdId: string, listId: string)
   return rowCount ?? 0
 }
 
+// The grocery list's own sweep: a hand-added row (week_start null, so it shows on every
+// week's board) is soft-deleted once it was checked before the current household week
+// began. Week-keyed rows are left alone: they belong to their week's board, and the
+// rebuild relies on their checks. Lazy like autoClearCheckedItems; a no-op on any other list.
+export async function autoClearCheckedGroceryItems(householdId: string, listId: string): Promise<number> {
+  const prefs = await householdWeekPrefs(householdId)
+  const { rowCount } = await query(
+    `update list_items i set deleted_at = now()
+       from lists l
+      where l.id = i.list_id
+        and l.id = $2 and l.household_id = $1 and l.list_type = 'grocery'
+        and i.deleted_at is null and i.week_start is null and i.checked
+        and coalesce(i.checked_at, i.updated_at) < ($3::date::timestamp at time zone $4)`,
+    [householdId, listId, currentWeekStart(prefs), prefs.tz]
+  )
+  return rowCount ?? 0
+}
+
 // Manual "Clear completed" for a custom list — soft-delete all its checked items
 // right now (the Completed-section Clear button). Custom-only for the same reason as
 // autoClearCheckedItems; the grocery board has its own clear-checks flow. Returns the
@@ -894,10 +912,13 @@ async function householdWeekPrefs(householdId: string): Promise<{ firstDay: Firs
 // week the board shows. Mirrors the iOS `Cal.weekStart(Date(), householdTz)`.
 // `offsetWeeks` shifts by whole weeks.
 export async function householdWeekStart(householdId: string, offsetWeeks = 0): Promise<string> {
-  const { firstDay, tz } = await householdWeekPrefs(householdId)
-  // "today" as seen in the household's timezone, then snapped by plain day arithmetic.
+  return isoAddDays(currentWeekStart(await householdWeekPrefs(householdId)), offsetWeeks * 7)
+}
+
+// "today" as seen in the household's timezone, then snapped by plain day arithmetic.
+function currentWeekStart({ firstDay, tz }: { firstDay: FirstDayOfWeek; tz: string }): string {
   const todayLocal = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-  return isoAddDays(snapToWeekStart(todayLocal, firstDay), offsetWeeks * 7)
+  return snapToWeekStart(todayLocal, firstDay)
 }
 
 // The household week containing an ARBITRARY date. Grocery rows are keyed by week start
@@ -1081,6 +1102,7 @@ const MEAL_ORDER: Record<string, number> = { breakfast: 0, lunch: 1, dinner: 2, 
 // when it's planned in more than one slot.
 export async function groceryBoard(tenant: Tenant, weekStart: string) {
   const list = await getOrCreateGroceryList(tenant)
+  await autoClearCheckedGroceryItems(tenant.householdId, list.id)
   const weekEnd = isoAddDays(weekStart, 6)
   // the two board queries are independent — fetch them in one round-trip
   const [mealRows, itemRows] = await Promise.all([

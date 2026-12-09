@@ -162,10 +162,12 @@ const SECTIONS: Section[] = [
       const { rows } = await query<{ kind: string; id: string; list_id: string; list_name: string; title: string; at: string; by: string | null; by_name: string | null }>(
         `with li as (
            select li.*, l.name as list_name,
-                  -- The auto-clear sweep's own rule (autoClearCheckedItems), so a removal it
-                  -- could have made is nobody's action. A person deleting an item already
-                  -- past the window, before the sweep ran, is indistinguishable and left out.
-                  (l.list_type = 'custom' and li.checked and li.deleted_at >= li.checked_at + l.auto_clear_checked)
+                  -- The auto-clear sweeps' own rules (autoClearCheckedItems and
+                  -- autoClearCheckedGroceryItems), so a removal one could have made is nobody's
+                  -- action. A person deleting such an item themselves is indistinguishable and
+                  -- left out.
+                  ((l.list_type = 'custom' and li.checked and li.deleted_at >= li.checked_at + l.auto_clear_checked)
+                    or (l.list_type = 'grocery' and li.week_start is null and li.checked))
                     as auto_cleared
              from list_items li
              join lists l on l.id = li.list_id and l.deleted_at is null and l.list_type <> 'template'

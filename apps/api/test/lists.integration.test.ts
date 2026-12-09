@@ -95,6 +95,8 @@ afterAll(async () => {
   await pg?.stop()
 })
 
+const isoAdd = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+
 async function withClient<T>(fn: (c: Client) => Promise<T>): Promise<T> {
   const client = new Client({ connectionString: url })
   await client.connect()
@@ -1336,12 +1338,55 @@ describe('list-item bulk edit + completed-item lifecycle', () => {
     expect(names).toContain('Old checked forever')
   })
 
-  it('never auto-clears the grocery list (checked = in-cart)', async () => {
+  it('keeps a grocery item checked this week (checked = in-cart)', async () => {
     const gi = JSON.parse((await call('POST', '/api/lists/grocery/items', kevin, { name: 'Milk-autoclear' })).body).item.id
     await call('PATCH', `/api/list-items/${gi}`, kevin, { checked: true })
-    await withClient((c) => c.query(`update list_items set checked_at = now() - interval '25 hours' where id=$1`, [gi]))
     const items = JSON.parse((await call('GET', '/api/lists/grocery', kevin)).body).items as Array<{ name: string }>
     expect(items.find((i) => i.name === 'Milk-autoclear')).toBeTruthy()
+    const board = JSON.parse((await call('GET', '/api/lists/grocery/board', kevin)).body)
+    expect(board.items.find((i: { name: string }) => i.name === 'Milk-autoclear')).toMatchObject({ checked: true })
+  })
+
+  it('clears a hand-added grocery item checked before this household week began', async () => {
+    const board = JSON.parse((await call('GET', '/api/lists/grocery/board', kevin)).body)
+    const lastWeek = isoAdd(board.weekStart, -7)
+    const old = JSON.parse((await call('POST', '/api/lists/grocery/items', kevin, { name: 'Bought-last-week' })).body).item.id
+    await call('PATCH', `/api/list-items/${old}`, kevin, { checked: true })
+    // A legacy check with no checked_at falls back to updated_at.
+    const legacy = JSON.parse((await call('POST', '/api/lists/grocery/items', kevin, { name: 'Legacy-check' })).body).item.id
+    // A meal-plan row keyed to last week is that week's record, never swept.
+    const [planned] = (
+      await withClient((c) =>
+        c.query<{ id: string }>(
+          `insert into list_items (household_id, list_id, name, source, checked, checked_at, week_start)
+           select household_id, id, 'Planned-last-week', 'auto', true, now() - interval '8 days', $1 from lists where id = $2
+           returning id`,
+          [lastWeek, board.list.id]
+        )
+      )
+    ).rows
+    await withClient(async (c) => {
+      await c.query(`update list_items set checked_at = now() - interval '8 days' where id = $1`, [old])
+      await c.query(`alter table list_items disable trigger trg_list_items_updated`)
+      await c.query(`update list_items set checked = true, checked_at = null, updated_at = now() - interval '8 days' where id = $1`, [legacy])
+      await c.query(`alter table list_items enable trigger trg_list_items_updated`)
+    })
+
+    const names = (JSON.parse((await call('GET', '/api/lists/grocery/board', kevin)).body).items as Array<{ name: string }>).map((i) => i.name)
+    expect(names).not.toContain('Bought-last-week')
+    expect(names).not.toContain('Legacy-check')
+    const deleted = await withClient((c) =>
+      c.query<{ id: string; deleted: boolean }>(`select id, deleted_at is not null as deleted from list_items where id = any($1)`, [[old, legacy, planned.id]])
+    )
+    expect(Object.fromEntries(deleted.rows.map((r) => [r.id, r.deleted]))).toEqual({ [old]: true, [legacy]: true, [planned.id]: false })
+  })
+
+  it('sweeps on the plain grocery list read too', async () => {
+    const gi = JSON.parse((await call('POST', '/api/lists/grocery/items', kevin, { name: 'Swept-on-read' })).body).item.id
+    await call('PATCH', `/api/list-items/${gi}`, kevin, { checked: true })
+    await withClient((c) => c.query(`update list_items set checked_at = now() - interval '8 days' where id=$1`, [gi]))
+    const items = JSON.parse((await call('GET', '/api/lists/grocery', kevin)).body).items as Array<{ name: string }>
+    expect(items.find((i) => i.name === 'Swept-on-read')).toBeUndefined()
   })
 
   it('manual clear-completed removes checked items, keeps unchecked', async () => {
