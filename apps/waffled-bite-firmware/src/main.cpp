@@ -12,6 +12,10 @@
 // display/indev registration below is v9's API (lv_display_create/
 // lv_indev_create), not v8's lv_disp_drv_t/lv_indev_drv_t — see the plan
 // doc / commit history for the full v8→v9 delta if this looks unfamiliar.
+//
+// The esp32-p4-voicelab env defines WB_VOICELAB and gets its setup()/loop()
+// from wb_voicelab_esp32.cpp instead, so this whole file compiles out there.
+#ifndef WB_VOICELAB
 #include <lvgl.h>
 #include "lgfx_device.h"
 #include "wb_state.h"
@@ -1203,3 +1207,5 @@ void loop()
 #endif
 }
 
+
+#endif // WB_VOICELAB

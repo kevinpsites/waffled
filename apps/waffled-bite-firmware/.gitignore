@@ -12,3 +12,5 @@ managed_components/
 .vscode/launch.json
 .vscode/ipch/
 .wb_pairing.json
+sdkconfig.esp32-p4-voicelab
+__pycache__/

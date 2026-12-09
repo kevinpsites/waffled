@@ -73,6 +73,33 @@ pio run -e native -t exec
 pio run -e esp32-p4 -t upload
 ```
 
+## Voice lab (mic bring-up)
+
+`esp32-p4-voicelab` is a separate firmware for the same board, the first step
+toward a voice assistant. It has no WiFi and no Waffled UI: it shows a live mic
+level meter and records clips that a laptop saves as WAV. The mic is a single PDM
+mic on V1.0 boards (CLK IO24, DATA IO26, per Elecrow's `Lesson11` `bsp_mic.c`).
+
+```sh
+pio run -e esp32-p4-voicelab -t upload          # flash it, then unplug/replug
+~/.platformio/penv/bin/python tools/audio/mic_capture.py --seconds 5 --out mic.wav
+pio run -e esp32-p4 -t upload                   # back to the Bite firmware
+```
+
+The board records into PSRAM and then sends the clip in CRC-checked frames
+(`src/wb_mic.h`), re-sending any chunk that arrives corrupt. That is because this
+board's CH340 serial link is only reliable at 115200 baud, about a third of what
+live 16 kHz audio needs. The same limit makes `esptool read-flash` corrupt above
+115200, so back up flash in small chunks at that speed.
+
+Flashing either env rewrites only the bootloader, partition table and app, never
+`nvs`, so the Bite keeps its WiFi and pairing across the round trip.
+
+Opening the serial port reboots the board, so the script pings (`P`) until the
+board answers `WB: ready mic=ok psram=ok` before recording. The mic is quiet (a
+quiet room measured about -58 dBFS RMS), so `--gain-db 20` writes a louder copy
+to listen to; Elecrow's own example boosts it x10.
+
 ## Networking + pairing (native dev)
 
 The `native` build defaults to `WB_API_BASE_URL=http://localhost:8081` (set in
