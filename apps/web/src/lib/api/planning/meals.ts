@@ -6,7 +6,7 @@
 // second way to write one.
 import { apiGet, apiSend } from '../client'
 import { emit } from '../bus'
-import type { PlanCard } from '../meals'
+import type { PlanCard, PlanEntryKind } from '../meals'
 
 export interface PlanningNightEvent {
   id: string
@@ -28,6 +28,9 @@ export interface PlanningNightDinner {
   cookAvatar: string | null
   cookColor: string | null
   minutes: number | null
+  kind: PlanEntryKind
+  // The night's one line: where you're eating out, what's left over, what to try.
+  detail: string | null
 }
 
 export interface PlanningMealsNight {

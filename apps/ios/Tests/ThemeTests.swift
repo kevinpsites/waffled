@@ -65,6 +65,15 @@ import Testing
         #expect(rgb(WF.gold, .light) == rgb(WF.gold, .dark))
     }
 
+    /// `--person-N-tx`: text on a person tint. The recipe timer pill is info-t + person-1-tx.
+    @Test func personTextTokensMirrorWeb() {
+        #expect(rgb(FamilyColor.person1.text, .light) == (0x15, 0x59, 0xB8))
+        #expect(rgb(FamilyColor.person1.text, .dark) == (0x6B, 0xA6, 0xFF))
+        #expect(rgb(FamilyColor.person2.text, .light) == (0xB2, 0x2F, 0x66))
+        #expect(rgb(FamilyColor.person3.text, .dark) == (0x34, 0xB8, 0x7A))
+        #expect(rgb(FamilyColor.person4.text, .light) == (0x6A, 0x3F, 0xC4))
+    }
+
     @Test func aiAccentIsLighterInLightRicherInDark() {
         // waffled.css late swap: --ai is #8C74E8 (light) / #6E56CF (dark), locked because an
         // old table had it backwards.

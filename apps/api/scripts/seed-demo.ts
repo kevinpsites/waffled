@@ -21,6 +21,9 @@
 //           currencies, rewards + kid jars, chores + star ledger, goals + logs,
 //           lists, pantry, photos, calendar events + countdowns. Writes an ids file.
 // `meals` — meal plan for the week from the (already-copied) recipes + favorites/cooked.
+// `cookbook` — on top of `meals`: courses, To try, cook log + ratings, collections,
+//           pairings, saved meals with a pool slot (one planned tonight), leftovers and
+//           eating-out nights. Safe to re-run; finds the household by Jerry's login.
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -28,6 +31,10 @@ import { randomUUID } from 'node:crypto'
 import { query, closePool } from '../src/platform/db'
 import { provisionHousehold } from '../src/modules/households/households'
 import { hashPassword } from '../src/modules/auth/auth'
+import type { Tenant } from '../src/modules/households/households'
+import { scheduleMeal, createMealFromInput, type MealRow } from '../src/modules/meals/meal-builder.service'
+import { createPoolSlot } from '../src/modules/cookbook/meal-pools'
+import { getOrCreateActivePlan, upsertEntry } from '../src/modules/meals/meals.service'
 
 const TZ = 'America/New_York'
 const IDS_FILE = join(tmpdir(), 'waffled-seed-ids.json')
@@ -420,6 +427,106 @@ async function seedMeals() {
   console.log(`✅ meals seeded — 1 active plan, ${7 + 3} entries, ${favs.length} favorites, cooked history on ~16 recipes`)
 }
 
+async function seedCookbook() {
+  const who = await one<{ household_id: string; id: string }>(
+    `select p.household_id, p.id from persons p join accounts a on a.id = p.account_id
+      where lower(a.email) = 'jerry@seinfeld.demo' limit 1`, [])
+  const hh = who.household_id
+  const tenant: Tenant = { sub: 'seed', personId: who.id, householdId: hh, isAdmin: true, memberType: 'adult' }
+  const all = (await query<{ id: string; title: string; cooked_count: number }>(
+    `select id, title, cooked_count from recipes where household_id=$1 and deleted_at is null order by title`, [hh])).rows
+  const like = (re: RegExp) => all.filter((r) => re.test(r.title))
+
+  // Courses + a "green veg" tag on vegetable sides, so a pool has something to draw from.
+  // A title naming a protein or "over"/"with" a base is a main, whatever else it mentions.
+  const isMain = (t: string) => /\b(over|with|chicken|beef|pork|shrimp|salmon|turkey|sausage|steak|tofu|bowls?|tacos?)\b/i.test(t)
+  const sides = like(/rice|salad|slaw|broccoli|beans|potato|bread|roll|asparagus|spinach|carrot|corn|veg|fries|squash/i).filter((r) => !isMain(r.title))
+  const greens = sides.filter((r) => /broccoli|beans|asparagus|spinach|bok choy|brussels|kale|peas|zucchini|salad/i.test(r.title))
+  await query(`update recipes set course='main' where household_id=$1 and course='side'`, [hh])
+  await query(`update recipes set course='side' where id = any($1::uuid[])`, [sides.map((r) => r.id)])
+  await query(`update recipes set course='dessert' where household_id=$1 and title ~* 'cookie|cake|pie|brownie|cobbler|crisp|pudding|bars'`, [hh])
+  await query(`update recipes set tags = array_remove(tags, 'Green veg') where household_id = $1`, [hh])
+  await query(
+    `update recipes set tags = (select array_agg(distinct t) from unnest(coalesce(tags,'{}') || array['Green veg']) t) where id = any($1::uuid[])`,
+    [greens.map((r) => r.id)])
+
+  // To try: two never-cooked captures, one cooked once (shows "Keep it?").
+  const neverCooked = all.filter((r) => r.cooked_count === 0)
+  const tryIds = neverCooked.slice(-3).map((r) => r.id)
+  await query(`update recipes set to_try = true where id = any($1::uuid[])`, [tryIds])
+  if (tryIds[0]) await query(`update recipes set cooked_count = 1, last_cooked_at = now() - interval '4 days' where id = $1`, [tryIds[0]])
+
+  // Cook log with notes and ratings on the recipes the `meals` phase marked cooked.
+  const notes = ['Doubled the sauce, good call.', 'Kids asked for seconds.', 'A bit salty — halve the soy next time.', null, 'Made it with chicken thighs instead.']
+  const cooked = (await query<{ id: string; cooked_count: number; last: string }>(
+    `select id, cooked_count, to_char(coalesce(last_cooked_at, now()), 'YYYY-MM-DD') as last from recipes
+      where household_id=$1 and cooked_count > 0 and not to_try and deleted_at is null`, [hh])).rows
+  await query(`delete from recipe_cooks where household_id=$1`, [hh])
+  for (const [i, r] of cooked.entries()) {
+    for (let k = 0; k < Math.min(3, r.cooked_count); k++) {
+      await query(
+        `insert into recipe_cooks (household_id, recipe_id, cooked_on, note, taste, filling, cost, created_by)
+         values ($1,$2, $3::date - ($4::int * 21), $5, $6, $7, $8, $9)`,
+        [hh, r.id, r.last, k, notes[(i + k) % notes.length], 3 + ((i + k) % 3), 2 + (i % 4), 1 + ((i * 2 + k) % 4), who.id])
+    }
+  }
+
+  // Collections (the `collection` source folders already became collections in 0110).
+  const coll = async (name: string, emoji: string, ids: string[]) => {
+    const c = await one<{ id: string }>(
+      `insert into collections (household_id, name, emoji) values ($1,$2,$3)
+       on conflict (household_id, lower(name)) where deleted_at is null do update set emoji = excluded.emoji returning id`,
+      [hh, name, emoji])
+    for (const id of ids) await query(`insert into collection_items (collection_id, recipe_id) values ($1,$2) on conflict do nothing`, [c.id, id])
+  }
+  const mains = all.filter((r) => !sides.includes(r) && !tryIds.includes(r.id))
+  await coll('Weeknight', '⏱️', mains.slice(0, 8).map((r) => r.id))
+  await coll('Comfort food', '🍲', mains.slice(8, 15).map((r) => r.id))
+  await coll('Company’s coming', '🥂', mains.slice(15, 21).map((r) => r.id))
+
+  // Pairings on a few mains.
+  for (const m of mains.slice(0, 4)) {
+    await query(`delete from recipe_pairings where recipe_id=$1`, [m.id])
+    const items: Array<[string | null, string | null]> = [[sides[0]?.id ?? null, null], [null, 'Green veg']]
+    for (const [i, [rid, tag]] of items.entries()) {
+      if (!rid && !tag) continue
+      await query(`insert into recipe_pairings (household_id, recipe_id, paired_recipe_id, paired_tag, sort_order) values ($1,$2,$3,$4,$5)`,
+        [hh, m.id, rid, tag, i])
+    }
+  }
+
+  // Saved meals: a main + a fixed side + one green veg picked per night. Plan one tonight.
+  const base = sides.find((r) => /rice|potato|bread|roll/i.test(r.title)) ?? sides[0]
+  const templates = []
+  for (const m of mains.slice(0, 3)) {
+    const existing = await query<MealRow>(
+      `select * from meals where household_id=$1 and is_saved and deleted_at is null and name=$2`, [hh, `${m.title} night`])
+    if (existing.rows[0]) { templates.push(existing.rows[0]); continue }
+    const meal = await createMealFromInput(tenant, {
+      name: `${m.title} night`, isSaved: true,
+      recipes: [{ recipeId: m.id, role: 'main' }, ...(base ? [{ recipeId: base.id, role: 'side' }] : [])],
+    })
+    if (greens.length) await createPoolSlot(hh, meal.id, { role: 'side', pickCount: 1, pool: { kind: 'tag', tag: 'Green veg' } })
+    templates.push(meal)
+  }
+  const today = (await one<{ d: string }>(`select to_char((now() at time zone $1)::date, 'YYYY-MM-DD') as d`, [TZ])).d
+  const addDays = (n: number) => (new Date(new Date(`${today}T00:00:00Z`).getTime() + n * 86400000)).toISOString().slice(0, 10)
+  if (templates[0]) await scheduleMeal(tenant, templates[0], { date: today, mealType: 'dinner' })
+  if (templates[1]) await scheduleMeal(tenant, templates[1], { date: addDays(2), mealType: 'dinner' })
+  const plan = await getOrCreateActivePlan(tenant)
+  await upsertEntry(plan.id, tenant, { date: addDays(1), mealType: 'dinner', recipeId: null, title: 'Leftovers', kind: 'leftovers', detail: 'From Mon dinner', cookPersonId: null })
+  await upsertEntry(plan.id, tenant, { date: addDays(3), mealType: 'dinner', recipeId: null, title: 'Eating out', kind: 'eating_out', detail: 'Monk’s Café', cookPersonId: null })
+
+  // Recently viewed for Jerry.
+  for (const [i, r] of mains.slice(0, 6).entries()) {
+    await query(
+      `insert into recipe_views (household_id, person_id, recipe_id, viewed_at) values ($1,$2,$3, now() - ($4 || ' hours')::interval)
+       on conflict (person_id, recipe_id) do update set viewed_at = excluded.viewed_at`,
+      [hh, who.id, r.id, String(i * 5)])
+  }
+  console.log(`✅ cookbook seeded — ${sides.length} sides, ${tryIds.length} to try, ${cooked.length} cook logs, 3 collections, ${templates.length} pool meals`)
+}
+
 // This entrypoint ships in the runtime image (`dist/seed-demo.js`) so it can be run
 // in-container, but it injects a fake "The Seinfelds" household and is a dev/screenshot
 // tool — not something a self-hoster should ever hit by accident. Gate it: it refuses
@@ -440,12 +547,13 @@ export async function main() {
   const phase = process.argv[2]
   if (phase === 'base') await seedBase()
   else if (phase === 'meals') await seedMeals()
+  else if (phase === 'cookbook') await seedCookbook()
   else if (phase === 'goals') {
     await seedGoals(JSON.parse(readFileSync(IDS_FILE, 'utf8')))
     console.log('✅ goals reseeded — 1 family group (2 shared goals) + 4 individual lists')
   }
   else {
-    console.error('usage: seed-demo <base|meals|goals>  (e.g. `node dist/seed-demo.js base` in-container, or `npx tsx scripts/seed-demo.ts base` on the host)')
+    console.error('usage: seed-demo <base|meals|cookbook|goals>  (e.g. `node dist/seed-demo.js base` in-container, or `npx tsx scripts/seed-demo.ts base` on the host)')
     process.exit(1)
   }
   await closePool()

@@ -13,6 +13,7 @@ import { pantryHitsForNames } from '../pantry/presence'
 import { formatAmount, normalizeQuantity, parseQuantity, plainQuantity } from './quantity'
 import type { ListRow, ListItemRow, CreateListInput, PatchItemInput } from './lists.types'
 import { badRequest, httpError } from '../../platform/http-error'
+import { moduleEnabled } from '../../platform/modules'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 
 export async function getOrCreateGroceryList(tenant: Tenant): Promise<ListRow> {
@@ -740,14 +741,8 @@ export async function removeMealFromGrocery(
     // scheduled plate. Same union the rebuild uses.
     const weekEnd = isoAddDays(weekStart, 6)
     const { rows: planned } = await query<{ recipe_id: string }>(
-      `select e.recipe_id from meal_plan_entries e
-        where e.household_id=$1 and e.recipe_id is not null
-          and e.deleted_at is null and e.date >= $2 and e.date <= $3
-        union
-       select mr.recipe_id from meal_plan_entries e
-         join meal_recipes mr on mr.meal_id = e.meal_id
-        where e.household_id=$1 and e.meal_id is not null
-          and e.deleted_at is null and e.date >= $2 and e.date <= $3`,
+      `select distinct d.recipe_id from meal_plan_entry_dishes d
+        where d.household_id=$1 and d.date >= $2 and d.date <= $3`,
       [tenant.householdId, weekStart, weekEnd]
     )
     const plannedIds = planned.map((p) => p.recipe_id)
@@ -914,6 +909,24 @@ export async function householdWeekStartFor(householdId: string, iso: string): P
   return snapToWeekStart(iso, firstDay)
 }
 
+// What the board for the household week containing `iso` still has to buy: its unchecked
+// items (the same rows groceryBoard lists, counted without building it or creating a list).
+// Null with the Lists module off, so callers hide their grocery button.
+export async function groceryToBuy(tenant: Tenant, iso: string): Promise<{ weekStart: string; toBuy: number } | null> {
+  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [tenant.householdId])
+  if (!moduleEnabled(rows[0]?.settings, 'lists')) return null
+  const weekStart = await householdWeekStartFor(tenant.householdId, iso)
+  const { rows: count } = await query<{ n: number }>(
+    `select count(*)::int as n from list_items li
+      where li.household_id = $1 and li.deleted_at is null and not li.checked
+        and (li.week_start = $2 or li.week_start is null)
+        and li.list_id = (select id from lists where household_id = $1 and list_type = 'grocery'
+                           and deleted_at is null order by created_at limit 1)`,
+    [tenant.householdId, weekStart]
+  )
+  return { weekStart, toBuy: count[0]?.n ?? 0 }
+}
+
 // Rebuild the auto portion of the grocery list from a week's planned meals
 // (breakfast, lunch, dinner, snack): gather ingredients, drop staples, aggregate
 // same-name (sum same-unit amounts), tag each with source recipes (per-meal
@@ -926,22 +939,14 @@ export async function rebuildGroceryFromWeek(tenant: Tenant, weekStart: string):
   // Matches this week's rows, plus legacy NULL rows when rebuilding the current week.
   const weekClause = absorbLegacy ? '(week_start = $3 or week_start is null)' : 'week_start = $3'
   const weekEnd = isoAddDays(weekStart, 6)
-  // A slot holds EITHER a recipe or a Meal Builder plate, so the week's shopping is
-  // the union of both: the planned recipes plus every dish on the planned plates.
-  // (Miss the plate half and a meal-backed slot contributes nothing to the list.)
+  // The week's shopping is every recipe its nights expand to: planned recipes, plus each
+  // planned meal's fixed dishes and that night's picks (meal_plan_entry_dishes).
   const dinners = await query<{ recipe_id: string; overrides: unknown }>(
     `select r.id as recipe_id, r.overrides from recipes r
       where r.household_id = $1 and r.deleted_at is null
         and r.id in (
-          select e.recipe_id from meal_plan_entries e
-           where e.household_id=$1 and e.recipe_id is not null
-             and e.deleted_at is null and e.date >= $2 and e.date <= $3
-          union
-          select mr.recipe_id from meal_plan_entries e
-            join meals m on m.id = e.meal_id and m.deleted_at is null
-            join meal_recipes mr on mr.meal_id = e.meal_id
-           where e.household_id=$1 and e.meal_id is not null
-             and e.deleted_at is null and e.date >= $2 and e.date <= $3
+          select d.recipe_id from meal_plan_entry_dishes d
+           where d.household_id=$1 and d.date >= $2 and d.date <= $3
         )`,
     [tenant.householdId, weekStart, weekEnd]
   )
@@ -1152,8 +1157,34 @@ export async function groceryBoard(tenant: Tenant, weekStart: string) {
     tenant.householdId,
     itemRows.rows.map((i) => i.name)
   )
+  // Where each row comes from, by name: the recipe, and the planned meal it's on (a
+  // pick is flagged, so a client can say "shuffled side").
+  const plannedFrom = new Map<string, { mealTitle: string | null; pick: boolean }>()
+  for (const d of mealRows.rows) {
+    if (d.meal_id) {
+      for (const r of dishesByMeal.get(d.meal_id) ?? []) {
+        if (!plannedFrom.has(r.recipeId)) plannedFrom.set(r.recipeId, { mealTitle: d.title, pick: r.source === 'pick' })
+      }
+    } else if (d.recipe_id && !plannedFrom.has(d.recipe_id)) {
+      plannedFrom.set(d.recipe_id, { mealTitle: null, pick: false })
+    }
+  }
+  const sourceIds = [...new Set(itemRows.rows.flatMap((i) => i.source_recipe_ids ?? []))]
+  const titles = new Map(
+    sourceIds.length
+      ? (
+          await query<{ id: string; title: string }>(
+            `select id, title from recipes where household_id = $1 and id = any($2::uuid[]) and deleted_at is null`,
+            [tenant.householdId, sourceIds]
+          )
+        ).rows.map((r) => [r.id, r.title] as const)
+      : []
+  )
   const items = itemRows.rows.map((i) => ({
     ...presentListItem(i),
+    sources: (i.source_recipe_ids ?? [])
+      .filter((id) => titles.has(id))
+      .map((id) => ({ recipeId: id, title: titles.get(id)!, mealTitle: plannedFrom.get(id)?.mealTitle ?? null, pick: plannedFrom.get(id)?.pick ?? false })),
     // fall back to name-based classification when a row has no/Other aisle (older
     // items, hand-added items) so the board stays cleanly grouped like the mock.
     aisle: i.category && i.category !== 'Other' ? i.category : aisleFor(i.name, i.quantity),
@@ -1232,25 +1263,33 @@ export async function groceryBoard(tenant: Tenant, weekStart: string) {
 }
 
 // meal id → its dishes in plate order (title/emoji for the child rows).
+type MealDish = { recipeId: string; title: string | null; emoji: string | null; role: string; source: 'fixed' | 'pick' }
+
 async function mealDishes(
   householdId: string,
   mealIds: readonly string[]
-): Promise<Map<string, Array<{ recipeId: string; title: string | null; emoji: string | null; role: string }>>> {
+): Promise<Map<string, MealDish[]>> {
   const ids = [...new Set(mealIds)].filter(Boolean)
-  const out = new Map<string, Array<{ recipeId: string; title: string | null; emoji: string | null; role: string }>>()
+  const out = new Map<string, MealDish[]>()
   if (!ids.length) return out
-  const { rows } = await query<{ meal_id: string; recipe_id: string; title: string | null; emoji: string | null; role: string }>(
-    `select mr.meal_id, mr.recipe_id, r.title, r.emoji, mr.role
-       from meal_recipes mr
-       join meals m on m.id = mr.meal_id and m.household_id = $1 and m.deleted_at is null
-       left join recipes r on r.id = mr.recipe_id and r.deleted_at is null
-      where mr.meal_id = any($2::uuid[])
-      order by mr.sort_order`,
+  // A planned night's picks are dishes too ('pick'), in their slot's place.
+  const { rows } = await query<{ meal_id: string; recipe_id: string; title: string | null; emoji: string | null; role: string; source: 'fixed' | 'pick' }>(
+    `select d.meal_id, d.recipe_id, r.title, r.emoji, d.role, d.source
+       from (
+         select mr.meal_id, mr.recipe_id, mr.role, 'fixed' as source, mr.sort_order as o, 0 as pi
+           from meal_recipes mr where mr.meal_id = any($2::uuid[])
+         union all
+         select s.meal_id, p.recipe_id, s.role, 'pick', s.sort_order, p.pick_index
+           from meal_pool_picks p join meal_pool_slots s on s.id = p.slot_id where s.meal_id = any($2::uuid[])
+       ) d
+       join meals m on m.id = d.meal_id and m.household_id = $1 and m.deleted_at is null
+       left join recipes r on r.id = d.recipe_id and r.deleted_at is null
+      order by d.o, d.pi`,
     [householdId, ids]
   )
   for (const r of rows) {
     const list = out.get(r.meal_id) ?? out.set(r.meal_id, []).get(r.meal_id)!
-    list.push({ recipeId: r.recipe_id, title: r.title, emoji: r.emoji, role: r.role })
+    list.push({ recipeId: r.recipe_id, title: r.title, emoji: r.emoji, role: r.role, source: r.source })
   }
   return out
 }
