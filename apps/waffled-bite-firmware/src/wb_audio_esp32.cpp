@@ -21,22 +21,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "wb_audio_pins.h"
 #include "wb_audio_seq.h"
-
-#define WB_AUDIO_LRCLK GPIO_NUM_21
-#define WB_AUDIO_BCLK GPIO_NUM_22
-#define WB_AUDIO_DOUT GPIO_NUM_23
-#define WB_AUDIO_CTRL GPIO_NUM_30 // NS4168 enable — see WB_AUDIO_AMP_ON_LEVEL
-
-// The amplifier enable on this board is ACTIVE LOW: driving GPIO30 low turns
-// the amp ON. Established empirically on real hardware, not from a datasheet,
-// because it is the opposite of what the pin name suggests — with the pin held
-// low, an underrunning I2S channel popped continuously through the speaker;
-// with the pin held high, identical code was completely silent.
-//
-// Getting this backwards costs you a whole debugging session: everything
-// initialises with ESP_OK, every write succeeds, and nothing comes out.
-#define WB_AUDIO_AMP_ON_LEVEL 0
 
 // Frames per DMA write. ~12 ms at 22.05 kHz: short enough that a volume or
 // stop request is acted on promptly, long enough that the task isn't waking
@@ -88,10 +74,7 @@ void writeSilence(int blocks)
   }
 }
 
-void ampEnable(bool on)
-{
-  gpio_set_level(WB_AUDIO_CTRL, on ? WB_AUDIO_AMP_ON_LEVEL : !WB_AUDIO_AMP_ON_LEVEL);
-}
+void ampEnable(bool on) { wb_audio_amp(on); }
 
 // All the phase/fade decisions live in wb_audio_seq (pure, unit-tested); this
 // task only carries them out. That split is what makes decision D4's alarm
@@ -192,47 +175,14 @@ void wb_audio_init()
 {
   if (s_task) return;
 
-  gpio_config_t io = {};
-  io.pin_bit_mask = 1ULL << (int)WB_AUDIO_CTRL;
-  io.mode = GPIO_MODE_OUTPUT;
-  io.pull_up_en = GPIO_PULLUP_DISABLE;
-  io.pull_down_en = GPIO_PULLDOWN_DISABLE;
-  io.intr_type = GPIO_INTR_DISABLE;
-  gpio_config(&io);
+  wb_audio_amp_pin_init();
   ampEnable(false); // stay silent until something asks for sound
 
   i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
   chan.auto_clear = true; // underruns emit silence, not the last buffer again
   if (i2s_new_channel(&chan, &s_tx, NULL) != ESP_OK) return;
 
-  // Filled field by field rather than through I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG:
-  // those macros use designated initializers, a GNU extension in C++ whose
-  // failure mode is a confusing compile error.
-  i2s_std_config_t cfg = {};
-  cfg.clk_cfg.sample_rate_hz = WB_SAMPLE_RATE_HZ;
-  cfg.clk_cfg.clk_src = I2S_CLK_SRC_DEFAULT;
-  cfg.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
-
-  cfg.slot_cfg.data_bit_width = I2S_DATA_BIT_WIDTH_16BIT;
-  cfg.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_AUTO;
-  cfg.slot_cfg.slot_mode = I2S_SLOT_MODE_STEREO;
-  cfg.slot_cfg.slot_mask = I2S_STD_SLOT_BOTH;
-  cfg.slot_cfg.ws_width = 16;
-  cfg.slot_cfg.ws_pol = false;
-  cfg.slot_cfg.bit_shift = true; // Philips
-  cfg.slot_cfg.left_align = true;
-  cfg.slot_cfg.big_endian = false;
-  cfg.slot_cfg.bit_order_lsb = false;
-
-  cfg.gpio_cfg.mclk = I2S_GPIO_UNUSED; // an amp, not a codec — no MCLK needed
-  cfg.gpio_cfg.bclk = WB_AUDIO_BCLK;
-  cfg.gpio_cfg.ws = WB_AUDIO_LRCLK;
-  cfg.gpio_cfg.dout = WB_AUDIO_DOUT;
-  cfg.gpio_cfg.din = I2S_GPIO_UNUSED;
-  cfg.gpio_cfg.invert_flags.mclk_inv = false;
-  cfg.gpio_cfg.invert_flags.bclk_inv = false;
-  cfg.gpio_cfg.invert_flags.ws_inv = false;
-
+  i2s_std_config_t cfg = wb_audio_std_tx_config(WB_SAMPLE_RATE_HZ);
   if (i2s_channel_init_std_mode(s_tx, &cfg) != ESP_OK) return;
 
   // Core 1: core 0 carries the esp-hosted/SDIO WiFi work, and an audio task
