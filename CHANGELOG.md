@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+## [0.17.1] - 2026-12-09
+
+### Added
+
+### Changed
+
+### Fixed
+
 - **Checked-off grocery items no longer pile up forever.** Items you type onto the grocery list
   show on every week, and once checked off they stayed there for good, so a list could carry
   hundreds of long-bought items. A hand-added item you check off now clears when the next
@@ -3265,7 +3273,8 @@ fixes bump **PATCH**. Pre-1.0, expect **MINOR** to carry the weight of feature w
 \* Most `chore`/`refactor`/`test`/`docs` commits are omitted; include one only when a
 user or operator would notice the result.
 
-[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/kevinpsites/waffled/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/kevinpsites/waffled/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/kevinpsites/waffled/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/kevinpsites/waffled/compare/v0.15.3...v0.16.0
