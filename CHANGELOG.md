@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.17.0] - 2026-12-08
+
+### Added
+
 - **Cookbook foundations: cook log, collections, pairings and To try.** Marking a recipe cooked
   can now record the date, a note and taste / filling / cost ratings, and the recipe shows your
   latest ratings and its cook history. Recipes can be grouped into collections (a recipe can be in
@@ -3242,7 +3250,8 @@ fixes bump **PATCH**. Pre-1.0, expect **MINOR** to carry the weight of feature w
 \* Most `chore`/`refactor`/`test`/`docs` commits are omitted; include one only when a
 user or operator would notice the result.
 
-[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.16.1...HEAD
+[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/kevinpsites/waffled/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/kevinpsites/waffled/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/kevinpsites/waffled/compare/v0.15.3...v0.16.0
 [0.15.3]: https://github.com/kevinpsites/waffled/compare/v0.15.2...v0.15.3
