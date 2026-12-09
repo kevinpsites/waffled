@@ -94,7 +94,7 @@ describe('list items', () => {
     const bread = await findOne(bearer(kevin), 'find_list_items', 'bread', 'delete')
     const del = await h.tool(bearer(kevin), 'delete_list_item', { id: bread.id })
     expect(del.isError).toBeFalsy()
-    const list = await h.tool(bearer(kevin), 'get_grocery_list', {})
+    const list = await h.tool(bearer(kevin), 'get_grocery_list', { includeChecked: true })
     const items = list.structuredContent.items as Array<{ name: string; checked: boolean }>
     expect(items.find((i) => i.name === 'Milk')!.checked).toBe(true)
     expect(items.find((i) => i.name === 'Bread')).toBeUndefined()

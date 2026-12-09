@@ -105,6 +105,70 @@ describe('lists', () => {
   })
 })
 
+describe('grocery list for an agent', () => {
+  let listId = ''
+  let weekStart = ''
+  const itemNames = (items: Array<{ name: string }>) => items.map((i) => i.name)
+
+  beforeAll(async () => {
+    const first = (await h.tool(bearer(kevin), 'get_grocery_list', {})).structuredContent
+    listId = first.listId
+    weekStart = first.weekStart
+    expect((await h.call('POST', '/api/lists/grocery/items', kevin, { name: 'Tuna steak', quantity: '1' })).statusCode).toBe(201)
+    // A long-lived household: many items already in the cart this week…
+    await h.sql(
+      `insert into list_items (household_id, list_id, name, checked, checked_at)
+       select $1, $2, 'Checked-' || n, true, now() from generate_series(1, 40) n`,
+      [h.householdId, listId]
+    )
+    // …and one still to buy on next week's list.
+    await h.sql(
+      `insert into list_items (household_id, list_id, name, source, week_start) values ($1, $2, 'Next-week flour', 'auto', $3::date + 7)`,
+      [h.householdId, listId, weekStart]
+    )
+  })
+
+  // The household is shared with later describes; leave its grocery list as it was.
+  afterAll(async () => {
+    await h.sql(
+      `update list_items set deleted_at = now() where list_id = $1 and (name in ('Tuna steak', 'Next-week flour') or name like 'Checked-%')`,
+      [listId]
+    )
+  })
+
+  it("returns only what is left to buy this week, and names it in the summary", async () => {
+    const res = await h.tool(bearer(kevin), 'get_grocery_list', {})
+    const data = res.structuredContent
+    expect(itemNames(data.items)).toEqual(expect.arrayContaining(['Milk', 'Tuna steak']))
+    expect(itemNames(data.items)).not.toContain('Checked-1')
+    expect(itemNames(data.items)).not.toContain('Next-week flour')
+    expect(data.items.every((i: { checked: boolean }) => !i.checked)).toBe(true)
+    expect(data.open).toBe(data.items.length)
+    expect(data.checked).toBe(40)
+    expect(res.content[0].text).toMatch(/Tuna steak \(1\)/)
+    expect(res.content[0].text).toMatch(/Milk \(1 gal\)/)
+    expect(res.content[0].text).toMatch(/40 already checked off/)
+  })
+
+  it('includeChecked returns the checked items too, after the open ones', async () => {
+    const { items } = (await h.tool(bearer(kevin), 'get_grocery_list', { includeChecked: true })).structuredContent
+    expect(itemNames(items)).toEqual(expect.arrayContaining(['Tuna steak', 'Checked-1']))
+    const firstChecked = items.findIndex((i: { checked: boolean }) => i.checked)
+    expect(items.slice(firstChecked).every((i: { checked: boolean }) => i.checked)).toBe(true)
+  })
+
+  it("list_lists counts the grocery list the way get_grocery_list does, and lists the same items", async () => {
+    const open = (await h.tool(bearer(kevin), 'get_grocery_list', {})).structuredContent.open
+    const rail = (await h.tool(bearer(kevin), 'list_lists', {})).structuredContent.items
+    expect(rail.find((l: { id: string }) => l.id === listId).openItems).toBe(open)
+
+    const { list } = (await h.tool(bearer(kevin), 'list_lists', { listId })).structuredContent
+    expect(itemNames(list.items)).toEqual(expect.arrayContaining(['Milk', 'Tuna steak']))
+    expect(itemNames(list.items)).not.toContain('Checked-1')
+    expect(itemNames(list.items)).not.toContain('Next-week flour')
+  })
+})
+
 describe('get_meal_plan', () => {
   it('snaps any date to the household week and returns its entries', async () => {
     const res = await h.tool(bearer(kevin), 'get_meal_plan', { week: today })

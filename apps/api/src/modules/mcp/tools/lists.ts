@@ -3,8 +3,10 @@ import {
   addMealToGrocery,
   addRecipeToGrocery,
   getList,
+  autoClearCheckedItems,
   getOrCreateGroceryList,
   groceryBoard,
+  groceryToBuy,
   householdWeekStart,
   householdWeekStartFor,
   listItems,
@@ -12,10 +14,30 @@ import {
   presentListItem,
 } from '../../lists/lists.service'
 import { defineTool, ToolInputError } from '../registry'
-import { capped, DATE_SCHEMA, ID_SCHEMA, optDate, optNumber, optString, optUuid, reqString, truncNote } from '../args'
+import { capped, DATE_SCHEMA, ID_SCHEMA, optBool, optDate, optNumber, optString, optUuid, reqString, truncNote } from '../args'
 import { DATA_NOTE, READ, WRITE } from './shared'
 
 const MAX_ITEMS = 300
+// How many open items the summary names before it says "and N more".
+const SUMMARY_NAMES = 60
+
+const INCLUDE_CHECKED_SCHEMA = { type: 'boolean', description: 'Also return items already checked off (default false: only what is left)' }
+
+type AgentItem = ReturnType<typeof presentItemForAgent>
+
+// What is left to buy, open items first; checked ones only when asked for, after them.
+function openFirst(items: AgentItem[], includeChecked: boolean) {
+  const open = items.filter((i) => !i.checked)
+  const checked = items.filter((i) => i.checked)
+  return { rows: includeChecked ? [...open, ...checked] : open, open: open.length, checked: checked.length }
+}
+
+function namedItems(items: AgentItem[]): string {
+  const open = items.filter((i) => !i.checked)
+  const shown = open.slice(0, SUMMARY_NAMES).map((i) => (i.quantity ? `${i.name} (${i.quantity})` : i.name))
+  const more = open.length - shown.length
+  return shown.join(', ') + (more > 0 ? `, and ${more} more` : '')
+}
 
 function presentItemForAgent(i: ReturnType<typeof presentListItem> & { aisle?: string }) {
   return {
@@ -32,25 +54,31 @@ function presentItemForAgent(i: ReturnType<typeof presentListItem> & { aisle?: s
 defineTool({
   name: 'get_grocery_list',
   description:
-    "The grocery list for one household week: hand-added items plus those built from that week's meal plan. week is any date in the week (default this week); the result's weekStart is the server's key for it. Item ids work with complete_list_item / delete_list_item." +
+    "What is left to buy on the grocery list for one household week: hand-added items plus those built from that week's meal plan. Only unchecked items unless includeChecked; `checked` counts the ones already in the cart. week is any date in the week (default this week); the result's weekStart is the server's key for it. Item ids work with complete_list_item / delete_list_item." +
     DATA_NOTE,
   scope: 'lists:read',
   module: 'lists',
   annotations: { title: 'Get the grocery list', ...READ },
   inputSchema: {
     type: 'object',
-    properties: { week: { ...DATE_SCHEMA, description: 'Any day in the week, YYYY-MM-DD (default this week)' } },
+    properties: {
+      week: { ...DATE_SCHEMA, description: 'Any day in the week, YYYY-MM-DD (default this week)' },
+      includeChecked: INCLUDE_CHECKED_SCHEMA,
+    },
     additionalProperties: false,
   },
   run: async (tenant, args) => {
     const week = optDate(args, 'week')
+    const includeChecked = optBool(args, 'includeChecked') ?? false
     const weekStart = week ? await householdWeekStartFor(tenant.householdId, week) : await householdWeekStart(tenant.householdId)
     const board = await groceryBoard(tenant, weekStart)
-    const c = capped(board.items.map(presentItemForAgent), MAX_ITEMS)
-    const open = board.items.filter((i) => !i.checked).length
+    const { rows, open, checked } = openFirst(board.items.map(presentItemForAgent), includeChecked)
+    const c = capped(rows, MAX_ITEMS)
+    const toBuy = open ? `: ${namedItems(rows)}` : ''
+    const inCart = checked ? `; ${checked} already checked off${includeChecked ? '' : ' (includeChecked lists them)'}` : ''
     return {
-      data: { listId: board.list.id, weekStart, open, ...c },
-      summary: `${open} open of ${c.total} grocery item(s) for the week of ${weekStart}${truncNote(c)}.`,
+      data: { listId: board.list.id, weekStart, open, checked, ...c },
+      summary: `${open} grocery item(s) to buy for the week of ${weekStart}${toBuy}${inCart}${truncNote(c)}.`,
     }
   },
 })
@@ -58,26 +86,47 @@ defineTool({
 defineTool({
   name: 'list_lists',
   description:
-    "The household's lists (grocery first, then custom lists) with their open-item counts. Pass listId to get that list's items. A list id works with add_list_item." +
+    "The household's lists (grocery first, then custom lists) with their open-item counts; the grocery count is this week's, as get_grocery_list gives it. Pass listId to get that list's items: only unchecked ones unless includeChecked, and the grocery list's for this week. A list id works with add_list_item." +
     DATA_NOTE,
   scope: 'lists:read',
   module: 'lists',
   annotations: { title: 'List the lists', ...READ },
   inputSchema: {
     type: 'object',
-    properties: { listId: { ...ID_SCHEMA, description: "Return this list's items too" } },
+    properties: {
+      listId: { ...ID_SCHEMA, description: "Return this list's items too" },
+      includeChecked: INCLUDE_CHECKED_SCHEMA,
+    },
     additionalProperties: false,
   },
   run: async (tenant, args) => {
     const listId = optUuid(args, 'listId')
-    const lists = (await listLists(tenant.householdId)).map((l) => ({ id: l.id, name: l.name, listType: l.listType, openItems: l.itemCount }))
+    const includeChecked = optBool(args, 'includeChecked') ?? false
+    const weekStart = await householdWeekStart(tenant.householdId)
+    // The app's rail counts the grocery list across every week; an agent is asking what
+    // is left to buy, so its count is the week's board, matching get_grocery_list.
+    const groceryOpen = (await groceryToBuy(tenant, weekStart))?.toBuy
+    const lists = (await listLists(tenant.householdId)).map((l) => ({
+      id: l.id,
+      name: l.name,
+      listType: l.listType,
+      openItems: l.listType === 'grocery' && groceryOpen !== undefined ? groceryOpen : l.itemCount,
+    }))
     if (!listId) return { data: { items: lists }, summary: `${lists.length} list(s).` }
     const list = await getList(tenant.householdId, listId)
     if (!list || list.list_type === 'template') throw new ToolInputError('list not found')
-    const c = capped((await listItems(tenant.householdId, listId)).map((i) => presentItemForAgent(presentListItem(i))), MAX_ITEMS)
+    let all: AgentItem[]
+    if (list.list_type === 'grocery') {
+      all = (await groceryBoard(tenant, weekStart)).items.map(presentItemForAgent)
+    } else {
+      await autoClearCheckedItems(tenant.householdId, listId)
+      all = (await listItems(tenant.householdId, listId)).map((i) => presentItemForAgent(presentListItem(i)))
+    }
+    const { rows, open, checked } = openFirst(all, includeChecked)
+    const c = capped(rows, MAX_ITEMS)
     return {
-      data: { items: lists, list: { id: list.id, name: list.name, items: c.items, total: c.total, truncated: c.truncated } },
-      summary: `${lists.length} list(s); ${c.total} item(s) on ${list.name}${truncNote(c)}.`,
+      data: { items: lists, list: { id: list.id, name: list.name, open, checked, items: c.items, total: c.total, truncated: c.truncated } },
+      summary: `${lists.length} list(s); ${open} open item(s) on ${list.name}${checked ? `, ${checked} checked off` : ''}${truncNote(c)}.`,
     }
   },
 })
