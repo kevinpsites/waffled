@@ -60,7 +60,11 @@ struct WeekPlannerView: View {
         }
         .sheet(item: $picking) { target in
             PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),
-                            mealType: target.mealType, current: changing(target), recipes: recipes) { plan($0, target) }
+                            mealType: target.mealType, current: changing(target).map(PlanSlotPick.Current.init),
+                            recipes: recipes,
+                            onClear: changing(target) == nil ? nil : {
+                                Task { _ = await sync.clearMealPlan(date: target.date, mealType: target.mealType); await load() }
+                            }) { plan($0, target) }
         }
         .sheet(item: $markingCooked) { e in
             PlanMarkCookedSheet(entry: e, tz: sync.householdTz) { replace($0) }

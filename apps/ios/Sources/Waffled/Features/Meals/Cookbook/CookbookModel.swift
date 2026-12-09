@@ -97,6 +97,8 @@ enum PlanSlotPick {
         /// Eating out, leftovers, try something new: a night with no recipe, and its one line
         /// (where you're eating, what you'll try).
         case placeholder(PlanEntryKind, detail: String?)
+        /// A dish that's in no recipe, named as typed: a note night with that title.
+        case typed(String)
 
         init(_ card: WaffledAPI.CookbookCard) {
             switch card {
@@ -113,6 +115,9 @@ enum PlanSlotPick {
                 let line = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
                 return .placeholder(date: date, mealType: mealType, kind: kind.rawValue, title: kind.label,
                                     detail: line?.isEmpty == false ? line : nil)
+            case .typed(let text):
+                return .placeholder(date: date, mealType: mealType, kind: PlanEntryKind.note.rawValue,
+                                    title: text.trimmingCharacters(in: .whitespacesAndNewlines), detail: nil)
             }
         }
     }
@@ -125,17 +130,27 @@ enum PlanSlotPick {
         let hint: String
     }
 
-    static func ask(_ kind: PlanEntryKind) -> Ask? {
+    static func ask(_ kind: PlanEntryKind) -> Ask {
         switch kind {
         case .eatingOut: return Ask(label: "Where are you eating?", hint: "Monk’s Café")
+        case .leftovers: return Ask(label: "What’s left over?", hint: "Sunday’s chili")
         case .tryNew: return Ask(label: "What do you want to try?", hint: "Shakshuka")
-        default: return nil
+        default: return Ask(label: kind.label, hint: "")
         }
     }
 
+    /// The night being changed, from the Plan's week or a Weekly Planning night.
+    struct Current: Equatable {
+        let kind: PlanEntryKind
+        let detail: String?
+
+        init(_ e: WaffledAPI.WeekEntryDTO) { kind = PlanEntryKind.of(e); detail = e.detail }
+        init(_ d: WaffledAPI.PlanningNightDinner) { kind = PlanEntryKind.of(d); detail = d.detail }
+    }
+
     /// The line the question starts from: the changed night's own, when it is the same kind.
-    static func startingDetail(_ kind: PlanEntryKind, current: WaffledAPI.WeekEntryDTO?) -> String {
-        guard let current, PlanEntryKind.of(current) == kind else { return "" }
+    static func startingDetail(_ kind: PlanEntryKind, current: Current?) -> String {
+        guard let current, current.kind == kind else { return "" }
         return current.detail ?? ""
     }
 

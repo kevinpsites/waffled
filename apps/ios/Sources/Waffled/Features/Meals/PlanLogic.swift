@@ -28,7 +28,7 @@ enum PlanEntryKind: String, Equatable {
         switch self {
         case .recipe, .meal: return "🍽️"
         case .leftovers: return "🥡"
-        case .eatingOut: return "🍽️"
+        case .eatingOut: return "🍴"
         case .tryNew: return "✨"
         case .note: return "📝"
         }
@@ -36,6 +36,13 @@ enum PlanEntryKind: String, Equatable {
 
     /// The server's `kind`, except that a recipe or meal night whose recipe or meal is gone
     /// reads as a note (nothing left to cook or open).
+    static func of(_ d: WaffledAPI.PlanningNightDinner) -> PlanEntryKind {
+        guard let raw = d.kind, let k = PlanEntryKind(rawValue: raw) else {
+            return infer(recipeId: d.recipeId, mealId: d.mealId, title: d.title)
+        }
+        return k
+    }
+
     static func of(_ e: WaffledAPI.WeekEntryDTO) -> PlanEntryKind {
         guard let raw = e.kind, let k = PlanEntryKind(rawValue: raw) else {
             return infer(recipeId: e.recipeId, mealId: e.mealId, title: e.title)

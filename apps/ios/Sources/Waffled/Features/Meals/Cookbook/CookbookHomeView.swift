@@ -187,6 +187,10 @@ struct CookbookHomeView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                Button { pick?.onChoose(.typed("")) } label: {
+                    WaffledFilterPill(text: "Name it yourself", systemImage: "pencil", chevron: false)
+                }
+                .buttonStyle(.plain)
                 Button { creatingRecipe = true } label: {
                     WaffledFilterPill(text: "New recipe", systemImage: "plus", chevron: false)
                 }
@@ -195,6 +199,11 @@ struct CookbookHomeView: View {
                     WaffledFilterPill(text: "New meal", systemImage: "plus", chevron: false)
                 }
                 .buttonStyle(.plain)
+                if let onClear = pick?.onClear {
+                    Button("Clear this night", role: .destructive, action: onClear)
+                        .font(.system(size: 15, weight: .semibold))
+                        .padding(.horizontal, 8)
+                }
             }
             .padding(.horizontal, edge)
         }
@@ -465,37 +474,42 @@ struct CookbookHomeView: View {
 /// What the Cookbook home hands back in the Plan's picker.
 struct CookbookPickMode {
     let onChoose: (PlanSlotPick.Choice) -> Void
+    /// Shown only when the night already has something.
+    var onClear: (() -> Void)?
 }
 
-/// The Plan's day picker (a day's +, the month's tap, a night's ⋯ Change): the Cookbook home
-/// in pick mode in its own stack, so See all opens the browse grid in pick mode too. Its own
-/// model keeps the Cookbook tab's filters untouched.
+/// The Plan's day picker (a day's +, the month's tap, a night's ⋯ Change, and a Weekly
+/// Planning night): the Cookbook home in pick mode in its own stack, so See all opens the
+/// browse grid in pick mode too. Its own model keeps the Cookbook tab's filters untouched.
 struct PlanPickerSheet: View {
     let title: String
     let recipes: RecipesModel
-    /// The night being changed, if any: Eating out / Try something new start from its line.
-    let current: WaffledAPI.WeekEntryDTO?
+    /// The night being changed, if any: a no-recipe night of its kind starts from its line.
+    let current: PlanSlotPick.Current?
     let onChoose: (PlanSlotPick.Choice) -> Void
+    let onClear: (() -> Void)?
 
     @State private var model: CookbookModel
     @State private var path: [MealsRoute] = []
     @State private var asking: PlanEntryKind?
+    @State private var naming = false
     @State private var answer = ""
     /// The sheet's own dismiss: one read inside the pushed grid would only pop the grid.
     @Environment(\.dismiss) private var dismiss
 
-    init(title: String, mealType: String, current: WaffledAPI.WeekEntryDTO? = nil, recipes: RecipesModel,
-         onChoose: @escaping (PlanSlotPick.Choice) -> Void) {
+    init(title: String, mealType: String, current: PlanSlotPick.Current? = nil, recipes: RecipesModel,
+         onClear: (() -> Void)? = nil, onChoose: @escaping (PlanSlotPick.Choice) -> Void) {
         self.title = title
         self.recipes = recipes
         self.current = current
+        self.onClear = onClear
         self.onChoose = onChoose
         _model = State(initialValue: CookbookModel(filters: PlanSlotPick.initialFilters(mealType: mealType)))
     }
 
     var body: some View {
         NavigationStack(path: $path) {
-            CookbookHomeView(model: model, recipes: recipes, path: $path, pick: CookbookPickMode(onChoose: choose))
+            CookbookHomeView(model: model, recipes: recipes, path: $path, pick: CookbookPickMode(onChoose: choose, onClear: onClear.map { clear in { clear(); dismiss() } }))
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -506,7 +520,7 @@ struct PlanPickerSheet: View {
                 }
         }
         .alert(asking.map(\.label) ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
-            TextField(asking.flatMap(PlanSlotPick.ask)?.hint ?? "", text: $answer)
+            TextField(asking.map(PlanSlotPick.ask)?.hint ?? "", text: $answer)
             Button("Cancel", role: .cancel) { asking = nil }
             Button("Add to plan") {
                 if let kind = asking { onChoose(.placeholder(kind, detail: answer)); dismiss() }
@@ -515,13 +529,34 @@ struct PlanPickerSheet: View {
         } message: {
             Text("Optional. It shows on the night’s card.")
         }
+        .alert("What’s for \(mealWord)?", isPresented: $naming) {
+            TextField("Tacos at Mom’s", text: $answer)
+            Button("Cancel", role: .cancel) {}
+            Button("Add to plan") {
+                if !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { onChoose(.typed(answer)); dismiss() }
+            }
+        } message: {
+            Text("It shows on the plan as typed, with no recipe.")
+        }
     }
 
-    /// Eating out and Try something new ask for their line first; everything else writes now.
+    /// "dinner" from "Add a dinner · Tue Dec 8" / "Change dinner · …".
+    private var mealWord: String {
+        let head = title.components(separatedBy: " · ").first ?? ""
+        return head.components(separatedBy: " ").last ?? "dinner"
+    }
+
+    /// A no-recipe night asks for its line first, and Name it yourself for the name;
+    /// a card writes now.
     private func choose(_ choice: PlanSlotPick.Choice) {
-        if case let .placeholder(kind, nil) = choice, PlanSlotPick.ask(kind) != nil {
+        if case let .placeholder(kind, nil) = choice {
             answer = PlanSlotPick.startingDetail(kind, current: current)
             asking = kind
+            return
+        }
+        if case let .typed(text) = choice, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            answer = ""
+            naming = true
             return
         }
         onChoose(choice)

@@ -659,11 +659,17 @@ private let mealCardJSON = """
         #expect(PlanSlotPick.placeholders.map(\.label) == ["Eating out", "Leftovers", "Try something new"])
     }
 
-    /// Eating out asks where and Try something new asks what, as on the web; Leftovers asks nothing.
-    @Test func eatingOutAndTryNewAskForALine() {
-        #expect(PlanSlotPick.ask(.eatingOut)?.label == "Where are you eating?")
-        #expect(PlanSlotPick.ask(.tryNew)?.label == "What do you want to try?")
-        #expect(PlanSlotPick.ask(.leftovers) == nil)
+    /// Each no-recipe night asks for its optional line, as on the web.
+    @Test func eachPlaceholderAsksForALine() {
+        #expect(PlanSlotPick.ask(.eatingOut).label == "Where are you eating?")
+        #expect(PlanSlotPick.ask(.leftovers).label == "What’s left over?")
+        #expect(PlanSlotPick.ask(.tryNew).label == "What do you want to try?")
+    }
+
+    /// What was typed in the search plans a note night with that title, trimmed.
+    @Test func typedTextPlansANoteNight() {
+        #expect(PlanSlotPick.Choice.typed("  Tacos at Mom’s ").write(date: "2026-12-08", mealType: "dinner")
+                == .placeholder(date: "2026-12-08", mealType: "dinner", kind: "note", title: "Tacos at Mom’s", detail: nil))
     }
 
     /// Changing a night of the same kind starts from the line it already has.
@@ -672,8 +678,8 @@ private let mealCardJSON = """
         {"id":"e1","date":"2026-12-08","mealType":"dinner","title":"Eating out","recipeId":null,"mealId":null,
          "kind":"eating_out","detail":"Monk’s Café"}
         """)
-        #expect(PlanSlotPick.startingDetail(.eatingOut, current: out) == "Monk’s Café")
-        #expect(PlanSlotPick.startingDetail(.tryNew, current: out) == "")
+        #expect(PlanSlotPick.startingDetail(.eatingOut, current: .init(out)) == "Monk’s Café")
+        #expect(PlanSlotPick.startingDetail(.tryNew, current: .init(out)) == "")
         #expect(PlanSlotPick.startingDetail(.eatingOut, current: nil) == "")
     }
 }

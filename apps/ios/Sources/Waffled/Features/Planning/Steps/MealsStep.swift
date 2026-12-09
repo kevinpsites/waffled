@@ -18,7 +18,7 @@ struct MealsStepView: View {
     @State private var groceryDraft = ""
     @FocusState private var groceryFocused: Bool
 
-    /// The library the planner's manual-pick sheet browses, loaded only when it opens.
+    /// The library behind the planner's manual pick and the night picker's lookups.
     @State private var plannerRecipes = RecipesModel()
 
     /// Resolved from the shared store on every body pass: `@State` would capture the first
@@ -79,21 +79,19 @@ struct MealsStepView: View {
             // with ✨ nights on screen and nothing recorded.
             props.setDecisionData(model.crumb)
         }
-        .fullScreenCover(item: editingBinding) { target in
-            MealsStepNightPicker(
-                night: target,
-                onPickRecipe: { recipeId in
-                    write { await model.planNight(weekStart: props.weekStart, date: target.date, recipeId: recipeId, title: nil) }
-                },
-                onPickPlate: { mealId in
-                    write { await model.planNightAsPlate(weekStart: props.weekStart, date: target.date, mealId: mealId) }
-                },
-                onPickTitle: { title in
-                    write { await model.planNight(weekStart: props.weekStart, date: target.date, recipeId: nil, title: title) }
-                },
-                onClear: {
+        // The Plan's own day picker, so a night is planned the same way from either place.
+        // Its shelves come from the server per mount; the library model only backs lookups.
+        .sheet(item: editingBinding) { target in
+            PlanPickerSheet(
+                title: PlanSlotPick.title(mealType: PlanningMealsModel.mealType, date: target.date, change: target.dinner != nil),
+                mealType: PlanningMealsModel.mealType,
+                current: target.dinner.map(PlanSlotPick.Current.init),
+                recipes: plannerRecipes,
+                onClear: target.dinner == nil ? nil : {
                     write { await model.clearNight(weekStart: props.weekStart, date: target.date) }
-                })
+                }) { choice in
+                write { await model.planNight(weekStart: props.weekStart, date: target.date, choice: choice) }
+            }
         }
         .sheet(isPresented: $groceryList) {
             MealsStepGroceryListSheet(model: model, weekStart: props.weekStart)

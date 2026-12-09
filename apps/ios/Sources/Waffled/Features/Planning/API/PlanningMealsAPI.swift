@@ -54,6 +54,9 @@ extension WaffledAPI {
         let cookAvatar: String?
         let cookColor: String?
         let minutes: Int?
+        /// The plan entry's typed kind and one line ("Monk’s Café"); absent from older servers.
+        let kind: String?
+        let detail: String?
     }
 
     struct PlanningMealsNight: Decodable, Identifiable, Sendable, Equatable {

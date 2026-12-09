@@ -52,10 +52,12 @@ struct MonthPlannerView: View {
             }, title: "Swap for this night only")
         }
         .sheet(item: $picking) { target in
+            let current = target.change ? entries.first { $0.date == target.date && $0.mealType == target.mealType } : nil
             PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),
-                            mealType: target.mealType,
-                            current: target.change ? entries.first { $0.date == target.date && $0.mealType == target.mealType } : nil,
-                            recipes: recipes) { plan($0, target.date, target.mealType) }
+                            mealType: target.mealType, current: current.map(PlanSlotPick.Current.init), recipes: recipes,
+                            onClear: current == nil ? nil : {
+                                Task { _ = await sync.clearMealPlan(date: target.date, mealType: target.mealType); await load() }
+                            }) { plan($0, target.date, target.mealType) }
         }
         .sheet(item: $markingCooked) { e in
             PlanMarkCookedSheet(entry: e, tz: sync.householdTz) { replace($0) }
