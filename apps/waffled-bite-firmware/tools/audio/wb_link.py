@@ -103,13 +103,13 @@ class FrameDecoder:
 class Recording:
     def __init__(self):
         self.sample_rate = None
-        self.total = self.count = 0
+        self.total = self.count = self.chunk = 0
         self.chunks = {}
         self.ended = False
 
     def add(self, ftype, seq, payload):
         if ftype == FRAME_INFO:
-            self.sample_rate, self.total, _, self.count = struct.unpack("<IIHH", payload)
+            self.sample_rate, self.total, self.chunk, self.count = struct.unpack("<IIHH", payload)
             self.chunks = {}
             self.ended = False
         elif ftype == FRAME_PCM:
@@ -120,8 +120,10 @@ class Recording:
     def missing(self):
         return [i for i in range(self.count) if i not in self.chunks]
 
-    def pcm(self):
-        return b"".join(self.chunks[i] for i in range(self.count))[: self.total]
+    def pcm(self, fill=False):
+        """The recording; with fill, chunks that never arrived become silence."""
+        gap = bytes(self.chunk) if fill else None
+        return b"".join(self.chunks.get(i, gap) for i in range(self.count))[: self.total]
 
 
 def find_port():

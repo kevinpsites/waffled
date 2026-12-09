@@ -60,6 +60,12 @@ class RecordingTest(unittest.TestCase):
         self.assertEqual(r.pcm(), b"0123456789")
         self.assertEqual(r.sample_rate, 16000)
 
+    def test_fills_chunks_that_never_came_with_silence(self):
+        r = Recording()
+        r.add(FRAME_INFO, 0, self.info(10))
+        r.add(FRAME_PCM, 0, b"0123")
+        self.assertEqual(r.pcm(fill=True), b"0123" + bytes(6))
+
 
 class ReplyFramesTest(unittest.TestCase):
     def test_texts_then_audio_info_then_chunks(self):

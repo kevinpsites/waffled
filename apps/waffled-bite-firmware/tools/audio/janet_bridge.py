@@ -146,8 +146,10 @@ class Voice:
 
 
 def receive_utterance(port, dec, rec, rounds=5):
-    """Waits for a whole recording, re-requesting bad chunks; None if they never come."""
+    """Waits for a whole recording, re-requesting bad chunks. After `rounds` tries,
+    chunks that never came are left as silence: a 32 ms hole beats no answer."""
     quiet_since = time.time()
+    asked = False
     while True:
         data = port.read(8192)
         frames = dec.feed(data)
@@ -163,11 +165,14 @@ def receive_utterance(port, dec, rec, rounds=5):
         gaps = rec.missing()
         if not gaps and (rec.ended or idle > 0.3):
             return rec.pcm()
-        if gaps and (rec.ended or idle > 0.3):
+        # The end marker means "all sent" only before the first request; after that,
+        # wait for the resends to stop arriving before asking again.
+        if gaps and (idle > 0.3 or (rec.ended and not asked)):
             if rounds == 0:
-                print(f"gave up on {len(gaps)} missing chunk(s)")
-                return None
+                print(f"{len(gaps)} chunk(s) never arrived; answering with silence there")
+                return rec.pcm(fill=True)
             rounds -= 1
+            asked = True
             for seq in gaps:
                 port.write(b"S%d\n" % seq)
             quiet_since = time.time()
@@ -199,6 +204,7 @@ class WakeWatch:
             self.episodes.append(self._peak)
             self._peak = 0.0
         if fired:
+            self._peak = 0.0  # reported as a wake, not a near miss
             self.hits += 1
             print(f"{time.strftime('%H:%M:%S')} wake word: {w.name!r}" + (" (dry run)" if self.dry_run else ""))
             if not self.dry_run:
@@ -322,8 +328,6 @@ def main():
         pcm = receive_utterance(port, dec, rec)
         if wake:
             wake.reset()
-        if pcm is None:
-            continue
         t0 = time.time()
         heard = strip_wake(voice.transcribe(pcm))
         print(f"you ({len(pcm) / 32000:.1f}s audio, stt {time.time() - t0:.1f}s): {heard!r}")
