@@ -32,8 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Haven't made lately and Never cooked. Filters (recipes or meals,
   course, cuisine, tag, rating) narrow every row at once, Edit rows reorders or hides rows for the
   whole household, and See all / Browse all open the same set as a searchable, sortable grid whose
-  title switches between every shelf and collection. New collections and adding recipes to one
-  happen right on the page.
+  title switches between every shelf and collection. Search finds recipes and meals together.
+  New collections are made right on the page, and **Add to collection** opens the Cookbook
+  itself: pull from any shelf, another collection or a search, each tap adds (✓ Added), and
+  Done closes it.
 - **A redesigned recipe page.** A full-width photo, then a title band with the recipe's tags,
   how often it's been cooked and its latest taste / filling / cost ratings, and three buttons:
   Mark cooked (now with a date, a note and ratings), Add to collection and Start cooking. The
@@ -67,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   avoids last time's pick. The builder suggests dishes from the main's pairings, lists the
   nights you've planned the meal, and adds an Extras group. Edit pool's tag and collection
   lists are searchable. **Swap once** changes one night's pick without touching the meal.
+  Swap once and changing a dish open the Cookbook held to recipes, with its shelves, filters
+  and search.
 - **Cook mode ends with a note.** The last step's **Mark cooked** asks for a note and
   taste / filling / cost ratings, and a night started from the Plan is logged once, whole.
   The first step shows your note from last time, and each dish's tab shows how far along it

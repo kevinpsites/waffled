@@ -79,13 +79,16 @@ Switch Meals to **Cookbook** to browse everything you can cook.
   haven't decided to keep — "Keep it?" once you've cooked one, "Planned Fri" when it's on the
   plan), one row per **collection**, **Haven't made lately** and **Never cooked**.
 - **Filters** — Everything / Recipes / Meals, course, cuisine, tag and rating — narrow every
-  row at once. **Browse all** and each row's **See all** open a grid whose title switches
+  row at once. **Search** looks through recipes and meals together (or only one, when the
+  filter says so). **Browse all** and each row's **See all** open a grid whose title switches
   between every shelf and collection, with search and sort.
 - **Edit rows** reorders or hides rows. The order is shared by the whole household.
 - **Collections** are your own groupings (Weeknight, Company's coming). Make one with
   **New collection** at the bottom of the page (on iPhone and iPad, the ＋ too), and add to
   it with the dashed tile at the end of its row or from any recipe's **Add to collection**.
-  A meal shows up in every collection its recipes are in.
+  The dashed tile opens the Cookbook itself, so you can pull from any shelf, another
+  collection or a search: each tap adds the recipe or meal (it shows **✓ Added**), and
+  **Done** closes it. A meal shows up in every collection its recipes are in.
 
 ## The recipe page
 
@@ -165,8 +168,10 @@ from a pool each time you plan it):
 
 Picks are drawn when you plan the meal, so the grocery list is always complete. On the Plan,
 **reroll** or **lock** a pick, or **Swap once** to change just that night (on the web, from
-the meal's **This night** panel; on iPhone and iPad, from the pick itself). Editing the meal
-never changes nights already planned.
+the meal's **This night** panel; on iPhone and iPad, from the pick itself). Swap once, and
+changing or keeping a dish in the Meal Builder, open your Cookbook held to recipes: its
+shelves, filters and search, plus **New recipe**. Editing the meal never changes nights
+already planned.
 
 ### Scheduling it, or just shopping for it
 

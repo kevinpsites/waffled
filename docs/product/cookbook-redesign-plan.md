@@ -37,7 +37,7 @@ Locked with the product owner on 2026-12-02.
 | 15 | No grocery shortcut in the Cookbook header. The recipe page's add-to-grocery cart stays. |
 | 16 | Grocery stays in Lists; Plan gains a "Grocery list · N" button. |
 | 17 | iPhone: Plan / Cookbook is a switch at the top of the Meals tab; Week / Month move inside Plan. |
-| 18 | ~~Weekly Planning's meals step keeps reusing the library picker.~~ Reversed 2026-12-08: it opens the Plan's own day picker (`CookbookPicker` / `PlanPickerSheet`), so a night is planned the same way from either; so do the planners' (Plan my week / month, "Plan the rest") "choose it yourself", whose cards carry `kind` / `detail`. The library grid keeps pick mode for Swap once, the hand-picked pool and add-to-collection. |
+| 18 | ~~Weekly Planning's meals step keeps reusing the library picker.~~ Reversed 2026-12-08: it opens the Plan's own day picker (`CookbookPicker` / `PlanPickerSheet`), so a night is planned the same way from either; so do the planners' (Plan my week / month, "Plan the rest") "choose it yourself", whose cards carry `kind` / `detail`. Swap once and a Meal Builder dish's Change / Make it fixed open it held to recipes (no meal shelves, no type switch, New recipe only); Add to collection opens it too, as a tap-to-add picker (each tap adds, the card shows ✓ Added, Done closes). Only the hand-picked pool keeps its own checklist, on both platforms. |
 | 19 | Cookbook row order + hidden rows are **per household** (`households.settings.cookbook.rows`). |
 
 ## Data model (PR A, migration `0110_cookbook.sql`)
@@ -135,8 +135,12 @@ the recipe page shows (see *PR E follow-ups*); a hi-fi redesign of it is still d
   a note that it applies to the whole household, Cancel / Save.
 - **New collection**: name + emoji sheet (web) / a name alert (iOS). From the browse title menu
   it opens the new collection.
-- **Add to collection** (the dashed tile): web is a searchable checklist of recipes and meals
-  with "Add N"; iOS reuses the library picker and adds one at a time.
+- **Add to collection** (the dashed tile): the Cookbook itself (every shelf, the other
+  collections, search and filters) without the collection being filled. Each tap adds at once
+  and marks the card ✓ Added, as are the items already in it; Done closes.
+- **Search**: under Everything the Cookbook's search (the home's box, Browse all) uses the
+  `all` set, recipes and meals together, so a meal is found by name; the browse title menu
+  lists it as "Recipes and meals".
 - **Empty states**: an empty cookbook (one New recipe card), filters that match nothing (Clear
   filters), an empty collection row (the dashed tile), and empty browse sets.
 - **Footer**: New collection button + "Hidden rows: …" line.
@@ -184,7 +188,8 @@ the recipe page shows (see *PR E follow-ups*); a hi-fi redesign of it is still d
   Start cooking is off for a template whose slots are all shuffled with nothing picked yet.
 - **Swap once**: web opens a planned night's meal with `?entry=` and shows a **This night**
   panel (reroll, lock, swap once; "changes here apply to only this night"); iOS puts it on
-  the Plan's pick box (a picker titled "Swap for this night only").
+  the Plan's pick box. Both open the Cookbook held to recipes, titled "Swap once · this night
+  only".
 - **Cook mode**: the last step reads **Mark cooked** (in a plate, earlier dishes end in
   "Next dish") and opens the recipe page's rate-and-note sheet. Each mode logs once: the
   night when started from the Plan / Today / the Cookbook hero (`?entry=`), else once per
@@ -227,8 +232,9 @@ family already makes).
   are no longer filtered (the Cookbook has no such facet). Weekly Planning's meals step opens
   this same picker (its nights carry `kind` and `detail`), and so does the planners' "choose it
   yourself" (a `PlanCard` carries `kind` / `detail`, applied as a placeholder write and sent to the
-  Weekly Planning fill); add-to-collection, Swap once and the hand-picked pool keep the library
-  picker.
+  Weekly Planning fill). Swap once and a Meal Builder dish's Change / Make it fixed open it held
+  to recipes; add-to-collection opens it as a tap-to-add picker. The hand-picked pool keeps its
+  checklist.
 - **Plan card ⋯ menu** on web (Open, Change, Remove, in place of the ×), matching iOS's night
   menu; the web grid's pick box gains Swap once like iOS's.
 - **Plan header**: the Plan | Cookbook switch replaces the title (centred on wide web and iPad so
