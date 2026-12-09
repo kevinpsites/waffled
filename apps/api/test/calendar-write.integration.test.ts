@@ -25,6 +25,35 @@ let writeCalls: Array<{ method: string; calendar: string; eventId?: string }> = 
 let failInsertOnce = false
 let seq = 0
 
+// The Google-side copy of each written event. PATCH merges nested objects field by
+// field and a null clears a field; POST/PUT replace. Google rejects a start/end that
+// ends up holding both `date` and `dateTime`.
+type GoogleSide = Record<string, unknown>
+const googleEvents = new Map<string, GoogleSide>()
+function mergePatch(target: GoogleSide, patch: GoogleSide): GoogleSide {
+  const out: GoogleSide = { ...target }
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null) delete out[k]
+    else if (typeof v === 'object' && !Array.isArray(v) && typeof out[k] === 'object' && out[k] !== null) out[k] = mergePatch(out[k] as GoogleSide, v as GoogleSide)
+    else out[k] = v
+  }
+  return out
+}
+function invalidTime(ev: GoogleSide): string | null {
+  for (const key of ['start', 'end'] as const) {
+    const t = (ev[key] ?? {}) as GoogleSide
+    if (('date' in t) === ('dateTime' in t)) return key === 'start' ? 'Invalid start time.' : 'Invalid end time.'
+  }
+  return null
+}
+function readBody(req: import('node:http').IncomingMessage): Promise<GoogleSide | null> {
+  return new Promise((resolve) => {
+    let raw = ''
+    req.on('data', (c) => { raw += c })
+    req.on('end', () => resolve(raw ? (JSON.parse(raw) as GoogleSide) : null))
+  })
+}
+
 function mint(sub: string): string {
   return jwt.sign({}, SECRET, { algorithm: 'HS256', subject: sub, issuer: 'waffled-local', audience: 'waffled-api', expiresIn: '1h' })
 }
@@ -50,7 +79,7 @@ const kevin = mint('dev|kevin')
 
 function startStub(): Promise<number> {
   return new Promise((resolve) => {
-    stub = createServer((req, res) => {
+    stub = createServer(async (req, res) => {
       const u = new URL(req.url ?? '', 'http://stub')
       res.setHeader('content-type', 'application/json')
       const path = u.pathname
@@ -86,8 +115,18 @@ function startStub(): Promise<number> {
         writeCalls.push({ method, calendar, eventId })
         if (method === 'DELETE') { res.statusCode = 204; res.end(); return }
         if (method === 'POST' && failInsertOnce) { failInsertOnce = false; res.statusCode = 500; res.end('{"error":"boom"}'); return }
+        const body = (await readBody(req)) ?? {}
         seq++
-        res.end(JSON.stringify({ id: eventId ?? `g-evt-${seq}`, etag: `"w${seq}"`, sequence: 0, updated: '2026-07-01T00:00:00Z' }))
+        const id = eventId ?? `g-evt-${seq}`
+        const next = method === 'PATCH' ? mergePatch(googleEvents.get(id) ?? {}, body) : body
+        const invalid = invalidTime(next)
+        if (invalid) {
+          res.statusCode = 400
+          res.end(JSON.stringify({ error: { errors: [{ domain: 'global', reason: 'invalid', message: invalid }], code: 400, message: invalid } }))
+          return
+        }
+        googleEvents.set(id, next)
+        res.end(JSON.stringify({ id, etag: `"w${seq}"`, sequence: 0, updated: '2026-07-01T00:00:00Z' }))
         return
       }
 
@@ -201,9 +240,15 @@ describe('outbound write-back', () => {
     const created = JSON.parse((await call('POST', '/api/events', kevin, { title: 'Flaky', startsAt: '2026-07-06T16:00:00Z', personId: kevinId })).body).event
     expect(created.id).toBeTruthy() // create still succeeds despite the push failing
 
+    const { query } = await import('../src/platform/db')
+    const failure = async () => (await query<{ cause: string; status: number | null; message: string }>(
+      `select cause, status, message from event_push_failures where event_id = $1`, [created.id])).rows[0]
+    expect(await failure()).toMatchObject({ cause: 'other', status: 500, message: expect.stringContaining('boom') })
+
     const n = writeCalls.length
     const sync = JSON.parse((await call('POST', '/api/calendar/sync', kevin, {})).body)
     expect(sync.pushed.created).toBe(1) // the queued event was pushed on sync
+    expect(await failure()).toBeUndefined() // a successful push clears the recorded reason
     const retried = writesSince(n).filter((w) => w.method === 'POST')
     expect(retried).toHaveLength(1)
     expect(retried[0].calendar).toBe('work@group.calendar.google.com')
@@ -323,5 +368,58 @@ describe('outbound write-back', () => {
     })
     expect(res.statusCode).toBe(201)
     expect(writesSince(n)).toHaveLength(0)
+  })
+
+  // Google's PATCH merges `start`/`end` field by field, so flipping an already-synced
+  // event between timed and all-day must clear the field it no longer uses.
+  describe('flipping a synced event between timed and all-day', () => {
+    const syncedRow = async (id: string) => {
+      const { query } = await import('../src/platform/db')
+      const { rows } = await query<{ sync_state: string; google_event_id: string | null }>(
+        `select sync_state, google_event_id from events where id = $1`, [id])
+      return rows[0]
+    }
+
+    it('timed → all-day reaches Google as a valid all-day event', async () => {
+      const res = await call('POST', '/api/events', kevin, {
+        title: 'Camping', startsAt: '2026-09-25T19:00:00Z', endsAt: '2026-09-25T20:00:00Z', personId: kevinId,
+      })
+      expect(res.statusCode).toBe(201)
+      const ev = JSON.parse(res.body).event as { id: string }
+      const before = await syncedRow(ev.id)
+      expect(before.sync_state).toBe('synced')
+      expect(googleEvents.get(before.google_event_id!)?.start).toHaveProperty('dateTime')
+
+      const patched = await call('PATCH', `/api/events/${ev.id}`, kevin, { allDay: true, endsAt: null })
+      expect(patched.statusCode).toBe(200)
+
+      const after = await syncedRow(ev.id)
+      expect(after.sync_state).toBe('synced')
+      const g = googleEvents.get(after.google_event_id!)!
+      expect(g.start).toEqual({ date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+      expect(g.end).toEqual({ date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })
+    })
+
+    it('all-day → timed reaches Google as a valid timed event', async () => {
+      const res = await call('POST', '/api/events', kevin, {
+        title: 'Field day', startsAt: '2026-09-26T05:00:00Z', allDay: true, personId: kevinId,
+      })
+      expect(res.statusCode).toBe(201)
+      const ev = JSON.parse(res.body).event as { id: string }
+      const before = await syncedRow(ev.id)
+      expect(before.sync_state).toBe('synced')
+      expect(googleEvents.get(before.google_event_id!)?.start).toHaveProperty('date')
+
+      const patched = await call('PATCH', `/api/events/${ev.id}`, kevin, {
+        allDay: false, startsAt: '2026-09-26T15:00:00Z', endsAt: '2026-09-26T16:00:00Z',
+      })
+      expect(patched.statusCode).toBe(200)
+
+      const after = await syncedRow(ev.id)
+      expect(after.sync_state).toBe('synced')
+      const g = googleEvents.get(after.google_event_id!)!
+      expect(g.start).toEqual({ dateTime: '2026-09-26T15:00:00.000Z', timeZone: expect.any(String) })
+      expect(g.end).toEqual({ dateTime: '2026-09-26T16:00:00.000Z', timeZone: expect.any(String) })
+    })
   })
 })

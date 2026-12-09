@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Switching an event between all-day and timed syncs to Google again.** Turning a timed event
+  that was already on Google Calendar into an all-day one (or the reverse) used to fail to sync
+  and stay stuck, retrying forever. It now updates on Google like any other edit, and events
+  already stuck this way go through on the next sync.
+- **The calendar health check names the real problem.** When an event won't sync, System Health
+  and `./waffled doctor` used to always blame an expired Google sign-in and say to reconnect every
+  account. They now record why each push failed, so a sign-in problem still says to reconnect,
+  while an event Google refused says so — with Google's error — and that reconnecting won't help.
+
 ## [0.17.0] - 2026-12-08
 
 ### Added

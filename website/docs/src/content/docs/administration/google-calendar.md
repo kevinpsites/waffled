@@ -112,8 +112,11 @@ side as well, remove Waffled at
 - **`invalid_grant` / sync stopped** — the stored refresh token expired or was revoked. Reconnect
   the account in Settings → Calendars. If it keeps happening weekly, your consent screen is still
   in *Testing* (see the warning above).
-- **Events not pushing** (`push_failed`) — the person may have no writable target calendar; pick
-  one in Settings → Calendars.
+- **Events not pushing** (`push_failed`) — check `./waffled doctor` (or Settings → System Health):
+  the `calendar` check splits failures by cause in `failedPushByCause` and shows the newest error
+  in `lastPushError`. An `auth` failure means reconnect the account; a `rejected` one means Google
+  refused that event's data, and reconnecting won't help — edit the event in Waffled to retry it.
+  If the person has no writable target calendar, pick one in Settings → Calendars.
 - **Redirect errors** — `GOOGLE_CALENDAR_REDIRECT_URI` and the URI registered in Google Cloud
   must match exactly (including `http` vs `https` and the no-`/api` path).
 

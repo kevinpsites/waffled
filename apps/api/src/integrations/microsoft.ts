@@ -222,6 +222,8 @@ export async function listEventsPage(
 
 // GoogleEventWrite → the Graph event body. All-day events are midnight-to-
 // midnight wall times with isAllDay (Graph's exclusive end matches Google's).
+// Always sends start, end and isAllDay together; Graph PATCH replaces each of those
+// whole, so a timed↔all-day flip needs no clearing here (unlike Google's merge).
 function toGraphBody(body: GoogleEventWrite): Record<string, unknown> {
   const allDay = !!body.start.date
   const start = allDay

@@ -193,3 +193,60 @@ describe('GET /api/health — backup check', () => {
     expect(body.checks.backup.status).toBe('ok')
   })
 })
+
+describe('GET /api/health — calendar push failures', () => {
+  async function withClient<T>(fn: (c: Client) => Promise<T>): Promise<T> {
+    const c = new Client({ connectionString: url })
+    await c.connect()
+    try {
+      return await fn(c)
+    } finally {
+      await c.end()
+    }
+  }
+  // One push_failed event, optionally with the recorded reason from the last attempt.
+  async function failedEvent(failure?: { cause: string; status: number | null; message: string }) {
+    await withClient(async (c) => {
+      await c.query(`delete from events where household_id = $1`, [householdId])
+      const ev = await c.query<{ id: string }>(
+        `insert into events (household_id, title, starts_at, timezone, sync_state)
+         values ($1, 'Camping', '2026-09-25T19:00:00Z', 'America/Los_Angeles', 'push_failed') returning id`,
+        [householdId]
+      )
+      if (failure) {
+        await c.query(
+          `insert into event_push_failures (event_id, cause, status, message) values ($1, $2, $3, $4)`,
+          [ev.rows[0].id, failure.cause, failure.status, failure.message]
+        )
+      }
+    })
+    const body = JSON.parse((await call('GET', '/api/health', kevin)).body)
+    return body.checks.calendar
+  }
+
+  afterAll(() => withClient((c) => c.query(`delete from events where household_id = $1`, [householdId])))
+
+  it('does not blame the Google sign-in when the provider rejected the event data (400)', async () => {
+    const cal = await failedEvent({ cause: 'rejected', status: 400, message: 'PATCH … -> 400 {"error":{"message":"Invalid start time."}}' })
+    expect(cal.status).toBe('degraded')
+    expect(cal.failedPush).toBe(1)
+    expect(cal.failedPushByCause).toEqual({ auth: 0, rejected: 1, other: 0 })
+    expect(cal.lastPushError).toContain('Invalid start time.')
+    expect(cal.hint).not.toMatch(/invalid_grant|Settings → Calendars/)
+    expect(cal.hint).toMatch(/rejected/i)
+  })
+
+  it('points at reconnecting when the push failed on the sign-in (invalid_grant)', async () => {
+    const cal = await failedEvent({ cause: 'auth', status: 400, message: 'https://oauth2.googleapis.com/token -> 400 {"error":"invalid_grant"}' })
+    expect(cal.failedPushByCause).toEqual({ auth: 1, rejected: 0, other: 0 })
+    expect(cal.hint).toMatch(/invalid_grant/)
+    expect(cal.hint).toMatch(/Reconnect/)
+  })
+
+  it('does not assert invalid_grant when no reason was recorded and no calendar is stale', async () => {
+    const cal = await failedEvent()
+    expect(cal.staleCalendars).toBe(0)
+    expect(cal.failedPushByCause).toEqual({ auth: 0, rejected: 0, other: 1 })
+    expect(cal.hint).not.toMatch(/invalid_grant/)
+  })
+})
