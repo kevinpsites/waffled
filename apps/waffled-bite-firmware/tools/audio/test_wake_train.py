@@ -29,7 +29,10 @@ class VariantsTest(unittest.TestCase):
 
     def test_near_misses_never_say_the_wake_phrase(self):
         for text in NEAR_MISSES:
-            self.assertNotIn("janet", text.lower().replace(",", ""))
+            self.assertNotRegex(text.lower(), r"\b(hey|hi)\W+janet")
+
+    def test_near_misses_teach_that_janet_alone_is_not_a_wake(self):
+        self.assertTrue(any("janet" in t.lower() for t in NEAR_MISSES))
 
 
 class ManifestTest(unittest.TestCase):
@@ -57,6 +60,15 @@ class StagesTest(unittest.TestCase):
             stages.run("train", lambda: calls.append("train"))
             self.assertEqual(calls, ["download", "train"])
             self.assertTrue(os.path.exists(os.path.join(d, ".done-download")))
+
+
+class RunNamesTest(unittest.TestCase):
+    def test_a_named_run_gets_its_own_dir_and_model(self):
+        from wake_train import run_paths
+        d, name = run_paths("v2")
+        self.assertTrue(d.endswith(os.path.join("runs", "v2")))
+        self.assertEqual(name, "hey_janet_v2")
+        self.assertEqual(run_paths("full")[1], "hey_janet")
 
 
 if __name__ == "__main__":

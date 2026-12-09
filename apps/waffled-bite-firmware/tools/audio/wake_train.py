@@ -35,6 +35,10 @@ NEAR_MISSES = [
     "hey jane", "hey jarvis", "planet", "hey jenny", "hey janice", "hey annette",
     "hey jen", "hi jack", "hey channel", "gannet", "hey jamie", "hey there",
     "hey june", "hey janine", "hey jen, it", "hey janey", "hey gemma", "a planet",
+    # Her name in conversation must not wake her: only "hey Janet" does.
+    "i met janet yesterday", "ask janet", "janet said so", "is that janet's?", "janet",
+    "tell janet", "where's janet", "janet and jen", "hey jen it", "hey janice!",
+    "hey jenny!", "hey jen!", "hey genet", "hey jana", "hey jan, it",
 ]
 
 HF_NEG = "https://huggingface.co/datasets/kahrendt/microwakeword/resolve/main/"
@@ -60,6 +64,11 @@ def variants(n, texts, seed, speakers=904):
             "noise_w_scale": round(rng.uniform(0.5, 1.1), 3),
         })
     return out
+
+
+def run_paths(run):
+    """("full" is the first model, hey_janet; later runs get their own suffix.)"""
+    return os.path.join(LAB, "runs", run), "hey_janet" if run == "full" else "hey_janet_" + run
 
 
 def manifest(model_file, wake_word, cutoff, sliding_window, arena):
@@ -193,20 +202,19 @@ def _synth(job):
     wavfile.write(path, RATE, to_16k(audio, _voice.config.sample_rate))
 
 
-def samples(run_dir, n_pos, n_neg):
+def samples(run_dir, sub, n):
     from multiprocessing import Pool
-    jobs = []
-    for sub, texts, n, seed in (("positive", PHRASES, n_pos, 1), ("near_miss", NEAR_MISSES, n_neg, 2)):
-        d = os.path.join(run_dir, "clips", sub)
-        os.makedirs(d, exist_ok=True)
-        jobs += [(os.path.join(d, "%05d.wav" % i), v) for i, v in enumerate(variants(n, texts, seed))]
+    texts, seed = (PHRASES, 1) if sub == "positive" else (NEAR_MISSES, 2)
+    d = os.path.join(run_dir, "clips", sub)
+    os.makedirs(d, exist_ok=True)
+    jobs = [(os.path.join(d, "%05d.wav" % i), v) for i, v in enumerate(variants(n, texts, seed))]
     with Pool(8, initializer=_init_voice) as pool:
         for i, _ in enumerate(pool.imap_unordered(_synth, jobs, chunksize=16)):
             if i % 2000 == 0:
                 log("  %d/%d clips" % (i, len(jobs)))
 
 
-def features(run_dir):
+def features(run_dir, sub):
     from microwakeword.audio.augmentation import Augmentation
     from microwakeword.audio.clips import Clips
     from microwakeword.audio.spectrograms import SpectrogramGeneration
@@ -223,25 +231,32 @@ def features(run_dir):
         background_min_snr_db=-5, background_max_snr_db=10,
         min_jitter_s=0.195, max_jitter_s=0.205,
     )
-    for sub in ("positive", "near_miss"):
-        clips = Clips(input_directory=os.path.join(run_dir, "clips", sub), file_pattern="*.wav",
-                      remove_silence=False, random_split_seed=10, split_count=0.1)
-        for split, split_name, repeat, slide in (("training", "train", 2, 10), ("validation", "validation", 1, 10), ("testing", "test", 1, 1)):
-            out = os.path.join(run_dir, "features", sub, split, "wakeword_mmap")
-            if os.path.isdir(out):
-                shutil.rmtree(out)
-            os.makedirs(os.path.dirname(out), exist_ok=True)
-            gen = SpectrogramGeneration(clips=clips, augmenter=augmenter, slide_frames=slide, step_ms=10)
-            RaggedMmap.from_generator(out_dir=out, sample_generator=gen.spectrogram_generator(split=split_name, repeat=repeat),
-                                      batch_size=100, verbose=False)
+    clips = Clips(input_directory=os.path.join(run_dir, "clips", sub), file_pattern="*.wav",
+                  remove_silence=False, random_split_seed=10, split_count=0.1)
+    for split, split_name, repeat, slide in (("training", "train", 2, 10), ("validation", "validation", 1, 10), ("testing", "test", 1, 1)):
+        out = os.path.join(run_dir, "features", sub, split, "wakeword_mmap")
+        if os.path.isdir(out):
+            shutil.rmtree(out)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        gen = SpectrogramGeneration(clips=clips, augmenter=augmenter, slide_frames=slide, step_ms=10)
+        RaggedMmap.from_generator(out_dir=out, sample_generator=gen.spectrogram_generator(split=split_name, repeat=repeat),
+                                  batch_size=100, verbose=False)
 
 
-def training_config(run_dir, negatives, steps):
+def reuse_positives(src_run, run_dir):
+    """Clone (APFS copy-on-write: instant, no extra space) another run's positive clips and features."""
+    src = run_paths(src_run)[0]
+    for part in ("clips", "features"):
+        os.makedirs(os.path.join(run_dir, part), exist_ok=True)
+        subprocess.run(["cp", "-Rc", os.path.join(src, part, "positive"), os.path.join(run_dir, part, "positive")], check=True)
+
+
+def training_config(run_dir, negatives, steps, near_weight=4.0):
     neg = os.path.join(DATA, "negative_datasets")
     feats = [
         {"features_dir": os.path.join(run_dir, "features", "positive"), "sampling_weight": 2.0,
          "penalty_weight": 1.0, "truth": True, "truncation_strategy": "truncate_start", "type": "mmap"},
-        {"features_dir": os.path.join(run_dir, "features", "near_miss"), "sampling_weight": 4.0,
+        {"features_dir": os.path.join(run_dir, "features", "near_miss"), "sampling_weight": near_weight,
          "penalty_weight": 1.0, "truth": False, "truncation_strategy": "truncate_start", "type": "mmap"},
     ]
     weights = {"speech": 10.0, "dinner_party": 10.0, "no_speech": 5.0}
@@ -271,11 +286,11 @@ def training_config(run_dir, negatives, steps):
     }
 
 
-def train(run_dir, negatives, steps):
+def train(run_dir, negatives, steps, near_weight):
     import yaml
     cfg = os.path.join(run_dir, "training_parameters.yaml")
     with open(cfg, "w") as f:
-        yaml.dump(training_config(run_dir, negatives, steps), f)
+        yaml.dump(training_config(run_dir, negatives, steps, near_weight), f)
     cmd = [sys.executable, "-m", "microwakeword.model_train_eval", "--training_config=" + cfg,
            "--train", "1", "--restore_checkpoint", "1",
            "--test_tf_nonstreaming", "0", "--test_tflite_nonstreaming", "0",
@@ -299,26 +314,35 @@ def export(run_dir, name):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--smoke", action="store_true", help="tiny run that proves every stage works")
+    ap.add_argument("--run", default="full", help="run name: its own dir and model file (hey_janet_<run>)")
+    ap.add_argument("--reuse-positives", metavar="RUN", help="take the positive clips + features from an earlier run")
     ap.add_argument("--positives", type=int, default=10000)
     ap.add_argument("--near-misses", type=int, default=5000)
+    ap.add_argument("--near-weight", type=float, default=4.0, help="how often training batches draw near misses")
     ap.add_argument("--steps", type=int, default=10000)
     args = ap.parse_args()
 
     if args.smoke:
-        run_dir, name = os.path.join(LAB, "runs", "smoke"), "hey_janet_smoke"
+        run_dir, name = run_paths("smoke")
         negatives, n_pos, n_neg, steps, bg = ["dinner_party_eval"], 200, 100, 200, 60
     else:
-        run_dir, name = os.path.join(LAB, "runs", "full"), "hey_janet"
+        run_dir, name = run_paths(args.run)
         negatives = ["dinner_party", "dinner_party_eval", "no_speech", "speech"]
         n_pos, n_neg, steps, bg = args.positives, args.near_misses, args.steps, 100000
 
+    kind = "smoke" if args.smoke else "full"
     data_stages = Stages(DATA)
-    data_stages.run("download-" + ("smoke" if args.smoke else "full"), lambda: download(negatives))
-    data_stages.run("background-" + ("smoke" if args.smoke else "full"), lambda: background(bg))
+    data_stages.run("download-" + kind, lambda: download(negatives))
+    data_stages.run("background-" + kind, lambda: background(bg))
     stages = Stages(run_dir)
-    stages.run("samples", lambda: samples(run_dir, n_pos, n_neg))
-    stages.run("features", lambda: features(run_dir))
-    stages.run("train", lambda: train(run_dir, negatives, steps))
+    if args.reuse_positives:
+        stages.run("reuse-positives", lambda: reuse_positives(args.reuse_positives, run_dir))
+    else:
+        stages.run("samples-positive", lambda: samples(run_dir, "positive", n_pos))
+        stages.run("features-positive", lambda: features(run_dir, "positive"))
+    stages.run("samples-near_miss", lambda: samples(run_dir, "near_miss", n_neg))
+    stages.run("features-near_miss", lambda: features(run_dir, "near_miss"))
+    stages.run("train", lambda: train(run_dir, negatives, steps, args.near_weight))
     stages.run("export", lambda: export(run_dir, name))
 
 
