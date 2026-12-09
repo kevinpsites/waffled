@@ -378,6 +378,25 @@ describe('weekly planning · meals · plan the rest for me', () => {
     await call('DELETE', `/api/meals/plan?date=${days[5]}&mealType=dinner`, kevin)
     expect((await stepView()).emptyDates).toEqual([days[3], days[5], days[6]])
   })
+
+  // The planner's picker is the Plan's: a no-recipe night keeps its kind and its line, and a
+  // typed dish stays a note even when its words read like takeout.
+  it('keeps an approved card’s kind and line', async () => {
+    const res = await call('POST', '/api/weekly-planning/meals/fill', kevin, {
+      weekStart,
+      cards: [
+        { date: days[3], mealType: 'dinner', title: 'Eating out', recipeId: null, kind: 'eating_out', detail: 'Monk’s Café' },
+        { date: days[5], mealType: 'dinner', title: 'Takeout Tuesday', recipeId: null, kind: 'note', detail: null },
+      ],
+    })
+    expect(res.statusCode).toBe(200)
+    const view: StepView = json(res).view
+    expect(view.nights[3].dinner).toMatchObject({ kind: 'eating_out', detail: 'Monk’s Café', title: 'Eating out' })
+    expect(view.nights[5].dinner).toMatchObject({ kind: 'note', detail: null, title: 'Takeout Tuesday' })
+
+    for (const d of [days[3], days[5]]) await call('DELETE', `/api/meals/plan?date=${d}&mealType=dinner`, kevin)
+    expect((await stepView()).emptyDates).toEqual([days[3], days[5], days[6]])
+  })
 })
 
 // The night picker's library comes straight off GET /api/recipes.

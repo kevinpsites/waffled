@@ -15,6 +15,8 @@ import {
   weekEntries,
   planWeek,
   shuffleWeek,
+  ENTRY_KINDS,
+  type EntryKind,
 } from '../../meals/meals.service'
 import {
   syncMealEventForEntry,
@@ -352,7 +354,8 @@ export async function fillEmptyDinners(tenant: Tenant, weekStart: string, chosen
     const title = recipeId ? null : (card.title ?? '').trim() || null
     if (!recipeId && !title) continue
     if (await plannedDinner(tenant.householdId, card.date)) continue
-    filled.push(await writeNight(tenant, plan.id, card.date, { recipeId, mealId: null, title }))
+    const kind = recipeId ? undefined : ((card.kind as EntryKind | null | undefined) ?? undefined)
+    filled.push(await writeNight(tenant, plan.id, card.date, { recipeId, mealId: null, title, kind, detail: recipeId ? null : card.detail ?? null }))
   }
 
   if (filled.length) await rebuildGroceries(tenant, weekStart)
@@ -364,7 +367,7 @@ async function writeNight(
   tenant: Tenant,
   planId: string,
   date: string,
-  dish: { recipeId: string | null; mealId: string | null; title: string | null }
+  dish: { recipeId: string | null; mealId: string | null; title: string | null; kind?: EntryKind; detail?: string | null }
 ): Promise<FilledNight> {
   const entry = await upsertEntry(planId, tenant, { date, mealType: MEAL_TYPE, ...dish, cookPersonId: null })
   // The same mirroring POST /api/meals/plan does, or the night goes missing from the calendar.
@@ -493,8 +496,8 @@ async function finish(tenant: Tenant, weekStart: string, choreId: string | null)
   return { weekStart, shopping: view.shopping, view }
 }
 
-// Only the four fields the fill writes are read: trusting a client's `servings` or `note`
-// would store a claim nobody checks.
+// Only the fields the fill writes are read: trusting a client's `servings` or `note` would
+// store a claim nobody checks. An unknown kind is dropped, and the server infers one.
 export function parsePlanCards(raw: unknown): PlanCard[] | null {
   if (!Array.isArray(raw)) return null
   const out: PlanCard[] = []
@@ -512,6 +515,8 @@ export function parsePlanCards(raw: unknown): PlanCard[] | null {
       minutes: null,
       servings: 0,
       note: null,
+      kind: typeof c.kind === 'string' && (ENTRY_KINDS as readonly string[]).includes(c.kind) ? c.kind : null,
+      detail: typeof c.detail === 'string' ? c.detail.trim().slice(0, 200) || null : null,
     })
   }
   return out
