@@ -216,6 +216,21 @@ describe('typed plan entries', () => {
     expect(by.snack.kind).toBe('note')
   })
 
+  it('a night’s detail is replaced, cleared, or dropped when the night stops being that kind', async () => {
+    const day = isoDay(10)
+    const dinner = async () => (await week(day)).find((e) => e.date === day && e.mealType === 'dinner')!
+    const plan = (body: Record<string, unknown>) => h.call('POST', '/api/meals/plan', { date: day, mealType: 'dinner', ...body })
+    await plan({ kind: 'eating_out', title: 'Eating out', detail: '  Monk’s Café  ' })
+    expect((await dinner()).detail).toBe('Monk’s Café')
+    await plan({ kind: 'eating_out', title: 'Eating out', detail: 'x'.repeat(250) })
+    expect((await dinner()).detail).toHaveLength(200)
+    await plan({ kind: 'eating_out', title: 'Eating out', detail: null })
+    expect((await dinner()).detail).toBeNull()
+    await plan({ kind: 'try_new', title: 'Try something new', detail: 'Shakshuka' })
+    await plan({ recipeId: shrimp })
+    expect(await dinner()).toMatchObject({ kind: 'recipe', detail: null })
+  })
+
   it('rejects an unknown kind', async () => {
     expect((await h.call('POST', '/api/meals/plan', { date: isoDay(9), mealType: 'dinner', kind: 'potluck', title: 'x' })).statusCode).toBe(400)
   })
@@ -280,5 +295,157 @@ describe('the rest of the app reads the expanded night', () => {
     const meal = json(await h.call('GET', `/api/meals/${templateId}`)).meal
     expect(meal.cookedCount).toBe(1)
     expect(meal.lastCookedOn).toBe(isoDay(6))
+  })
+})
+
+describe("the Plan's grocery count", () => {
+  type Board = { weekStart: string; items: Array<{ id: string; checked: boolean }> }
+  const grocery = async (start: string) => json(await h.call('GET', `/api/meals/week?start=${start}&grocery=1`)).grocery
+
+  it('counts what the board for the same (snapped) week still has to buy', async () => {
+    const day = isoDay(27)
+    await h.call('POST', `/api/meals/${templateId}/schedule`, { date: day, mealType: 'dinner' })
+    const board = json(await h.call('POST', `/api/lists/grocery/rebuild?weekStart=${day}`)).board as Board
+    expect(board.items.length).toBeGreaterThan(1)
+    // `start` is any day of the week; the count is for the week the board snaps it to
+    expect(await grocery(day)).toEqual({ weekStart: board.weekStart, toBuy: board.items.filter((i) => !i.checked).length })
+
+    const first = board.items.find((i) => !i.checked)!
+    expect((await h.call('PATCH', `/api/list-items/${first.id}`, { checked: true })).statusCode).toBe(200)
+    expect((await grocery(day)).toBuy).toBe(board.items.filter((i) => !i.checked).length - 1)
+  })
+
+  it('is only sent when asked for', async () => {
+    const res = json(await h.call('GET', `/api/meals/week?start=${isoDay(27)}`))
+    expect(res).not.toHaveProperty('grocery')
+  })
+
+  it('is null with the Lists module off', async () => {
+    expect((await h.call('PATCH', '/api/household/modules', { lists: false })).statusCode).toBe(200)
+    try {
+      expect(await grocery(isoDay(27))).toBeNull()
+    } finally {
+      await h.call('PATCH', '/api/household/modules', { lists: true })
+    }
+  })
+})
+
+describe('the meal template editor', () => {
+  type Slot = { kind: 'fixed' | 'pool'; id: string; role: string; sortOrder: number; recipeId?: string; pool?: unknown }
+  const slots = async (id: string): Promise<Slot[]> => json(await h.call('GET', `/api/meals/${id}`)).meal.slots
+  const missing = '00000000-0000-4000-8000-000000000000'
+  let mealId = ''
+
+  beforeAll(async () => {
+    const res = await h.call('POST', '/api/meals', {
+      name: 'Editor night',
+      isSaved: true,
+      recipes: [{ recipeId: shrimp, role: 'main' }, { recipeId: rice, role: 'side' }, { recipeId: broccoli, role: 'side' }],
+    })
+    mealId = json(res).meal.id
+  })
+
+  it('turns a fixed dish into a shuffle slot in place, keeping its role and position', async () => {
+    const before = await slots(mealId)
+    const res = await h.call('POST', `/api/meals/${mealId}/recipes/${broccoli}/to-pool`, { pool: { kind: 'tag', tag: 'Green veg' } })
+    expect(res.statusCode).toBe(200)
+    const after: Slot[] = json(res).meal.slots
+    expect(after.map((s) => s.kind)).toEqual(['fixed', 'fixed', 'pool'])
+    expect(after[2]).toMatchObject({ role: 'side', sortOrder: before[2].sortOrder, pool: { kind: 'tag', tag: 'Green veg' } })
+    expect(after.some((s) => s.recipeId === broccoli)).toBe(false)
+  })
+
+  it('keeps a main a main when the request names no role', async () => {
+    const res = await h.call('POST', '/api/meals', { name: 'Main shuffle', isSaved: true, recipes: [{ recipeId: shrimp, role: 'main' }] })
+    const id = json(res).meal.id
+    const conv = await h.call('POST', `/api/meals/${id}/recipes/${shrimp}/to-pool`, { pool: { kind: 'tag', tag: 'Seafood' } })
+    expect(conv.statusCode).toBe(200)
+    expect(json(conv).meal.slots[0]).toMatchObject({ kind: 'pool', role: 'main' })
+    expect((await h.call('POST', `/api/meals/${id}/recipes/${shrimp}/to-pool`, {})).statusCode).toBe(400)
+  })
+
+  it('a conversion that fails keeps the dish', async () => {
+    expect((await h.call('POST', `/api/meals/${mealId}/recipes/${rice}/to-pool`, { pool: { kind: 'collection', collectionId: missing } })).statusCode).toBe(404)
+    expect((await h.call('POST', `/api/meals/${mealId}/recipes/${rice}/to-pool`, { pool: { kind: 'vibes' } })).statusCode).toBe(400)
+    expect((await h.call('POST', `/api/meals/${mealId}/recipes/${missing}/to-pool`, { pool: { kind: 'tag', tag: 'x' } })).statusCode).toBe(404)
+    expect((await slots(mealId)).filter((s) => s.recipeId === rice)).toHaveLength(1)
+  })
+
+  it('turns a shuffle slot back into a fixed dish in the same place', async () => {
+    const pool = (await slots(mealId)).find((s) => s.kind === 'pool')!
+    expect((await h.call('POST', `/api/meals/${mealId}/pool-slots/${pool.id}/to-fixed`, { recipeId: missing })).statusCode).toBe(404)
+    expect((await slots(mealId)).some((s) => s.id === pool.id)).toBe(true)
+
+    const res = await h.call('POST', `/api/meals/${mealId}/pool-slots/${pool.id}/to-fixed`, { recipeId: bokChoy })
+    expect(res.statusCode).toBe(200)
+    const after: Slot[] = json(res).meal.slots
+    expect(after.map((s) => s.kind)).toEqual(['fixed', 'fixed', 'fixed'])
+    expect(after[2]).toMatchObject({ recipeId: bokChoy, role: 'side', sortOrder: pool.sortOrder })
+  })
+
+  it('orders fixed and pool slots together', async () => {
+    const add = await h.call('POST', `/api/meals/${mealId}/pool-slots`, { role: 'dessert', pool: { kind: 'recipes', recipeIds: [broccoli] } })
+    const poolId = json(add).slot.id
+    const ids = (await slots(mealId)).map((s) => s.id)
+    const wanted = [poolId, ...ids.filter((id) => id !== poolId)]
+    const res = await h.call('PUT', `/api/meals/${mealId}/slots/order`, { slotIds: wanted })
+    expect(res.statusCode).toBe(200)
+    expect(json(res).meal.slots.map((s: Slot) => s.id)).toEqual(wanted)
+    expect(new Set(json(res).meal.slots.map((s: Slot) => s.sortOrder)).size).toBe(wanted.length)
+    expect((await h.call('PUT', `/api/meals/${mealId}/slots/order`, { slotIds: 'nope' })).statusCode).toBe(400)
+  })
+
+  it('a repeated id in a reorder still leaves one unbroken order', async () => {
+    const ids = (await slots(mealId)).map((s) => s.id)
+    const res = await h.call('PUT', `/api/meals/${mealId}/slots/order`, { slotIds: [ids[1], ids[0], ids[1]] })
+    expect(res.statusCode).toBe(200)
+    const after: Slot[] = json(res).meal.slots
+    expect(after.map((s) => s.id).slice(0, 2)).toEqual([ids[1], ids[0]])
+    expect(after.map((s) => s.sortOrder)).toEqual(after.map((_, i) => i))
+  })
+
+  it('lists the nights planned from a template, newest first, with their picks and whether they were cooked', async () => {
+    const res = await h.call('GET', `/api/meals/${templateId}/instances`)
+    expect(res.statusCode).toBe(200)
+    const nights: Array<{ entryId: string; date: string; status: string; picks: Array<{ recipeId: string; title: string }>; note: string | null }> = json(res).instances
+    const dates = nights.map((n) => n.date)
+    expect(dates).toEqual([...dates].sort().reverse())
+    const cooked = nights.find((n) => n.date === isoDay(6))!
+    expect(cooked).toMatchObject({ status: 'cooked', note: 'Great night' })
+    expect(cooked.picks[0].title).toMatch(/Bok choy|Garlic broccoli/)
+    expect((await h.call('GET', `/api/meals/${missing}/instances`)).statusCode).toBe(404)
+  })
+
+  it("leaves out a night whose meal copy was deleted", async () => {
+    const before: Array<{ entryId: string }> = json(await h.call('GET', `/api/meals/${templateId}/instances`)).instances
+    const gone = before[0].entryId
+    await h.sql(`update meals set deleted_at = now() where id = (select meal_id from meal_plan_entries where id = $1)`, [gone])
+    try {
+      const after: Array<{ entryId: string }> = json(await h.call('GET', `/api/meals/${templateId}/instances`)).instances
+      expect(after.map((n) => n.entryId)).not.toContain(gone)
+    } finally {
+      await h.sql(`update meals set deleted_at = null where id = (select meal_id from meal_plan_entries where id = $1)`, [gone])
+    }
+  })
+})
+
+describe('where each grocery item comes from', () => {
+  type BoardItem = { name: string; sources: Array<{ recipeId: string; title: string; mealTitle: string | null; pick: boolean }> }
+  type BoardMeal = { date: string; mealId: string | null; recipes: Array<{ recipeId: string; source: string }> }
+
+  it("lists a meal night's picks among its dishes, and names each item's recipes", async () => {
+    const day = isoDay(20)
+    const e = await entryOn(day)
+    const board = json(await h.call('POST', `/api/lists/grocery/rebuild?weekStart=${day}`)).board as { meals: BoardMeal[]; items: BoardItem[] }
+    const night = board.meals.find((m) => m.date === day && m.mealId === e.mealId)!
+    const pick = picks(e)[0]
+    expect(night.recipes).toContainEqual(expect.objectContaining({ recipeId: pick.recipeId, source: 'pick' }))
+    expect(night.recipes).toContainEqual(expect.objectContaining({ recipeId: shrimp, source: 'fixed' }))
+
+    const shrimpItem = board.items.find((i) => i.name.toLowerCase() === 'shrimp')!
+    expect(shrimpItem.sources).toContainEqual({ recipeId: shrimp, title: 'Honey walnut shrimp', mealTitle: 'Honey Walnut Shrimp night', pick: false })
+    const pickedName = pick.recipeId === bokChoy ? 'bok choy' : 'broccoli'
+    const pickedItem = board.items.find((i) => i.name.toLowerCase() === pickedName)!
+    expect(pickedItem.sources).toContainEqual(expect.objectContaining({ recipeId: pick.recipeId, pick: true }))
   })
 })

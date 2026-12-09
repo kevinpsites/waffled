@@ -223,6 +223,13 @@ describe('weekly planning · meals · the week as it stands', () => {
     expect(view.nights[1].dinner?.minutes).toBeNull()
   })
 
+  it('carries a night’s kind and its line, so the step shows and changes it like the Plan', async () => {
+    expect((await planDinner(days[4], { kind: 'eating_out', title: 'Eating out', detail: 'Monk’s Café' })).statusCode).toBe(200)
+    const view = await stepView()
+    expect(view.nights[4].dinner).toMatchObject({ kind: 'eating_out', detail: 'Monk’s Café', title: 'Eating out' })
+    expect(view.nights[0].dinner).toMatchObject({ kind: 'recipe', detail: null })
+  })
+
   it('reports the grocery list as one number, not a panel', async () => {
     const view = await stepView()
     expect(typeof view.groceries.items).toBe('number')
@@ -369,6 +376,25 @@ describe('weekly planning · meals · plan the rest for me', () => {
     expect((json(res).view as StepView).emptyDates).toEqual([days[3], days[6]])
 
     await call('DELETE', `/api/meals/plan?date=${days[5]}&mealType=dinner`, kevin)
+    expect((await stepView()).emptyDates).toEqual([days[3], days[5], days[6]])
+  })
+
+  // The planner's picker is the Plan's: a no-recipe night keeps its kind and its line, and a
+  // typed dish stays a note even when its words read like takeout.
+  it('keeps an approved card’s kind and line', async () => {
+    const res = await call('POST', '/api/weekly-planning/meals/fill', kevin, {
+      weekStart,
+      cards: [
+        { date: days[3], mealType: 'dinner', title: 'Eating out', recipeId: null, kind: 'eating_out', detail: 'Monk’s Café' },
+        { date: days[5], mealType: 'dinner', title: 'Takeout Tuesday', recipeId: null, kind: 'note', detail: null },
+      ],
+    })
+    expect(res.statusCode).toBe(200)
+    const view: StepView = json(res).view
+    expect(view.nights[3].dinner).toMatchObject({ kind: 'eating_out', detail: 'Monk’s Café', title: 'Eating out' })
+    expect(view.nights[5].dinner).toMatchObject({ kind: 'note', detail: null, title: 'Takeout Tuesday' })
+
+    for (const d of [days[3], days[5]]) await call('DELETE', `/api/meals/plan?date=${d}&mealType=dinner`, kevin)
     expect((await stepView()).emptyDates).toEqual([days[3], days[5], days[6]])
   })
 })

@@ -1,7 +1,7 @@
 // Cookbook domain — the home (tonight's hero + shelves), the browse grid, row prefs and
 // collections. Card shapes mirror apps/api/src/modules/cookbook/cards.ts.
 import { useCallback, useEffect, useState } from 'react'
-import { apiGet, apiSend } from './client'
+import { apiDelete, apiGet, apiSend } from './client'
 import { tap, useRefetchOn } from './bus'
 import type { WeekEntry } from './meals'
 
@@ -86,6 +86,9 @@ export interface CookbookFilterOptions {
 export interface CookbookHome {
   today: string
   hero: CookbookHero | null
+  // This household week's planned dinners in date order, for the hero carousel. Optional:
+  // an older server omits it, and the hero is then the single card.
+  week?: WeekEntry[]
   rows: CookbookRow[]
   rowOptions: CookbookRowOption[]
   filterOptions: CookbookFilterOptions
@@ -128,6 +131,42 @@ export interface CookbookCollection {
   mealCount: number
 }
 
+// One "Mark cooked" in a recipe's cook log. Ratings are 1–5, each optional.
+export interface RecipeCook {
+  id: string
+  recipeId: string
+  cookedOn: string
+  note: string | null
+  taste: number | null
+  filling: number | null
+  cost: number | null
+  entryId: string | null
+  createdBy: string | null
+  createdAt: string
+}
+
+export interface RecipeCookInput {
+  date?: string
+  note?: string | null
+  taste?: number | null
+  filling?: number | null
+  cost?: number | null
+}
+
+// "Pairs well with": a recipe (null once it is deleted) or a tag.
+export interface RecipePairing {
+  id: string
+  recipe: CookbookRecipeCard | null
+  tag: string | null
+}
+
+export interface RecipePairings {
+  pairings: RecipePairing[]
+  suggestions: CookbookRecipeCard[]
+}
+
+export type RecipePairingInput = { recipeId: string } | { tag: string }
+
 // The browse set behind a home row: shelves are namespaced, meals and collections are their own key.
 export function rowSet(key: string): string {
   if (key === 'meals' || key.startsWith('collection:')) return key
@@ -156,8 +195,31 @@ export const cookbookApi = {
     apiSend<{ collection: CookbookCollection }>('POST', '/api/collections', input).then(tap('cookbook')).then((r) => r.collection),
   addToCollection: (id: string, items: { recipeIds?: string[]; mealIds?: string[] }) =>
     apiSend<{ ok: true }>('POST', `/api/collections/${id}/items`, items).then(tap('cookbook')),
-  rerollEntry: (entryId: string) =>
-    apiSend<{ entry: WeekEntry | null }>('POST', `/api/meals/entries/${entryId}/reroll`, {}).then(tap('meals')),
+  removeFromCollection: (id: string, items: { recipeIds?: string[]; mealIds?: string[] }) =>
+    apiSend<{ ok: true }>('DELETE', `/api/collections/${id}/items`, items).then(tap('cookbook')),
+  cooks: (recipeId: string) => apiGet<{ cooks: RecipeCook[] }>(`/api/recipes/${recipeId}/cooks`).then((r) => r.cooks ?? []),
+  updateCook: (recipeId: string, cookId: string, patch: RecipeCookInput) =>
+    apiSend<{ cook: RecipeCook }>('PATCH', `/api/recipes/${recipeId}/cooks/${cookId}`, patch).then(tap('cookbook')).then((r) => r.cook),
+  deleteCook: (recipeId: string, cookId: string) => apiDelete(`/api/recipes/${recipeId}/cooks/${cookId}`).then(tap('cookbook')),
+  pairings: (recipeId: string) => apiGet<RecipePairings>(`/api/recipes/${recipeId}/pairings`),
+  savePairings: (recipeId: string, items: RecipePairingInput[]) =>
+    apiSend<RecipePairings>('PUT', `/api/recipes/${recipeId}/pairings`, { items }),
+  // No pick named rerolls every unlocked pick on the night.
+  rerollEntry: (entryId: string, pick?: { slotId: string; index: number }) =>
+    apiSend<{ entry: WeekEntry | null }>('POST', `/api/meals/entries/${entryId}/reroll`, pick ?? {}).then(tap('meals')),
+  setPickLocked: (entryId: string, pick: { slotId: string; index: number }, locked: boolean) =>
+    apiSend<{ entry: WeekEntry | null }>('PATCH', `/api/meals/entries/${entryId}/picks`, { ...pick, locked }).then(tap('meals')),
+  // "Swap once": this night's pick becomes another recipe; the template is untouched.
+  swapPick: (entryId: string, pick: { slotId: string; index: number }, recipeId: string) =>
+    apiSend<{ entry: WeekEntry | null }>('PATCH', `/api/meals/entries/${entryId}/picks`, { ...pick, recipeId }).then(tap('meals')),
+  // Logs every dish on a planned night (on the night's date unless one is given) and marks it cooked.
+  cookEntry: (entryId: string, input: RecipeCookInput = {}) =>
+    apiSend<{ cooks: RecipeCook[]; entry: WeekEntry | null }>('POST', `/api/meals/entries/${entryId}/cooked`, input)
+      .then(tap('meals'))
+      .then(tap('cookbook')),
+  // "Reroll unlocked" for a window of nights.
+  rerollPlan: (start: string, days: number) =>
+    apiSend<{ rerolled: number }>('POST', '/api/meals/plan/reroll', { start, days }).then(tap('meals')),
 }
 
 interface Loaded<T> {

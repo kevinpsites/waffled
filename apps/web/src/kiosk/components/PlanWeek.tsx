@@ -1,10 +1,10 @@
 import { useRef, useState } from 'react'
-import { api, usePersons, useRecipes, type Meal, type PlanCard, type Recipe } from '../../lib/api'
+import { api, usePersons, type PlanCard } from '../../lib/api'
 import { useTopbarFull } from '../topbar-slot'
 import { Icon } from '../icons'
 import { RecipeModal } from './RecipeModal'
-import { RecipeBrowser, type MealType } from './RecipeBrowser'
-import { applyPlanCard, plateCard } from './planCard'
+import { CookbookPicker } from '../Cookbook'
+import { applyPlanCard, pickCurrent, pickedCard, type PlannerPick } from './planCard'
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MEAL_TYPES = ['breakfast', 'lunch', 'dinner'] as const
@@ -63,7 +63,6 @@ export function PlanWeek({ startStr, days, onClose, onApplied, initialUseUp, mea
   const [locked, setLocked] = useState<Set<string>>(new Set())
   // Dishes the user has shuffled away from, so they don't come back on later reshuffles.
   const rejected = useRef<Set<string>>(new Set())
-  const { recipes } = useRecipes()
   const [viewRecipeId, setViewRecipeId] = useState<string | null>(null) // RecipeModal (preserves plan state)
   const [pickForDate, setPickForDate] = useState<string | null>(null) // manual recipe picker
   const [newInfo, setNewInfo] = useState<PlanCard | null>(null) // "this is a new recipe" info sheet
@@ -139,22 +138,10 @@ export function PlanWeek({ startStr, days, onClose, onApplied, initialUseUp, mea
     const others = cards.filter((c) => c.date !== card.date).map((c) => c.title)
     void draft([card.date], [...rejected.current, ...others])
   }
-  function pickRecipe(date: string, r: Recipe) {
+  function choose(date: string, p: PlannerPick) {
     const old = cards.find((c) => c.date === date)
     if (old) rejected.current.add(old.title)
-    setCards((prev) =>
-      prev.map((c) =>
-        c.date === date
-          ? { date, mealType, title: r.title, recipeId: r.id, emoji: r.emoji, minutes: r.cookTimeMinutes, servings: c.servings, note: 'Your pick' }
-          : c
-      )
-    )
-    setPickForDate(null)
-  }
-  function pickMeal(date: string, m: Meal) {
-    const old = cards.find((c) => c.date === date)
-    if (old) rejected.current.add(old.title)
-    setCards((prev) => prev.map((c) => (c.date === date ? plateCard(date, mealType, m, c.servings) : c)))
+    setCards((prev) => prev.map((c) => (c.date === date ? pickedCard(c, p) : c)))
     setPickForDate(null)
   }
   function toggleLock(date: string) {
@@ -364,16 +351,16 @@ export function PlanWeek({ startStr, days, onClose, onApplied, initialUseUp, mea
                 </div>
                 <div
                   className={`pd-main${c.mealId ? '' : ' clickable'}`}
-                  onClick={c.mealId ? undefined : () => (c.recipeId ? setViewRecipeId(c.recipeId) : setNewInfo(c))}
+                  onClick={c.mealId ? undefined : () => (c.recipeId ? setViewRecipeId(c.recipeId) : c.kind ? setPickForDate(c.date) : setNewInfo(c))}
                   role={c.mealId ? undefined : 'button'}
-                  title={c.mealId ? 'A saved meal' : c.recipeId ? 'View recipe' : 'New recipe — tap for details'}
+                  title={c.mealId ? 'A saved meal' : c.recipeId ? 'View recipe' : c.kind ? 'Change this night' : 'New recipe — tap for details'}
                 >
                   <div className="pd-img">{c.emoji ?? '🍽️'}</div>
                   <div className="pd-b">
                     <div className="pd-t">{c.title}</div>
                     <div className="pd-m">
                       {[c.minutes ? `${c.minutes} min` : null, `Serves ${c.servings}`].filter(Boolean).join(' · ')}
-                      {c.mealId ? ' · your saved meal' : c.recipeId ? ' · from your recipes' : ' · new recipe'}
+                      {c.mealId ? ' · your saved meal' : c.recipeId ? ' · from your recipes' : c.kind ? '' : ' · new recipe'}
                     </div>
                     {c.note && <div className="reason"><Icon name="spark" />{c.note}</div>}
                   </div>
@@ -437,23 +424,19 @@ export function PlanWeek({ startStr, days, onClose, onApplied, initialUseUp, mea
       )}
 
       {/* Manual swap reuses the full recipe browser in an overlay so plan state stays intact. */}
+      {/* The Plan's own day picker over the draft, so plan state stays intact. */}
       {pickForDate && (
-        <div className="plan-pick-overlay">
-          <div className="plan-pick-head">
-            <button type="button" className="pill" onClick={() => setPickForDate(null)} style={{ cursor: 'pointer' }}>
-              <Icon name="cl" /> Back
-            </button>
-            <div className="wf-serif" style={{ fontSize: 20, fontWeight: 600, marginLeft: 14 }}>
-              Choose a recipe or meal · {labelFor(pickForDate).dow} {labelFor(pickForDate).dt}
-            </div>
-          </div>
-          <RecipeBrowser
-            recipes={recipes}
-            loading={false}
-            slot={mealType as MealType}
-            onPick={(r) => pickRecipe(pickForDate, r)}
-            onPickMeal={(m) => pickMeal(pickForDate, m)}
-            selectLabel="Use this"
+        <div className="plan-pick-overlay plan-pick-cookbook">
+          <CookbookPicker
+            title={`Change ${mealType} · ${labelFor(pickForDate).dow} ${labelFor(pickForDate).dt}`}
+            night={`${labelFor(pickForDate).dow} ${labelFor(pickForDate).dt}`}
+            current={pickCurrent(cards.find((c) => c.date === pickForDate))}
+            backLabel="the plan"
+            onPickRecipe={(id, dish) => choose(pickForDate, { type: 'recipe', id, dish })}
+            onPickMeal={(id, dish) => choose(pickForDate, { type: 'meal', id, dish })}
+            onPlaceholder={(kind, detail) => choose(pickForDate, { type: 'placeholder', kind, detail })}
+            onFreeText={(title) => choose(pickForDate, { type: 'typed', title })}
+            onClose={() => setPickForDate(null)}
           />
         </div>
       )}

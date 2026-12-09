@@ -1,19 +1,24 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import { useMatch, useNavigate, useParams } from 'react-router'
+import { useMatch, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTopbarFull } from './topbar-slot'
 import {
+  cookbookApi,
+  localToday,
   mealsApi,
   pantryApi,
   useRecipe,
+  type RecipeCook,
+  type RecipeCookInput,
   type RecipeIngredient,
   type RecipeMatch,
   type RecipeStep,
 } from '../lib/api'
-import { fmtAmt } from '../lib/amount'
+import { amountText, chipLabel, ingredientKey } from '../lib/recipeChips'
 import { CHECK } from './components/CheckGlyph'
 import { CookConfirm } from './components/CookConfirm'
 import { CookTabs, type CookTabInfo } from './components/CookTabs'
 import { useCookPlate } from './components/CookDishes'
+import { CookSheet } from './components/RecipeSheets'
 import { fmt, useCookTimers, type CookTimer } from './components/CookTimers'
 // The add-timer controls borrow the recipe page's .re-timer-* styles; import them here too, or
 // opening cook mode directly (a refresh, a link) leaves them unstyled.
@@ -30,55 +35,16 @@ import './../styles/cookmode.css'
 //                            with independent step progress per dish.
 export function CookMode() {
   const { id } = useParams()
+  const [params] = useSearchParams()
+  const entryId = params.get('entry')
   const plate = useMatch('/meals/meal/:id/cook')
-  if (plate) return <CookPlate mealId={id ?? null} />
-  return <CookRecipe recipeId={id ?? null} />
+  if (plate) return <CookPlate mealId={id ?? null} entryId={entryId} />
+  return <CookRecipe recipeId={id ?? null} entryId={entryId} />
 }
 
-// Ticked ingredients are a set of keys. A step names its ingredients as free text
-// ("4 cloves garlic") while the recipe's list holds rows with ids, so the two views
-// are tied together by the longest ingredient name the chip actually contains — the
-// same longest-name-wins rule the editor uses to parse a pasted recipe. A chip that
-// matches no row ("a pinch of salt") keys off its own text: still tickable, just not
-// tied to a row. Ticks are for the session only — like step position, nothing is
-// written to the server.
-// Does `name` appear in `text` starting where a word starts? Plain containment was
-// too eager: it matched a name buried inside a longer word — "oil" inside "boiling",
-// "ice" inside "rice" — so a step chip struck an ingredient the step never named.
-// The END is deliberately left unchecked, which is what keeps a plural matching its
-// singular ("onion" in "2 onions"). Both sides are already lowercased.
-// Mirrored by `namesWordIn` in CookSession.swift — keep the two in step.
-function nameStartsAWord(text: string, name: string): boolean {
-  for (let i = text.indexOf(name); i !== -1; i = text.indexOf(name, i + 1)) {
-    if (i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1])) return true
-  }
-  return false
-}
-
-export function ingredientKey(chip: string, ingredients: RecipeIngredient[]): string {
-  const lc = chip.trim().toLowerCase()
-  const match = ingredients
-    .map((ing) => ({ ing, name: ing.name.trim().toLowerCase() }))
-    .filter(({ name }) => name && nameStartsAWord(lc, name))
-    .sort((a, b) => b.name.length - a.name.length)[0]
-  return match ? match.ing.id : `text:${lc}`
-}
-
-// "3 tbsp", or '' when the row has no parsed amount.
-function amountText(ing: RecipeIngredient): string {
-  return ing.amount != null ? `${fmtAmt(ing.amount)}${ing.unit ? ` ${ing.unit}` : ''}` : ''
-}
-
-// The editor writes a picked ingredient with no per-step amount as its bare NAME, so a chip
-// that IS a row's name borrows that row's measurement. Anything else ("Half the minced
-// garlic", "4 cloves garlic") is the author's own words and stays as written.
-export function chipLabel(chip: string, ingredients: RecipeIngredient[]): string {
-  const text = chip.trim()
-  const lc = text.toLowerCase()
-  const row = ingredients.find((ing) => ing.name.trim().toLowerCase() === lc)
-  const amt = row ? amountText(row) : ''
-  return amt ? `${amt} ${text}` : chip
-}
+// The chip helpers live in lib so the recipe page draws the same chips; re-exported for
+// this screen's tests.
+export { chipLabel, ingredientKey }
 
 const toggleKey = (keys: Set<string>, key: string): Set<string> => {
   const next = new Set(keys)
@@ -90,11 +56,16 @@ const toggleKey = (keys: Set<string>, key: string): Set<string> => {
 const NO_TICKS: ReadonlySet<string> = new Set<string>()
 
 // ── one recipe ────────────────────────────────────────────────────────────────
-function CookRecipe({ recipeId }: { recipeId: string | null }) {
+// `entryId` is the planned night Cook mode was started for (the Plan passes `?entry=`):
+// Mark cooked then logs that night instead of the bare recipe. One route per cook, never
+// both — each one counts the cook.
+function CookRecipe({ recipeId, entryId }: { recipeId: string | null; entryId: string | null }) {
   const navigate = useNavigate()
   const { recipe, ingredients, steps, loading, error } = useRecipe(recipeId)
   const [i, setI] = useState(0)
   const [done, setDone] = useState(false)
+  const [logging, setLogging] = useState(false)
+  const [usedMatches, setUsedMatches] = useState<RecipeMatch[]>([])
   const [ticked, setTicked] = useState<ReadonlySet<string>>(NO_TICKS)
   const toggleTick = useCallback((key: string) => setTicked((s) => toggleKey(s as Set<string>, key)), [])
   // Timers live above the cooking body here too, so both routes share one store —
@@ -133,6 +104,13 @@ function CookRecipe({ recipeId }: { recipeId: string | null }) {
   if (loading) return <div className="muted" style={{ padding: 30 }}>Loading…</div>
   if (error || !recipe) return <div className="muted" style={{ padding: 30 }}>This recipe isn’t available.</div>
 
+  async function log(input: RecipeCookInput) {
+    if (entryId) await cookbookApi.cookEntry(entryId, input)
+    else await mealsApi.markCooked(recipe!.id, input)
+    setDone(true)
+    if (cookedToday(input)) pantryMatches([recipe!.id]).then(setUsedMatches)
+  }
+
   return (
     <>
       <CookSession
@@ -143,15 +121,23 @@ function CookRecipe({ recipeId }: { recipeId: string | null }) {
         i={i}
         setI={setI}
         done={done}
-        setDone={setDone}
+        doneView={
+          <CookedView
+            title={recipe.title}
+            matches={usedMatches}
+            onStartOver={() => { setDone(false); setI(0) }}
+            onExit={exit}
+            exitLabel="Back to recipe"
+          />
+        }
+        lastAction={{ label: 'Mark cooked', onClick: () => setLogging(true) }}
         ticked={ticked}
         onTick={toggleTick}
-        onExit={exit}
-        exitLabel="Back to recipe"
         onStartTimer={(stepIndex, totalSeconds) =>
           timers.start({ recipeId: recipe.id, dishLabel: recipe.title, dishEmoji: null, stepIndex, totalSeconds })
         }
       />
+      {logging && <CookSheet onClose={() => setLogging(false)} onSave={log} />}
       {/* One dish, so no dish line — the dock and alarm read exactly as they always have. */}
       <TimerDock timers={timers.running} onToggle={timers.toggle} onDismiss={timers.dismiss} onJump={jumpToStep} />
       <TimerAlarm firing={timers.firing} onDismiss={timers.dismiss} onSnooze={timers.snooze} onJump={jumpFromAlarm} />
@@ -159,20 +145,87 @@ function CookRecipe({ recipeId }: { recipeId: string | null }) {
   )
 }
 
+// The pantry "Used from your pantry" offer follows only a cook dated today.
+const cookedToday = (input: RecipeCookInput) => (input.date ?? localToday()) === localToday()
+
+// Every dish's likely pantry use, deduped by pantry item. Best-effort: no offer on failure.
+async function pantryMatches(recipeIds: string[]): Promise<RecipeMatch[]> {
+  const all = await Promise.all(recipeIds.map((id) => pantryApi.forRecipe(id).catch(() => [] as RecipeMatch[])))
+  const byId = new Map<string, RecipeMatch>()
+  for (const m of all.flat()) if (!byId.has(m.id)) byId.set(m.id, m)
+  return [...byId.values()]
+}
+
+// After Mark cooked: the celebration, Start over, the pantry offer and the way out.
+function CookedView({
+  title,
+  matches,
+  onStartOver,
+  onExit,
+  exitLabel,
+}: {
+  title: string
+  matches: RecipeMatch[]
+  onStartOver: () => void
+  onExit: () => void
+  exitLabel: string
+}) {
+  const [sheetOpen, setSheetOpen] = useState(false)
+  // The offer opens itself once the matches arrive.
+  useEffect(() => {
+    if (matches.length > 0) setSheetOpen(true)
+  }, [matches])
+  return (
+    <>
+      <div className="cm-done-emoji">🎉</div>
+      <div className="wf-serif cm-done-h">Nicely done.</div>
+      <div className="muted cm-done-sub">“{title}” is marked as cooked.</div>
+      <div className="cm-done-actions">
+        <button className="btn btn-ghost" onClick={onStartOver}>↻ Start over</button>
+        {matches.length > 0 && (
+          <button className="btn btn-ghost" onClick={() => setSheetOpen(true)}>🧺 Update pantry</button>
+        )}
+        <button className="btn btn-primary" onClick={onExit}>{exitLabel}</button>
+      </div>
+      {sheetOpen && <CookConfirm title={title} matches={matches} onClose={() => setSheetOpen(false)} />}
+    </>
+  )
+}
+
 // ── a whole plate ─────────────────────────────────────────────────────────────
-// Every dish keeps its own step position, its own "cooked" state and — crucially —
+// Every dish keeps its own step position, its own "done" state and — crucially —
 // its timers, all held here so they survive tab switches. The session below is keyed
 // by dish and remounts when you switch, so anything that has to outlive a tab switch
 // lives at this level: the chicken's timer keeps counting down while you're making
-// the potato salad.
-function CookPlate({ mealId }: { mealId: string | null }) {
+// the potato salad. Finishing a dish only moves on; the meal is logged once, from the
+// last unfinished dish's Mark cooked.
+function CookPlate({ mealId, entryId }: { mealId: string | null; entryId: string | null }) {
   const navigate = useNavigate()
   const { name, dishes, loading, error } = useCookPlate(mealId)
   const [active, setActive] = useState(0)
+  const [visited, setVisited] = useState<ReadonlySet<string>>(new Set())
   const [stepByDish, setStepByDish] = useState<Record<string, number>>({})
   const [doneByDish, setDoneByDish] = useState<Record<string, boolean>>({})
   const [tickedByDish, setTickedByDish] = useState<Record<string, ReadonlySet<string>>>({})
+  const [logging, setLogging] = useState(false)
+  const [logged, setLogged] = useState(false)
+  const [usedMatches, setUsedMatches] = useState<RecipeMatch[]>([])
+  // Dishes already logged for this cook, so retrying after a partial failure never logs
+  // one twice.
+  const loggedIds = useRef<Set<string>>(new Set())
   const timers = useCookTimers()
+
+  const index = dishes.length > 0 ? Math.min(active, dishes.length - 1) : 0
+  const dish = dishes[index] ?? null
+  const rid = dish?.recipeId ?? null
+
+  const select = useCallback(
+    (k: number) => {
+      if (rid) setVisited((v) => new Set(v).add(rid))
+      setActive(k)
+    },
+    [rid]
+  )
 
   // Tapping a timer anywhere on the plate takes you to ITS dish and ITS step —
   // clamped against that dish's own step count, not the one you're looking at.
@@ -180,18 +233,15 @@ function CookPlate({ mealId }: { mealId: string | null }) {
     const k = dishes.findIndex((d) => d.recipeId === t.recipeId)
     if (k < 0) return
     const at = Math.max(0, Math.min(t.stepIndex, dishes[k].steps.length - 1))
-    setActive(k)
+    select(k)
     setStepByDish((m) => ({ ...m, [t.recipeId]: at }))
     setDoneByDish((m) => ({ ...m, [t.recipeId]: false }))
-  }, [dishes])
+  }, [dishes, select])
   const jumpFromAlarm = useCallback((t: CookTimer) => {
     jumpToDish(t)
     timers.dismiss(t.id)
   }, [jumpToDish, timers])
 
-  const index = dishes.length > 0 ? Math.min(active, dishes.length - 1) : 0
-  const dish = dishes[index] ?? null
-  const rid = dish?.recipeId ?? null
   const i = rid ? stepByDish[rid] ?? 0 : 0
   const done = rid ? !!doneByDish[rid] : false
   const ticked = (rid ? tickedByDish[rid] : null) ?? NO_TICKS
@@ -207,8 +257,8 @@ function CookPlate({ mealId }: { mealId: string | null }) {
     [rid]
   )
 
-  // Controlled per-dish setters with the same shape as useState's, so the session
-  // body can keep using setI((n) => n + 1) without knowing it's on a plate.
+  // Controlled per-dish setter with the same shape as useState's, so the session body can
+  // keep using setI((n) => n + 1) without knowing it's on a plate.
   const setI = useCallback<Dispatch<SetStateAction<number>>>(
     (value) => {
       if (!rid) return
@@ -220,19 +270,8 @@ function CookPlate({ mealId }: { mealId: string | null }) {
     },
     [rid]
   )
-  const setDone = useCallback<Dispatch<SetStateAction<boolean>>>(
-    (value) => {
-      if (!rid) return
-      setDoneByDish((m) => {
-        const cur = !!m[rid]
-        const next = typeof value === 'function' ? (value as (p: boolean) => boolean)(cur) : value
-        return { ...m, [rid]: next }
-      })
-    },
-    [rid]
-  )
 
-  const exit = () => navigate(`/meals/build/${mealId}`, { replace: true })
+  const exit = () => navigate(`/meals/build/${mealId}${entryId ? `?entry=${entryId}` : ''}`, { replace: true })
 
   useTopbarFull(
     () => (
@@ -244,7 +283,7 @@ function CookPlate({ mealId }: { mealId: string | null }) {
         </div>
       </div>
     ),
-    [name, dish?.title, i, total, done, mealId]
+    [name, dish?.title, i, total, done, mealId, entryId]
   )
 
   if (loading) return <div className="muted" style={{ padding: 30 }}>Loading…</div>
@@ -257,14 +296,53 @@ function CookPlate({ mealId }: { mealId: string | null }) {
     )
   }
 
-  const tabs: CookTabInfo[] = dishes.map((d) => ({
-    recipeId: d.recipeId,
-    title: d.title,
-    emoji: d.emoji,
-    stepIndex: stepByDish[d.recipeId] ?? 0,
-    total: d.steps.length,
-    done: !!doneByDish[d.recipeId],
-  }))
+  // A dish with no steps has nothing to step through, so it never holds up Mark cooked.
+  const pending = dishes.filter((d) => d.steps.length > 0 && !doneByDish[d.recipeId])
+  const isLast = pending.every((d) => d.recipeId === dish.recipeId)
+  const nextPending = () => {
+    const after = [...dishes.slice(index + 1), ...dishes.slice(0, index)]
+    const k = after.find((d) => d.steps.length > 0 && !doneByDish[d.recipeId] && d.recipeId !== dish.recipeId)
+    if (k) select(dishes.indexOf(k))
+  }
+  const finishDish = () => {
+    setDoneByDish((m) => ({ ...m, [dish.recipeId]: true }))
+    nextPending()
+  }
+
+  async function log(input: RecipeCookInput) {
+    if (entryId) await cookbookApi.cookEntry(entryId, input)
+    else {
+      for (const d of dishes) {
+        if (loggedIds.current.has(d.recipeId)) continue
+        await mealsApi.markCooked(d.recipeId, input)
+        loggedIds.current.add(d.recipeId)
+      }
+    }
+    loggedIds.current = new Set()
+    setDoneByDish(Object.fromEntries(dishes.map((d) => [d.recipeId, true])))
+    setLogged(true)
+    if (cookedToday(input)) pantryMatches(dishes.map((d) => d.recipeId)).then(setUsedMatches)
+  }
+
+  const tabs: CookTabInfo[] = dishes.map((d, k) => {
+    const timer = timers.running.find((t) => t.recipeId === d.recipeId)
+    return {
+      recipeId: d.recipeId,
+      title: d.title,
+      emoji: d.emoji,
+      stepIndex: stepByDish[d.recipeId] ?? 0,
+      total: d.steps.length,
+      done: !!doneByDish[d.recipeId],
+      started: k === index || visited.has(d.recipeId) || (stepByDish[d.recipeId] ?? 0) > 0,
+      timer: timer ? fmt(timer.remainingSeconds) : null,
+    }
+  })
+
+  const startOver = () => {
+    setDoneByDish((m) => ({ ...m, [dish.recipeId]: false }))
+    setI(0)
+    setLogged(false)
+  }
 
   return (
     <>
@@ -277,16 +355,30 @@ function CookPlate({ mealId }: { mealId: string | null }) {
         i={i}
         setI={setI}
         done={done}
-        setDone={setDone}
+        doneView={
+          logged ? (
+            <CookedView title={name ?? dish.title} matches={usedMatches} onStartOver={startOver} onExit={exit} exitLabel="Back to the meal" />
+          ) : (
+            <>
+              <div className="cm-done-emoji">✓</div>
+              <div className="wf-serif cm-done-h">{dish.title} is done.</div>
+              <div className="muted cm-done-sub">Finish the other dishes, then mark the meal cooked.</div>
+              <div className="cm-done-actions">
+                <button className="btn btn-ghost" onClick={startOver}>↻ Start over</button>
+                {pending.length > 0 && <button className="btn btn-primary" onClick={nextPending}>Next dish</button>}
+              </div>
+            </>
+          )
+        }
+        lastAction={isLast ? { label: 'Mark cooked', onClick: () => setLogging(true) } : { label: 'Next dish', onClick: finishDish }}
         ticked={ticked}
         onTick={toggleTick}
-        onExit={exit}
-        exitLabel="Back to the plate"
-        header={<CookTabs tabs={tabs} activeIndex={index} onSelect={setActive} />}
+        header={<CookTabs tabs={tabs} activeIndex={index} onSelect={select} />}
         onStartTimer={(stepIndex, totalSeconds) =>
           timers.start({ recipeId: dish.recipeId, dishLabel: dish.title, dishEmoji: dish.emoji, stepIndex, totalSeconds })
         }
       />
+      {logging && <CookSheet onClose={() => setLogging(false)} onSave={log} />}
       {/* Everything running across the whole plate, each entry naming its dish. */}
       <TimerDock timers={timers.running} showDish onToggle={timers.toggle} onDismiss={timers.dismiss} onJump={jumpToDish} />
       <TimerAlarm firing={timers.firing} showDish onDismiss={timers.dismiss} onSnooze={timers.snooze} onJump={jumpFromAlarm} />
@@ -294,11 +386,33 @@ function CookPlate({ mealId }: { mealId: string | null }) {
   )
 }
 
+// The newest cook that left a note, for "Note from last time" on the first step.
+function useLastNote(recipeId: string): RecipeCook | null {
+  const [cook, setCook] = useState<RecipeCook | null>(null)
+  useEffect(() => {
+    let alive = true
+    cookbookApi
+      .cooks(recipeId)
+      .then((cooks) => alive && setCook(cooks.find((c) => c.note?.trim()) ?? null))
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [recipeId])
+  return cook
+}
+
+function shortDay(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
 // ── the cooking body ──────────────────────────────────────────────────────────
 // One dish's worth of cooking: the step stage, the controls and the all-ingredients
-// modal. Step position, "cooked" and the timers all live above (per recipe or per
-// dish) — on a plate this component is keyed by dish and remounts on every tab
-// switch, so nothing that must outlive a switch may be held here.
+// modal. Step position, "done" and the timers all live above (per recipe or per dish) —
+// on a plate this component is keyed by dish and remounts on every tab switch, so
+// nothing that must outlive a switch may be held here. `lastAction` is the last step's
+// button ("Mark cooked", or "Next dish" on a plate); `doneView` replaces the stage once done.
 function CookSession({
   recipeId,
   title,
@@ -307,11 +421,10 @@ function CookSession({
   i,
   setI,
   done,
-  setDone,
+  doneView,
+  lastAction,
   ticked,
   onTick,
-  onExit,
-  exitLabel,
   header,
   onStartTimer,
 }: {
@@ -322,17 +435,15 @@ function CookSession({
   i: number
   setI: Dispatch<SetStateAction<number>>
   done: boolean
-  setDone: Dispatch<SetStateAction<boolean>>
+  doneView: ReactNode
+  lastAction: { label: string; onClick: () => void }
   ticked: ReadonlySet<string>
   onTick: (key: string) => void
-  onExit: () => void
-  exitLabel: string
   header?: ReactNode
   onStartTimer: (stepIndex: number, totalSeconds: number) => void
 }) {
   const [showAll, setShowAll] = useState(false)
-  const [usedMatches, setUsedMatches] = useState<RecipeMatch[]>([])
-  const [sheetOpen, setSheetOpen] = useState(false)
+  const lastNote = useLastNote(recipeId)
   const wakeRef = useRef<{ release: () => void } | null>(null)
 
   // Keep the kiosk awake while cooking; release on unmount.
@@ -356,30 +467,11 @@ function CookSession({
     return header ? <div className="cookmode">{header}{empty}</div> : empty
   }
 
-  function finish() {
-    setDone(true)
-    mealsApi.markCooked(recipeId).catch(() => {})
-    // Offer to update the pantry with what this recipe likely used.
-    pantryApi.forRecipe(recipeId).then((m) => { if (m.length) { setUsedMatches(m); setSheetOpen(true) } }).catch(() => {})
-  }
-
   if (done) {
     return (
-      <div className="cookmode cm-done">
+      <div className="cookmode cm-done" aria-label={title}>
         {header}
-        <div className="cm-done-emoji">🎉</div>
-        <div className="wf-serif cm-done-h">Nicely done.</div>
-        <div className="muted cm-done-sub">“{title}” is marked as cooked.</div>
-        <div className="cm-done-actions">
-          <button className="btn btn-ghost" onClick={() => { setDone(false); setI(0) }}>↻ Start over</button>
-          {usedMatches.length > 0 && (
-            <button className="btn btn-ghost" onClick={() => setSheetOpen(true)}>🧺 Update pantry</button>
-          )}
-          <button className="btn btn-primary" onClick={onExit}>{exitLabel}</button>
-        </div>
-        {sheetOpen && (
-          <CookConfirm title={title} matches={usedMatches} onClose={() => setSheetOpen(false)} />
-        )}
+        {doneView}
       </div>
     )
   }
@@ -426,6 +518,13 @@ function CookSession({
 
         {step.note && <div className="cm-note">📝 {step.note}</div>}
 
+        {at === 0 && lastNote?.note && (
+          <div className="cm-lastnote">
+            <span className="eyebrow">Note from last time</span>
+            {shortDay(lastNote.cookedOn)}: {lastNote.note}
+          </div>
+        )}
+
         {step.timerSeconds != null && step.timerSeconds > 0 ? (
           <button
             className="cm-timer-start"
@@ -445,7 +544,7 @@ function CookSession({
         {at < total - 1 ? (
           <button className="cm-nav cm-next" onClick={() => setI((n) => Math.min(total - 1, n + 1))}>Next ›</button>
         ) : (
-          <button className="cm-nav cm-finish" onClick={finish}>✓ Finish &amp; mark cooked</button>
+          <button className="cm-nav cm-finish" onClick={lastAction.onClick}>{lastAction.label}</button>
         )}
       </div>
 

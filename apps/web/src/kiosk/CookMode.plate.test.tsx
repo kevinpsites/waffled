@@ -146,7 +146,7 @@ describe('CookMode — cooking a plate', () => {
     expect(tabs[0].textContent).toContain('Step 1 of 4')
     expect(tabs[1].textContent).toContain('🥔')
     expect(tabs[1].textContent).toContain('Potato Salad')
-    expect(tabs[1].textContent).toContain('Step 1 of 2')
+    expect(tabs[1].textContent).toContain('Not started')
     // The first dish is the active one.
     expect(tabs[0].getAttribute('aria-selected')).toBe('true')
     expect(tabs[1].getAttribute('aria-selected')).toBe('false')
@@ -164,7 +164,7 @@ describe('CookMode — cooking a plate', () => {
 
     const tabs = screen.getAllByRole('tab')
     expect(tabs[0].textContent).toContain('Step 3 of 4')
-    expect(tabs[1].textContent).toContain('Step 1 of 2')
+    expect(tabs[1].textContent).toContain('Not started')
   })
 
   it('switching tabs returns each dish to exactly where it was left', async () => {

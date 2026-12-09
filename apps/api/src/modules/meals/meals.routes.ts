@@ -74,7 +74,7 @@ import {
 } from './meal-builder.service'
 import { onHandForRecipe } from '../pantry/on-hand'
 import { pantryHitsForNames } from '../pantry/presence'
-import { addMealToGrocery, removeMealFromGrocery, householdWeekStart, householdWeekStartFor, parseWeekStartParam, presentListItem } from '../lists/lists.service'
+import { addMealToGrocery, groceryToBuy, removeMealFromGrocery, householdWeekStart, householdWeekStartFor, parseWeekStartParam, presentListItem } from '../lists/lists.service'
 import { mediaKeyBelongsToHousehold } from '../../platform/storage'
 import { markRecipeCooked, recipeExtras } from '../cookbook/cookbook.service'
 
@@ -88,7 +88,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function registerMealRoutes(api: Api): void {
   api.post('/api/recipes', tenantRoute(async (tenant, req: Request, res: Response) => {
     const recipe = await createRecipeFromInput(tenant, (req.body ?? {}) as Partial<CreateRecipeInput>)
-    return res.status(201).json({ recipe: presentRecipe(recipe) })
+    return res.status(201).json({ recipe: { ...presentRecipe(recipe), ...(await recipeExtras(tenant.householdId, recipe.id)) } })
   }))
 
   api.get('/api/recipes', tenantRoute(async (tenant) => {
@@ -205,7 +205,7 @@ export function registerMealRoutes(api: Api): void {
       return res.status(400).json({ error: 'BadRequest', message: 'could not update recipe' })
     }
     if (!recipe) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
-    return { recipe: presentRecipe(recipe) }
+    return { recipe: { ...presentRecipe(recipe), ...(await recipeExtras(tenant.householdId, id)) } }
   }))
 
   // Soft-delete a recipe (and its ingredients/steps).
@@ -345,14 +345,6 @@ export function registerMealRoutes(api: Api): void {
     if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const result = await markRecipeCooked(tenant, id, req.body)
     if (!result) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
-    // Best-effort: if this recipe is on today's plan, reflect reality by marking that
-    // slot cooked. Silent — cooking a recipe you never planned is fine.
-    await query(
-      `update meal_plan_entries set status = 'cooked'
-         where household_id = $1 and recipe_id = $2 and date = current_date
-           and status = 'planned' and deleted_at is null`,
-      [tenant.householdId, id]
-    )
     return result
   }))
 
@@ -467,6 +459,8 @@ export function registerMealRoutes(api: Api): void {
     const daysParam = Number(req.query?.days)
     const days = Number.isFinite(daysParam) && daysParam > 0 ? daysParam : 7
     const entries = await weekEntries(tenant.householdId, start, days)
+    // `grocery=1`: the Plan's Grocery list button wants the week's count alongside.
+    if (req.query?.grocery === '1') return { start, entries, grocery: await groceryToBuy(tenant, start) }
     return { start, entries }
   }))
 

@@ -1,70 +1,66 @@
 import SwiftUI
 
-/// The monthly meal planner — a 6×7 calendar grid of the month's **dinners**
-/// (mirrors the web's dinner-only month view). Tapping a planned night opens its
-/// recipe; tapping an empty in-month night opens the picker; long-press a planned
-/// night to change or remove it. Reads `GET /api/meals/week?days=42`; writes via
+/// The Plan month: a calendar of dinners only. iPad follows the `ipad-plan-month` mock
+/// (one thumbnail + name per day, Cooked / the night's pick under it). iPhone has no mock:
+/// a compact calendar of dinner tiles with the chosen day's dinner drawn below as the
+/// week's day card. Reads `GET /api/meals/week?days=42`; writes via
 /// `SyncManager.setMealPlan/clearMealPlan` (which bump `mealsRev`).
 struct MonthPlannerView: View {
     let recipes: RecipesModel
     @Binding var path: [MealsRoute]
+    @Binding var planMode: MealsView.PlanMode
+    @Binding var grocery: PlanGroceryLink?
     @Environment(SyncManager.self) private var sync
+    @Environment(CookSessionStore.self) private var cook
 
     /// Any day inside the month being viewed (defaults to today).
     @State private var anchor = Date()
     @State private var entries: [WaffledAPI.WeekEntryDTO] = []
+    @State private var loadedOnce = false
+    @State private var message: String?
     @State private var picking: WeekPlannerView.PlanTarget?
     /// The day currently under a drag (highlighted as the drop target).
     @State private var dropTarget: String?
     @State private var planningMonth = false
-    /// The planned night whose action sheet (Open / Change / Remove) is showing.
+    /// iPad: the planned night whose action sheet (Open / Change / Remove) is showing.
     @State private var actionTarget: WaffledAPI.WeekEntryDTO?
+    /// iPhone: the day whose dinner shows under the calendar.
+    @State private var selected: String?
+    @State private var busyPick: String?
+    @State private var markingCooked: WaffledAPI.WeekEntryDTO?
+    @State private var swappingPick: PlanPickSwap?
 
-    /// Read from the household's own first-day-of-week, so the columns match the week
-    /// the planner (and the grocery list keyed off it) actually runs on.
-    private var weekdaySymbols: [String] { Cal.weekdaySymbols(from: firstDay) }
-    private var firstDay: HouseholdWeekStart { sync.householdWeekStart ?? .sunday }
-    private var columns: [GridItem] { Array(repeating: GridItem(.flexible(), spacing: 5), count: 7) }
+    private let api = WaffledAPI()
+    private var isKiosk: Bool { DeviceExperience.current == .kiosk }
 
     var body: some View {
+        let layout = MonthLayout(entries: entries, gridDays: gridDays, monthStart: monthStart,
+                                 today: ymd(Date()), tz: sync.householdTz, cal: cal)
         Group {
-            if isKiosk {
-                kioskMonth
-            } else {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        monthHeader
-                        Text("Dinners for the month · tap to add or open · drag a night onto another to swap")
-                            .font(.system(size: 12, weight: .medium)).foregroundStyle(WF.ink3)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button { planningMonth = true } label: {
-                            HStack(spacing: 7) {
-                                Text("✨").font(.system(size: 15))
-                                Text("Plan my month").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
-                            }
-                            .frame(maxWidth: .infinity).padding(.vertical, 12)
-                            .background(WF.ai).clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        weekdayRow
-                        let byDate = dinnerByDate
-                        LazyVGrid(columns: columns, spacing: 5) {
-                            ForEach(gridDays, id: \.self) { day in cell(day, entry: byDate[ymd(day)]) }
-                        }
-                    }
-                    .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, WF.tabBarClearance)
+            if isKiosk { kioskMonth(layout) } else { phoneMonth(layout) }
+        }
+        .background(WF.canvas)
+        .task { await load(); await loadGrocery(); autoPlanOnceIfNeeded() }
+        .onChange(of: anchor) { _, _ in selected = nil; Task { await load() } }
+        .onChange(of: sync.mealsRev) { _, _ in Task { await load(); await loadGrocery() } }
+        .onChange(of: cook.loggedRev) { _, _ in Task { await load() } }
+        .sheet(item: $swappingPick) { s in
+            CookbookRecipePickSheet(title: "Swap once · this night only", recipes: recipes) { recipeId in
+                nightWrite(s.entry, s.pick, failure: "Couldn't swap that. Try again.") {
+                    await PlanCommands.swap(s.entry, s.pick, recipeId: recipeId)
                 }
             }
         }
-        .background(WF.canvas)
-        .task { await load(); autoPlanOnceIfNeeded() }
-        .refreshable { await load() }
-        .onChange(of: anchor) { _, _ in Task { await load() } }
-        .onChange(of: sync.mealsRev) { _, _ in Task { await load() } }
         .sheet(item: $picking) { target in
-            RecipePickerSheet(model: recipes,
-                              onPick: { recipe in plan(.recipe(recipe.id), target.date, target.mealType) },
-                              onPickMeal: { meal in plan(.plate(meal.id), target.date, target.mealType) })
+            let current = target.change ? entries.first { $0.date == target.date && $0.mealType == target.mealType } : nil
+            PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),
+                            mealType: target.mealType, current: current.map(PlanSlotPick.Current.init), recipes: recipes,
+                            onClear: current == nil ? nil : {
+                                Task { _ = await sync.clearMealPlan(date: target.date, mealType: target.mealType); await load() }
+                            }) { plan($0, target.date, target.mealType) }
+        }
+        .sheet(item: $markingCooked) { e in
+            PlanMarkCookedSheet(entry: e, tz: sync.householdTz) { replace($0) }
         }
         .sheet(isPresented: $planningMonth) {
             PlanMonthSheet(monthStart: ymd(monthStart), monthLabel: fmt(monthStart, "MMMM"),
@@ -76,206 +72,297 @@ struct MonthPlannerView: View {
                             isPresented: Binding(get: { actionTarget != nil }, set: { if !$0 { actionTarget = nil } }),
                             titleVisibility: .visible, presenting: actionTarget) { e in
             if e.isMealBacked {
-                Button("Open meal") { openRecipe(e) }
+                Button("Open meal") { PlanCommands.open(e, recipes: recipes, path: $path) }
             } else if e.recipeId != nil {
-                Button("Open recipe") { openRecipe(e) }
+                Button("Open recipe") { PlanCommands.open(e, recipes: recipes, path: $path) }
             }
-            Button("Change") { picking = .init(date: e.date, mealType: "dinner") }
+            if PlanNight(e, today: layout.today).canMarkCooked {
+                Button("Mark cooked") { markingCooked = e }
+            }
+            Button("Change") { picking = .init(date: e.date, mealType: "dinner", change: true) }
             Button("Remove", role: .destructive) {
                 Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() }
             }
         }
     }
 
-    /// Open a planned night's recipe or plate (or the picker for a free-text night).
-    private func openRecipe(_ e: WaffledAPI.WeekEntryDTO) {
-        // A plate-backed night has no `recipeId`; without this it fell through to the
-        // "nothing planned here" branch and reopened the slot picker over a real meal.
-        if let plate = e.platePlaceholder {
-            path.append(.meal(plate))
-            return
-        }
-        guard let rid = e.recipeId else { picking = .init(date: e.date, mealType: "dinner"); return }
-        let seed = recipes.recipes.first { $0.id == rid }
-            ?? .placeholder(id: rid, title: e.recipe?.title ?? e.displayTitle, emoji: e.recipe?.emoji,
-                            category: e.recipe?.category, cookTimeMinutes: e.recipe?.cookTimeMinutes,
-                            servings: e.recipe?.servings)
-        path.append(.recipe(seed))
-    }
+    // MARK: iPad
 
-    // MARK: header
-
-    private var isKiosk: Bool { DeviceExperience.current == .kiosk }
-
-    /// Headless verification: WAFFLED_PLAN_MONTH=1 auto-opens the Plan-my-month sheet once.
-    private static var didAutoPlan = false
-    private func autoPlanOnceIfNeeded() {
-        guard DemoHooks.planMonth, !Self.didAutoPlan else { return }
-        Self.didAutoPlan = true
-        planningMonth = true
-    }
-
-    /// `gridDays` chunked into calendar weeks of 7, so the iPad grid can lay equal-height
-    /// rows that stretch to fill the page instead of cramming at the top.
-    private var weekRows: [[Date]] {
-        stride(from: 0, to: gridDays.count, by: 7).map { Array(gridDays[$0 ..< min($0 + 7, gridDays.count)]) }
-    }
-
-    /// iPad month — fills the available height (taller cells) and mirrors the week view's
-    /// padded, non-scrolling layout so the action row lands in the same place on switch.
-    private var kioskMonth: some View {
-        let byDate = dinnerByDate   // build the lookup once, not once per cell
-        return VStack(spacing: 12) {
-            kioskMonthHeader
-            VStack(spacing: 5) {
-                weekdayRow
-                ForEach(weekRows, id: \.self) { week in
-                    HStack(spacing: 5) {
-                        ForEach(week, id: \.self) { day in
-                            cell(day, entry: byDate[ymd(day)]).frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
+    private func kioskMonth(_ layout: MonthLayout) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 10) {
+                chevron("chevron.left", label: "Previous month") { step(-1) }
+                PlanRangeTitle(title: fmt(anchor, "MMMM yyyy"), subtitle: "Dinners only", offNow: !isCurrentMonth,
+                               now: "this month") { anchor = Date() }
+                    .padding(.horizontal, 4)
+                chevron("chevron.right", label: "Next month") { step(1) }
+                PlanViewMenu(planMode: $planMode).padding(.leading, 4)
+                Spacer(minLength: 12)
+                planMonthButton
+            }
+            messageBanner
+            VStack(spacing: 1) {
+                HStack(spacing: 1) {
+                    ForEach(layout.weekdays, id: \.self) { w in
+                        Text(w).font(.system(size: 12, weight: .heavy)).tracking(0.6).foregroundStyle(WF.ink3)
+                            .padding(.horizontal, 12).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading).background(WF.card)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                ForEach(layout.weeks, id: \.self) { week in
+                    HStack(spacing: 1) {
+                        ForEach(week, id: \.self) { ds in kioskCell(ds, layout) }
+                    }
+                    .frame(maxHeight: .infinity)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(WF.hair)
+            .clipShape(RoundedRectangle(cornerRadius: WF.rLG, style: .continuous))
+            .wfShadow1()
+            .frame(maxHeight: .infinity)
         }
-        .padding(20)
+        .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    /// iPad: month nav + "Plan my month" on one row (matches the week view), instead of
-    /// the stacked header + full-width button.
-    private var kioskMonthHeader: some View {
-        HStack(spacing: 12) {
-            Button { planningMonth = true } label: {
-                HStack(spacing: 6) {
-                    Text("✨").font(.system(size: 14))
-                    Text("Plan my month").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
-                }
-                .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(WF.ai).clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            Spacer()
-            Button { step(-1) } label: { monthChevron("chevron.left") }
-            VStack(spacing: 1) {
-                Text(fmt(anchor, "MMMM yyyy")).font(.system(size: 15, weight: .bold)).foregroundStyle(WF.ink)
-                if !isCurrentMonth {
-                    Button("Jump to this month") { withAnimation { anchor = Date() } }
-                        .font(.system(size: 11, weight: .semibold)).tint(WF.primary)
-                }
-            }
-            .frame(minWidth: 140)
-            Button { step(1) } label: { monthChevron("chevron.right") }
-        }
-    }
-
-    private func monthChevron(_ s: String) -> some View {
-        Image(systemName: s).font(.system(size: 14, weight: .bold)).foregroundStyle(WF.ink2)
-            .frame(width: 34, height: 34).background(WF.card).clipShape(Circle())
-            .overlay(Circle().strokeBorder(WF.hair, lineWidth: 1))
-    }
-
-    private var monthHeader: some View {
-        HStack {
-            Button { step(-1) } label: {
-                Image(systemName: "chevron.left").font(.system(size: 15, weight: .bold)).foregroundStyle(WF.ink2)
-                    .frame(width: 36, height: 36).background(WF.card).clipShape(Circle())
-            }
-            .buttonStyle(.plain)
-            Spacer()
-            VStack(spacing: 1) {
-                Text(fmt(anchor, "MMMM yyyy")).font(.system(size: 16, weight: .bold)).foregroundStyle(WF.ink)
-                if !isCurrentMonth {
-                    Button("Jump to this month") { withAnimation { anchor = Date() } }
-                        .font(.system(size: 12, weight: .semibold)).tint(WF.primary)
-                }
-            }
-            Spacer()
-            Button { step(1) } label: {
-                Image(systemName: "chevron.right").font(.system(size: 15, weight: .bold)).foregroundStyle(WF.ink2)
-                    .frame(width: 36, height: 36).background(WF.card).clipShape(Circle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.top, 4)
-    }
-
-    private var weekdayRow: some View {
-        HStack(spacing: 5) {
-            ForEach(weekdaySymbols, id: \.self) { s in
-                Text(s).font(.system(size: 11, weight: .heavy)).foregroundStyle(WF.ink3)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-    }
-
-    // MARK: a day cell
-
-    @ViewBuilder private func cell(_ day: Date, entry: WaffledAPI.WeekEntryDTO?) -> some View {
-        let ds = ymd(day)
-        let inMonth = cal.isDate(day, equalTo: monthStart, toGranularity: .month)
-        let isToday = ds == ymd(Date())
-
-        // The iPad cells are much taller now — scale the text up to use that room.
-        let content = VStack(spacing: isKiosk ? 5 : 2) {
-            HStack(spacing: 0) {
-                Text(dayNum(day))
-                    .font(.system(size: isKiosk ? 14 : 11, weight: isToday ? .heavy : .semibold))
-                    .foregroundStyle(isToday ? WF.primary : (inMonth ? WF.ink2 : WF.ink3))
-                Spacer(minLength: 0)
-            }
-            if let e = entry, inMonth {
-                if isKiosk { Spacer(minLength: 0) }
-                Text(e.recipe?.emoji ?? (isEatingOut(e) ? "🍴" : "🍽️")).font(.system(size: isKiosk ? 30 : 17))
-                Text(e.displayTitle).font(.system(size: isKiosk ? 13 : 8.5, weight: .semibold)).foregroundStyle(WF.ink2)
-                    .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)
-            } else if inMonth {
-                Spacer(minLength: 0)
-                Image(systemName: "plus").font(.system(size: isKiosk ? 16 : 11, weight: .bold)).foregroundStyle(WF.ink3.opacity(0.5))
-            }
+    private func kioskCell(_ ds: String, _ layout: MonthLayout) -> some View {
+        let inMonth = layout.inMonth.contains(ds)
+        let entry = inMonth ? layout.dinner[ds] : nil
+        let content = VStack(alignment: .leading, spacing: 6) {
+            dayNumber(ds, layout, size: 14)
+            if let e = entry, let c = layout.cells[ds] { kioskEntry(c, e) }
             Spacer(minLength: 0)
         }
-        let highlighted = dropTarget == ds
-        let visual = content
-            .padding(.horizontal, 4).padding(.vertical, 5)
-            .frame(maxWidth: .infinity, minHeight: isKiosk ? nil : 66,
-                   maxHeight: isKiosk ? .infinity : nil, alignment: .top)
-            .background(highlighted ? WF.primary.opacity(0.1) : (inMonth ? WF.card : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(highlighted || isToday ? WF.primary : WF.hair, lineWidth: highlighted || isToday ? 2 : 1))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .opacity(inMonth ? 1 : 0.4)
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(dropTarget == ds ? WF.primaryT : (inMonth ? WF.card : WF.panel))
+        .clipped()
+        return interactive(content, ds: ds, entry: entry, inMonth: inMonth) {
+            if let e = entry { actionTarget = e } else { picking = .init(date: ds, mealType: "dinner") }
+        }
+    }
 
+    @ViewBuilder private func kioskEntry(_ c: PlanMonthCell, _ e: WaffledAPI.WeekEntryDTO) -> some View {
+        if c.muted {
+            HStack(alignment: .top, spacing: 6) {
+                Text(c.emoji ?? "📝").font(.system(size: 15))
+                Text(c.title).font(.system(size: 14, weight: .medium)).foregroundStyle(WF.ink2).lineLimit(2)
+            }
+        } else {
+            HStack(alignment: .top, spacing: 8) {
+                FoodTile(tile: c.tile ?? CollageTile(), emojiSize: 18).frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                Text(c.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(WF.ink)
+                    .lineLimit(2).minimumScaleFactor(0.9)
+            }
+            monthLine(c.line)
+        }
+    }
+
+    @ViewBuilder private func monthLine(_ line: PlanMonthCell.Line?) -> some View {
+        switch line {
+        case .cooked?:
+            Label("Cooked", systemImage: "checkmark").font(.system(size: 12.5, weight: .medium)).foregroundStyle(WF.ink3)
+        case .pick(let text, let locked)?:
+            Label(text, systemImage: locked ? "lock" : "arrow.triangle.2.circlepath")
+                .font(.system(size: 12.5, weight: .medium)).foregroundStyle(WF.ink2).lineLimit(1)
+        case nil:
+            EmptyView()
+        }
+    }
+
+    // MARK: iPhone (no mock: compact calendar + the chosen day's dinner)
+
+    private func phoneMonth(_ layout: MonthLayout) -> some View {
+        let day = selected ?? layout.defaultSelection
+        return ScrollView {
+            VStack(spacing: 12) {
+                PlanRangeTitle(title: fmt(anchor, "MMMM yyyy"), subtitle: "Dinners only", offNow: !isCurrentMonth,
+                               now: "this month", size: 22, alignment: .center) { anchor = Date() }
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .leading) { chevron("chevron.left", label: "Previous month") { step(-1) } }
+                    .overlay(alignment: .trailing) { chevron("chevron.right", label: "Next month") { step(1) } }
+                    .padding(.top, 4)
+                HStack(spacing: 8) {
+                    PlanViewMenu(planMode: $planMode)
+                    if let g = grocery {
+                        Button { path.append(.grocery(g)) } label: {
+                            WaffledFilterPill(text: "Grocery", systemImage: "cart", chevron: false)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Grocery list")
+                    }
+                    Spacer(minLength: 0)
+                    planMonthButton
+                }
+                messageBanner
+                WaffledCard(padding: 10) {
+                    VStack(spacing: 4) {
+                        HStack(spacing: 2) {
+                            ForEach(layout.weekdayInitials.indices, id: \.self) { i in
+                                Text(layout.weekdayInitials[i]).font(.system(size: 11, weight: .heavy)).foregroundStyle(WF.ink3)
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                        ForEach(layout.weeks, id: \.self) { week in
+                            HStack(spacing: 2) {
+                                ForEach(week, id: \.self) { ds in phoneCell(ds, layout, selected: ds == day) }
+                            }
+                        }
+                    }
+                }
+                selectedDayCard(day, layout)
+            }
+            .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, WF.tabBarClearance)
+        }
+        .refreshable { await load(); await loadGrocery() }
+    }
+
+    private func phoneCell(_ ds: String, _ layout: MonthLayout, selected isSelected: Bool) -> some View {
+        let inMonth = layout.inMonth.contains(ds)
+        let entry = inMonth ? layout.dinner[ds] : nil
+        let cell = layout.cells[ds]
+        let content = VStack(spacing: 4) {
+            dayNumber(ds, layout, size: 13).frame(maxWidth: .infinity)
+            Group {
+                if let c = cell, entry != nil {
+                    if c.muted {
+                        Text(c.emoji ?? "📝").font(.system(size: 15)).opacity(0.75)
+                    } else {
+                        FoodTile(tile: c.tile ?? CollageTile(), emojiSize: 15)
+                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(alignment: .bottomTrailing) {
+                                if c.line == .cooked {
+                                    Image(systemName: "checkmark.circle.fill").font(.system(size: 11))
+                                        .foregroundStyle(WF.success).background(Circle().fill(WF.card))
+                                        .offset(x: 3, y: 3)
+                                }
+                            }
+                    }
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(width: 26, height: 26)
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 58)
+        .background(dropTarget == ds ? WF.primaryT : (isSelected ? WF.panel : Color.clear))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .opacity(inMonth ? 1 : 0.35)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(layout.dayLabel[ds] ?? ds), \(cell?.title ?? "nothing planned")")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        return interactive(content, ds: ds, entry: entry, inMonth: inMonth) { selected = ds }
+    }
+
+    private func selectedDayCard(_ ds: String, _ layout: MonthLayout) -> some View {
+        WaffledCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(layout.dayLabel[ds] ?? ds).font(WF.serif(20)).foregroundStyle(WF.ink)
+                    if ds == layout.today {
+                        Text("Today").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 8).padding(.vertical, 3).background(WF.primary).clipShape(Capsule())
+                    }
+                    Spacer()
+                    SectionLabel(text: "Dinner")
+                }
+                if let e = layout.dinner[ds] {
+                    let night = PlanNight(e, today: layout.today)
+                    PlanPhoneNightRow(night: night, busyPick: busy(night), actions: actions(night))
+                } else {
+                    DashedAddTile(label: "Add dinner") { picking = .init(date: ds, mealType: "dinner") }
+                        .frame(height: 64)
+                }
+            }
+        }
+    }
+
+    // MARK: shared pieces
+
+    private func dayNumber(_ ds: String, _ layout: MonthLayout, size: CGFloat) -> some View {
+        let isToday = ds == layout.today
+        return Text(layout.dayNumber[ds] ?? "")
+            .font(.system(size: size, weight: isToday ? .bold : .semibold))
+            .foregroundStyle(isToday ? .white : (layout.inMonth.contains(ds) ? WF.ink : WF.ink3))
+            .frame(width: size * 2, height: size * 2)
+            .background(isToday ? WF.primary : Color.clear).clipShape(Circle())
+    }
+
+    /// A plain tappable view (NOT a Button) so .draggable can own the long-press-drag.
+    @ViewBuilder private func interactive<V: View>(_ view: V, ds: String, entry: WaffledAPI.WeekEntryDTO?,
+                                                   inMonth: Bool, onTap: @escaping () -> Void) -> some View {
         if inMonth {
-            // A plain tappable view (NOT a Button) so .draggable can own the
-            // long-press-drag. Tapping a planned night opens a tap-based action
-            // sheet (Open / Change / Remove) — no long-press menu to fight the drag.
-            let interactive = visual
+            let base = view
                 .contentShape(Rectangle())
-                .onTapGesture { if let e = entry { actionTarget = e } else { picking = .init(date: ds, mealType: "dinner") } }
+                .onTapGesture(perform: onTap)
                 .dropDestination(for: String.self) { items, _ in drop(items, on: ds) } isTargeted: { over in
                     dropTarget = over ? ds : (dropTarget == ds ? nil : dropTarget)
                 }
             if let e = entry {
-                interactive.draggable(ds) { dragPreview(e) }
+                base.draggable(ds) { PlanDragPreview(night: PlanNight(e, today: "")) }
             } else {
-                interactive
+                base
             }
         } else {
-            visual
+            view
         }
     }
 
-    /// A floating chip shown while dragging a night.
-    private func dragPreview(_ e: WaffledAPI.WeekEntryDTO) -> some View {
-        HStack(spacing: 5) {
-            Text(e.recipe?.emoji ?? (isEatingOut(e) ? "🍴" : "🍽️")).font(.system(size: 14))
-            Text(e.displayTitle).font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink).lineLimit(1)
+    /// Reroll works a week at a time, so Plan my month has no menu.
+    private var planMonthButton: some View {
+        PlanAIButton(label: "Plan my month") { planningMonth = true }
+    }
+
+    private func chevron(_ symbol: String, label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 15, weight: .bold)).foregroundStyle(WF.ink)
+                .frame(width: 44, height: 44).background(WF.card).clipShape(Circle())
+                .overlay(Circle().strokeBorder(WF.hair, lineWidth: 1))
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(WF.card).clipShape(Capsule()).overlay(Capsule().strokeBorder(WF.hair, lineWidth: 1))
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    @ViewBuilder private var messageBanner: some View {
+        if let msg = message {
+            DismissibleErrorBanner(message: msg) { withAnimation { message = nil } }
+        }
+    }
+
+    // MARK: actions
+
+    private func busy(_ n: PlanNight) -> String? {
+        guard let b = busyPick, b.hasPrefix(n.entry.id + "|") else { return nil }
+        return String(b.dropFirst(n.entry.id.count + 1))
+    }
+
+    private func actions(_ n: PlanNight) -> PlanNightActions {
+        let e = n.entry
+        return PlanNightActions(
+            open: { PlanCommands.open(e, recipes: recipes, path: $path) },
+            start: { PlanCommands.startCooking(e, cook: cook, recipes: recipes, path: $path) },
+            markCooked: { markingCooked = e },
+            reroll: { pick in nightWrite(e, pick, failure: "Couldn't reroll that. Try again.") { await PlanCommands.reroll(e, pick) } },
+            toggleLock: { pick in nightWrite(e, pick, failure: "Couldn't change that lock. Try again.") { await PlanCommands.toggleLock(e, pick) } },
+            change: { picking = .init(date: e.date, mealType: "dinner", change: true) },
+            remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() } },
+            swap: { pick in swappingPick = PlanPickSwap(entry: e, pick: pick) })
+    }
+
+    private func nightWrite(_ e: WaffledAPI.WeekEntryDTO, _ pick: PlanPick, failure: String,
+                            _ write: @escaping () async -> WaffledAPI.WeekEntryDTO?) {
+        busyPick = "\(e.id)|\(pick.id)"
+        Task {
+            let fresh = await write()
+            busyPick = nil
+            if let fresh { replace(fresh); await load() } else { message = failure }
+        }
+    }
+
+    private func replace(_ fresh: WaffledAPI.WeekEntryDTO) {
+        if let i = entries.firstIndex(where: { $0.id == fresh.id }) { entries[i] = fresh }
     }
 
     /// Handle a dropped source day onto `target` — swap (or move) the two dinners.
@@ -287,10 +374,9 @@ struct MonthPlannerView: View {
 
     /// Swap the dinners on two days (a move when the target is empty).
     private func swap(_ src: String, _ tgt: String) async {
-        let a = dinnerByDate[src]
-        let b = dinnerByDate[tgt]
-        await place(b, on: src)
-        await place(a, on: tgt)
+        let byDate = Dictionary(entries.map { ($0.date, $0) }, uniquingKeysWith: { a, _ in a })
+        await place(byDate[tgt], on: src)
+        await place(byDate[src], on: tgt)
         await load()
     }
 
@@ -310,46 +396,52 @@ struct MonthPlannerView: View {
         }
     }
 
-    // MARK: actions
-
-
-    private func plan(_ choice: MealPlanApply.Pick, _ date: String, _ mealType: String) {
+    private func plan(_ choice: PlanSlotPick.Choice, _ date: String, _ mealType: String) {
         Task {
-            await sync.perform(MealPlanApply.pick(choice, date: date, mealType: mealType))
+            await sync.perform(choice.write(date: date, mealType: mealType))
             await load()
         }
     }
 
     private func load() async {
-        let all = (try? await WaffledAPI().mealsWeek(start: ymd(gridStart), days: 42)) ?? []
-        entries = all.filter { $0.mealType == "dinner" }
+        let start = ymd(gridStart)
+        do {
+            let all = try await api.mealsWeek(start: start, days: 42)
+            guard start == ymd(gridStart) else { return }
+            entries = all.filter { $0.mealType == "dinner" }
+            loadedOnce = true
+        } catch {
+            if !loadedOnce { message = "Couldn't load this month. Pull down to try again." }
+        }
     }
 
-    /// A free-text "eating out" night (no recipe) — show a fork instead of a plate.
-    ///
-    /// A Meal Builder plate also has no `recipeId`, but it is a real meal with real
-    /// dishes: without the `isMealBacked` guard a plate someone named "Takeout Night"
-    /// would be drawn as an eating-out night in the month grid.
-    private func isEatingOut(_ e: WaffledAPI.WeekEntryDTO) -> Bool {
-        guard e.recipeId == nil, !e.isMealBacked, let t = e.title?.lowercased() else { return false }
-        return ["eat", "dining", "takeout", "take-out", "take out", "delivery", "order", "out"].contains { t.contains($0) }
+    /// The Grocery list button follows THIS week, not the month on screen, so its count is
+    /// fetched apart from the grid: on appear (back from the list, too), on refresh and after
+    /// a plan change — never per month page.
+    private func loadGrocery() async {
+        let thisWeek = ymd(Cal.weekStart(Date(), sync.householdTz, firstDay))
+        if let g = try? await api.mealsWeekPlan(start: thisWeek, days: 1, grocery: true) {
+            grocery = g.grocery.map { PlanGroceryLink(weekStart: $0.weekStart, toBuy: $0.toBuy, weekOffset: 0) }
+        }
+    }
+
+    /// Headless verification: WAFFLED_PLAN_MONTH=1 auto-opens the Plan-my-month sheet once.
+    private static var didAutoPlan = false
+    private func autoPlanOnceIfNeeded() {
+        guard DemoHooks.planMonth, !Self.didAutoPlan else { return }
+        Self.didAutoPlan = true
+        planningMonth = true
     }
 
     // MARK: month math (household-start grid, household tz)
 
-    private var dinnerByDate: [String: WaffledAPI.WeekEntryDTO] {
-        Dictionary(entries.map { ($0.date, $0) }, uniquingKeysWith: { a, _ in a })
-    }
-    private var cal: Calendar {
-        Cal.gregorian(sync.householdTz)
-    }
+    private var firstDay: HouseholdWeekStart { sync.householdWeekStart ?? .sunday }
+    private var cal: Calendar { Cal.gregorian(sync.householdTz) }
     private var monthStart: Date {
         cal.date(from: cal.dateComponents([.year, .month], from: anchor)) ?? anchor
     }
     /// The household's first day, on or before the 1st — top-left of the 6×7 grid.
-    private var gridStart: Date {
-        Cal.weekStart(monthStart, sync.householdTz, firstDay)
-    }
+    private var gridStart: Date { Cal.weekStart(monthStart, sync.householdTz, firstDay) }
     private var gridDays: [Date] { (0..<42).compactMap { cal.date(byAdding: .day, value: $0, to: gridStart) } }
     private var isCurrentMonth: Bool { cal.isDate(anchor, equalTo: Date(), toGranularity: .month) }
 
@@ -361,5 +453,40 @@ struct MonthPlannerView: View {
 
     private func fmt(_ d: Date, _ pattern: String) -> String { DateFmt.string(d, pattern, sync.householdTz) }
     private func ymd(_ d: Date) -> String { fmt(d, "yyyy-MM-dd") }
-    private func dayNum(_ d: Date) -> String { fmt(d, "d") }
+}
+
+/// Everything the month draws that is derived from the entries, built once per render.
+private struct MonthLayout {
+    let today: String
+    /// Calendar rows of `yyyy-MM-dd`, dropping a trailing row that is all next month.
+    let weeks: [[String]]
+    let inMonth: Set<String>
+    let weekdays: [String]
+    let weekdayInitials: [String]
+    let dayNumber: [String: String]
+    let dayLabel: [String: String]
+    let dinner: [String: WaffledAPI.WeekEntryDTO]
+    let cells: [String: PlanMonthCell]
+    /// Today when it's in this month, else the 1st.
+    let defaultSelection: String
+
+    init(entries: [WaffledAPI.WeekEntryDTO], gridDays: [Date], monthStart: Date, today: String,
+         tz: TimeZone, cal: Calendar) {
+        func fmt(_ d: Date, _ pattern: String) -> String { DateFmt.string(d, pattern, tz) }
+        self.today = today
+        let dates = gridDays.map { fmt($0, "yyyy-MM-dd") }
+        let month = fmt(monthStart, "yyyy-MM")
+        inMonth = Set(dates.filter { $0.hasPrefix(month) })
+        let inMonth = self.inMonth
+        weeks = stride(from: 0, to: dates.count, by: 7)
+            .map { Array(dates[$0 ..< min($0 + 7, dates.count)]) }
+            .filter { $0.contains { inMonth.contains($0) } }
+        weekdays = gridDays.prefix(7).map { fmt($0, "EEE").uppercased() }
+        weekdayInitials = gridDays.prefix(7).map { String(fmt($0, "EEEEE")) }
+        dayNumber = Dictionary(zip(dates, gridDays.map { fmt($0, "d") }), uniquingKeysWith: { a, _ in a })
+        dayLabel = Dictionary(zip(dates, gridDays.map { fmt($0, "EEE MMM d") }), uniquingKeysWith: { a, _ in a })
+        dinner = Dictionary(entries.map { ($0.date, $0) }, uniquingKeysWith: { a, _ in a })
+        cells = dinner.mapValues(PlanMonthCell.init)
+        defaultSelection = inMonth.contains(today) ? today : fmt(monthStart, "yyyy-MM-dd")
+    }
 }

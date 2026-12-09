@@ -351,10 +351,16 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
   iPad and iPhone (plan: `docs/product/cookbook-redesign-plan.md`). Shipped as one stack of
   PRs: the data model + API (cook log with ratings, collections, pairings, To try, meals with
   pick-one-from-a-pool slots, typed plan entries) and the **Cookbook home + Browse grid**
-  (shelf rows, filters, Edit rows, collections). Still to come in the same stack: the recipe
-  detail redesign + Edit pairings, the Plan week/month redesign (picks with reroll/lock,
-  collapsed empty rows, Reroll unlocked), and the meal-template editor, Cook mode
-  rate-and-note, the To try shelf and grocery grouping.
+  (shelf rows, filters, Edit rows, collections), and the **recipe page redesign** (title band,
+  Mark cooked with ratings, cook log, US / Metric, Pairs well with + Edit pairings, Meals that
+  include this), and the **Plan week/month redesign** (dinner cards with picks to reroll or
+  lock, Start cooking / Mark cooked, a one-row header, the Cookbook as the day picker, a ⋯
+  menu per card, a Grocery list button with its count), a hero carousel of the week's dinners,
+  a recipe editor that covers every field, and the lo-fi screens: the **meal template editor** (Fixed /
+  Shuffle slots, pool editor, suggestions, past nights, Swap once), **Cook mode** ending in
+  Mark cooked with a note and ratings, the **To try** page, and grocery items that say where
+  they come from. Still open from the stack: URL import for To try and a hi-fi recipe edit
+  form (deferred lists in the plan doc).
 - **Waffled-Bites (kid companion device)** — the pairing system and the parent-facing
   control panel (Family → tap a kid → Waffled-Bite: quiet time, night light, wake-up
   light schedule, alarm, sound machine, screen brightness) are done on **web and iOS**

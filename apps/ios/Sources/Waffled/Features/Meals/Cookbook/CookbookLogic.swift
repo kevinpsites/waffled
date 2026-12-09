@@ -21,8 +21,25 @@ struct CookbookFilters: Hashable, Sendable {
 
     var isActive: Bool { type != .everything || course != nil || cuisine != nil || tag != nil || minTaste != nil }
 
-    /// Browse all with only meals showing opens All meals; All recipes would come back empty.
-    var browseAllSet: CookbookSet { type == .meals ? .meals : .recipes }
+    /// Browse all opens what the home shows: both together, or only recipes / only meals.
+    var browseAllSet: CookbookSet {
+        switch type {
+        case .everything: return .all
+        case .recipes: return .recipes
+        case .meals: return .meals
+        }
+    }
+
+    /// A picker held to one type: Clear keeps it, and it alone is nothing to clear.
+    func isNarrowed(locked: Kind?) -> Bool {
+        locked == nil ? isActive : course != nil || cuisine != nil || tag != nil || minTaste != nil
+    }
+
+    func cleared(locked: Kind?) -> CookbookFilters {
+        var f = CookbookFilters()
+        if let locked { f.type = locked }
+        return f
+    }
 
     var queryItems: [(String, String)] {
         var out: [(String, String)] = []
@@ -50,7 +67,8 @@ enum CookbookSort: String, CaseIterable, Identifiable, Sendable {
 
 /// One browsable set: what `GET /api/cookbook/browse?set=` names.
 enum CookbookSet: Hashable, Sendable {
-    case recipes, meals
+    /// `all` is recipes and meals together: the search under Everything.
+    case recipes, meals, all
     case shelf(String)
     case collection(String)
 
@@ -58,6 +76,7 @@ enum CookbookSet: Hashable, Sendable {
         switch self {
         case .recipes: return "recipes"
         case .meals: return "meals"
+        case .all: return "all"
         case .shelf(let k): return "shelf:\(k)"
         case .collection(let id): return "collection:\(id)"
         }
@@ -66,6 +85,7 @@ enum CookbookSet: Hashable, Sendable {
     init?(queryValue v: String) {
         if v == "recipes" { self = .recipes }
         else if v == "meals" { self = .meals }
+        else if v == "all" { self = .all }
         else if v.hasPrefix("shelf:"), v.count > 6 { self = .shelf(String(v.dropFirst(6))) }
         else if v.hasPrefix("collection:"), v.count > 11 { self = .collection(String(v.dropFirst(11))) }
         else { return nil }
@@ -84,7 +104,7 @@ enum CookbookSet: Hashable, Sendable {
     /// The sort the server applies when none is sent: A–Z for Browse all, else the set's own order.
     var defaultSortLabel: String {
         switch self {
-        case .recipes, .meals: return CookbookSort.az.label
+        case .recipes, .meals, .all: return CookbookSort.az.label
         case .shelf: return "Shelf order"
         case .collection: return "Collection order"
         }
@@ -93,6 +113,12 @@ enum CookbookSet: Hashable, Sendable {
     var collectionId: String? {
         if case .collection(let id) = self { return id }
         return nil
+    }
+
+    /// A picker held to recipes opens All recipes where it would open a set with meals.
+    func limited(recipesOnly: Bool) -> CookbookSet {
+        guard recipesOnly else { return self }
+        return self == .meals || self == .all ? .recipes : self
     }
 }
 
@@ -135,15 +161,20 @@ enum CookbookBrowseMenu {
     }
 
     /// `rowOptions`, not `rows`: a row hidden on the home (or emptied by a filter) is still browsable.
-    static func sections(rowOptions: [WaffledAPI.CookbookRowOption], counts: [String: Int]) -> [Section] {
-        var out = [Section(title: nil, items: [
-            Item(set: .recipes, title: "All recipes", count: counts["recipes"]),
+    /// `recipesOnly` drops the sets with meals; `hiding` is the collection being filled.
+    static func sections(rowOptions: [WaffledAPI.CookbookRowOption], counts: [String: Int],
+                         recipesOnly: Bool = false, hiding: String? = nil) -> [Section] {
+        let recipes = Item(set: .recipes, title: "All recipes", count: counts["recipes"])
+        var out = [Section(title: nil, items: recipesOnly ? [recipes] : [
+            Item(set: .all, title: "Recipes and meals", count: nil),
+            recipes,
             Item(set: .meals, title: "All meals", count: counts["meals"]),
         ])]
         let shelves = rowOptions.filter { $0.kind == "shelf" }
             .map { Item(set: .shelf($0.key), title: $0.title, count: counts[$0.key]) }
         let collections = rowOptions.filter { $0.kind == "collection" }
             .compactMap { o in CookbookSet(queryValue: o.key).map { Item(set: $0, title: o.title, count: counts[o.key]) } }
+            .filter { hiding == nil || $0.set.collectionId != hiding }
         if !shelves.isEmpty { out.append(Section(title: "Smart shelves", items: shelves)) }
         if !collections.isEmpty { out.append(Section(title: "Your collections", items: collections)) }
         return out
@@ -179,8 +210,9 @@ struct CookbookRowEditor: Equatable {
     }
 }
 
-/// What the hero shows and offers, from either tonight's planned night or a suggestion.
-struct CookbookHeroContent {
+/// One hero card: a planned night of this week, or tonight's suggestion. The Cookbook home
+/// swipes through the week's cards starting on tonight; only tonight's card cooks.
+struct CookbookHeroContent: Identifiable {
     enum Open: Equatable { case meal(id: String), recipe(id: String) }
 
     /// What Start cooking cooks: the night's own plate when the server listed its dishes,
@@ -191,38 +223,103 @@ struct CookbookHeroContent {
         case recipe(id: String)
     }
 
+    /// The planned night's entry id, or "suggestion".
+    let id: String
+    let entry: WaffledAPI.WeekEntryDTO?
+    let suggestion: WaffledAPI.CookbookRecipeCard?
+    /// "Tonight", "Tomorrow" or the weekday: the card's accessibility name and page dot.
+    let dayLabel: String
     let eyebrow: String
     let title: String
     let dishLine: String?
     let meta: String?
     let cookTarget: CookTarget?
-    var canCook: Bool { cookTarget != nil }
+    let isTonight: Bool
+    var canCook: Bool { isTonight && cookTarget != nil }
     let canReroll: Bool
     let open: Open?
     let tiles: [CollageTile]
 
+    /// The hero as the server sends it: tonight's night, or the suggestion.
     init(_ hero: WaffledAPI.CookbookHero) {
         switch hero {
         case .tonight(let e):
-            let dishes = e.dishes ?? []
-            eyebrow = "Tonight · from your plan"
-            title = e.displayTitle
-            dishLine = dishes.isEmpty ? e.detail : dishes.compactMap(\.title).joined(separator: " · ")
-            meta = e.meal?.servings.map { "Serves \($0)" }
-            cookTarget = Self.cookTarget(e)
-            canReroll = dishes.contains { $0.source == "pick" && $0.locked != true }
-            open = e.mealId.map { .meal(id: $0) } ?? e.recipeId.map { .recipe(id: $0) }
-            tiles = dishes.map { CollageTile(emoji: $0.emoji, imageUrl: $0.imageUrl, course: $0.course ?? $0.role) }
+            self.init(night: e, today: e.date)
         case .suggestion(let r):
-            eyebrow = "Nothing planned tonight · how about"
-            title = r.title
-            dishLine = r.cuisine?.capitalized
-            meta = CookbookFormat.meta(minutes: r.totalMinutes, cookedCount: r.cookedCount)
-            cookTarget = .recipe(id: r.id)
-            canReroll = false
-            open = .recipe(id: r.id)
-            tiles = [CollageTile(emoji: r.emoji, imageUrl: r.imageUrl, course: r.course)]
+            self.init(suggestion: r)
         }
+    }
+
+    private init(suggestion r: WaffledAPI.CookbookRecipeCard) {
+        id = "suggestion"
+        entry = nil
+        suggestion = r
+        dayLabel = "Tonight"
+        eyebrow = "Nothing planned tonight · how about"
+        title = r.title
+        dishLine = r.cuisine?.capitalized
+        meta = CookbookFormat.meta(minutes: r.totalMinutes, cookedCount: r.cookedCount)
+        cookTarget = .recipe(id: r.id)
+        isTonight = true
+        canReroll = false
+        open = .recipe(id: r.id)
+        tiles = [CollageTile(emoji: r.emoji, imageUrl: r.imageUrl, course: r.course)]
+    }
+
+    /// A planned night, named by its day relative to `today` (both `yyyy-MM-dd`).
+    init(night e: WaffledAPI.WeekEntryDTO, today: String) {
+        let dishes = e.dishes ?? []
+        let target = Self.cookTarget(e)
+        let day = Self.day(e.date, today: today)
+        id = e.id
+        entry = e
+        suggestion = nil
+        dayLabel = day.label
+        switch day.when {
+        case .tonight: eyebrow = "Tonight · from your plan"
+        case .tomorrow: eyebrow = "Tomorrow"
+        case .later: eyebrow = "\(day.label) · from your plan"
+        case .past where target == nil: eyebrow = "\(day.label) · from your plan"
+        case .past: eyebrow = e.status == "cooked" ? "\(day.label) · cooked ✓" : "\(day.label) · not cooked"
+        }
+        title = e.displayTitle
+        dishLine = dishes.isEmpty ? e.detail : dishes.compactMap(\.title).joined(separator: " · ")
+        meta = e.meal?.servings.map { "Serves \($0)" }
+        cookTarget = target
+        isTonight = day.when == .tonight
+        canReroll = day.when != .past && dishes.contains { $0.source == "pick" && $0.locked != true }
+        open = e.mealId.map { .meal(id: $0) } ?? e.recipeId.map { .recipe(id: $0) }
+        tiles = dishes.map { CollageTile(emoji: $0.emoji, imageUrl: $0.imageUrl, course: $0.course ?? $0.role) }
+    }
+
+    private enum When { case past, tonight, tomorrow, later }
+
+    private static func day(_ date: String, today: String) -> (label: String, when: When) {
+        if date == today { return ("Tonight", .tonight) }
+        let d = DateFmt.date(date, "yyyy-MM-dd", DateFmt.utc)
+        let weekday = d.map { DateFmt.string($0, "EEE", DateFmt.utc) } ?? date
+        if date < today { return (weekday, .past) }
+        let tomorrow = DateFmt.date(today, "yyyy-MM-dd", DateFmt.utc)
+            .map { DateFmt.string($0.addingTimeInterval(86_400), "yyyy-MM-dd", DateFmt.utc) }
+        return date == tomorrow ? ("Tomorrow", .tomorrow) : (weekday, .later)
+    }
+
+    /// The week's dinners in date order, with the hero in tonight's place when the week has
+    /// nothing tonight. Starts on tonight, else the next planned night, else the last.
+    static func slides(hero: WaffledAPI.CookbookHero?, week: [WaffledAPI.WeekEntryDTO],
+                       today: String) -> (slides: [CookbookHeroContent], start: Int) {
+        var slides = week.map { CookbookHeroContent(night: $0, today: today) }
+        var dates = week.map(\.date)
+        if let hero, !dates.contains(today) {
+            let at = dates.firstIndex { $0 > today } ?? dates.count
+            switch hero {
+            case .tonight(let e): slides.insert(CookbookHeroContent(night: e, today: e.date), at: at)
+            case .suggestion: slides.insert(CookbookHeroContent(hero), at: at)
+            }
+            dates.insert(today, at: at)
+        }
+        let start = dates.firstIndex(of: today) ?? dates.firstIndex { $0 > today } ?? max(0, slides.count - 1)
+        return (slides, start)
     }
 
     /// `dishes` nil is an older server: it can't say what the night holds, so go by id.
@@ -339,5 +436,58 @@ enum CookbookLayout {
 
     static func mealCardWidth(width: CGFloat) -> CGFloat {
         width < compactLimit ? (width - edge) / 1.3 - gap : 330
+    }
+}
+
+/// Filling a collection from the Cookbook: each tap adds at once, so moving between shelves,
+/// collections and a search never loses a pick. What is in the collection is marked.
+@MainActor
+@Observable
+final class CookbookCollectState {
+    let name: String
+    private(set) var inside: Set<String> = []
+    private(set) var adding: Set<String> = []
+    private(set) var status: String
+    private(set) var failed = false
+
+    init(name: String) {
+        self.name = name
+        status = "Tap a recipe or meal to add it to \(name)."
+    }
+
+    func loaded(_ cards: [WaffledAPI.CookbookCard]) {
+        inside.formUnion(cards.map(\.id))
+    }
+
+    func lookupFailed() {
+        status = "Couldn’t check what’s already in \(name), so nothing is shown as added."
+    }
+
+    func mark(_ card: WaffledAPI.CookbookCard) -> String? {
+        inside.contains(card.id) ? "✓ Added" : adding.contains(card.id) ? "Adding…" : nil
+    }
+
+    func add(_ card: WaffledAPI.CookbookCard, using send: (WaffledAPI.CookbookCard) async throws -> Void) async {
+        guard !inside.contains(card.id), !adding.contains(card.id) else { return }
+        adding.insert(card.id)
+        defer { adding.remove(card.id) }
+        do {
+            try await send(card)
+            inside.insert(card.id)
+            status = "Added \(card.title)"
+            failed = false
+        } catch {
+            status = "Couldn’t add \(card.title) to \(name)."
+            failed = true
+        }
+    }
+}
+
+extension WaffledAPI.CookbookCard {
+    var title: String {
+        switch self {
+        case .recipe(let r): return r.title
+        case .meal(let m): return m.title
+        }
     }
 }

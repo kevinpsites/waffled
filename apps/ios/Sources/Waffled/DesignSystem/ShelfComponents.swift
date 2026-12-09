@@ -54,22 +54,24 @@ struct MealCollage: View {
 
 /// A shelf's header: eyebrow, serif title, and "See all N" on the right.
 struct ShelfRowHeader: View {
-    let eyebrow: String
+    var eyebrow: String? = nil
     let title: String
     var count: Int? = nil
+    /// Replaces "See all" (the recipe page's "Edit pairings").
+    var linkLabel: String? = nil
     var onSeeAll: (() -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 3) {
-                SectionLabel(text: eyebrow)
+                if let eyebrow { SectionLabel(text: eyebrow) }
                 Text(title).font(WF.serif(22)).foregroundStyle(WF.ink)
             }
             Spacer(minLength: 12)
             if let onSeeAll {
                 Button(action: onSeeAll) {
                     HStack(spacing: 4) {
-                        Text(count.map { "See all \($0)" } ?? "See all")
+                        Text(linkLabel ?? count.map { "See all \($0)" } ?? "See all")
                         Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
                     }
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(WF.ink)
@@ -93,7 +95,11 @@ struct DashedAddTile: View {
         Button(action: action) {
             VStack(spacing: 8) {
                 Image(systemName: systemImage).font(.system(size: 18, weight: .semibold))
-                Text(label).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.center)
+                // An empty label is a bare plus (an open plan slot); callers set an
+                // accessibility label instead.
+                if !label.isEmpty {
+                    Text(label).font(.system(size: 14, weight: .semibold)).multilineTextAlignment(.center)
+                }
             }
             .foregroundStyle(WF.ink2)
             .padding(12)
@@ -135,6 +141,8 @@ struct WaffledFilterPill: View {
 struct HeroCard<Copy: View, Media: View>: View {
     var stacked: Bool
     var mediaHeight: CGFloat = 300
+    /// Stretch to the height offered, so cards side by side in a carousel match.
+    var fillsHeight = false
     @ViewBuilder var copy: () -> Copy
     @ViewBuilder var media: () -> Media
 
@@ -152,8 +160,47 @@ struct HeroCard<Copy: View, Media: View>: View {
                 }
             }
         }
+        .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
         .background(WF.card)
         .clipShape(RoundedRectangle(cornerRadius: WF.rXL, style: .continuous))
         .wfShadow1()
+    }
+}
+
+/// Page dots under a paged carousel: the current page is a wider coral pill, a tap jumps.
+/// To VoiceOver it is one adjustable element ("2 of 5, Tomorrow"); swipe up/down pages.
+struct PageDots: View {
+    let labels: [String]
+    let current: Int
+    var accessibilityName = "Pages"
+    let select: (Int) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(labels.indices, id: \.self) { i in
+                Button { select(i) } label: {
+                    Capsule()
+                        .fill(i == current ? WF.primary : WF.ink3.opacity(0.5))
+                        .frame(width: i == current ? 20 : 8, height: 8)
+                        .frame(width: 26, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy, value: current)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityName)
+        .accessibilityValue(labels.indices.contains(current) ? "\(current + 1) of \(labels.count), \(labels[current])" : "")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: if current + 1 < labels.count { select(current + 1) }
+            case .decrement: if current > 0 { select(current - 1) }
+            @unknown default: break
+            }
+        }
     }
 }

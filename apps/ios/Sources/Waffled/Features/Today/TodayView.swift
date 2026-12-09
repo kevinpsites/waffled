@@ -353,7 +353,7 @@ struct TodayView: View {
                 if meal.isCookable, let summary = meal.recipeSummary {
                     HStack(spacing: 10) {
                         tonightButton("View recipe", primary: false) { path.append(.recipe(summary)) }
-                        tonightButton("👨‍🍳 Cook Mode", primary: true) { path.append(.recipeCook(summary)) }
+                        tonightButton("👨‍🍳 Cook Mode", primary: true) { path.append(.recipeCook(summary, entryId: meal.entryId)) }
                     }
                     .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
                 } else if meal.isCookable, let mealId = meal.mealId {
@@ -366,7 +366,7 @@ struct TodayView: View {
                                                            servings: meal.servings ?? 4)))
                         }
                         tonightButton("👨‍🍳 Cook meal", primary: true) {
-                            Task { await cook.startPlate(mealId: mealId) }
+                            Task { await cook.startPlate(mealId: mealId, entryId: meal.entryId) }
                         }
                     }
                     .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 12)
@@ -417,12 +417,7 @@ struct TodayView: View {
 
     // MARK: chores + grocery summary (live)
 
-    /// A synthetic grocery list so the Today grocery card opens the board directly
-    /// (ListDetailView loads the grocery board by type, not by id).
-    private var grocerySummary: WaffledAPI.ListSummary {
-        WaffledAPI.ListSummary(id: "grocery", name: "Grocery", emoji: "🛒",
-                            listType: "grocery", itemCount: dash.groceryRemaining)
-    }
+    private var grocerySummary: WaffledAPI.ListSummary { .grocery(itemCount: dash.groceryRemaining) }
 
     // MARK: goals card (featured goal + a shortcut to all goals)
 

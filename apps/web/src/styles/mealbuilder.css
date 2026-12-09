@@ -6,6 +6,7 @@
  * stat bar, the toast). See apps/web/CLAUDE.md. */
 
 .mb-shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -98,6 +99,9 @@
 }
 .mb-dot-side {
   background: var(--person-3);
+}
+.mb-dot-extra {
+  background: var(--person-2);
 }
 .mb-dot-dessert {
   background: var(--person-4);
@@ -673,4 +677,136 @@
   .mb-lib {
     width: 100%;
   }
+}
+
+/* ── template slots ─────────────────────────────────────────────────────── */
+/* Fixed / Shuffle on every slot: the shared .seg, sized down for a row. */
+.mb-fs {
+  flex: none;
+}
+.mb-fs button {
+  font-size: 12.5px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.mb-change {
+  font-size: 14px;
+}
+/* A shuffle slot is a row like a dish, with its own controls on a second line. */
+.mb-pool {
+  background: var(--card);
+}
+.mb-pool .mb-dish-b {
+  flex: 1;
+}
+.mb-pool-names {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-3);
+  cursor: default;
+}
+.mb-pool-controls {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding-left: 56px;
+}
+.mb-pool-controls .pill {
+  cursor: pointer;
+}
+.mb-pool-avoid {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.mb-pool-avoid .toggle {
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+.mb-shuffle-add {
+  margin-top: 8px;
+  cursor: pointer;
+}
+.mb-pool-src {
+  width: fit-content;
+  margin: 6px 0 12px;
+}
+.mb-pool-src button {
+  cursor: pointer;
+}
+.mb-fix-opt {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Panels under the plate: suggestions, this night, past nights. */
+.mb-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px;
+  margin-top: 22px;
+}
+.mb-panel p {
+  margin: 0;
+}
+.mb-panel .rd-pair-row .pill {
+  cursor: pointer;
+}
+.mb-panel .pg-picks {
+  padding: 10px 12px;
+}
+.mb-panel .pg-pick {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.mb-panel .pg-pick-t {
+  font-size: 14px;
+  flex: 1;
+}
+.mb-panel .pg-swap {
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.mb-instances {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.mb-instances li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.mb-instances li:last-child {
+  border-bottom: 0;
+}
+.mb-instance-l {
+  font-size: 14px;
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .mb-pool-controls {
+    padding-left: 0;
+  }
+}
+
+/* The recipe picker over the builder: pinned to the viewport, since the plate scrolls the page. */
+.mb-pick-overlay {
+  position: fixed;
+  z-index: 60;
 }
