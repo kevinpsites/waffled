@@ -112,7 +112,9 @@ read-flash` corrupts above 115200 on this link, so back up flash in small chunks
 at that speed.
 
 Opening the serial port reboots the board, so the tools ping (`P`) until it
-answers `WB: ready mic=ok psram=ok`. Flashing either env rewrites only the
+answers `WB: ready mic=ok psram=ok`. `T` acts as a screen tap (what
+`--selftest` sends), and each turn reports `WB: listened <done|cancelled> ms=
+floor= max=`: the data for tuning `WbPtt`'s speech margin and silence window. Flashing either env rewrites only the
 bootloader, partition table and app, never `nvs`, so the Bite keeps its WiFi and
 pairing across the round trip.
 

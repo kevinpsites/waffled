@@ -277,10 +277,27 @@ static void begin_recording(Turn t, uint32_t target)
   s_turn = t;
 }
 
+static float s_listenMaxDb;
+static void start_listening()
+{
+  s_ptt.start(millis());
+  s_listenMaxDb = WB_MIC_DBFS_FLOOR;
+  begin_recording(Turn::Listening, (size_t)MAX_SECONDS * RATE_HZ * 2);
+  status("Listening... (tap to stop)", rgb(230, 70, 60));
+}
+
+// Tuning data for WbPtt's thresholds, one line per turn.
+static void report_listen(const char *outcome)
+{
+  Serial.printf("WB: listened %s ms=%u floor=%.0f max=%.0f\n", outcome, (unsigned)(s_recLen / (RATE_HZ * 2 / 1000)),
+                s_ptt.noiseFloorDb(), s_listenMaxDb);
+}
+
 static void handle_line(const char *cmd)
 {
   int n = atoi(cmd + 1);
   if (cmd[0] == 'P') report();
+  else if (cmd[0] == 'T' && s_turn == Turn::Idle && s_rec && s_micErr == ESP_OK) start_listening(); // as a tap
   else if (cmd[0] == 'S' && n >= 0) send_chunk((uint16_t)n);
   else if (cmd[0] == 'R' && s_turn == Turn::Idle && s_rec && s_micErr == ESP_OK)
   {
@@ -432,20 +449,17 @@ void loop()
   case Turn::Idle:
     if (haveBlock) s_ptt.idleLevel(db);
     draw_meter(db, rgb(60, 120, 80));
-    if (tap && s_rec)
-    {
-      s_ptt.start(now);
-      begin_recording(Turn::Listening, (size_t)MAX_SECONDS * RATE_HZ * 2);
-      status("Listening... (tap to stop)", rgb(230, 70, 60));
-    }
+    if (tap && s_rec) start_listening();
     break;
   case Turn::Listening:
   {
     draw_meter(db, rgb(230, 70, 60));
     if (tap) s_ptt.tap(now);
+    if (haveBlock && db > s_listenMaxDb) s_listenMaxDb = db;
     WbPttState st = haveBlock ? s_ptt.onBlock(db, now) : s_ptt.state();
     if (st == WbPttState::Done)
     {
+      report_listen("done");
       status("Thinking...", rgb(230, 200, 60));
       draw_meter(WB_MIC_DBFS_FLOOR, 0);
       send_recording();
@@ -454,7 +468,7 @@ void loop()
     }
     else if (st == WbPttState::Cancelled)
     {
-      Serial.printf("WB: cancelled\n");
+      report_listen("cancelled");
       go_idle("Didn't hear anything - tap to try again");
     }
     break;

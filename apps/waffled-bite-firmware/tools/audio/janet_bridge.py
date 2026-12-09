@@ -144,8 +144,8 @@ class Voice:
         return resample_to_16k(pcm, self.tts.config.sample_rate)
 
 
-def receive_utterance(port, dec, rec):
-    """Blocks until a whole recording has arrived, re-requesting bad chunks."""
+def receive_utterance(port, dec, rec, rounds=5):
+    """Waits for a whole recording, re-requesting bad chunks; None if they never come."""
     quiet_since = time.time()
     while True:
         data = port.read(8192)
@@ -163,6 +163,10 @@ def receive_utterance(port, dec, rec):
         if not gaps and (rec.ended or idle > 0.3):
             return rec.pcm()
         if gaps and (rec.ended or idle > 0.3):
+            if rounds == 0:
+                print(f"gave up on {len(gaps)} missing chunk(s)")
+                return None
+            rounds -= 1
             for seq in gaps:
                 port.write(b"S%d\n" % seq)
             quiet_since = time.time()
@@ -201,7 +205,7 @@ def main():
     ap.add_argument("--whisper", default="small.en")
     ap.add_argument("--voice", default=os.path.join(HOME, "voices", "en_US-lessac-medium.onnx"))
     ap.add_argument("--selftest", action="store_true",
-                    help="one turn without touching the board: it records 3 s on command, then plays the reply")
+                    help="one turn without touching the board: it listens as if tapped, then plays the reply")
     args = ap.parse_args()
 
     hermes = None
@@ -217,8 +221,8 @@ def main():
     port = open_port(args.port, args.baud)
     print(wait_until_ready(port))
     if args.selftest:
-        port.write(b"R3\n")
-        print("Self-test — say something in the next 3 seconds.")
+        port.write(b"T\n")
+        print("Self-test — the board is listening as if tapped; say something.")
     else:
         print("Ready — tap the board and talk. Ctrl-C to quit.")
 
@@ -229,6 +233,8 @@ def main():
         if serve_between_turns(port, dec, rec, last_reply, args.selftest and last_reply):
             return
         pcm = receive_utterance(port, dec, rec)
+        if pcm is None:
+            continue
         t0 = time.time()
         heard = voice.transcribe(pcm)
         print(f"you ({len(pcm) / 32000:.1f}s audio, stt {time.time() - t0:.1f}s): {heard!r}")
