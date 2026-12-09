@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { rowSet, useCookbookBrowse, useCookbookHome, type CookbookBrowse as Browse, type CookbookFilters, type CookbookSort } from '../lib/api'
 import { CookbookFilterRow, filterQuery, filtersFrom, hasFilters, withFilters } from './components/CookbookFilters'
@@ -16,13 +16,13 @@ const SORTS: Array<{ value: CookbookSort; label: string }> = [
 ]
 
 function countLine(b: Browse): string {
-  const noun = b.set === 'meals' ? 'meal' : b.set.startsWith('collection:') ? 'item' : 'recipe'
+  const noun = b.set === 'meals' ? 'meal' : b.set === 'all' || b.set.startsWith('collection:') ? 'item' : 'recipe'
   return `${b.count} ${noun}${b.count === 1 ? '' : 's'}`
 }
 
 // The title doubles as a menu of every set: all recipes, all meals, each smart shelf and
 // each collection (hidden rows included), plus New collection (not while picking).
-function SetMenu({ title, set, onPick, onNew, recipesOnly }: { title: string; set: string; onPick: (set: string) => void; onNew?: () => void; recipesOnly?: boolean }) {
+function SetMenu({ title, set, onPick, onNew, recipesOnly, hide }: { title: string; set: string; onPick: (set: string) => void; onNew?: () => void; recipesOnly?: boolean; hide?: string }) {
   const { open, setOpen, ref } = usePopover()
   const home = useCookbookHome({})
   const options = home.data?.rowOptions ?? []
@@ -32,7 +32,7 @@ function SetMenu({ title, set, onPick, onNew, recipesOnly }: { title: string; se
     onPick(s)
   }
   const shelves = options.filter((o) => o.kind === 'shelf')
-  const collections = options.filter((o) => o.kind === 'collection')
+  const collections = options.filter((o) => o.kind === 'collection' && o.key !== hide)
   return (
     <div className="pop-wrap" ref={ref}>
       <h1 className="wf-serif">
@@ -100,6 +100,8 @@ export function CookbookBrowseView({
   onPick,
   onFreeText,
   only,
+  bar,
+  hideSet,
 }: {
   params: URLSearchParams
   setParams: (p: URLSearchParams) => void
@@ -110,6 +112,10 @@ export function CookbookBrowseView({
   onFreeText?: (title: string) => void
   // A recipe-only picker: every set is read as recipes, and All meals is not offered.
   only?: 'recipes'
+  // A picker's own line under the header (Add to collection: what just happened, Done).
+  bar?: ReactNode
+  // A set the menu leaves out: the collection being filled.
+  hideSet?: string
 }) {
   const asked = params.get('set') || 'recipes'
   const set = only && (asked === 'meals' || asked === 'all') ? 'recipes' : asked
@@ -179,11 +185,12 @@ export function CookbookBrowseView({
           onChange={(e) => setText(e.target.value)}
         />
       </header>
+      {bar}
 
       <div className="cb-browse-head">
         <div className="cb-browse-title">
           <span className="eyebrow">{data?.label ?? 'Browse'}</span>
-          <SetMenu title={title} set={set} onPick={goSet} onNew={onPick ? undefined : () => setCreating(true)} recipesOnly={!!only} />
+          <SetMenu title={title} set={set} onPick={goSet} onNew={onPick ? undefined : () => setCreating(true)} recipesOnly={!!only} hide={hideSet} />
           {data && (
             <span className="cb-browse-sub tiny muted">
               <span>{countLine(data)}</span>

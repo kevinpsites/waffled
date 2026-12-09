@@ -313,6 +313,8 @@ function PickFrame({
   onFreeText,
   hideRow,
   marks = null,
+  browseBar,
+  hideSet,
   onClose,
 }: {
   title: string
@@ -324,6 +326,8 @@ function PickFrame({
   onFreeText?: (title: string) => void
   hideRow?: (r: CookbookRow) => boolean
   marks?: ((card: CookbookCard) => string | null) | null
+  browseBar?: ReactNode
+  hideSet?: string
   onClose: () => void
 }) {
   const [homeParams, setHomeParams] = useState(() => withFilters(new URLSearchParams(), initialFilters ?? {}))
@@ -341,6 +345,8 @@ function PickFrame({
       onPick={onPick}
       onFreeText={onFreeText}
       only={only}
+      bar={browseBar}
+      hideSet={hideSet}
     />
   ) : (
     <CookbookHomeView
@@ -412,6 +418,8 @@ export function CookbookCollectPicker({ collectionId, name, onClose }: { collect
         onPick={(card) => void add(card)}
         extras={extras}
         hideRow={(r) => r.collectionId === collectionId}
+        hideSet={`collection:${collectionId}`}
+        browseBar={extras}
         marks={(card) => (inside.has(key(card)) ? '✓ Added' : adding.has(key(card)) ? 'Adding…' : null)}
         onClose={onClose}
       />

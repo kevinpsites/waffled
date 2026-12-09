@@ -536,6 +536,14 @@ describe('Cookbook home — rows and collections editing', () => {
     fireEvent.click(await within(dialog).findByRole('button', { name: /Salmon bowls/ }))
     await waitFor(() => expect(adds(calls)).toEqual([{ recipeIds: ['r7'] }]))
     await waitFor(() => expect(within(dialog).getByRole('button', { name: /Salmon bowls/ })).toBeDisabled())
+    // The results keep what just happened and Done, as the shelves do.
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Added Salmon bowls')
+    expect(within(dialog).getByRole('button', { name: 'Done' })).toBeInTheDocument()
+    // Its set menu doesn't offer the collection being filled.
+    fireEvent.click(within(dialog).getByRole('button', { name: /Recipes and meals|All recipes/ }))
+    const menu = await within(dialog).findByRole('menu', { name: 'Choose a set' })
+    await waitFor(() => expect(within(menu).getAllByRole('menuitemradio').length).toBeGreaterThan(3))
+    expect(within(menu).queryByRole('menuitemradio', { name: /Rice dishes/ })).not.toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Back to Add to Rice dishes' }))
     expect(await within(dialog).findByRole('region', { name: 'Recently viewed' })).toBeInTheDocument()
   })

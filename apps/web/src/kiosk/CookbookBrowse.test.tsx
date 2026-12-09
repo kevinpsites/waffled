@@ -68,6 +68,12 @@ describe('Cookbook browse grid', () => {
     expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual([expect.stringContaining('Honey walnut shrimp'), expect.stringContaining('White rice')])
   })
 
+  it('counts recipes and meals together as items', async () => {
+    stub()
+    renderBrowse('/meals/cookbook/browse?set=all')
+    expect(await screen.findByText('2 items')).toBeInTheDocument()
+  })
+
   it('states a smart shelf’s rule', async () => {
     stub()
     renderBrowse('/meals/cookbook/browse?set=shelf:to_try')
