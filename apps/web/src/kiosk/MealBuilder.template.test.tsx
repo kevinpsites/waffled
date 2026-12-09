@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { MealBuilder } from './MealBuilder'
-import { stubFetch, type Call } from './cookbook.fixtures'
+import { home, row, stubFetch, type Call } from './cookbook.fixtures'
 import type { Meal, MealDish, MealSlot } from '../lib/api'
 
 // The meal TEMPLATE editor inside the Meal Builder: each slot is Fixed (one recipe) or
@@ -89,6 +89,9 @@ function stub(o: Opts = {}): Call[] {
       return { recipe: { id, title: id, tags: o.tags?.[id] ?? [] }, ingredients: [], steps: [] }
     }],
     [(u, x) => x === 'GET' && /\/api\/recipes(\?|$)/.test(u), () => ({ recipes: POOL.map((p) => libRecipe(p.id, p.title)) })],
+    [(u, x) => x === 'GET' && u.includes('/api/cookbook/home'), () => home({
+      rows: [row({ key: 'recently_viewed', title: 'Recently viewed', items: POOL.map((p) => card(p.id, p.title)) as never, count: POOL.length })],
+    })],
     [(u, x) => x === 'GET' && u.includes('/api/cookbook/browse'), () => ({ set: 'recipes', label: 'Browse', title: 'All recipes', rule: null, collectionId: null, count: POOL.length, items: POOL.map((p) => card(p.id, p.title)), filterOptions: { courses: [], cuisines: [], tags: ['Green veg', 'Seafood', 'Rice dishes'] } })],
     [(u, x) => x === 'GET' && u.endsWith('/api/collections'), () => ({ collections: [{ id: 'c1', name: 'Rice dishes', emoji: null, createdAt: '', recipeCount: 3, mealCount: 0 }] })],
     [(u, x) => x !== 'GET' && u.includes('/api/meals/entries/'), () => ({ entry: null })],
@@ -175,6 +178,17 @@ describe('Meal template — shuffle slots', () => {
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Snap peas' }))
     fireEvent.click(within(sheet).getByRole('button', { name: 'Make fixed' }))
     await waitFor(() => expect(writes(calls)).toContainEqual({ method: 'POST', url: '/api/meals/m1/pool-slots/s1/to-fixed', body: { recipeId: 'r6' } }))
+  })
+
+  it('changes a dish from the Cookbook held to recipes', async () => {
+    const calls = stub()
+    renderAt()
+    await screen.findByText('White rice')
+    fireEvent.click(screen.getByRole('button', { name: 'Change White rice' }))
+    expect(await screen.findByRole('heading', { name: 'Change recipe' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Show' })).not.toBeInTheDocument()
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Recently viewed' })).getByRole('button', { name: /Snap peas/ }))
+    await waitFor(() => expect(writes(calls)).toContainEqual(expect.objectContaining({ method: 'POST', url: '/api/meals/m1/recipes', body: expect.objectContaining({ recipeId: 'r6', role: 'side' }) })))
   })
 
   it('adds a shuffle side drawn from a tag', async () => {
@@ -362,8 +376,8 @@ describe('Meal template — a planned night', () => {
     renderAt('/meals/build/m-copy?entry=e7')
     const panel = await screen.findByRole('region', { name: /This night/ })
     fireEvent.click(within(panel).getByRole('button', { name: 'Swap Bok choy once' }))
-    const peas = (await screen.findByText('Snap peas', { selector: '.rc-t' })).closest('.mp-card') as HTMLElement
-    fireEvent.click(within(peas).getByRole('button', { name: 'Select' }))
+    expect(await screen.findByRole('heading', { name: 'Swap once · this night only' })).toBeInTheDocument()
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Recently viewed' })).getByRole('button', { name: /Snap peas/ }))
     await waitFor(() =>
       expect(writes(calls)).toContainEqual({ method: 'PATCH', url: '/api/meals/entries/e7/picks', body: { slotId: 's1', index: 0, recipeId: 'r6' } }),
     )

@@ -362,14 +362,36 @@ describe('Plan cards — the ⋯ menu', () => {
 })
 
 describe('Plan grid — Swap once on the pick box', () => {
-  it('swaps a pick for this night only', async () => {
+  // Swap once picks a recipe, so it is the Cookbook held to recipes: no meals, no nights.
+  it('swaps a pick for this night only, from the Cookbook held to recipes', async () => {
     mockApi()
     renderMeals()
     fireEvent.click(await screen.findByRole('button', { name: 'Swap Bok choy with garlic once' }))
-    expect(await screen.findByText('Swap once · this night only')).toBeInTheDocument()
-    const card = (await screen.findByText('Garlic green beans')).closest('.mp-card') as HTMLElement
-    fireEvent.click(within(card).getByRole('button', { name: 'Select' }))
+    expect(await screen.findByRole('heading', { name: 'Swap once · this night only' })).toBeInTheDocument()
+    const shelf = await screen.findByRole('region', { name: 'Recently viewed' })
+    await waitFor(() => expect(sent((c) => c.url.includes('/api/cookbook/home') && c.url.includes('type=recipes')).length).toBeGreaterThan(0))
+    expect(screen.queryByRole('group', { name: 'Show' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Your meals' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Other ways to fill this night' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '＋ New recipe' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '＋ New meal' })).not.toBeInTheDocument()
+
+    fireEvent.click(within(shelf).getByRole('button', { name: /White rice/ }))
     await waitFor(() => expect(sent((c) => c.method === 'PATCH' && c.url.endsWith('/api/meals/entries/e-wed/picks')).length).toBe(1))
-    expect(sent((c) => c.method === 'PATCH' && c.url.endsWith('/api/meals/entries/e-wed/picks'))[0].body).toEqual({ slotId: 's1', index: 0, recipeId: 'r9' })
+    expect(sent((c) => c.method === 'PATCH' && c.url.endsWith('/api/meals/entries/e-wed/picks'))[0].body).toEqual({ slotId: 's1', index: 0, recipeId: 'r2' })
+    expect(screen.queryByRole('heading', { name: 'Swap once · this night only' })).not.toBeInTheDocument()
+  })
+
+  it('searching swaps from the recipes only', async () => {
+    mockApi()
+    renderMeals()
+    fireEvent.click(await screen.findByRole('button', { name: 'Swap Bok choy with garlic once' }))
+    await screen.findByRole('region', { name: 'Recently viewed' })
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'rice' } })
+    fireEvent.submit(screen.getByRole('search'))
+    await waitFor(() => expect(sent((c) => c.url.includes('/api/cookbook/browse') && c.url.includes('q=rice')).length).toBeGreaterThan(0))
+    const browse = sent((c) => c.url.includes('/api/cookbook/browse') && c.url.includes('q=rice'))[0]
+    expect(browse.url).toContain('set=recipes')
+    expect(screen.queryByRole('button', { name: /without a recipe/ })).not.toBeInTheDocument()
   })
 })

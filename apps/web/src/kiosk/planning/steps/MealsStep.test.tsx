@@ -548,8 +548,6 @@ describe('meals step · plan the rest for me', () => {
   })
 })
 
-// Tapping a night opens the app's OWN `RecipeBrowser` — the same one behind the Meals screen
-// — and every way out of it writes through the same meal-plan endpoint.
 // A night is planned with the Plan's own day picker (the Cookbook in pick mode), so Weekly
 // Planning and the Plan are the same experience. Writes still go through this step's own
 // planNight / planPlate / clearNight, which keep the auto-fill marks and the reread honest.

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { Icon } from './icons'
 import { PlanWeek } from './components/PlanWeek'
 import { PlanMonth } from './components/PlanMonth'
-import { MEALS, MEAL_LABEL, type MealType } from './components/RecipeBrowser'
+import { MEALS, MEAL_LABEL, type MealType } from './components/PickModals'
 import { MealsSwitch } from './components/MealsSwitch'
 import { CookbookPicker, type Placeholder } from './Cookbook'
 import { RecipePickOverlay } from './components/MealTemplate'
@@ -655,7 +655,7 @@ export function Meals() {
         )}
       </div>
 
-      {swapping && <RecipePickOverlay title="Swap once · this night only" onPick={(r) => swapTo(r.id)} onClose={() => setSwapping(null)} />}
+      {swapping && <RecipePickOverlay title="Swap once · this night only" onPick={swapTo} onClose={() => setSwapping(null)} />}
 
       {markingCooked && (
         <CookSheet

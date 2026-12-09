@@ -7,7 +7,6 @@ import {
   cookbookApi,
   mealBuilderApi,
   useCookbookBrowse,
-  useRecipes,
   type CookbookCard,
   type CookbookCollection,
   type EntryDish,
@@ -15,17 +14,15 @@ import {
   type MealInstance,
   type MealPool,
   type MealPoolSlot,
-  type Recipe,
   type RecipePairing,
 } from '../../lib/api'
 import { PickRow, Sheet } from './CookbookModals'
 import { cardGradient } from './CookbookCards'
 import { CHECK } from './CheckGlyph'
 import { PickBox } from './MealsPlanCells'
-import { RecipeBrowser } from './RecipeBrowser'
+import { CookbookRecipePicker } from '../Cookbook'
 import { SearchPicker } from './SearchPicker'
 import { Stepper } from './Stepper'
-import { Icon } from '../icons'
 import '../../styles/plan-grid.css'
 import '../../styles/meals.css'
 
@@ -280,21 +277,12 @@ export function FixSheet({ slot, onClose, onSave, onPickOther }: { slot: MealPoo
   )
 }
 
-// The shared recipe browser over the screen, for picking one recipe (change a dish, Swap
+// The Cookbook held to recipes, over the screen, for picking one recipe (change a dish, Swap
 // once, fix a slot to a recipe outside its pool).
-export function RecipePickOverlay({ title, onPick, onClose }: { title: string; onPick: (r: Recipe) => void; onClose: () => void }) {
-  const { recipes, loading } = useRecipes()
+export function RecipePickOverlay({ title, onPick, onClose }: { title: string; onPick: (recipeId: string) => void; onClose: () => void }) {
   return (
-    <div className="plan-pick-overlay mb-pick-overlay">
-      <div className="plan-pick-head">
-        <button type="button" className="pill" onClick={onClose} style={{ cursor: 'pointer' }}>
-          <Icon name="cl" /> Back
-        </button>
-        <div className="wf-serif" style={{ fontSize: 20, fontWeight: 600, marginLeft: 14 }}>
-          {title}
-        </div>
-      </div>
-      <RecipeBrowser recipes={recipes} loading={loading} onPick={onPick} selectLabel="Use this" />
+    <div className="plan-pick-overlay plan-pick-cookbook mb-pick-overlay" role="dialog" aria-label={title}>
+      <CookbookRecipePicker title={title} onPick={onPick} onClose={onClose} />
     </div>
   )
 }

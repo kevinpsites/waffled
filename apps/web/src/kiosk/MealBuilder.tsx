@@ -441,7 +441,7 @@ export function MealBuilderBody({
       {picking && (
         <RecipePickOverlay
           title={picking.kind === 'swap' ? 'Swap once · this night only' : picking.kind === 'fix' ? 'Make it fixed' : 'Change recipe'}
-          onPick={(r) => picked(r.id)}
+          onPick={picked}
           onClose={() => setPicking(null)}
         />
       )}

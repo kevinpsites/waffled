@@ -1,13 +1,11 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { RecipeBrowser } from './RecipeBrowser'
-import { TopbarSlotProvider } from '../topbar-slot'
+import { CookbookPicker } from '../Cookbook'
+import { home } from '../cookbook.fixtures'
 import type { Meal, Recipe } from '../../lib/api'
 
-// The picker could write a new RECIPE but not a new PLATE, so filling a slot with a
-// two-dish dinner meant abandoning the picker for the Meal Builder screen. It now
-// builds the plate itself, with the builder's own body rather than a second, lesser
-// plate editor.
+// The night picker builds a new plate itself, with the Meal Builder's own body rather than a
+// second, lesser plate editor, and hands it back for the night.
 
 interface Sent { method: string; url: string; body: unknown }
 const sent: Sent[] = []
@@ -49,6 +47,7 @@ function mockApi() {
     const method = init?.method ?? 'GET'
     const body = init?.body ? JSON.parse(init.body) : undefined
     sent.push({ method, url: u, body })
+    if (u.includes('/api/cookbook/home')) return { ok: true, json: async () => home() }
     if (u.includes('/api/recipes') && method === 'GET') {
       return { ok: true, json: async () => ({ recipes: RECIPES }) }
     }
@@ -88,12 +87,18 @@ function mockApi() {
   }) as unknown as typeof fetch
 }
 
-function renderBrowser(props: Partial<React.ComponentProps<typeof RecipeBrowser>> = {}) {
+function renderPicker(onPickMeal: (mealId: string) => void = () => {}) {
   return render(
     <MemoryRouter>
-      <TopbarSlotProvider>
-        <RecipeBrowser recipes={RECIPES} loading={false} slot="dinner" {...props} />
-      </TopbarSlotProvider>
+      <CookbookPicker
+        title="Add a dinner · Tue Dec 8"
+        night="Tue Dec 8"
+        onPickRecipe={() => {}}
+        onPickMeal={onPickMeal}
+        onPlaceholder={() => {}}
+        onFreeText={() => {}}
+        onClose={() => {}}
+      />
     </MemoryRouter>,
   )
 }
@@ -103,23 +108,15 @@ beforeEach(() => {
   mockApi()
 })
 
-describe('RecipeBrowser — building a plate without leaving the slot', () => {
+describe('CookbookPicker — building a plate without leaving the night', () => {
   it('offers a way to build a new plate while picking one', () => {
-    renderBrowser({ onPick: () => {}, onPickMeal: () => {} })
+    renderPicker()
     expect(screen.getByRole('button', { name: /New meal/i })).toBeInTheDocument()
-  })
-
-  // The same render contract "＋ New recipe" follows: a caller with nowhere to
-  // schedule a plate to (the plan-my-week draft overlay) doesn't advertise plates at
-  // all.
-  it('stays out of the way when plates aren’t on offer', () => {
-    renderBrowser({ onPick: () => {} })
-    expect(screen.queryByRole('button', { name: /New meal/i })).not.toBeInTheDocument()
   })
 
   it('builds the plate and hands it back for the slot in one go', async () => {
     const onPickMeal = vi.fn()
-    renderBrowser({ onPick: () => {}, onPickMeal })
+    renderPicker(onPickMeal)
 
     fireEvent.click(screen.getByRole('button', { name: /New meal/i }))
     await screen.findByLabelText('Meal name')
@@ -131,19 +128,19 @@ describe('RecipeBrowser — building a plate without leaving the slot', () => {
     // to click would test the debounce. The rename is covered below, where the
     // assertion is the request.
     await waitFor(() =>
-      expect((screen.getByRole('button', { name: /Use this plate/i }) as HTMLButtonElement).disabled).toBe(false),
+      expect((screen.getByRole('button', { name: /Use this meal/i }) as HTMLButtonElement).disabled).toBe(false),
     )
-    fireEvent.click(screen.getByRole('button', { name: /Use this plate/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Use this meal/i }))
 
     await waitFor(() => expect(onPickMeal).toHaveBeenCalledTimes(1))
-    expect(onPickMeal.mock.calls[0][0]).toMatchObject({ id: 'm-new' })
+    expect(onPickMeal.mock.calls[0][0]).toBe('m-new')
   })
 
   // A plate built here belongs in the library, like a recipe written here does — and
   // `isSaved` is what makes scheduling COPY it, so the library plate survives the
   // night being edited.
   it('saves the new plate to the library, under the name it was given', async () => {
-    renderBrowser({ onPick: () => {}, onPickMeal: () => {} })
+    renderPicker()
     fireEvent.click(screen.getByRole('button', { name: /New meal/i }))
     fireEvent.change(await screen.findByLabelText('Meal name'), { target: { value: 'Sunday Roast' } })
     // The plate is created lazily, on the first dish — not on the first keystroke.
@@ -157,7 +154,7 @@ describe('RecipeBrowser — building a plate without leaving the slot', () => {
   // what?". In a picker the answer is the slot that opened it, so offering them would
   // be two ways to do one thing, one of which silently abandons the slot.
   it('offers no competing destination inside the picker', async () => {
-    renderBrowser({ onPick: () => {}, onPickMeal: () => {} })
+    renderPicker()
     fireEvent.click(screen.getByRole('button', { name: /New meal/i }))
     await screen.findByLabelText('Meal name')
     expect(screen.queryByRole('button', { name: /^Schedule/i })).toBeNull()
@@ -170,7 +167,7 @@ describe('RecipeBrowser — building a plate without leaving the slot', () => {
   // library.
   it('takes a half-built plate back out of the library when cancelled', async () => {
     const onPickMeal = vi.fn()
-    renderBrowser({ onPick: () => {}, onPickMeal })
+    renderPicker(onPickMeal)
     fireEvent.click(screen.getByRole('button', { name: /New meal/i }))
     await screen.findByLabelText('Meal name')
     fireEvent.click(await screen.findByRole('button', { name: 'Add Chicken Parmesan' }))
@@ -185,27 +182,27 @@ describe('RecipeBrowser — building a plate without leaving the slot', () => {
 
   it('keeps the plate that was chosen', async () => {
     const onPickMeal = vi.fn()
-    renderBrowser({ onPick: () => {}, onPickMeal })
+    renderPicker(onPickMeal)
     fireEvent.click(screen.getByRole('button', { name: /New meal/i }))
     await screen.findByLabelText('Meal name')
     fireEvent.click(await screen.findByRole('button', { name: 'Add Chicken Parmesan' }))
     await waitFor(() =>
-      expect((screen.getByRole('button', { name: /Use this plate/i }) as HTMLButtonElement).disabled).toBe(false),
+      expect((screen.getByRole('button', { name: /Use this meal/i }) as HTMLButtonElement).disabled).toBe(false),
     )
-    fireEvent.click(screen.getByRole('button', { name: /Use this plate/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Use this meal/i }))
     await waitFor(() => expect(onPickMeal).toHaveBeenCalledTimes(1))
     expect(sent.some((s) => s.method === 'DELETE')).toBe(false)
   })
 
   it('leaves the picker untouched when the plate is abandoned before anything is written', async () => {
     const onPickMeal = vi.fn()
-    renderBrowser({ onPick: () => {}, onPickMeal })
+    renderPicker(onPickMeal)
     fireEvent.click(screen.getByRole('button', { name: /New meal/i }))
     await screen.findByLabelText('Meal name')
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByLabelText('Meal name')).not.toBeInTheDocument())
     expect(onPickMeal).not.toHaveBeenCalled()
-    expect(screen.getByText('Chicken Parmesan')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Add a dinner · Tue Dec 8' })).toBeInTheDocument()
     expect(sent.some((s) => s.method === 'POST')).toBe(false)
   })
 })

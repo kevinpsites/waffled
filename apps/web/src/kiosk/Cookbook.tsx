@@ -8,7 +8,7 @@ import { ShelfRow } from './components/ShelfRow'
 import { AddTile, FreeTextPick, type PickCard } from './components/CookbookCards'
 import { AddToCollectionModal, EditRowsModal, NewCollectionModal, Sheet } from './components/CookbookModals'
 import { MenuItem, PopMenu, usePopover } from './components/PopMenu'
-import { NewMealModal, NewRecipeModal } from './components/RecipeBrowser'
+import { NewMealModal, NewRecipeModal } from './components/PickModals'
 import { NON_COOKING } from './components/planEntry'
 import { CookbookBrowseView } from './CookbookBrowse'
 import '../styles/cookbook.css'
@@ -48,6 +48,7 @@ function AddMenu() {
 }
 
 // Pick mode: the same shelves with no hero and no editing; cards hand themselves back.
+// `only: 'recipes'` holds every row, search and filter to recipes (a recipe slot can't take a meal).
 interface HomePick {
   title: string
   onBack: () => void
@@ -55,6 +56,8 @@ interface HomePick {
   extras: ReactNode
   onFreeText?: (title: string) => void
   backLabel: string
+  only?: 'recipes'
+  hideRow?: (r: CookbookRow) => boolean
 }
 
 // The Cookbook home: tonight's hero, then a shelf per row in the household's order.
@@ -88,7 +91,7 @@ function CookbookHomeView({
   pick?: HomePick
 }) {
   const navigate = useNavigate()
-  const filters = filtersFrom(params)
+  const filters = pick?.only ? { ...filtersFrom(params), type: pick.only } : filtersFrom(params)
   const { data, loading, error, stale } = useCookbookHome(filters)
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState(false)
@@ -97,10 +100,10 @@ function CookbookHomeView({
 
   const setFilters = (f: CookbookFilters) => setParams(withFilters(params, f))
   const browse = (set: string, extra?: Record<string, string>) => onBrowse(withFilters(new URLSearchParams({ set, ...extra }), filters))
-  const allSet = filters.type === 'meals' ? 'meals' : 'recipes'
+  const allSet = pick?.only ?? (filters.type === 'meals' ? 'meals' : 'recipes')
 
-  const filtered = hasFilters(filters)
-  const rows = data?.rows ?? []
+  const filtered = hasFilters(pick?.only ? { ...filters, type: undefined } : filters)
+  const rows = (data?.rows ?? []).filter((r) => !pick?.hideRow?.(r) && !(pick?.only && r.kind === 'meals'))
   const hidden = (data?.rowOptions ?? []).filter((r) => r.hidden)
   const emptyBook = !!data && rows.length === 0 && (!!pick || !data.hero) && !filtered
 
@@ -169,7 +172,7 @@ function CookbookHomeView({
       )}
 
       {!emptyBook && (
-        <CookbookFilterRow filters={filters} options={data?.filterOptions} onChange={setFilters}>
+        <CookbookFilterRow filters={filters} options={data?.filterOptions} onChange={setFilters} showType={!pick?.only}>
           <button type="button" className="pill" onClick={() => browse(allSet)}>
             Browse all
             {CHEVRON_RIGHT}
@@ -297,6 +300,95 @@ export interface PickedDish {
   servings?: number | null
 }
 
+// The Cookbook in pick mode, as one screen: its home, or the browse grid a shelf or search opens.
+// Nothing here navigates; a picked card comes back through `onPick` and the caller closes it.
+function PickFrame({
+  title,
+  backLabel,
+  initialFilters,
+  only,
+  onPick,
+  extras,
+  onFreeText,
+  hideRow,
+  onClose,
+}: {
+  title: string
+  backLabel: string
+  initialFilters?: CookbookFilters
+  only?: 'recipes'
+  onPick: PickCard
+  extras: ReactNode
+  onFreeText?: (title: string) => void
+  hideRow?: (r: CookbookRow) => boolean
+  onClose: () => void
+}) {
+  const [homeParams, setHomeParams] = useState(() => withFilters(new URLSearchParams(), initialFilters ?? {}))
+  const [browseParams, setBrowseParams] = useState<URLSearchParams | null>(null)
+  return browseParams ? (
+    <CookbookBrowseView
+      params={browseParams}
+      setParams={setBrowseParams}
+      onSet={setBrowseParams}
+      onBack={(f) => {
+        setHomeParams(withFilters(homeParams, f))
+        setBrowseParams(null)
+      }}
+      backLabel={title}
+      onPick={onPick}
+      onFreeText={onFreeText}
+      only={only}
+    />
+  ) : (
+    <CookbookHomeView
+      params={homeParams}
+      setParams={setHomeParams}
+      onBrowse={setBrowseParams}
+      onToTry={() => setBrowseParams(new URLSearchParams({ set: 'shelf:to_try' }))}
+      pick={{ title, onBack: onClose, onPick, extras, onFreeText, backLabel, only, hideRow }}
+    />
+  )
+}
+
+// A recipe for one slot (Swap once, a Meal Builder dish): the Cookbook held to recipes, with
+// New recipe. No meals and none of a night's placeholders: the slot takes a recipe.
+export function CookbookRecipePicker({
+  title,
+  backLabel = 'the meal',
+  onPick,
+  onClose,
+}: {
+  title: string
+  backLabel?: string
+  onPick: (recipeId: string) => void
+  onClose: () => void
+}) {
+  const [creating, setCreating] = useState(false)
+  const extras = (
+    <div className="cb-pick-extras">
+      <span className="cb-pick-new">
+        <button type="button" className="pill" onClick={() => setCreating(true)}>
+          ＋ New recipe
+        </button>
+      </span>
+    </div>
+  )
+  return (
+    <>
+      <PickFrame
+        title={title}
+        backLabel={backLabel}
+        only="recipes"
+        initialFilters={{ type: 'recipes' }}
+        onPick={(card) => card.type === 'recipe' && onPick(card.id)}
+        extras={extras}
+        onClose={onClose}
+      />
+      {creating && <NewRecipeModal onClose={() => setCreating(false)} onSaved={(r) => onPick(r.id)} />}
+    </>
+  )
+}
+
 // The Plan's day picker: the Cookbook home and its browse grid in pick mode, plus the
 // nights that need no recipe and New recipe / New meal for this night. Nothing here
 // navigates; every choice comes back through a callback and the caller closes it.
@@ -329,8 +421,6 @@ export function CookbookPicker({
   onClose: () => void
   backLabel?: string
 }) {
-  const [homeParams, setHomeParams] = useState(() => withFilters(new URLSearchParams(), initialFilters ?? {}))
-  const [browseParams, setBrowseParams] = useState<URLSearchParams | null>(null)
   const [creating, setCreating] = useState<'recipe' | 'meal' | null>(null)
   const [asking, setAsking] = useState<Placeholder | null>(null)
   const onPick: PickCard = (card) =>
@@ -369,28 +459,7 @@ export function CookbookPicker({
 
   return (
     <>
-      {browseParams ? (
-        <CookbookBrowseView
-          params={browseParams}
-          setParams={setBrowseParams}
-          onSet={setBrowseParams}
-          onBack={(f) => {
-            setHomeParams(withFilters(homeParams, f))
-            setBrowseParams(null)
-          }}
-          backLabel={title}
-          onPick={onPick}
-          onFreeText={onFreeText}
-        />
-      ) : (
-        <CookbookHomeView
-          params={homeParams}
-          setParams={setHomeParams}
-          onBrowse={setBrowseParams}
-          onToTry={() => setBrowseParams(new URLSearchParams({ set: 'shelf:to_try' }))}
-          pick={{ title, onBack: onClose, onPick, extras, onFreeText, backLabel }}
-        />
-      )}
+      <PickFrame title={title} backLabel={backLabel} initialFilters={initialFilters} onPick={onPick} extras={extras} onFreeText={onFreeText} onClose={onClose} />
       {creating === 'recipe' && <NewRecipeModal onClose={() => setCreating(null)} onSaved={(r) => onPickRecipe(r.id, { title: r.title, emoji: r.emoji, minutes: r.cookTimeMinutes ?? null })} />}
       {creating === 'meal' && <NewMealModal useLabel="Use this meal" onClose={() => setCreating(null)} onUse={(m) => onPickMeal(m.id, { title: m.name, emoji: null, minutes: m.totalMinutes ?? null, servings: m.servings })} />}
       {asking && (

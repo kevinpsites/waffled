@@ -21,7 +21,7 @@ function countLine(b: Browse): string {
 
 // The title doubles as a menu of every set: all recipes, all meals, each smart shelf and
 // each collection (hidden rows included), plus New collection (not while picking).
-function SetMenu({ title, set, onPick, onNew }: { title: string; set: string; onPick: (set: string) => void; onNew?: () => void }) {
+function SetMenu({ title, set, onPick, onNew, recipesOnly }: { title: string; set: string; onPick: (set: string) => void; onNew?: () => void; recipesOnly?: boolean }) {
   const { open, setOpen, ref } = usePopover()
   const home = useCookbookHome({})
   const options = home.data?.rowOptions ?? []
@@ -43,7 +43,7 @@ function SetMenu({ title, set, onPick, onNew }: { title: string; set: string; on
       {open && (
         <PopMenu label="Choose a set">
           <MenuItem checked={set === 'recipes'} onSelect={() => pick('recipes')}>All recipes</MenuItem>
-          <MenuItem checked={set === 'meals'} count={counts.get('meals')} onSelect={() => pick('meals')}>All meals</MenuItem>
+          {!recipesOnly && <MenuItem checked={set === 'meals'} count={counts.get('meals')} onSelect={() => pick('meals')}>All meals</MenuItem>}
           {shelves.length > 0 && <MenuGroup label="Smart shelves" />}
           {shelves.map((o) => (
             <MenuItem key={o.key} checked={set === rowSet(o.key)} count={counts.get(rowSet(o.key))} onSelect={() => pick(rowSet(o.key))}>
@@ -97,6 +97,7 @@ export function CookbookBrowseView({
   backLabel = 'Cookbook',
   onPick,
   onFreeText,
+  only,
 }: {
   params: URLSearchParams
   setParams: (p: URLSearchParams) => void
@@ -105,12 +106,15 @@ export function CookbookBrowseView({
   backLabel?: string
   onPick?: PickCard
   onFreeText?: (title: string) => void
+  // A recipe-only picker: every set is read as recipes, and All meals is not offered.
+  only?: 'recipes'
 }) {
-  const set = params.get('set') || 'recipes'
+  const asked = params.get('set') || 'recipes'
+  const set = only && asked === 'meals' ? 'recipes' : asked
   const q = params.get('q') ?? ''
   const sortParam = params.get('sort') as CookbookSort | null
   const sort = SORTS.some((s) => s.value === sortParam) ? sortParam! : undefined
-  const filters = filtersFrom(params)
+  const filters = only ? { ...filtersFrom(params), type: only } : filtersFrom(params)
   const { data, loading, error, stale } = useCookbookBrowse({ set, q: q || undefined, sort, ...filters })
   const [creating, setCreating] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -176,7 +180,7 @@ export function CookbookBrowseView({
       <div className="cb-browse-head">
         <div className="cb-browse-title">
           <span className="eyebrow">{data?.label ?? 'Browse'}</span>
-          <SetMenu title={title} set={set} onPick={goSet} onNew={onPick ? undefined : () => setCreating(true)} />
+          <SetMenu title={title} set={set} onPick={goSet} onNew={onPick ? undefined : () => setCreating(true)} recipesOnly={!!only} />
           {data && (
             <span className="cb-browse-sub tiny muted">
               <span>{countLine(data)}</span>
@@ -184,7 +188,7 @@ export function CookbookBrowseView({
             </span>
           )}
         </div>
-        <CookbookFilterRow filters={filters} options={data?.filterOptions} onChange={setFilters} showType={isCollection}>
+        <CookbookFilterRow filters={filters} options={data?.filterOptions} onChange={setFilters} showType={isCollection && !only}>
           <PillMenu
             label="Sort"
             value={sort ?? defaultSort}

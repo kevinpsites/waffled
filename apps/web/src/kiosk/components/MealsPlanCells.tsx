@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cookbookApi, dishTitle, type EntryDish, type WeekEntry } from '../../lib/api'
 import { Icon } from '../icons'
 import { formatMinutes, MealCollage } from './CookbookCards'
-import { MEAL_LABEL, type MealType } from './RecipeBrowser'
+import { MEAL_LABEL, type MealType } from './PickModals'
 import { MenuItem, PopMenu, usePopover } from './PopMenu'
 import { cookPath, entryKind, entryTiles, NON_COOKING } from './planEntry'
 

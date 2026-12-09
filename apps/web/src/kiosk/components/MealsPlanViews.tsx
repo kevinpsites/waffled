@@ -1,5 +1,5 @@
 import type { EntryDish, WeekEntry } from '../../lib/api'
-import { MEALS, MEAL_LABEL, type MealType } from './RecipeBrowser'
+import { MEALS, MEAL_LABEL, type MealType } from './PickModals'
 import { AddCell, DayAddMenu, MonthCell, PlannedCell, type CellProps } from './MealsPlanCells'
 
 // The Plan's three bodies: the week grid (iPad / desktop), the day-card list (phone widths),
