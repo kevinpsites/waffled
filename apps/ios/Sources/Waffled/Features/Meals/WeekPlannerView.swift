@@ -55,8 +55,7 @@ struct WeekPlannerView: View {
         .onChange(of: sync.mealsRev) { _, _ in reloadIfAllowed() }
         .onChange(of: cook.loggedRev) { _, _ in reloadIfAllowed() }
         .sheet(item: $swappingPick) { s in
-            RecipePickerSheet(model: recipes, onPick: { recipe in swapPick(s, recipe.id) },
-                              title: "Swap for this night only")
+            CookbookRecipePickSheet(title: "Swap once · this night only", recipes: recipes) { swapPick(s, $0) }
         }
         .sheet(item: $picking) { target in
             PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),

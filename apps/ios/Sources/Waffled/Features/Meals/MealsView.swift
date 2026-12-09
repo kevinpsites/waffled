@@ -13,7 +13,7 @@ enum MealsRoute: Hashable {
     /// the same library as the recipes (decision 11), so a card there pushes this.
     case meal(WaffledAPI.MealDTO)
     /// The Cookbook's Browse all / See all grid, opened on one set.
-    case browse(CookbookSet)
+    case browse(CookbookSet, query: String = "")
     /// The Plan's Grocery list button: the grocery board on the planned week.
     case grocery(PlanGroceryLink)
 }
@@ -96,7 +96,7 @@ struct MealsView: View {
                     RecipeDetailView(summary: r, model: model, autoCook: true, cookEntryId: entryId)
                 case .toTry: ToTryView(recipes: model, path: $path)
                 case .meal(let m): MealDetailView(summary: m, recipes: model)
-                case .browse(let set): CookbookBrowseView(set: set, home: cookbook, recipes: model)
+                case .browse(let set, let query): CookbookBrowseView(set: set, home: cookbook, recipes: model, query: query)
                 case .grocery(let g):
                     ListDetailView(list: .grocery(itemCount: g.toBuy), weekStart: g.weekStart, weekOffset: g.weekOffset,
                                    openRecipe: { path.append(.recipe($0)) },

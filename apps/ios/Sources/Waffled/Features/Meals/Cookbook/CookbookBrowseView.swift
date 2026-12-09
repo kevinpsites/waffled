@@ -1,12 +1,15 @@
 import SwiftUI
 
 /// Browse all / See all: one set as a grid. The title is a menu that switches set in
-/// place (All recipes, All meals, every shelf, every collection, New collection). In the
-/// Plan's picker (`onPick`) cards pick instead of opening, and nothing is created or added.
+/// place (All recipes, All meals, every shelf, every collection, New collection). In a
+/// picker (`onPick`) cards pick instead of opening, and nothing is created or added; a picker
+/// held to recipes offers no meal set, and one filling a collection doesn't offer it.
 struct CookbookBrowseView: View {
     let home: CookbookModel
     let recipes: RecipesModel
     let onPick: ((WaffledAPI.CookbookCard) -> Void)?
+    let recipesOnly: Bool
+    let hiding: String?
 
     @Environment(SyncManager.self) private var sync
 
@@ -22,17 +25,27 @@ struct CookbookBrowseView: View {
     @State private var width: CGFloat = 390
     @State private var namingCollection = false
     @State private var newCollectionName = ""
-    @State private var addingTo: String?
+    @State private var addingTo: CollectionTarget?
     @State private var message: String?
     @FocusState private var searchFocused: Bool
 
-    init(set: CookbookSet, home: CookbookModel, recipes: RecipesModel,
+    init(set: CookbookSet, home: CookbookModel, recipes: RecipesModel, query: String = "",
+         recipesOnly: Bool = false, hiding: String? = nil,
          onPick: ((WaffledAPI.CookbookCard) -> Void)? = nil) {
         self.home = home
         self.recipes = recipes
         self.onPick = onPick
-        _set = State(initialValue: set)
+        self.recipesOnly = recipesOnly
+        self.hiding = hiding
+        _set = State(initialValue: set.limited(recipesOnly: recipesOnly))
+        _query = State(initialValue: query)
         _filters = State(initialValue: home.filters)
+    }
+
+    private var locked: CookbookFilters.Kind? { recipesOnly ? .recipes : nil }
+    private var sections: [CookbookBrowseMenu.Section] {
+        CookbookBrowseMenu.sections(rowOptions: home.rowOptions, counts: home.counts,
+                                    recipesOnly: recipesOnly, hiding: hiding)
     }
 
     private var compact: Bool { width < CookbookLayout.compactLimit }
@@ -66,10 +79,8 @@ struct CookbookBrowseView: View {
         }
         .onChange(of: sync.mealsRev) { _, _ in Task { await load() } }
         .refreshable { await load() }
-        .sheet(item: Binding(get: { addingTo.map(CollectionTarget.init) }, set: { addingTo = $0?.id })) { target in
-            RecipePickerSheet(model: recipes,
-                              onPick: { r in add(recipeId: r.id, to: target.id) },
-                              onPickMeal: { m in add(mealId: m.id, to: target.id) })
+        .sheet(item: $addingTo, onDismiss: { Task { await load() } }) { target in
+            CookbookCollectSheet(target: target, recipes: recipes)
         }
         .alert("New collection", isPresented: $namingCollection) {
             TextField("Rice dishes", text: $newCollectionName)
@@ -101,7 +112,7 @@ struct CookbookBrowseView: View {
     private var eyebrow: String {
         if let r = result, r.set == set { return r.label }
         switch set {
-        case .recipes, .meals: return "Browse"
+        case .recipes, .meals, .all: return "Browse"
         case .shelf: return "Smart shelf"
         case .collection: return "Your collection"
         }
@@ -109,7 +120,7 @@ struct CookbookBrowseView: View {
 
     private var title: String {
         if let r = result, r.set == set { return r.title }
-        return home.browseSections.flatMap(\.items).first { $0.set == set }?.title ?? "Cookbook"
+        return sections.flatMap(\.items).first { $0.set == set }?.title ?? "Cookbook"
     }
 
     private var countLine: String? {
@@ -127,7 +138,7 @@ struct CookbookBrowseView: View {
         VStack(alignment: .leading, spacing: 4) {
             SectionLabel(text: eyebrow)
             Menu {
-                ForEach(home.browseSections) { section in
+                ForEach(sections) { section in
                     Section(section.title ?? "") {
                         ForEach(section.items) { item in
                             Button { switchTo(item.set) } label: {
@@ -173,34 +184,21 @@ struct CookbookBrowseView: View {
     // MARK: controls
 
     private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 14)).foregroundStyle(WF.ink3)
-            TextField("Search \(title.lowercased())", text: $query)
-                .font(.system(size: 15)).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .submitLabel(.search).focused($searchFocused)
-            if !query.isEmpty {
-                Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 15)).foregroundStyle(WF.ink3)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.horizontal, 14).frame(minHeight: 44)
-        .background(WF.panel).clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(WF.hair, lineWidth: 1))
-        .frame(maxWidth: compact ? .infinity : 420)
+        CookbookSearchField(text: $query, prompt: "Search \(title.lowercased())", focused: $searchFocused)
+            .frame(maxWidth: compact ? .infinity : 420)
     }
 
     private var controls: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                Menu {
-                    Picker("Show", selection: $filters.type) {
-                        ForEach(CookbookFilters.Kind.allCases) { k in Text(k.label).tag(k) }
+                if !recipesOnly {
+                    Menu {
+                        Picker("Show", selection: $filters.type) {
+                            ForEach(CookbookFilters.Kind.allCases) { k in Text(k.label).tag(k) }
+                        }
+                    } label: {
+                        WaffledFilterPill(text: filters.type.label, active: filters.type != .everything)
                     }
-                } label: {
-                    WaffledFilterPill(text: filters.type.label, active: filters.type != .everything)
                 }
                 CookbookFilterMenus(filters: $filters, facets: facets ?? home.facets)
                 Menu {
@@ -211,8 +209,8 @@ struct CookbookBrowseView: View {
                 } label: {
                     WaffledFilterPill(text: sort?.label ?? set.defaultSortLabel, systemImage: "arrow.up.arrow.down")
                 }
-                if filters.isActive {
-                    Button { filters = CookbookFilters() } label: {
+                if filters.isNarrowed(locked: locked) {
+                    Button { filters = filters.cleared(locked: locked) } label: {
                         WaffledFilterPill(text: "Clear", systemImage: "xmark", chevron: false)
                     }
                     .buttonStyle(.plain)
@@ -246,7 +244,7 @@ struct CookbookBrowseView: View {
             LazyVGrid(columns: cols, alignment: .leading, spacing: 16) {
                 ForEach(items) { card in CookbookCardLink(card: card, imageHeight: compact ? 110 : 128, onPick: onPick) }
                 if let id = set.collectionId, onPick == nil {
-                    DashedAddTile(label: "Add to collection") { addingTo = id }
+                    DashedAddTile(label: "Add to collection") { addingTo = CollectionTarget(id: id, name: title) }
                         .frame(minHeight: compact ? 220 : 240)
                 }
             }
@@ -273,17 +271,6 @@ struct CookbookBrowseView: View {
         Task {
             do { switchTo(.collection(try await home.createCollection(name: name).id)) }
             catch { message = "Couldn’t create that collection. Is the name already taken?" }
-        }
-    }
-
-    private func add(recipeId: String? = nil, mealId: String? = nil, to collectionId: String) {
-        Task {
-            do {
-                try await home.add(recipeId: recipeId, mealId: mealId, to: collectionId)
-                await load()
-            } catch {
-                message = "Couldn’t add that to the collection."
-            }
         }
     }
 }

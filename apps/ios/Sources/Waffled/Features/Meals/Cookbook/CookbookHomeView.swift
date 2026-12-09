@@ -16,7 +16,10 @@ struct CookbookHomeView: View {
     @State private var editingRows: CookbookRowEditor?
     @State private var namingCollection = false
     @State private var newCollectionName = ""
-    @State private var addingTo: String?
+    @State private var addingTo: CollectionTarget?
+    @State private var search = ""
+    /// Filling a collection: its status line sits where the Plan's no-recipe nights do.
+    @Environment(CookbookCollectState.self) private var collect: CookbookCollectState?
     @State private var starting = false
     /// The hero card being rerolled, by id.
     @State private var rerolling: String?
@@ -37,6 +40,7 @@ struct CookbookHomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: compact ? 22 : 28) {
                 if pick != nil { pickExtras }
+                searchBar
                 filterRow
                 if let message {
                     DismissibleErrorBanner(message: message) { self.message = nil }.padding(.horizontal, edge)
@@ -58,10 +62,8 @@ struct CookbookHomeView: View {
         .sheet(item: $editingRows) { draft in
             CookbookEditRowsSheet(draft: draft) { saved in try await model.saveRows(saved) }
         }
-        .sheet(item: Binding(get: { addingTo.map(CollectionTarget.init) }, set: { addingTo = $0?.id })) { target in
-            RecipePickerSheet(model: recipes,
-                              onPick: { r in add(recipeId: r.id, to: target.id) },
-                              onPickMeal: { m in add(mealId: m.id, to: target.id) })
+        .sheet(item: $addingTo, onDismiss: { Task { await model.load() } }) { target in
+            CookbookCollectSheet(target: target, recipes: recipes)
         }
         .alert("New collection", isPresented: $namingCollection) {
             TextField("Rice dishes", text: $newCollectionName)
@@ -96,7 +98,7 @@ struct CookbookHomeView: View {
         if compact {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
-                    CookbookTypePicker(type: $model.filters.type)
+                    if pick?.recipesOnly != true { CookbookTypePicker(type: $model.filters.type) }
                     if pick == nil { newMenu }
                 }
                 .padding(.horizontal, edge)
@@ -113,7 +115,7 @@ struct CookbookHomeView: View {
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    CookbookTypePicker(type: $model.filters.type).frame(width: 270)
+                    if pick?.recipesOnly != true { CookbookTypePicker(type: $model.filters.type).frame(width: 270) }
                     CookbookFilterMenus(filters: $model.filters, facets: model.facets)
                     clearButton
                     Spacer(minLength: 16)
@@ -129,8 +131,28 @@ struct CookbookHomeView: View {
         }
     }
 
+    /// Under Everything a search finds recipes and meals together.
+    private var searchSet: CookbookSet { model.filters.browseAllSet.limited(recipesOnly: pick?.recipesOnly == true) }
+
+    private var searchBar: some View {
+        let prompt: String
+        switch searchSet {
+        case .all: prompt = "Search recipes and meals"
+        case .meals: prompt = "Search meals by name or dish"
+        default: prompt = "Search recipes by name or tag"
+        }
+        return CookbookSearchField(text: $search, prompt: prompt) {
+            let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !q.isEmpty else { return }
+            search = ""
+            path.append(.browse(searchSet, query: q))
+        }
+        .frame(maxWidth: compact ? .infinity : 420)
+        .padding(.horizontal, edge)
+    }
+
     private var browseAllButton: some View {
-        let set = model.filters.browseAllSet
+        let set = searchSet
         return Button { path.append(.browse(set)) } label: {
             WaffledFilterPill(text: model.counts[set.queryValue].map { "Browse all \($0)" } ?? "Browse all",
                               systemImage: "square.grid.2x2", chevron: false)
@@ -139,8 +161,8 @@ struct CookbookHomeView: View {
     }
 
     @ViewBuilder private var clearButton: some View {
-        if model.filters.isActive {
-            Button { model.filters = CookbookFilters() } label: {
+        if model.filters.isNarrowed(locked: pick?.locked) {
+            Button { model.filters = model.filters.cleared(locked: pick?.locked) } label: {
                 WaffledFilterPill(text: "Clear", systemImage: "xmark", chevron: false)
             }
             .buttonStyle(.plain)
@@ -171,8 +193,32 @@ struct CookbookHomeView: View {
 
     // MARK: pick mode
 
-    /// The nights that need no recipe, then New recipe / New meal for this night.
-    private var pickExtras: some View {
+    /// What a picker offers besides the cards: the Plan's no-recipe nights and New recipe /
+    /// New meal; New recipe alone when held to recipes; what just happened when filling a collection.
+    @ViewBuilder private var pickExtras: some View {
+        switch pick?.style {
+        case .recipe?:
+            HStack {
+                Button { creatingRecipe = true } label: {
+                    WaffledFilterPill(text: "New recipe", systemImage: "plus", chevron: false)
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, edge)
+        case .collect?:
+            if let collect {
+                Text(collect.status).font(.system(size: 14))
+                    .foregroundStyle(collect.failed ? WF.danger : WF.ink2)
+                    .padding(.horizontal, edge)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+        default:
+            nightExtras
+        }
+    }
+
+    private var nightExtras: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(PlanSlotPick.placeholders, id: \.self) { kind in
@@ -330,16 +376,24 @@ struct CookbookHomeView: View {
         } else if model.rows.isEmpty {
             emptyState
         } else {
-            ForEach(model.rows) { row in shelf(row) }
+            ForEach(visibleRows) { row in shelf(row) }
             if pick == nil { footer.padding(.horizontal, edge) }
         }
     }
 
+    /// A picker held to recipes shows no meal row; one filling a collection doesn't offer it.
+    private var visibleRows: [WaffledAPI.CookbookRow] {
+        model.rows.filter { row in
+            !(pick?.recipesOnly == true && row.kind == "meals")
+                && (pick?.hiding == nil || row.collectionId != pick?.hiding)
+        }
+    }
+
     @ViewBuilder private var emptyState: some View {
-        if model.filters.isActive {
+        if model.filters.isNarrowed(locked: pick?.locked) {
             VStack(spacing: 14) {
                 WaffledEmptyState(emoji: "🔍", title: "Nothing matches", message: "No recipe or meal fits these filters.")
-                WaffledPillButton(label: "Clear filters") { model.filters = CookbookFilters() }
+                WaffledPillButton(label: "Clear filters") { model.filters = model.filters.cleared(locked: pick?.locked) }
             }
             .frame(maxWidth: .infinity)
         } else {
@@ -373,11 +427,11 @@ struct CookbookHomeView: View {
                 LazyHStack(alignment: .top, spacing: CookbookLayout.gap) {
                     ForEach(row.items) { card in
                         CookbookCardLink(card: card, imageHeight: imageH,
-                                         onPick: pick.map { p in { p.onChoose(PlanSlotPick.Choice($0)) } })
+                                         onPick: pick.map { p in { p.pick($0) } })
                             .frame(width: card.isMeal ? mealW : recipeW)
                     }
                     if let id = row.collectionId, pick == nil {
-                        DashedAddTile(label: "Add to collection") { addingTo = id }
+                        DashedAddTile(label: "Add to collection") { addingTo = CollectionTarget(id: id, name: row.title) }
                             .frame(width: recipeW, height: imageH + 110)
                     }
                     if row.items.isEmpty && row.collectionId == nil {
@@ -462,25 +516,132 @@ struct CookbookHomeView: View {
             catch { message = "Couldn’t create that collection. Is the name already taken?" }
         }
     }
-
-    private func add(recipeId: String? = nil, mealId: String? = nil, to collectionId: String) {
-        Task {
-            do { try await model.add(recipeId: recipeId, mealId: mealId, to: collectionId) }
-            catch { message = "Couldn’t add that to the collection." }
-        }
-    }
 }
 
 /// What the Cookbook home hands back in the Plan's picker.
 struct CookbookPickMode {
+    /// A night on the plan; a recipe (Swap once, a Meal Builder dish); filling a collection.
+    enum Style { case night, recipe, collect }
+
     let onChoose: (PlanSlotPick.Choice) -> Void
     /// Shown only when the night already has something.
     var onClear: (() -> Void)?
+    var style: Style = .night
+    /// The collection being filled: not offered as a shelf.
+    var hiding: String? = nil
+    /// Takes the whole card, where `onChoose` needs only what it is.
+    var onCard: ((WaffledAPI.CookbookCard) -> Void)? = nil
+
+    var recipesOnly: Bool { style == .recipe }
+    var locked: CookbookFilters.Kind? { recipesOnly ? .recipes : nil }
+
+    func pick(_ card: WaffledAPI.CookbookCard) {
+        if let onCard { onCard(card) } else { onChoose(PlanSlotPick.Choice(card)) }
+    }
+}
+
+/// The Cookbook home in pick mode in its own stack, so See all and a search open the browse
+/// grid in pick mode too. Its own model keeps the Cookbook tab's filters untouched. Filling a
+/// collection ends with Done; every other picker with Cancel.
+struct CookbookPickStack: View {
+    let title: String
+    let model: CookbookModel
+    let recipes: RecipesModel
+    let pick: CookbookPickMode
+
+    @State private var path: [MealsRoute] = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            CookbookHomeView(model: model, recipes: recipes, path: $path, pick: pick)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if pick.style == .collect {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                    } else {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    }
+                }
+                .navigationDestination(for: MealsRoute.self) { route in
+                    if case let .browse(set, query) = route {
+                        CookbookBrowseView(set: set, home: model, recipes: recipes, query: query,
+                                           recipesOnly: pick.recipesOnly, hiding: pick.hiding, onPick: pick.pick)
+                    }
+                }
+        }
+    }
+}
+
+/// Swap once and a Meal Builder dish: the Cookbook held to recipes, with New recipe.
+struct CookbookRecipePickSheet: View {
+    let title: String
+    let recipes: RecipesModel
+    let onPick: (String) -> Void
+
+    @State private var model: CookbookModel
+    @Environment(\.dismiss) private var dismiss
+
+    init(title: String, recipes: RecipesModel, onPick: @escaping (String) -> Void) {
+        self.title = title
+        self.recipes = recipes
+        self.onPick = onPick
+        _model = State(initialValue: CookbookModel(filters: CookbookFilters().cleared(locked: .recipes)))
+    }
+
+    var body: some View {
+        CookbookPickStack(title: title, model: model, recipes: recipes, pick: CookbookPickMode(onChoose: { choice in
+            if case .recipe(let id) = choice { onPick(id); dismiss() }
+        }, style: .recipe))
+    }
+}
+
+/// Add to collection: the whole Cookbook (shelves, other collections, search), each tap
+/// adding at once. The marks live in `CookbookCollectState`, which every card reads.
+struct CookbookCollectSheet: View {
+    let target: CollectionTarget
+    let recipes: RecipesModel
+
+    @State private var model = CookbookModel()
+    @State private var state: CookbookCollectState
+
+    init(target: CollectionTarget, recipes: RecipesModel) {
+        self.target = target
+        self.recipes = recipes
+        _state = State(initialValue: CookbookCollectState(name: target.name))
+    }
+
+    var body: some View {
+        CookbookPickStack(title: "Add to \(target.name)", model: model, recipes: recipes,
+                          pick: CookbookPickMode(onChoose: { _ in }, style: .collect, hiding: target.id, onCard: add))
+            .environment(state)
+            .task {
+                do {
+                    let inside = try await WaffledAPI().cookbookBrowse(set: .collection(target.id), query: "", sort: nil,
+                                                                      filters: CookbookFilters())
+                    state.loaded(inside.items)
+                } catch {
+                    state.lookupFailed()
+                }
+            }
+    }
+
+    private func add(_ card: WaffledAPI.CookbookCard) {
+        let id = target.id
+        Task {
+            await state.add(card) { c in
+                switch c {
+                case .recipe(let r): try await WaffledAPI().addToCollection(id: id, recipeIds: [r.id])
+                case .meal(let m): try await WaffledAPI().addToCollection(id: id, mealIds: [m.id])
+                }
+            }
+        }
+    }
 }
 
 /// The Plan's day picker (a day's +, the month's tap, a night's ⋯ Change, and a Weekly
-/// Planning night): the Cookbook home in pick mode in its own stack, so See all opens the
-/// browse grid in pick mode too. Its own model keeps the Cookbook tab's filters untouched.
+/// Planning night).
 struct PlanPickerSheet: View {
     let title: String
     let recipes: RecipesModel
@@ -490,7 +651,6 @@ struct PlanPickerSheet: View {
     let onClear: (() -> Void)?
 
     @State private var model: CookbookModel
-    @State private var path: [MealsRoute] = []
     @State private var asking: PlanEntryKind?
     @State private var naming = false
     @State private var answer = ""
@@ -508,17 +668,8 @@ struct PlanPickerSheet: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            CookbookHomeView(model: model, recipes: recipes, path: $path, pick: CookbookPickMode(onChoose: choose, onClear: onClear.map { clear in { clear(); dismiss() } }))
-                .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-                .navigationDestination(for: MealsRoute.self) { route in
-                    if case .browse(let set) = route {
-                        CookbookBrowseView(set: set, home: model, recipes: recipes) { choose(PlanSlotPick.Choice($0)) }
-                    }
-                }
-        }
+        CookbookPickStack(title: title, model: model, recipes: recipes,
+                          pick: CookbookPickMode(onChoose: choose, onClear: onClear.map { clear in { clear(); dismiss() } }))
         .alert(asking.map(\.label) ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
             TextField(asking.map(PlanSlotPick.ask)?.hint ?? "", text: $answer)
             Button("Cancel", role: .cancel) { asking = nil }
@@ -563,9 +714,10 @@ struct PlanPickerSheet: View {
     }
 }
 
-/// `sheet(item:)` needs an Identifiable; a collection id is all the picker needs.
+/// The collection Add to collection fills: `sheet(item:)` needs an Identifiable.
 struct CollectionTarget: Identifiable {
     let id: String
+    let name: String
 }
 
 extension CookbookHeroContent.Open {

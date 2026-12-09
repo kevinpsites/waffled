@@ -232,16 +232,17 @@ private let mealCardJSON = """
     }
 
     @Test func roundTripsTheQueryValue() {
-        for s in [CookbookSet.recipes, .meals, .shelf("to_try"), .collection("c9")] {
+        for s in [CookbookSet.recipes, .meals, .all, .shelf("to_try"), .collection("c9")] {
             #expect(CookbookSet(queryValue: s.queryValue) == s)
         }
         #expect(CookbookSet(queryValue: "nonsense") == nil)
     }
 
-    /// Browse all opens All meals when the home shows only meals, else All recipes.
+    /// Browse all opens what the home shows: recipes and meals together, or just one.
     @Test func browseAllFollowsTheTypeFilter() {
         var f = CookbookFilters()
-        #expect(f.browseAllSet == .recipes)
+        #expect(CookbookSet.all.queryValue == "all")
+        #expect(f.browseAllSet == .all)
         f.type = .recipes
         #expect(f.browseAllSet == .recipes)
         f.type = .meals
@@ -250,6 +251,7 @@ private let mealCardJSON = """
 
     @Test func defaultSortFollowsTheSet() {
         #expect(CookbookSet.recipes.defaultSortLabel == "A to Z")
+        #expect(CookbookSet.all.defaultSortLabel == "A to Z")
         #expect(CookbookSet.shelf("not_lately").defaultSortLabel == "Shelf order")
     }
 }
@@ -266,7 +268,8 @@ private let mealCardJSON = """
     @Test func listsAllRecipesMealsEveryShelfAndEveryCollection() {
         let sections = CookbookBrowseMenu.sections(rowOptions: options, counts: [:])
         #expect(sections.map(\.title) == [nil, "Smart shelves", "Your collections"])
-        #expect(sections[0].items.map(\.set) == [.recipes, .meals])
+        #expect(sections[0].items.map(\.set) == [.all, .recipes, .meals])
+        #expect(sections[0].items.first?.title == "Recipes and meals")
         #expect(sections[1].items.map(\.title) == ["Recently viewed", "To try", "Haven't made lately"])
         // A hidden row is hidden on the home only; the menu still reaches it.
         #expect(sections[2].items.map(\.set) == [.collection("c1")])
@@ -681,5 +684,92 @@ private let mealCardJSON = """
         #expect(PlanSlotPick.startingDetail(.eatingOut, current: .init(out)) == "Monk’s Café")
         #expect(PlanSlotPick.startingDetail(.tryNew, current: .init(out)) == "")
         #expect(PlanSlotPick.startingDetail(.eatingOut, current: nil) == "")
+    }
+}
+
+// The Cookbook as a picker held to recipes (Swap once, a Meal Builder dish) and as the way
+// to fill a collection (each tap adds; what is in is marked).
+@Suite struct CookbookPickScopeTests {
+    private let options: [WaffledAPI.CookbookRowOption] = [
+        .init(key: "to_try", title: "To try", kind: "shelf", hidden: false),
+        .init(key: "collection:c1", title: "Rice dishes", kind: "collection", hidden: false),
+        .init(key: "collection:c2", title: "Noodles", kind: "collection", hidden: false),
+    ]
+
+    @Test func aRecipesOnlyMenuOffersNoMealSets() {
+        let sections = CookbookBrowseMenu.sections(rowOptions: options, counts: [:], recipesOnly: true)
+        #expect(sections[0].items.map(\.set) == [.recipes])
+    }
+
+    @Test func theCollectionBeingFilledIsNotASetToPullFrom() {
+        let sections = CookbookBrowseMenu.sections(rowOptions: options, counts: [:], hiding: "c1")
+        #expect(sections.last?.items.map(\.set) == [.collection("c2")])
+    }
+
+    @Test func aRecipesOnlyPickerNeverOpensAMealSet() {
+        #expect(CookbookSet.meals.limited(recipesOnly: true) == .recipes)
+        #expect(CookbookSet.all.limited(recipesOnly: true) == .recipes)
+        #expect(CookbookSet.shelf("to_try").limited(recipesOnly: true) == .shelf("to_try"))
+        #expect(CookbookSet.meals.limited(recipesOnly: false) == .meals)
+    }
+
+    /// Clear keeps the lock, and the lock alone is not a filter to clear.
+    @Test func clearKeepsARecipesOnlyLock() {
+        var f = CookbookFilters()
+        f.type = .recipes
+        #expect(!f.isNarrowed(locked: .recipes))
+        #expect(f.isNarrowed(locked: nil))
+        f.course = "side"
+        #expect(f.isNarrowed(locked: .recipes))
+        let cleared = f.cleared(locked: .recipes)
+        #expect(cleared.type == .recipes)
+        #expect(cleared.course == nil)
+        #expect(f.cleared(locked: nil) == CookbookFilters())
+    }
+}
+
+@MainActor
+@Suite struct CookbookCollectStateTests {
+    private func cards() throws -> (WaffledAPI.CookbookCard, WaffledAPI.CookbookCard) {
+        (try decode(WaffledAPI.CookbookCard.self, recipeCardJSON), try decode(WaffledAPI.CookbookCard.self, mealCardJSON))
+    }
+
+    @Test func marksWhatIsAlreadyInTheCollection() throws {
+        let (recipe, meal) = try cards()
+        let state = CookbookCollectState(name: "Rice dishes")
+        #expect(state.status == "Tap a recipe or meal to add it to Rice dishes.")
+        state.loaded([recipe])
+        #expect(state.mark(recipe) == "✓ Added")
+        #expect(state.mark(meal) == nil)
+    }
+
+    @Test func aTapAddsAtOnceAndMarksTheCard() async throws {
+        let (_, meal) = try cards()
+        let state = CookbookCollectState(name: "Rice dishes")
+        var sent: [String] = []
+        await state.add(meal) { sent.append($0.id) }
+        #expect(sent == ["meal:m1"])
+        #expect(state.mark(meal) == "✓ Added")
+        #expect(state.status == "Added Honey Walnut Shrimp night")
+        #expect(!state.failed)
+        // Already in: a second tap sends nothing.
+        await state.add(meal) { sent.append($0.id) }
+        #expect(sent == ["meal:m1"])
+    }
+
+    @Test func saysSoWhenAddingFailsAndLeavesTheCardToTryAgain() async throws {
+        let (recipe, _) = try cards()
+        let state = CookbookCollectState(name: "Rice dishes")
+        struct Boom: Error {}
+        await state.add(recipe) { _ in throw Boom() }
+        #expect(state.mark(recipe) == nil)
+        #expect(state.failed)
+        #expect(state.status == "Couldn’t add Miso glazed salmon to Rice dishes.")
+    }
+
+    @Test func saysSoWhenItCantTellWhatIsIn() {
+        let state = CookbookCollectState(name: "Rice dishes")
+        state.lookupFailed()
+        #expect(state.status == "Couldn’t check what’s already in Rice dishes, so nothing is shown as added.")
     }
 }

@@ -21,8 +21,25 @@ struct CookbookFilters: Hashable, Sendable {
 
     var isActive: Bool { type != .everything || course != nil || cuisine != nil || tag != nil || minTaste != nil }
 
-    /// Browse all with only meals showing opens All meals; All recipes would come back empty.
-    var browseAllSet: CookbookSet { type == .meals ? .meals : .recipes }
+    /// Browse all opens what the home shows: both together, or only recipes / only meals.
+    var browseAllSet: CookbookSet {
+        switch type {
+        case .everything: return .all
+        case .recipes: return .recipes
+        case .meals: return .meals
+        }
+    }
+
+    /// A picker held to one type: Clear keeps it, and it alone is nothing to clear.
+    func isNarrowed(locked: Kind?) -> Bool {
+        locked == nil ? isActive : course != nil || cuisine != nil || tag != nil || minTaste != nil
+    }
+
+    func cleared(locked: Kind?) -> CookbookFilters {
+        var f = CookbookFilters()
+        if let locked { f.type = locked }
+        return f
+    }
 
     var queryItems: [(String, String)] {
         var out: [(String, String)] = []
@@ -50,7 +67,8 @@ enum CookbookSort: String, CaseIterable, Identifiable, Sendable {
 
 /// One browsable set: what `GET /api/cookbook/browse?set=` names.
 enum CookbookSet: Hashable, Sendable {
-    case recipes, meals
+    /// `all` is recipes and meals together: the search under Everything.
+    case recipes, meals, all
     case shelf(String)
     case collection(String)
 
@@ -58,6 +76,7 @@ enum CookbookSet: Hashable, Sendable {
         switch self {
         case .recipes: return "recipes"
         case .meals: return "meals"
+        case .all: return "all"
         case .shelf(let k): return "shelf:\(k)"
         case .collection(let id): return "collection:\(id)"
         }
@@ -66,6 +85,7 @@ enum CookbookSet: Hashable, Sendable {
     init?(queryValue v: String) {
         if v == "recipes" { self = .recipes }
         else if v == "meals" { self = .meals }
+        else if v == "all" { self = .all }
         else if v.hasPrefix("shelf:"), v.count > 6 { self = .shelf(String(v.dropFirst(6))) }
         else if v.hasPrefix("collection:"), v.count > 11 { self = .collection(String(v.dropFirst(11))) }
         else { return nil }
@@ -84,7 +104,7 @@ enum CookbookSet: Hashable, Sendable {
     /// The sort the server applies when none is sent: A–Z for Browse all, else the set's own order.
     var defaultSortLabel: String {
         switch self {
-        case .recipes, .meals: return CookbookSort.az.label
+        case .recipes, .meals, .all: return CookbookSort.az.label
         case .shelf: return "Shelf order"
         case .collection: return "Collection order"
         }
@@ -93,6 +113,12 @@ enum CookbookSet: Hashable, Sendable {
     var collectionId: String? {
         if case .collection(let id) = self { return id }
         return nil
+    }
+
+    /// A picker held to recipes opens All recipes where it would open a set with meals.
+    func limited(recipesOnly: Bool) -> CookbookSet {
+        guard recipesOnly else { return self }
+        return self == .meals || self == .all ? .recipes : self
     }
 }
 
@@ -135,15 +161,20 @@ enum CookbookBrowseMenu {
     }
 
     /// `rowOptions`, not `rows`: a row hidden on the home (or emptied by a filter) is still browsable.
-    static func sections(rowOptions: [WaffledAPI.CookbookRowOption], counts: [String: Int]) -> [Section] {
-        var out = [Section(title: nil, items: [
-            Item(set: .recipes, title: "All recipes", count: counts["recipes"]),
+    /// `recipesOnly` drops the sets with meals; `hiding` is the collection being filled.
+    static func sections(rowOptions: [WaffledAPI.CookbookRowOption], counts: [String: Int],
+                         recipesOnly: Bool = false, hiding: String? = nil) -> [Section] {
+        let recipes = Item(set: .recipes, title: "All recipes", count: counts["recipes"])
+        var out = [Section(title: nil, items: recipesOnly ? [recipes] : [
+            Item(set: .all, title: "Recipes and meals", count: nil),
+            recipes,
             Item(set: .meals, title: "All meals", count: counts["meals"]),
         ])]
         let shelves = rowOptions.filter { $0.kind == "shelf" }
             .map { Item(set: .shelf($0.key), title: $0.title, count: counts[$0.key]) }
         let collections = rowOptions.filter { $0.kind == "collection" }
             .compactMap { o in CookbookSet(queryValue: o.key).map { Item(set: $0, title: o.title, count: counts[o.key]) } }
+            .filter { hiding == nil || $0.set.collectionId != hiding }
         if !shelves.isEmpty { out.append(Section(title: "Smart shelves", items: shelves)) }
         if !collections.isEmpty { out.append(Section(title: "Your collections", items: collections)) }
         return out
@@ -405,5 +436,58 @@ enum CookbookLayout {
 
     static func mealCardWidth(width: CGFloat) -> CGFloat {
         width < compactLimit ? (width - edge) / 1.3 - gap : 330
+    }
+}
+
+/// Filling a collection from the Cookbook: each tap adds at once, so moving between shelves,
+/// collections and a search never loses a pick. What is in the collection is marked.
+@MainActor
+@Observable
+final class CookbookCollectState {
+    let name: String
+    private(set) var inside: Set<String> = []
+    private(set) var adding: Set<String> = []
+    private(set) var status: String
+    private(set) var failed = false
+
+    init(name: String) {
+        self.name = name
+        status = "Tap a recipe or meal to add it to \(name)."
+    }
+
+    func loaded(_ cards: [WaffledAPI.CookbookCard]) {
+        inside.formUnion(cards.map(\.id))
+    }
+
+    func lookupFailed() {
+        status = "Couldn’t check what’s already in \(name), so nothing is shown as added."
+    }
+
+    func mark(_ card: WaffledAPI.CookbookCard) -> String? {
+        inside.contains(card.id) ? "✓ Added" : adding.contains(card.id) ? "Adding…" : nil
+    }
+
+    func add(_ card: WaffledAPI.CookbookCard, using send: (WaffledAPI.CookbookCard) async throws -> Void) async {
+        guard !inside.contains(card.id), !adding.contains(card.id) else { return }
+        adding.insert(card.id)
+        defer { adding.remove(card.id) }
+        do {
+            try await send(card)
+            inside.insert(card.id)
+            status = "Added \(card.title)"
+            failed = false
+        } catch {
+            status = "Couldn’t add \(card.title) to \(name)."
+            failed = true
+        }
+    }
+}
+
+extension WaffledAPI.CookbookCard {
+    var title: String {
+        switch self {
+        case .recipe(let r): return r.title
+        case .meal(let m): return m.title
+        }
     }
 }

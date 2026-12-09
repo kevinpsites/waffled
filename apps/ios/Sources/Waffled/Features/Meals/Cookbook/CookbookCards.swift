@@ -92,11 +92,26 @@ struct CookbookCardLink: View {
     var imageHeight: CGFloat = 128
     /// Set by the Plan's picker: the card picks itself instead of opening.
     var onPick: ((WaffledAPI.CookbookCard) -> Void)? = nil
+    /// Filling a collection: a card already in it is marked and can't be picked again.
+    @Environment(CookbookCollectState.self) private var collect: CookbookCollectState?
 
     var body: some View {
         if let onPick {
-            Button { onPick(card) } label: { tile }
-                .buttonStyle(.plain)
+            let mark = collect?.mark(card)
+            Button { onPick(card) } label: {
+                tile.opacity(mark == nil ? 1 : 0.55)
+                    .overlay(alignment: .topTrailing) {
+                        if let mark {
+                            Text(mark).font(.system(size: 12.5, weight: .bold)).foregroundStyle(WF.ink)
+                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .background(WF.card).clipShape(Capsule())
+                                .padding(10)
+                        }
+                    }
+            }
+            .buttonStyle(.plain)
+            .disabled(mark != nil)
+            .accessibilityValue(mark ?? "")
         } else {
             link
         }
@@ -118,5 +133,37 @@ struct CookbookCardLink: View {
             NavigationLink(value: MealsRoute.meal(m.placeholder)) { CookbookMealTile(card: m, imageHeight: imageHeight) }
                 .buttonStyle(.plain)
         }
+    }
+}
+
+/// The Cookbook's search box: the browse grid filters as you type; the home opens the grid.
+struct CookbookSearchField: View {
+    @Binding var text: String
+    let prompt: String
+    var focused: FocusState<Bool>.Binding? = nil
+    var onSubmit: () -> Void = {}
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 14)).foregroundStyle(WF.ink3)
+            field
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 15)).foregroundStyle(WF.ink3)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 14).frame(minHeight: 44)
+        .background(WF.panel).clipShape(Capsule())
+        .overlay(Capsule().strokeBorder(WF.hair, lineWidth: 1))
+    }
+
+    @ViewBuilder private var field: some View {
+        let f = TextField(prompt, text: $text)
+            .font(.system(size: 15)).textInputAutocapitalization(.never).autocorrectionDisabled()
+            .submitLabel(.search).onSubmit(onSubmit)
+        if let focused { f.focused(focused) } else { f }
     }
 }

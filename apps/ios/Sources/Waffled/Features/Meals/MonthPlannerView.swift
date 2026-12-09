@@ -45,11 +45,11 @@ struct MonthPlannerView: View {
         .onChange(of: sync.mealsRev) { _, _ in Task { await load(); await loadGrocery() } }
         .onChange(of: cook.loggedRev) { _, _ in Task { await load() } }
         .sheet(item: $swappingPick) { s in
-            RecipePickerSheet(model: recipes, onPick: { recipe in
+            CookbookRecipePickSheet(title: "Swap once · this night only", recipes: recipes) { recipeId in
                 nightWrite(s.entry, s.pick, failure: "Couldn't swap that. Try again.") {
-                    await PlanCommands.swap(s.entry, s.pick, recipeId: recipe.id)
+                    await PlanCommands.swap(s.entry, s.pick, recipeId: recipeId)
                 }
-            }, title: "Swap for this night only")
+            }
         }
         .sheet(item: $picking) { target in
             let current = target.change ? entries.first { $0.date == target.date && $0.mealType == target.mealType } : nil

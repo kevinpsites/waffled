@@ -81,14 +81,14 @@ struct MealBuilderView: View {
             }
         }
         .sheet(item: $changing) { slot in
-            RecipePickerSheet(model: recipes, onPick: { r in
-                Task { await model.changeRecipe(slot, to: r.id) }
-            }, title: "Change the \(slot.role.label.lowercased())")
+            CookbookRecipePickSheet(title: "Change the \(slot.role.label.lowercased())", recipes: recipes) { id in
+                Task { await model.changeRecipe(slot, to: id) }
+            }
         }
         .sheet(item: $fixingPicker) { slot in
-            RecipePickerSheet(model: recipes, onPick: { r in
-                Task { await model.toFixed(slot, recipeId: r.id) }
-            }, title: "Keep which \(slot.role.label.lowercased())?")
+            CookbookRecipePickSheet(title: "Keep which \(slot.role.label.lowercased())?", recipes: recipes) { id in
+                Task { await model.toFixed(slot, recipeId: id) }
+            }
         }
         .sheet(item: $poolTarget) { t in
             PoolEditorSheet(role: t.role, initial: t.slot?.pool, recipes: recipes, collections: collections) { pool in
