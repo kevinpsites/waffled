@@ -14,8 +14,8 @@ export interface ToolAnnotations {
   openWorldHint?: boolean
 }
 
-// What a tool hands back: `data` becomes structuredContent (and its JSON the first text
-// block), `summary` a one-line rendering. `createdId` names a row a write created, so the
+// What a tool hands back: `data` becomes structuredContent (and its JSON the second text
+// block), `summary` a one-line rendering that leads the content. `createdId` names a row a write created, so the
 // audit can point at it.
 export interface ToolOutput {
   data: Record<string, unknown>

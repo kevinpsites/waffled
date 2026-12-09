@@ -118,7 +118,7 @@ describe('events', () => {
     const res = await h.tool(bearer(kevin), 'delete_event', { id: before[0].id })
     expect(res.isError, JSON.stringify(res.content)).toBeFalsy()
     expect(res.structuredContent.scope).toBe('occurrence')
-    expect(res.content[1].text).toMatch(/only this occurrence/i)
+    expect(res.content[0].text).toMatch(/only this occurrence/i)
     const after = (await h.tool(bearer(kevin), 'list_events', window)).structuredContent.items.filter((e: { title: string }) => e.title === 'Piano lesson')
     expect(after).toHaveLength(before.length - 1)
   })
