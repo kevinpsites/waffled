@@ -515,8 +515,9 @@ export async function autoClearCheckedItems(householdId: string, listId: string)
 
 // The grocery list's own sweep: a hand-added row (week_start null, so it shows on every
 // week's board) is soft-deleted once it was checked before the current household week
-// began. Week-keyed rows are left alone: they belong to their week's board, and the
-// rebuild relies on their checks. Lazy like autoClearCheckedItems; a no-op on any other list.
+// began. Meal-plan rows are left alone, including legacy ones with no week: they belong
+// to their week's board, and the rebuild relies on their checks. Lazy like
+// autoClearCheckedItems; a no-op on any other list.
 export async function autoClearCheckedGroceryItems(householdId: string, listId: string): Promise<number> {
   const prefs = await householdWeekPrefs(householdId)
   const { rowCount } = await query(
@@ -524,7 +525,7 @@ export async function autoClearCheckedGroceryItems(householdId: string, listId: 
        from lists l
       where l.id = i.list_id
         and l.id = $2 and l.household_id = $1 and l.list_type = 'grocery'
-        and i.deleted_at is null and i.week_start is null and i.checked
+        and i.deleted_at is null and i.week_start is null and i.source <> 'auto' and i.checked
         and coalesce(i.checked_at, i.updated_at) < ($3::date::timestamp at time zone $4)`,
     [householdId, listId, currentWeekStart(prefs), prefs.tz]
   )

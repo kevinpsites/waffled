@@ -1365,6 +1365,17 @@ describe('list-item bulk edit + completed-item lifecycle', () => {
         )
       )
     ).rows
+    // A legacy meal-plan row with no week: the rebuild absorbs it and keeps its check.
+    const [legacyAuto] = (
+      await withClient((c) =>
+        c.query<{ id: string }>(
+          `insert into list_items (household_id, list_id, name, source, checked, checked_at)
+           select household_id, id, 'Legacy-auto', 'auto', true, now() - interval '8 days' from lists where id = $1
+           returning id`,
+          [board.list.id]
+        )
+      )
+    ).rows
     await withClient(async (c) => {
       await c.query(`update list_items set checked_at = now() - interval '8 days' where id = $1`, [old])
       await c.query(`alter table list_items disable trigger trg_list_items_updated`)
@@ -1376,9 +1387,9 @@ describe('list-item bulk edit + completed-item lifecycle', () => {
     expect(names).not.toContain('Bought-last-week')
     expect(names).not.toContain('Legacy-check')
     const deleted = await withClient((c) =>
-      c.query<{ id: string; deleted: boolean }>(`select id, deleted_at is not null as deleted from list_items where id = any($1)`, [[old, legacy, planned.id]])
+      c.query<{ id: string; deleted: boolean }>(`select id, deleted_at is not null as deleted from list_items where id = any($1)`, [[old, legacy, planned.id, legacyAuto.id]])
     )
-    expect(Object.fromEntries(deleted.rows.map((r) => [r.id, r.deleted]))).toEqual({ [old]: true, [legacy]: true, [planned.id]: false })
+    expect(Object.fromEntries(deleted.rows.map((r) => [r.id, r.deleted]))).toEqual({ [old]: true, [legacy]: true, [planned.id]: false, [legacyAuto.id]: false })
   })
 
   it('sweeps on the plain grocery list read too', async () => {
