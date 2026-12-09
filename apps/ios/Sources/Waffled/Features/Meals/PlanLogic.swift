@@ -28,7 +28,7 @@ enum PlanEntryKind: String, Equatable {
         switch self {
         case .recipe, .meal: return "🍽️"
         case .leftovers: return "🥡"
-        case .eatingOut: return "🍽️"
+        case .eatingOut: return "🍴"
         case .tryNew: return "✨"
         case .note: return "📝"
         }
@@ -36,6 +36,13 @@ enum PlanEntryKind: String, Equatable {
 
     /// The server's `kind`, except that a recipe or meal night whose recipe or meal is gone
     /// reads as a note (nothing left to cook or open).
+    static func of(_ d: WaffledAPI.PlanningNightDinner) -> PlanEntryKind {
+        guard let raw = d.kind, let k = PlanEntryKind(rawValue: raw) else {
+            return infer(recipeId: d.recipeId, mealId: d.mealId, title: d.title)
+        }
+        return k
+    }
+
     static func of(_ e: WaffledAPI.WeekEntryDTO) -> PlanEntryKind {
         guard let raw = e.kind, let k = PlanEntryKind(rawValue: raw) else {
             return infer(recipeId: e.recipeId, mealId: e.mealId, title: e.title)
@@ -172,21 +179,26 @@ enum PlanRows {
 
     static func label(_ slot: String) -> String { slot.prefix(1).uppercased() + slot.dropFirst() }
 
-    /// A breakfast / lunch / snack row with nothing planned this week shrinks to a strip of
-    /// plus buttons so dinner gets the room. Dinner never collapses.
-    static func isCollapsed(_ slot: String, entries: [WaffledAPI.WeekEntryDTO], dates: Set<String>) -> Bool {
-        guard slot != "dinner" else { return false }
-        return !entries.contains { $0.mealType == slot && dates.contains($0.date) }
+    /// The week grid's rows, in meal order: dinner always, the others when some day that week
+    /// has one or the row bar put one up empty (`extra`, never saved). A day header's + adds one too.
+    static func week(entries: [WaffledAPI.WeekEntryDTO], dates: Set<String>, extra: [String] = []) -> [String] {
+        let used = Set(entries.filter { dates.contains($0.date) }.map(\.mealType)).union(extra)
+        return all.filter { $0 == "dinner" || used.contains($0) }
     }
 
-    /// iPhone day card: the rows to draw in meal order, and the empty slots offered as
-    /// "+ Breakfast" chips. Dinner is always a row (an open dinner is its dashed add).
-    static func phone(dayEntries: [WaffledAPI.WeekEntryDTO], showAll: Bool) -> (rows: [String], add: [String]) {
-        guard showAll else { return (["dinner"], []) }
+    /// What the row bar under the grid offers: the rows the week isn't showing.
+    static func hidden(shown: [String]) -> [String] { all.filter { !shown.contains($0) } }
+
+    /// iPhone day card: dinner first (an open dinner is its dashed add), then the day's other meals.
+    static func phone(dayEntries: [WaffledAPI.WeekEntryDTO]) -> [String] {
         let planned = Set(dayEntries.map(\.mealType))
-        let rows = all.filter { $0 == "dinner" || planned.contains($0) }
-        let add = all.filter { $0 != "dinner" && !planned.contains($0) }
-        return (rows, add)
+        return ["dinner"] + all.filter { $0 != "dinner" && planned.contains($0) }
+    }
+
+    /// What a day header's + menu offers: the breakfast, lunch or snack that day lacks.
+    static func addable(dayEntries: [WaffledAPI.WeekEntryDTO]) -> [String] {
+        let planned = Set(dayEntries.map(\.mealType))
+        return all.filter { $0 != "dinner" && !planned.contains($0) }
     }
 }
 
@@ -241,6 +253,12 @@ enum PlanReroll {
             e.date >= today && e.status != "cooked"
                 && (e.dishes ?? []).contains { $0.source == "pick" && $0.locked != true }
         }
+    }
+
+    /// Why Reroll unlocked picks is off in the Plan my week menu, or nil when it can run.
+    static func blocker(_ entries: [WaffledAPI.WeekEntryDTO], dates: [String], today: String) -> String? {
+        guard let w = window(dates: dates, today: today) else { return "This week is over" }
+        return hasUnlockedPick(entries, today: w.start) ? nil : "No unlocked picks left this week"
     }
 
     /// The days to send, or nil once the whole week is behind us.
@@ -298,6 +316,10 @@ enum PlanRequest {
 
     static func lock(slotId: String, index: Int, locked: Bool) -> [String: JSONValue] {
         ["slotId": .string(slotId), "index": .int(index), "locked": .bool(locked)]
+    }
+
+    static func swap(slotId: String, index: Int, recipeId: String) -> [String: JSONValue] {
+        ["slotId": .string(slotId), "index": .int(index), "recipeId": .string(recipeId)]
     }
 
     static func planReroll(start: String, days: Int) -> [String: JSONValue] {

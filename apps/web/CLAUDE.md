@@ -37,7 +37,8 @@ The shared vocabulary (grep these before hand-rolling):
 - **Meal placeholders** (leftovers / eating out / try-new / note) are `recipe_id NULL`
   plan entries with a typed `kind` (+ `detail`) from the API — read `kind`, don't regex
   the title (the server still infers `kind` from the title for older clients). They
-  render as cards in `components/RecipeBrowser.tsx` — clone an existing card for the look.
+  are offered at the top of the Plan's night picker (`CookbookPicker` in `Cookbook.tsx`),
+  and `components/planEntry.ts` holds their title and emoji.
 
 **Verify front-end work by driving the running kiosk with Playwright (token +
 screenshot) before calling it done** — a green unit test doesn't catch "looks like

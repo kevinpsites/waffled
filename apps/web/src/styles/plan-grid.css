@@ -1,7 +1,7 @@
 /* Plan, week and month: the header, the 7-column week grid, the phone day list and the month
    calendar. Shared pieces (meal collage, eyebrow, pills, icon buttons) are in waffled.css; the
-   page header reuses the Cookbook's .cb-top. Class prefix pg- keeps clear of the Plan my week
-   sheet's .plan-* classes. */
+   header row reuses the Cookbook's .cb-top (.pg-top at phone widths). Class prefix pg- keeps
+   clear of the Plan my week sheet's .plan-* classes. */
 
 .pg-screen {
   width: 100%;
@@ -10,7 +10,11 @@
   padding: 0 30px 24px;
   min-width: 0;
 }
-.pg-screen .cb-top {
+.pg-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
   padding-top: 8px;
 }
 
@@ -60,6 +64,101 @@
 .pg-ai {
   font-size: 14px;
   padding: 10px 18px;
+}
+/* Off the current week the range is a button back to it; the arrow marks it as one. */
+.pg-title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.pg-title-btn:hover .pg-now {
+  background: var(--primary-t);
+}
+.pg-now {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: var(--primary);
+}
+.pg-now svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pg-view {
+  cursor: pointer;
+  min-height: 44px;
+}
+.pg-view svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+}
+.pg-view + .pop-menu {
+  min-width: 150px;
+}
+/* Plan my week with its ▾ fused on: one violet pill, two buttons. */
+.pg-split {
+  display: inline-flex;
+}
+.pg-split .pg-ai {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.pg-ai-more {
+  min-width: 44px;
+  padding: 10px 12px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid rgb(255 255 255 / 0.35);
+}
+.pg-ai-more svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+}
+.pg-split .pop-menu {
+  min-width: 260px;
+}
+.pg-menu-item {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 14px;
+}
+.pg-menu-item:disabled {
+  cursor: default;
+  color: var(--ink-3);
+}
+.pg-menu-item:disabled:hover {
+  background: transparent;
+}
+.pg-menu-t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pg-menu-why {
+  font-weight: 500;
+  white-space: normal;
 }
 .pg-grocery {
   cursor: pointer;
@@ -112,8 +211,7 @@
   padding-bottom: 8px;
 }
 /* A row is a wrapper for tests and drag lookups; its cells sit directly in the grid. */
-.meals-row,
-.meals-strip {
+.meals-row {
   display: contents;
 }
 .meals-dow {
@@ -132,11 +230,63 @@
 .meals-dow .date {
   margin-left: -1px;
 }
+/* A day header's ＋ (add breakfast / lunch / snack), pushed to the column's right edge. */
+.pg-dayadd {
+  margin-left: auto;
+}
+/* Quieter than an empty slot's +: no fill or ring until hovered or open. */
+.pg-dayadd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.pg-dayadd-btn:hover,
+.pg-dayadd.is-open .pg-dayadd-btn {
+  color: var(--primary);
+  border-color: var(--primary);
+}
+.pg-dayadd-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+/* A column too narrow for day, Today and + on one line puts Today above, so the + stays on
+   the day's line and every column's day line still lines up. */
+.meals-dow.is-today {
+  container-type: inline-size;
+}
+@container (max-width: 150px) {
+  .meals-dow .pg-today {
+    order: -1;
+    margin-right: 100%;
+  }
+}
+.pg-dayadd .pop-menu {
+  min-width: 170px;
+  font-family: var(--sans);
+  letter-spacing: 0;
+}
+/* Under the grid: put up an empty breakfast, lunch or snack row for the week on screen. */
+.pg-addrows {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+}
 .meals-rowlabel {
   padding-top: 12px;
-}
-.meals-strip .meals-rowlabel {
-  padding-top: 9px;
 }
 
 /* A planned slot: a white card (or a tinted panel for a night with nothing to cook). */
@@ -168,8 +318,49 @@
   box-shadow: var(--sh-1);
   background: var(--card);
 }
-.meals-cell .meal-remove {
-  z-index: 1;
+/* The ⋯ menu on a planned night. A cell clips its photo to its corners, so while the menu
+   is open the cell (and the month's rounded frame) stops clipping and sits above its row. */
+.night-menu {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+}
+.night-more {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card) 80%, transparent);
+  color: var(--ink-2);
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+.night-more svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  stroke: none;
+}
+.night-more:hover,
+.night-menu.is-open .night-more {
+  opacity: 1;
+  background: var(--card);
+  color: var(--ink);
+}
+.night-menu .pop-menu {
+  min-width: 160px;
+}
+.meals-cell:has(.night-menu.is-open),
+.mm-cell:has(.night-menu.is-open) {
+  overflow: visible;
+  z-index: 5;
+}
+.meals-month:has(.night-menu.is-open) {
+  overflow: visible;
 }
 .pg-card {
   background: var(--card);
@@ -256,9 +447,11 @@
 }
 .pg-pick-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 .pg-pick-actions .icon-btn {
+  flex: none;
   width: 36px;
   height: 36px;
   padding: 0;
@@ -271,6 +464,12 @@
 .pg-pick-actions .icon-btn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.meals-cell .pg-swap {
+  padding: 6px 11px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  box-shadow: none;
 }
 .pg-locked,
 .pg-cooked {
@@ -338,17 +537,14 @@
 .pg-compact > .tiny {
   font-size: 11.5px;
 }
-.meals-cell .meal-remove {
+.pg-compact .night-menu {
   top: auto;
   bottom: 6px;
-  left: auto;
-  right: 6px;
 }
-.pg-dinner .meal-remove {
-  top: 6px;
-  bottom: auto;
-  left: 6px;
+/* The cook's avatar holds the dinner's top-right corner. */
+.pg-dinner .night-menu {
   right: auto;
+  left: 6px;
 }
 
 /* Leftovers, eating out, try something new, a note */
@@ -400,14 +596,6 @@
   stroke-width: 1.9;
   stroke-linecap: round;
 }
-.meals-add-thin {
-  min-height: 34px;
-  border-radius: 12px;
-}
-.meals-add-thin svg {
-  width: 15px;
-  height: 15px;
-}
 
 /* ===== Phone widths: one card per day ===== */
 .pg-screen.is-narrow {
@@ -429,19 +617,21 @@
 .pg-screen.is-narrow .pg-title h2 {
   font-size: 22px;
 }
-.pg-grocery.wide {
-  width: 100%;
-  justify-content: flex-start;
-  gap: 12px;
-  padding: 12px 18px;
-  margin-bottom: 10px;
-  border-radius: 18px;
-  box-shadow: var(--sh-2);
+.pg-screen.is-narrow .pg-tools {
+  flex-wrap: nowrap;
+  gap: 6px;
+  white-space: nowrap;
 }
-.pg-grocery-t {
-  display: flex;
-  flex-direction: column;
-  text-align: left;
+.pg-screen.is-narrow .pg-split {
+  margin-left: auto;
+}
+.pg-screen.is-narrow .pg-ai {
+  padding: 10px 12px;
+}
+.pg-screen.is-narrow .pg-grocery,
+.pg-screen.is-narrow .pg-view {
+  padding-left: 11px;
+  padding-right: 11px;
 }
 .pg-daylist {
   display: flex;
@@ -466,9 +656,6 @@
 .pg-daycard-t {
   font-size: 19px;
   font-weight: 600;
-}
-.pg-daycard-h .eyebrow {
-  margin-left: auto;
 }
 .pg-daycard-slot {
   display: flex;
@@ -529,7 +716,7 @@
 .pg-daycard .pg-compact {
   padding: 0;
 }
-.pg-daycard .meals-cell .meal-remove {
+.pg-daycard .meals-cell .night-menu {
   top: 0;
   right: 0;
   bottom: auto;
@@ -540,16 +727,6 @@
 }
 .pg-daycard .meals-add {
   min-height: 48px;
-}
-.pg-daycard-more {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.pg-daycard-more .meals-add {
-  min-height: 44px;
-  border-radius: 999px;
-  font-size: 13.5px;
 }
 
 /* ===== Month: dinners only ===== */
@@ -665,29 +842,20 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.mm-remove {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 22px;
-  height: 22px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--ink-2);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
+.mm-more {
+  top: 6px;
+  right: 6px;
   opacity: 0;
   transition: opacity 0.12s ease;
 }
-.mm-cell:hover .mm-remove,
-.mm-cell:focus-within .mm-remove {
-  opacity: 0.85;
+.mm-cell:hover .mm-more,
+.mm-cell:focus-within .mm-more,
+.mm-more.is-open {
+  opacity: 1;
 }
 @media (hover: none) {
-  .mm-remove {
-    opacity: 0.6;
+  .mm-more {
+    opacity: 0.8;
   }
 }
 .mm-add {
@@ -735,7 +903,7 @@
   text-align: center;
 }
 .pg-screen.is-narrow .mm-sub,
-.pg-screen.is-narrow .mm-remove {
+.pg-screen.is-narrow .mm-more {
   display: none;
 }
 

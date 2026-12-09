@@ -30,7 +30,7 @@ export function isCookingNight(e: WeekEntry): boolean {
 
 export function cookPath(e: WeekEntry): string | null {
   if (!isCookingNight(e)) return null
-  return e.mealId ? `/meals/meal/${e.mealId}/cook` : `/meals/recipe/${e.recipeId}/cook`
+  return `${e.mealId ? `/meals/meal/${e.mealId}/cook` : `/meals/recipe/${e.recipeId}/cook`}?entry=${e.id}`
 }
 
 export function dishTiles(dishes: EntryDish[]): CollageTile[] {

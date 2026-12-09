@@ -159,6 +159,18 @@ describe('shuffle week (no AI provider)', () => {
     expect(body.suggestions.some((s: { date: string }) => s.date === '2026-10-06')).toBe(false) // untouched
     expect(body.suggestions.length).toBeGreaterThan(0)
   })
+
+  // Runs last in this block: the sides it adds would otherwise be dealt into later weeks.
+  it('fills dinners with mains before any side or dessert', async () => {
+    const sides = new Set<string>()
+    for (const t of ['Sh Rice', 'Sh Slaw', 'Sh Greens', 'Sh Fries']) sides.add((await makeRecipe(t, { course: 'side' })).id)
+    sides.add((await makeRecipe('Sh Pudding', { course: 'dessert' })).id)
+    // The mains made above (nine eligible this week) fill seven nights without a side.
+    const res = await call('POST', '/api/meals/plan-week', kevin, { start: '2026-10-11' })
+    const body = JSON.parse(res.body)
+    expect(body.suggestions).toHaveLength(7)
+    expect(body.suggestions.filter((s: { recipeId: string }) => sides.has(s.recipeId))).toEqual([])
+  })
 })
 
 // Month parity: with no AI provider, POST /api/meals/plan-month also shuffles the

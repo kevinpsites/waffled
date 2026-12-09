@@ -6,12 +6,14 @@ enum MealsRoute: Hashable {
     case recipesNew                   // the library pre-filtered to never-cooked ("🆕 New")
     case recipe(WaffledAPI.RecipeSummary) // one recipe's detail
     /// A recipe opened straight into Cook Mode (the Cookbook hero's Start cooking).
-    case recipeCook(WaffledAPI.RecipeSummary)
+    case recipeCook(WaffledAPI.RecipeSummary, entryId: String? = nil)
+    /// The Cookbook's To try shelf, from its row's See all.
+    case toTry
     /// One saved **plate**'s detail — a named, multi-recipe meal. Saved plates sit in
     /// the same library as the recipes (decision 11), so a card there pushes this.
     case meal(WaffledAPI.MealDTO)
     /// The Cookbook's Browse all / See all grid, opened on one set.
-    case browse(CookbookSet)
+    case browse(CookbookSet, query: String = "")
     /// The Plan's Grocery list button: the grocery board on the planned week.
     case grocery(PlanGroceryLink)
 }
@@ -45,15 +47,24 @@ struct MealsView: View {
             Group {
                 if isKiosk {
                     // iPad: Plan | Cookbook centered in the page header, the Grocery list
-                    // button trailing while planning. Week | Month lives in the planner.
+                    // button trailing while planning. Week | Month lives in the planner. The
+                    // Plan has no title (the switch says where you are), but keeps the
+                    // header's height and centered switch so flipping sections never moves it.
                     VStack(spacing: 0) {
-                        KioskPageHeader(section == .plan ? "Plan" : "Cookbook",
-                                        section == .plan ? "Your week and month" : "Find something to cook") {
-                            if section == .plan, let g = grocery {
-                                Button { path.append(.grocery(g)) } label: {
-                                    WaffledFilterPill(text: PlanText.groceryButton(g.toBuy), systemImage: "cart", chevron: false)
+                        Group {
+                            if section == .plan {
+                                HStack {
+                                    Spacer(minLength: 12)
+                                    if let g = grocery {
+                                        Button { path.append(.grocery(g)) } label: {
+                                            WaffledFilterPill(text: PlanText.groceryButton(g.toBuy), systemImage: "cart", chevron: false)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
                                 }
-                                .buttonStyle(.plain)
+                                .frame(minHeight: 44)
+                            } else {
+                                KioskPageHeader("Cookbook", "Find something to cook")
                             }
                         }
                         .overlay { sectionPicker.frame(width: 240) }
@@ -81,9 +92,11 @@ struct MealsView: View {
                 case .recipes: RecipesLibraryView(model: model)
                 case .recipesNew: RecipesLibraryView(model: model, initialNewOnly: true)
                 case .recipe(let r): RecipeDetailView(summary: r, model: model)
-                case .recipeCook(let r): RecipeDetailView(summary: r, model: model, autoCook: true)
+                case .recipeCook(let r, let entryId):
+                    RecipeDetailView(summary: r, model: model, autoCook: true, cookEntryId: entryId)
+                case .toTry: ToTryView(recipes: model, path: $path)
                 case .meal(let m): MealDetailView(summary: m, recipes: model)
-                case .browse(let set): CookbookBrowseView(set: set, home: cookbook, recipes: model)
+                case .browse(let set, let query): CookbookBrowseView(set: set, home: cookbook, recipes: model, query: query)
                 case .grocery(let g):
                     ListDetailView(list: .grocery(itemCount: g.toBuy), weekStart: g.weekStart, weekOffset: g.weekOffset,
                                    openRecipe: { path.append(.recipe($0)) },
@@ -115,9 +128,25 @@ struct MealsView: View {
         }
     }
 
-    /// Headless verification: WAFFLED_OPEN_RECIPE=<title substring> pushes that recipe.
+    /// Headless verification: WAFFLED_OPEN_RECIPE=<title substring> pushes that recipe;
+    /// "@totry" opens To try and "@meal:<name substring>" a saved meal.
     private func deepLinkIfNeeded() {
         guard !Self.didDeepLink, let want = DemoHooks.openRecipe?.lowercased() else { return }
+        if want == "@totry" {
+            Self.didDeepLink = true
+            section = .cookbook
+            path = [.toTry]
+            return
+        }
+        if want.hasPrefix("@meal:") {
+            let name = String(want.dropFirst(6))
+            if let meal = model.meals.first(where: { $0.name.lowercased().contains(name) }) {
+                Self.didDeepLink = true
+                section = .cookbook
+                path = [.meal(meal)]
+            }
+            return
+        }
         if let match = model.recipes.first(where: { $0.title.lowercased().contains(want) }) {
             Self.didDeepLink = true
             section = .cookbook

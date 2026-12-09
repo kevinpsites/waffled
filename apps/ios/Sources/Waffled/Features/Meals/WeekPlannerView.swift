@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The Plan week (handoff mocks `ipad-plan-week` / `iphone-plan-week`). iPad draws a
-/// meal-type × day grid whose empty breakfast / lunch / snack rows shrink to a strip;
-/// iPhone draws day cards with a Dinner / All meals switch. Reads `GET /api/meals/week`
+/// meal-type × day grid: dinner plus whichever meals the week uses, a day header's + adding
+/// the others; iPhone draws day cards the same way. Reads `GET /api/meals/week`
 /// (with the week's grocery count); slot writes go through `SyncManager.setMealPlan` /
 /// `clearMealPlan`, which bump `mealsRev`. Dragging a meal onto another slot swaps them
 /// optimistically via `MealPlanSwap`.
@@ -20,6 +20,8 @@ struct WeekPlannerView: View {
     @State private var loading = true
     @State private var loadedOnce = false
     @State private var picking: PlanTarget?
+    /// Rows the bar under the iPad grid put up empty for the week on screen; never saved.
+    @State private var extraRows: [String] = []
     @State private var planningWeek = false
     /// A write the server rejected (a drop, a reroll, Mark cooked) — the dismissible banner.
     @State private var message: String?
@@ -31,11 +33,11 @@ struct WeekPlannerView: View {
     /// The day card (iPhone) or "date|mealType" cell (iPad) under a drag.
     @State private var dropTargetDay: String?
     @State private var dropTargetSlot: String?
-    @State private var showAllMeals = DeviceExperience.current == .kiosk
     /// "entryId|pickId" while that pick rerolls or (un)locks.
     @State private var busyPick: String?
     @State private var rerollingAll = false
     @State private var markingCooked: WaffledAPI.WeekEntryDTO?
+    @State private var swappingPick: PlanPickSwap?
 
     private let api = WaffledAPI()
 
@@ -43,18 +45,25 @@ struct WeekPlannerView: View {
 
     var body: some View {
         // Derived once per render and handed down, so no cell recomputes it.
-        let layout = WeekLayout(entries: entries, days: days, today: ymd(Date()), tz: sync.householdTz)
+        let layout = WeekLayout(entries: entries, days: days, today: ymd(Date()), tz: sync.householdTz, extraRows: extraRows)
         Group {
             if isKiosk { kioskWeek(layout) } else { phoneWeek(layout) }
         }
         .background(WF.canvas)
         .task { await load(); autoPlanOnceIfNeeded() }
-        .onChange(of: weekOffset) { _, _ in reloadIfAllowed() }
+        .onChange(of: weekOffset) { _, _ in extraRows = []; reloadIfAllowed() }
         .onChange(of: sync.mealsRev) { _, _ in reloadIfAllowed() }
+        .onChange(of: cook.loggedRev) { _, _ in reloadIfAllowed() }
+        .sheet(item: $swappingPick) { s in
+            CookbookRecipePickSheet(title: "Swap once · this night only", recipes: recipes) { swapPick(s, $0) }
+        }
         .sheet(item: $picking) { target in
-            RecipePickerSheet(model: recipes,
-                              onPick: { recipe in plan(.recipe(recipe.id), target) },
-                              onPickMeal: { meal in plan(.plate(meal.id), target) })
+            PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),
+                            mealType: target.mealType, current: changing(target).map(PlanSlotPick.Current.init),
+                            recipes: recipes,
+                            onClear: changing(target) == nil ? nil : {
+                                Task { _ = await sync.clearMealPlan(date: target.date, mealType: target.mealType); await load() }
+                            }) { plan($0, target) }
         }
         .sheet(item: $markingCooked) { e in
             PlanMarkCookedSheet(entry: e, tz: sync.householdTz) { replace($0) }
@@ -73,21 +82,24 @@ struct WeekPlannerView: View {
     private func phoneWeek(_ layout: WeekLayout) -> some View {
         ScrollView {
             VStack(spacing: 12) {
-                phoneHeader(layout)
+                PlanRangeTitle(title: layout.range, subtitle: layout.summary, offNow: weekOffset != 0, now: "this week",
+                               size: 22, alignment: .center) { weekOffset = 0 }
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .leading) { chevron("chevron.left", label: "Previous week") { weekOffset -= 1 } }
+                    .overlay(alignment: .trailing) { chevron("chevron.right", label: "Next week") { weekOffset += 1 } }
+                    .padding(.top, 4)
                 HStack(spacing: 8) {
-                    WaffledPillSwitch(options: [(MealsView.PlanMode.week, "Week"), (.month, "Month")], selection: $planMode)
+                    PlanViewMenu(planMode: $planMode)
+                    groceryPill(compact: true)
                     Spacer(minLength: 0)
-                    WaffledPillSwitch(options: [(false, "Dinner"), (true, "All meals")], selection: $showAllMeals.animation())
+                    aiButton(layout)
                 }
-                groceryRow
                 messageBanner
-                aiRow(layout, fullWidth: true)
                 if !loadedOnce && loading {
                     WaffledLoading()
                 } else {
                     ForEach(layout.dates, id: \.self) { ds in dayCard(ds, layout) }
                 }
-                hint
             }
             .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, WF.tabBarClearance)
         }
@@ -102,59 +114,34 @@ struct WeekPlannerView: View {
         withAnimation { weekOffset += dir }
     }
 
-    private func phoneHeader(_ layout: WeekLayout) -> some View {
-        HStack {
-            chevron("chevron.left", label: "Previous week") { weekOffset -= 1 }
-            Spacer(minLength: 4)
-            VStack(spacing: 2) {
-                Text(layout.range).font(WF.serif(22)).foregroundStyle(WF.ink)
-                Text(layout.summary).font(.system(size: 13, weight: .medium)).foregroundStyle(WF.ink2)
-                if weekOffset != 0 {
-                    Button("This week") { withAnimation { weekOffset = 0 } }
-                        .font(.system(size: 13, weight: .semibold)).tint(WF.primary)
-                }
-            }
-            .multilineTextAlignment(.center)
-            Spacer(minLength: 4)
-            chevron("chevron.right", label: "Next week") { weekOffset += 1 }
-        }
-        .padding(.top, 4)
-    }
-
-    @ViewBuilder private var groceryRow: some View {
+    /// The Grocery list pill: the iPhone tools row's (the cart and the count); the iPad's
+    /// lives in the page header (`MealsView`).
+    @ViewBuilder private func groceryPill(compact: Bool) -> some View {
         if let g = grocery {
             Button { path.append(.grocery(g)) } label: {
-                WaffledCard(padding: 14) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "cart").font(.system(size: 17, weight: .semibold)).foregroundStyle(WF.ink)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Grocery list").font(.system(size: 15, weight: .semibold)).foregroundStyle(WF.ink)
-                            Text(PlanText.grocerySub(toBuy: g.toBuy, weekOffset: g.weekOffset))
-                                .font(.system(size: 13)).foregroundStyle(WF.ink2)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(WF.ink3)
-                    }
-                }
+                WaffledFilterPill(text: compact ? "\(g.toBuy)" : PlanText.groceryButton(g.toBuy), systemImage: "cart", chevron: false)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(PlanText.groceryButton(g.toBuy))
         }
     }
 
     private func dayCard(_ ds: String, _ layout: WeekLayout) -> some View {
         let state = PlanDayState.of(ds, today: layout.today)
-        let rows = PlanRows.phone(dayEntries: layout.byDate[ds] ?? [], showAll: showAllMeals)
+        let dayEntries = layout.byDate[ds] ?? []
         return WaffledCard(padding: 16) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     Text(layout.dayTitle[ds] ?? "").font(WF.serif(20)).foregroundStyle(dropTargetDay == ds ? WF.primary : WF.ink)
                     if state == .today { todayBadge }
                     Spacer()
-                    if !showAllMeals { SectionLabel(text: "Dinner") }
+                    PlanDayAddMenu(slots: PlanRows.addable(dayEntries: dayEntries), dayLabel: layout.dayTitle[ds] ?? ds) {
+                        picking = PlanTarget(date: ds, mealType: $0)
+                    }
                 }
-                ForEach(rows.rows, id: \.self) { slot in
+                ForEach(PlanRows.phone(dayEntries: dayEntries), id: \.self) { slot in
                     VStack(alignment: .leading, spacing: 8) {
-                        if showAllMeals { SectionLabel(text: slot) }
+                        SectionLabel(text: slot)
                         if let n = layout.night(ds, slot) {
                             PlanPhoneNightRow(night: n, large: slot == "dinner", busyPick: busy(n),
                                               drag: MealSlotDrag(date: ds, mealType: slot), actions: actions(n))
@@ -163,9 +150,6 @@ struct WeekPlannerView: View {
                                 .frame(height: 64)
                         }
                     }
-                }
-                if !rows.add.isEmpty {
-                    PlanAddStrip(slots: rows.add) { picking = PlanTarget(date: ds, mealType: $0) }
                 }
             }
         }
@@ -193,7 +177,6 @@ struct WeekPlannerView: View {
                 } else {
                     kioskGrid(layout)
                 }
-                hint
             }
             .padding(.horizontal, 24).padding(.top, 4).padding(.bottom, 28)
         }
@@ -201,28 +184,14 @@ struct WeekPlannerView: View {
     }
 
     private func kioskHeader(_ layout: WeekLayout) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 10) {
-                chevron("chevron.left", label: "Previous week") { weekOffset -= 1 }
-                Button { withAnimation { weekOffset = 0 } } label: {
-                    WaffledFilterPill(text: "This week", active: weekOffset == 0, chevron: false)
-                }
-                .buttonStyle(.plain)
-                chevron("chevron.right", label: "Next week") { weekOffset += 1 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(layout.range).font(WF.serif(30)).foregroundStyle(WF.ink).lineLimit(1)
-                    Text(layout.summary + (showAllMeals ? " · all meals shown" : " · dinners only"))
-                        .font(.system(size: 14, weight: .medium)).foregroundStyle(WF.ink2).lineLimit(1)
-                }
-                .padding(.leading, 6)
-                Spacer(minLength: 12)
-                WaffledPillSwitch(options: [(MealsView.PlanMode.week, "Week"), (.month, "Month")], selection: $planMode)
-            }
-            HStack(spacing: 10) {
-                aiRow(layout, fullWidth: false)
-                Spacer(minLength: 12)
-                WaffledPillSwitch(options: [(true, "All meals"), (false, "Dinners")], selection: $showAllMeals.animation())
-            }
+        HStack(alignment: .center, spacing: 10) {
+            chevron("chevron.left", label: "Previous week") { weekOffset -= 1 }
+            PlanRangeTitle(title: layout.range, subtitle: layout.summary, offNow: weekOffset != 0, now: "this week") { weekOffset = 0 }
+                .padding(.horizontal, 4)
+            chevron("chevron.right", label: "Next week") { weekOffset += 1 }
+            PlanViewMenu(planMode: $planMode).padding(.leading, 4)
+            Spacer(minLength: 12)
+            aiButton(layout)
         }
     }
 
@@ -232,19 +201,35 @@ struct WeekPlannerView: View {
                 Color.clear.frame(width: rowLabelWidth, height: 1)
                 ForEach(layout.dates, id: \.self) { ds in kioskDayHeader(ds, layout).frame(maxWidth: .infinity, alignment: .leading) }
             }
-            ForEach(showAllMeals ? PlanRows.all : ["dinner"], id: \.self) { slot in
-                if layout.collapsed.contains(slot) {
-                    collapsedStrip(slot, layout)
-                } else {
-                    HStack(alignment: .top, spacing: 8) {
-                        rowLabel(slot).padding(.top, 10)
-                        ForEach(layout.dates, id: \.self) { ds in kioskCell(ds, slot, layout) }
-                    }
-                    .frame(minHeight: slot == "dinner" ? 220 : 72)
-                    // Equal-height cells: each row takes its tallest card.
-                    .fixedSize(horizontal: false, vertical: true)
+            ForEach(layout.rows, id: \.self) { slot in
+                HStack(alignment: .top, spacing: 8) {
+                    rowLabel(slot).padding(.top, 10)
+                    ForEach(layout.dates, id: \.self) { ds in kioskCell(ds, slot, layout) }
                 }
+                .frame(minHeight: slot == "dinner" ? 220 : 72)
+                // Equal-height cells: each row takes its tallest card.
+                .fixedSize(horizontal: false, vertical: true)
             }
+            rowBar(layout)
+        }
+    }
+
+    /// Under the grid: put up an empty breakfast, lunch or snack row for this week.
+    @ViewBuilder
+    private func rowBar(_ layout: WeekLayout) -> some View {
+        let hidden = PlanRows.hidden(shown: layout.rows)
+        if !hidden.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(hidden, id: \.self) { slot in
+                    Button { extraRows.append(slot) } label: {
+                        WaffledFilterPill(text: PlanRows.label(slot), systemImage: "plus", chevron: false)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add a \(slot) row")
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 4)
         }
     }
 
@@ -259,6 +244,10 @@ struct WeekPlannerView: View {
             Text(layout.dayTitle[ds] ?? "").font(WF.serif(19)).foregroundStyle(WF.ink)
                 .lineLimit(1).minimumScaleFactor(0.8)
             if ds == layout.today { todayBadge }
+            Spacer(minLength: 0)
+            PlanDayAddMenu(slots: PlanRows.addable(dayEntries: layout.byDate[ds] ?? []), dayLabel: layout.dayTitle[ds] ?? ds) {
+                picking = PlanTarget(date: ds, mealType: $0)
+            }
         }
     }
 
@@ -266,27 +255,6 @@ struct WeekPlannerView: View {
         // White on coral reads in both themes.
         Text("Today").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
             .padding(.horizontal, 8).padding(.vertical, 3).background(WF.primary).clipShape(Capsule())
-    }
-
-    /// An empty breakfast / lunch / snack row: one thin plus per day, still a drop target.
-    private func collapsedStrip(_ slot: String, _ layout: WeekLayout) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            rowLabel(slot)
-            ForEach(layout.dates, id: \.self) { ds in
-                let cellId = "\(ds)|\(slot)"
-                Button { picking = PlanTarget(date: ds, mealType: slot) } label: {
-                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink3)
-                        .frame(maxWidth: .infinity, minHeight: 34)
-                        .overlay(RoundedRectangle(cornerRadius: WF.rSM, style: .continuous)
-                            .strokeBorder(dropTargetSlot == cellId ? WF.primary : WF.line,
-                                          style: StrokeStyle(lineWidth: dropTargetSlot == cellId ? 2 : 1.2, dash: [5, 4])))
-                        .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Plan \(slot) on \(layout.dayTitle[ds] ?? ds)")
-                .dropDestination(for: MealSlotDrag.self) { items, _ in drop(items, ds, slot) } isTargeted: { target(cellId, $0) }
-            }
-        }
     }
 
     private func kioskCell(_ ds: String, _ slot: String, _ layout: WeekLayout) -> some View {
@@ -339,39 +307,11 @@ struct WeekPlannerView: View {
         .accessibilityLabel(label)
     }
 
-    /// Plan my week (AI, violet) fills empty nights; Reroll unlocked reshuffles the picks
+    /// Plan my week fills empty nights; its menu's Reroll unlocked picks reshuffles the picks
     /// on nights already planned.
-    @ViewBuilder private func aiRow(_ layout: WeekLayout, fullWidth: Bool) -> some View {
-        if layout.hasEmptyNight || layout.canRerollAll {
-            HStack(spacing: 10) {
-                if layout.hasEmptyNight {
-                    Button { planningWeek = true } label: {
-                        HStack(spacing: 6) {
-                            Text("✨").font(.system(size: 14))
-                            Text("Plan my week").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
-                        }
-                        .padding(.horizontal, 16).frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
-                        .background(WF.ai).clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-                if layout.canRerollAll {
-                    Button { rerollUnlocked(layout) } label: {
-                        WaffledFilterPill(text: rerollingAll ? "Rerolling…" : "Reroll unlocked",
-                                          systemImage: "arrow.triangle.2.circlepath", chevron: false)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(rerollingAll)
-                }
-            }
-        }
-    }
-
-    private var hint: some View {
-        Text("Tap a meal to open it, + to plan a slot, or hold and drag a meal onto another slot to swap.")
-            .font(.system(size: 12.5, weight: .medium)).foregroundStyle(WF.ink3)
-            .frame(maxWidth: .infinity, alignment: isKiosk ? .leading : .center)
-            .multilineTextAlignment(isKiosk ? .leading : .center)
+    private func aiButton(_ layout: WeekLayout) -> some View {
+        PlanAIButton(label: "Plan my week", rerolling: rerollingAll, blocker: layout.rerollBlocker,
+                     onReroll: { rerollUnlocked(layout) }) { planningWeek = true }
     }
 
     @ViewBuilder private var messageBanner: some View {
@@ -395,8 +335,20 @@ struct WeekPlannerView: View {
             markCooked: { markingCooked = e },
             reroll: { pick in rerollPick(e, pick) },
             toggleLock: { pick in toggleLock(e, pick) },
-            change: { picking = PlanTarget(date: e.date, mealType: e.mealType) },
-            remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: e.mealType); await load() } })
+            change: { picking = PlanTarget(date: e.date, mealType: e.mealType, change: true) },
+            remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: e.mealType); await load() } },
+            swap: { pick in swappingPick = PlanPickSwap(entry: e, pick: pick) })
+    }
+
+    private func swapPick(_ s: PlanPickSwap, _ recipeId: String) {
+        busyPick = "\(s.entry.id)|\(s.pick.id)"
+        Task {
+            let fresh = await PlanCommands.swap(s.entry, s.pick, recipeId: recipeId)
+            busyPick = nil
+            guard let fresh else { message = "Couldn't swap that. Try again."; return }
+            replace(fresh)
+            reloadIfAllowed()
+        }
     }
 
     private func rerollPick(_ e: WaffledAPI.WeekEntryDTO, _ pick: PlanPick) {
@@ -568,12 +520,19 @@ struct WeekPlannerView: View {
 
     struct PlanTarget: Identifiable {
         let date: String; let mealType: String
+        /// Replacing a planned night (⋯ Change), which only changes the picker's title.
+        var change = false
         var id: String { "\(date)|\(mealType)" }
     }
 
-    private func plan(_ choice: MealPlanApply.Pick, _ target: PlanTarget) {
+    /// The night ⋯ Change replaces, so the picker can start from its line.
+    private func changing(_ target: PlanTarget) -> WaffledAPI.WeekEntryDTO? {
+        target.change ? entries.first { $0.date == target.date && $0.mealType == target.mealType } : nil
+    }
+
+    private func plan(_ choice: PlanSlotPick.Choice, _ target: PlanTarget) {
         Task {
-            await sync.perform(MealPlanApply.pick(choice, date: target.date, mealType: target.mealType))
+            await sync.perform(choice.write(date: target.date, mealType: target.mealType))
             await load()
         }
     }
@@ -588,12 +547,11 @@ private struct WeekLayout {
     let summary: String
     let dayTitle: [String: String]
     let byDate: [String: [WaffledAPI.WeekEntryDTO]]
-    let collapsed: Set<String>
-    let hasEmptyNight: Bool
-    let canRerollAll: Bool
+    let rows: [String]
+    let rerollBlocker: String?
     private let nights: [String: PlanNight]
 
-    init(entries: [WaffledAPI.WeekEntryDTO], days: [Date], today: String, tz: TimeZone) {
+    init(entries: [WaffledAPI.WeekEntryDTO], days: [Date], today: String, tz: TimeZone, extraRows: [String] = []) {
         func fmt(_ d: Date, _ pattern: String) -> String { DateFmt.string(d, pattern, tz) }
         self.days = days
         self.today = today
@@ -604,10 +562,8 @@ private struct WeekLayout {
         summary = PlanWeekSummary.line(entries: week, dates: dates, today: today)
         dayTitle = Dictionary(zip(dates, days.map { fmt($0, "EEE d") }), uniquingKeysWith: { a, _ in a })
         byDate = Dictionary(grouping: week, by: \.date)
-        collapsed = Set(PlanRows.all.filter { PlanRows.isCollapsed($0, entries: week, dates: inWeek) })
-        let dinnerDates = Set(week.filter { $0.mealType == "dinner" }.map(\.date))
-        hasEmptyNight = dates.contains { !dinnerDates.contains($0) }
-        canRerollAll = PlanReroll.hasUnlockedPick(week, today: today)
+        rows = PlanRows.week(entries: week, dates: inWeek, extra: extraRows)
+        rerollBlocker = PlanReroll.blocker(week, dates: dates, today: today)
         nights = Dictionary(week.map { ("\($0.date)|\($0.mealType)", PlanNight($0, today: today)) },
                             uniquingKeysWith: { a, _ in a })
     }
@@ -624,6 +580,8 @@ struct RecipePickerSheet: View {
     let model: RecipesModel
     let onPick: (WaffledAPI.RecipeSummary) -> Void
     var onPickMeal: ((WaffledAPI.MealDTO) -> Void)? = nil
+    /// Overrides the default title (Swap once says it only changes that night).
+    var title: String? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -632,7 +590,7 @@ struct RecipePickerSheet: View {
                 model: model,
                 onPick: { recipe in onPick(recipe); dismiss() },
                 onPickMeal: onPickMeal.map { pick in { meal in pick(meal); dismiss() } })
-            .navigationTitle(onPickMeal == nil ? "Choose a recipe" : "Choose a recipe or meal")
+            .navigationTitle(title ?? (onPickMeal == nil ? "Choose a recipe" : "Choose a recipe or meal"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }

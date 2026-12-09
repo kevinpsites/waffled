@@ -154,6 +154,20 @@ describe('Recipe page — photo header and title band', () => {
   })
 })
 
+describe('Recipe page — matches the editor', () => {
+  // The editor sets course and real collections; the legacy meal type and source folder
+  // are ingest provenance it no longer edits, so the page must not show them either.
+  it('shows the course and not the legacy meal type or source folder', async () => {
+    world.recipe = detail({ course: 'side', mealType: 'full-meal', collection: 'Old folder', cuisine: 'Thai' })
+    renderPage()
+    const band = (await screen.findByRole('heading', { level: 1 })).closest('.title-band') as HTMLElement
+    expect(within(band).getByText('Side')).toBeInTheDocument()
+    expect(within(band).getByText('🌍 Thai')).toBeInTheDocument()
+    expect(screen.queryByText('full meal')).toBeNull()
+    expect(screen.queryByText(/Old folder/)).toBeNull()
+  })
+})
+
 describe('Recipe page — Mark cooked', () => {
   it('logs the date, note and the ratings that were set, then offers the pantry update', async () => {
     renderPage()

@@ -39,18 +39,25 @@ enum PlanningMealsText {
     ) -> String? {
         if let cook = d.cookName { return "\(d.cookAvatar ?? "👤") \(cook)" }
         if auto { return "the app picked this" }
+        if let line = d.detail, !line.isEmpty { return line }
         if d.mealId != nil { return "a whole plate" }
         if let minutes = d.minutes, minutes > 0 { return "\(minutes) min" }
         if eatingOut { return "no cooking" }
         return nil
     }
 
-    /// A PLATE IS NEVER TAKEOUT. `TonightMeal.isEatingOut` reads a recipe-less row's title,
-    /// and a plate is recipe-less with the plate's NAME as its title — so the plate branch
-    /// (`recipeId == nil && mealId != nil`) must be checked FIRST.
+    /// Read the way the Plan reads a night: its kind, else inferred with a plate checked
+    /// before the title, so a plate called "Takeout Tuesday" is never takeout.
     static func isEatingOut(_ d: WaffledAPI.PlanningNightDinner) -> Bool {
-        guard d.mealId == nil, d.recipeId == nil else { return false }
-        return TonightMeal.isEatingOut(d.title)
+        PlanEntryKind.of(d) == .eatingOut
+    }
+
+    /// The tile's emoji when the dish has none: the Plan's emoji for a no-recipe night.
+    static func fallbackEmoji(_ d: WaffledAPI.PlanningNightDinner) -> String {
+        switch PlanEntryKind.of(d) {
+        case .eatingOut, .leftovers, .tryNew: return PlanEntryKind.of(d).emoji
+        default: return "🍽️"
+        }
     }
 
     static func tripLabel(_ t: WaffledAPI.PlanningShoppingTrip?) -> String {
@@ -164,7 +171,8 @@ enum PlanningMealsPlan {
             out.append(
                 WaffledAPI.PlanningMealsCard(
                     date: card.date, mealType: PlanningMealsModel.mealType,
-                    title: title, recipeId: card.recipeId, mealId: card.mealId))
+                    title: title, recipeId: card.recipeId, mealId: card.mealId,
+                    kind: card.recipeId == nil ? card.kind : nil, detail: card.recipeId == nil ? card.detail : nil))
         }
         return out.sorted { $0.date < $1.date }
     }
@@ -190,7 +198,7 @@ struct PlanningMealsNightRow: Identifiable, Equatable, Sendable {
     let attribution: String?
 
     var id: String { date }
-    var fallbackEmoji: String { eatingOut ? "🥡" : "🍽️" }
+    var fallbackEmoji: String { dinner.map(PlanningMealsText.fallbackEmoji) ?? "🍽️" }
 }
 
 // MARK: - Model
@@ -204,7 +212,9 @@ final class PlanningMealsModel {
     typealias SetShopper = (
         _ weekStart: String, _ dueOn: String?, _ personId: String?, _ dueTime: String?, _ choreId: String?
     ) async throws -> WaffledAPI.PlanningMealsShopperResult
-    typealias PlanSlot = (_ date: String, _ recipeId: String?, _ title: String?) async throws -> Void
+    typealias PlanSlot = (
+        _ date: String, _ recipeId: String?, _ title: String?, _ placeholder: (kind: String, detail: String?)?
+    ) async throws -> Void
     /// A night decided as a PLATE. It cannot go through `planSlot`: scheduling a saved plate
     /// COPIES it, which keeps next week's "BBQ Sunday" from rewriting the one already out.
     typealias PlanPlate = (_ date: String, _ mealId: String) async throws -> Void
@@ -264,9 +274,10 @@ final class PlanningMealsModel {
                 weekStart: weekStart, dueOn: dueOn, personId: personId,
                 dueTime: dueTime, choreId: choreId)
         },
-        planSlot: @escaping PlanSlot = { date, recipeId, title in
+        planSlot: @escaping PlanSlot = { date, recipeId, title, placeholder in
             try await WaffledAPI().planMeal(
-                date: date, mealType: PlanningMealsModel.mealType, recipeId: recipeId, title: title)
+                date: date, mealType: PlanningMealsModel.mealType, recipeId: recipeId, title: title,
+                placeholder: placeholder)
         },
         planPlate: @escaping PlanPlate = { date, mealId in
             _ = try await WaffledAPI().scheduleMeal(
@@ -501,7 +512,24 @@ final class PlanningMealsModel {
     @discardableResult
     func planNight(weekStart: String, date: String, recipeId: String?, title: String?) async -> Bool {
         await handWrite(weekStart: weekStart, date: date, failure: "that night wasn’t planned") {
-            try await self.planSlot(date, recipeId, title)
+            try await self.planSlot(date, recipeId, title, nil)
+        }
+    }
+
+    /// What the Plan's picker hands back, written through this step's own night calls.
+    @discardableResult
+    func planNight(weekStart: String, date: String, choice: PlanSlotPick.Choice) async -> Bool {
+        switch choice.write(date: date, mealType: Self.mealType) {
+        case let .schedulePlate(mealId, _, _):
+            return await planNightAsPlate(weekStart: weekStart, date: date, mealId: mealId)
+        case let .placeholder(_, _, kind, title, detail):
+            return await handWrite(weekStart: weekStart, date: date, failure: "that night wasn’t planned") {
+                try await self.planSlot(date, nil, title, (kind, detail))
+            }
+        case let .set(_, _, recipeId, title):
+            return await planNight(weekStart: weekStart, date: date, recipeId: recipeId, title: title)
+        default:
+            return false
         }
     }
 

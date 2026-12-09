@@ -6,8 +6,8 @@ import SwiftUI
 extension WaffledAPI.RecipeSummary {
     var includedMeals: [WaffledAPI.CookbookMealCard] { meals?.items ?? [] }
 
-    /// PATCH /api/recipes/:id answers with the bare recipe. The detail load always sends
-    /// `collectionIds`, so its absence means "this response doesn't carry the extras".
+    /// A response without `collectionIds` doesn't carry the extras (ratings, collections,
+    /// meals), so keep the ones already on screen.
     func keepingExtras(from old: WaffledAPI.RecipeSummary) -> WaffledAPI.RecipeSummary {
         guard collectionIds == nil else { return self }
         var out = self
@@ -21,6 +21,26 @@ extension WaffledAPI.RecipeSummary {
     func withFavorite(_ value: Bool) -> WaffledAPI.RecipeSummary {
         var out = self
         out.isFavorite = value
+        return out
+    }
+}
+
+/// The page's metadata chips (course + New lead, then metadata + veg + dietary), most
+/// meaningful first so the ones before "+N more" are the useful ones. Only fields the
+/// recipe editor edits: the legacy meal type and source folder are ingest provenance.
+enum RecipeDetailChips {
+    static func chips(_ r: WaffledAPI.RecipeSummary) -> [TagChip.Chip] {
+        var out: [TagChip.Chip] = []
+        if let c = r.course { out.append(.init(text: c.capitalized, style: .plain)) }
+        // Favorite stays the heart in the toolbar (no redundant tag); New leads the row.
+        if r.cookedCount == 0 { out.append(.init(text: "🆕 New", style: .new)) }
+        if let c = r.cuisine { out.append(.init(text: c, style: .plain)) }
+        if let e = r.effort { out.append(.init(text: "⏱️ \(e)", style: .plain)) }
+        for v in r.vegetables ?? [] { out.append(.init(text: "🥬 \(v)", style: .veg)) }
+        if let p = r.protein { out.append(.init(text: "🥩 \(p)", style: .plain)) }
+        if let b = r.base { out.append(.init(text: "🍚 \(b)", style: .plain)) }
+        if let cm = r.cookMethod { out.append(.init(text: "🍳 \(cm)", style: .plain)) }
+        for d in r.dietary ?? [] { out.append(.init(text: d, style: .dietary)) }
         return out
     }
 }

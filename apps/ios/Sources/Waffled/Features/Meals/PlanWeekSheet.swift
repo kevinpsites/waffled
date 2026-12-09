@@ -77,9 +77,11 @@ struct PlanWeekSheet: View {
         .modifier(KioskSheetPresentation(kiosk: isKiosk))
         .task { seedDaysIfNeeded() }
         .sheet(item: $pickTarget) { target in
-            RecipePickerSheet(model: recipes,
-                              onPick: { recipe in pickRecipe(date: target.date, recipe) },
-                              onPickMeal: { meal in pickMeal(date: target.date, meal) })
+            PlanPickerSheet(title: PlanSlotPick.title(mealType: mealType, date: target.date, change: true),
+                            mealType: mealType,
+                            current: suggestions.first { $0.date == target.date }.flatMap(PlanSlotPick.Current.init),
+                            recipes: recipes) { choice in Task { await choose(date: target.date, choice) } }
+                .task { await recipes.load() }
         }
         .sheet(item: $previewRecipe) { r in
             NavigationStack { RecipeDetailView(summary: r, model: recipes) }
@@ -339,7 +341,7 @@ struct PlanWeekSheet: View {
         let isLocked = locked.contains(card.date)
         var tags: [String] = []
         if let m = card.minutes { tags.append("🕐 \(m)m") }
-        tags.append(card.mealId != nil ? "🍽️ Saved meal" : card.recipeId != nil ? "📖 From library" : "✨ New dish")
+        if let source = MealPlanApply.sourceTag(card) { tags.append(source) }
         // `cardNote`, not `note` — this sheet now has a `note` PROPERTY (the host's
         // narrowing line), and a local of the same name would shadow it silently.
         let cardNote = card.note.flatMap { $0.isEmpty ? nil : $0 }
@@ -363,9 +365,10 @@ struct PlanWeekSheet: View {
             actionsDisabled: redrafting || isLocked)
     }
 
-    /// Preview a candidate recipe. Free-text "✨ New dish" cards have no detail, so the tap
-    /// is inert. Mirrors `WeekPlannerView.open`.
+    /// Preview a candidate recipe; a night picked with no recipe reopens the picker on its line.
+    /// Free-text "✨ New dish" cards have no detail, so the tap is inert. Mirrors `WeekPlannerView.open`.
     private func open(_ card: WaffledAPI.PlanCardDTO) {
+        if card.recipeId == nil, card.kind != nil { pickTarget = PickTarget(date: card.date); return }
         guard let rid = card.recipeId else { return }
         previewRecipe = recipes.recipes.first { $0.id == rid }
             ?? .placeholder(id: rid, title: card.title, emoji: card.emoji,
@@ -484,23 +487,18 @@ struct PlanWeekSheet: View {
         await draft(dates: [card.date], avoid: Array(rejected) + others, full: false)
     }
 
-    private func pickRecipe(date: String, _ r: WaffledAPI.RecipeSummary) {
-        if let old = suggestions.first(where: { $0.date == date }) { rejected.insert(old.title) }
-        let card = WaffledAPI.PlanCardDTO(
-            date: date, mealType: mealType, title: r.title, recipeId: r.id, emoji: r.emoji,
-            minutes: r.cookTimeMinutes, servings: cookingFor > 0 ? cookingFor : familySize, note: "Your pick")
+    /// A recipe or meal made in the picker a moment ago is not loaded yet: load, then look again.
+    private func choose(date: String, _ choice: PlanSlotPick.Choice) async {
+        guard let old = suggestions.first(where: { $0.date == date }) else { return }
+        var card = MealPlanApply.pickedCard(choice, onto: old, recipes: recipes.recipes, meals: recipes.meals)
+        if card == nil {
+            await recipes.load()
+            card = MealPlanApply.pickedCard(choice, onto: old, recipes: recipes.recipes, meals: recipes.meals)
+        }
+        guard let card else { return }
+        rejected.insert(old.title)
         suggestions = suggestions.map { $0.date == date ? card : $0 }.sorted { $0.date < $1.date }
         notice = nil
-        pickTarget = nil
-    }
-
-    private func pickMeal(date: String, _ m: WaffledAPI.MealDTO) {
-        if let old = suggestions.first(where: { $0.date == date }) { rejected.insert(old.title) }
-        let card = MealPlanApply.plateCard(date: date, mealType: mealType, meal: m,
-                                           servings: cookingFor > 0 ? cookingFor : familySize)
-        suggestions = suggestions.map { $0.date == date ? card : $0 }.sorted { $0.date < $1.date }
-        notice = nil
-        pickTarget = nil
     }
 
     private func toggleLock(_ date: String) {

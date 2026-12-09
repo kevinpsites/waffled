@@ -2,7 +2,8 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cookbookApi, dishTitle, type EntryDish, type WeekEntry } from '../../lib/api'
 import { Icon } from '../icons'
 import { formatMinutes, MealCollage } from './CookbookCards'
-import { MEAL_LABEL, type MealType } from './RecipeBrowser'
+import { MEAL_LABEL, type MealType } from './PickModals'
+import { MenuItem, PopMenu, usePopover } from './PopMenu'
 import { cookPath, entryKind, entryTiles, NON_COOKING } from './planEntry'
 
 // The Plan grids' cells. Every saved night is a white photo card (violet stays reserved for
@@ -36,6 +37,13 @@ const UNLOCK_ICON = (
 const CHECK_ICON = (
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M5 12.5l4.5 4.5L19 6.5" />
+  </svg>
+)
+const MORE_ICON = (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="5" cy="12" r="1.4" />
+    <circle cx="12" cy="12" r="1.4" />
+    <circle cx="19" cy="12" r="1.4" />
   </svg>
 )
 const PLAY_ICON = (
@@ -80,7 +88,21 @@ const stop = (fn: () => void) => (e: React.MouseEvent) => {
 }
 
 // The shuffled-slot box: eyebrow, each pick, and reroll + lock. A past night only reads.
-function PickBox({ entryId, picks, readOnly }: { entryId: string; picks: EntryDish[]; readOnly: boolean }) {
+// Exported for the Meal Builder's night panel, which adds Swap once and repaints itself
+// through `onChanged` (it doesn't refetch on the bus).
+export function PickBox({
+  entryId,
+  picks,
+  readOnly,
+  onSwap,
+  onChanged,
+}: {
+  entryId: string
+  picks: EntryDish[]
+  readOnly: boolean
+  onSwap?: (pick: EntryDish) => void
+  onChanged?: () => void
+}) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const label = `This week’s ${picks[0].role}`
@@ -90,6 +112,7 @@ function PickBox({ entryId, picks, readOnly }: { entryId: string; picks: EntryDi
     setFailed(false)
     try {
       await work()
+      onChanged?.()
     } catch {
       setFailed(true)
     } finally {
@@ -129,6 +152,11 @@ function PickBox({ entryId, picks, readOnly }: { entryId: string; picks: EntryDi
                 >
                   {p.locked ? UNLOCK_ICON : LOCK_ICON}
                 </button>
+                {onSwap && (
+                  <button type="button" className="pill pg-swap" aria-label={`Swap ${name} once`} disabled={busy} onClick={stop(() => onSwap(p))}>
+                    Swap once
+                  </button>
+                )}
               </span>
             )}
           </div>
@@ -143,18 +171,122 @@ function PickBox({ entryId, picks, readOnly }: { entryId: string; picks: EntryDi
   )
 }
 
+// A planned night's ⋯ menu: Open (when there is something to open), Change, Remove. The
+// wrapper keeps a choice from also clicking the card under it, and data-no-drag keeps a
+// press on it from starting Meals' drag-to-swap.
+export function NightMenu({
+  title,
+  align = 'right',
+  className,
+  onOpen,
+  onChange,
+  onRemove,
+}: {
+  title: string
+  align?: 'left' | 'right'
+  className?: string
+  onOpen?: () => void
+  onChange: () => void
+  onRemove: () => void
+}) {
+  const { open, setOpen, ref } = usePopover()
+  const choose = (fn: () => void) => () => {
+    setOpen(false)
+    fn()
+  }
+  return (
+    <div ref={ref} className={`pop-wrap night-menu${open ? ' is-open' : ''} ${className ?? ''}`} data-no-drag="1" onClick={(e) => e.stopPropagation()}>
+      <button type="button" className="night-more" aria-label={`More for ${title}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {MORE_ICON}
+      </button>
+      {open && (
+        <PopMenu label={title} align={align}>
+          {onOpen && <MenuItem onSelect={choose(onOpen)}>Open</MenuItem>}
+          <MenuItem onSelect={choose(onChange)}>Change</MenuItem>
+          <MenuItem onSelect={choose(onRemove)}>Remove</MenuItem>
+        </PopMenu>
+      )}
+    </div>
+  )
+}
+
+// A day header's ＋: the breakfast, lunch or snack that day doesn't have yet. Rows for
+// those meals only show once the week uses them, so this is how the first one gets added.
+export function DayAddMenu({
+  dayLabel,
+  slots,
+  align = 'left',
+  onAdd,
+}: {
+  dayLabel: string
+  slots: MealType[]
+  align?: 'left' | 'right'
+  onAdd: (mealType: MealType) => void
+}) {
+  const { open, setOpen, ref } = usePopover()
+  if (!slots.length) return null
+  const label = `Add a meal on ${dayLabel}`
+  const names = slots.map((m) => MEAL_LABEL[m].toLowerCase())
+  const hint = `Add ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}` : names[0]}`
+  return (
+    <div ref={ref} className={`pop-wrap pg-dayadd${open ? ' is-open' : ''}`} data-no-drag="1">
+      <button
+        type="button"
+        className="pg-dayadd-btn"
+        aria-label={label}
+        title={hint}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Icon name="plus" />
+      </button>
+      {open && (
+        <PopMenu label={label} align={align}>
+          {slots.map((m) => (
+            <MenuItem
+              key={m}
+              onSelect={() => {
+                setOpen(false)
+                onAdd(m)
+              }}
+            >
+              {`Add ${MEAL_LABEL[m].toLowerCase()}`}
+            </MenuItem>
+          ))}
+        </PopMenu>
+      )}
+    </div>
+  )
+}
+
+const openable = (e: WeekEntry) => !!(e.mealId || e.recipeId)
+
 export interface CellProps {
   entry: WeekEntry
   mealType: MealType
   slotKey: string
   today: string
+  menuAlign?: 'left' | 'right'
   onOpen: () => void
+  onChange: () => void
   onRemove: () => void
   onCook: (path: string) => void
   onMarkCooked: () => void
+  onSwap?: (pick: EntryDish) => void
 }
 
-function CellFrame({ className, entry, mealType, slotKey, onOpen, onRemove, children }: Omit<CellProps, 'today' | 'onCook' | 'onMarkCooked'> & { className: string; children: ReactNode }) {
+function CellFrame({
+  className,
+  entry,
+  mealType,
+  slotKey,
+  menuAlign,
+  onOpen,
+  onChange,
+  onRemove,
+  children,
+}: Pick<CellProps, 'entry' | 'mealType' | 'slotKey' | 'menuAlign' | 'onOpen' | 'onChange' | 'onRemove'> & { className: string; children: ReactNode }) {
   const title = entryLabel(entry)
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return
@@ -181,9 +313,7 @@ function CellFrame({ className, entry, mealType, slotKey, onOpen, onRemove, chil
           {entry.cook.avatarEmoji ?? '🧑‍🍳'}
         </div>
       )}
-      <button type="button" className="meal-remove" aria-label={`Remove ${title}`} title="Remove from this day" onClick={stop(onRemove)}>
-        ×
-      </button>
+      <NightMenu title={title} align={menuAlign} onOpen={openable(entry) ? onOpen : undefined} onChange={onChange} onRemove={onRemove} />
       {children}
     </div>
   )
@@ -242,7 +372,13 @@ function DinnerCard(props: CellProps) {
       </div>
       <div className="pg-extra">
         {pickSlots(entry).map((picks) => (
-          <PickBox key={picks[0].slotId} entryId={entry.id} picks={picks} readOnly={entry.date < today || entry.status === 'cooked'} />
+          <PickBox
+            key={picks[0].slotId}
+            entryId={entry.id}
+            picks={picks}
+            readOnly={entry.date < today || entry.status === 'cooked'}
+            onSwap={props.onSwap}
+          />
         ))}
         <NightStatus {...props} />
       </div>
@@ -298,9 +434,9 @@ export function PlannedCell(props: CellProps) {
   return props.mealType === 'dinner' ? <DinnerCard {...props} /> : <CompactCard {...props} />
 }
 
-export function AddCell({ onAdd, label, slotKey, text, thin }: { onAdd: () => void; label: string; slotKey: string; text?: string; thin?: boolean }) {
+export function AddCell({ onAdd, label, slotKey, text }: { onAdd: () => void; label: string; slotKey: string; text?: string }) {
   return (
-    <button type="button" className={`meals-cell meals-add${thin ? ' meals-add-thin' : ''}`} data-slot={slotKey} onClick={onAdd} aria-label={label}>
+    <button type="button" className="meals-cell meals-add" data-slot={slotKey} onClick={onAdd} aria-label={label}>
       <Icon name="plus" />
       {text && <span>{text}</span>}
     </button>
@@ -315,8 +451,10 @@ export function MonthCell({
   isToday,
   today,
   entry,
+  menuAlign,
   onOpen,
   onAdd,
+  onChange,
   onRemove,
 }: {
   date: Date
@@ -325,8 +463,10 @@ export function MonthCell({
   isToday: boolean
   today: string
   entry: WeekEntry | undefined
+  menuAlign?: 'left' | 'right'
   onOpen: () => void
   onAdd: () => void
+  onChange: () => void
   onRemove: () => void
 }) {
   const kind = entry ? entryKind(entry) : null
@@ -377,9 +517,7 @@ export function MonthCell({
               {`${cap(p.role)}: ${p.title ?? ''}`}
             </span>
           ))}
-          <button type="button" className="mm-remove" aria-label={`Remove ${title}`} onClick={stop(onRemove)}>
-            ×
-          </button>
+          <NightMenu className="mm-more" title={title ?? 'Dinner'} align={menuAlign} onOpen={openable(entry) ? onOpen : undefined} onChange={onChange} onRemove={onRemove} />
         </>
       ) : (
         inMonth && (

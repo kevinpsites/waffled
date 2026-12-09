@@ -13,6 +13,15 @@ struct PlanNightActions {
     var toggleLock: (PlanPick) -> Void
     var change: () -> Void
     var remove: () -> Void
+    /// "Swap once": another recipe in this pick, for this night only.
+    var swap: ((PlanPick) -> Void)? = nil
+}
+
+/// The pick a "Swap once" picker is open for.
+struct PlanPickSwap: Identifiable {
+    let entry: WaffledAPI.WeekEntryDTO
+    let pick: PlanPick
+    var id: String { entry.id + "|" + pick.id }
 }
 
 /// The shuffled-slot box: "This week's side", the pick, then reroll + lock (or Locked).
@@ -25,11 +34,12 @@ struct PlanPickBox: View {
     var editable: Bool = true
     let onReroll: () -> Void
     let onToggleLock: () -> Void
+    var onSwap: (() -> Void)? = nil
 
     var body: some View {
         Group {
             if stacked {
-                VStack(alignment: .leading, spacing: 6) { label; controls }
+                VStack(alignment: .leading, spacing: 6) { label; controls; stackedSwap }
             } else {
                 HStack(spacing: 8) { label; Spacer(minLength: 4); controls }
             }
@@ -71,8 +81,25 @@ struct PlanPickBox: View {
                                   size: stacked ? 32 : 36, action: onReroll)
                 WaffledIconButton(systemImage: "lock", label: "Lock \(pick.title)",
                                   size: stacked ? 32 : 36, action: onToggleLock)
+                if !stacked, let onSwap {
+                    WaffledIconButton(systemImage: "arrow.left.arrow.right", label: "Swap \(pick.title) for this night",
+                                      action: onSwap)
+                }
             }
             .padding(.leading, stacked ? -6 : 0)
+        }
+    }
+
+    /// A narrow iPad grid column has no room for a third round button, so Swap once is a
+    /// text link under the box's controls there.
+    @ViewBuilder private var stackedSwap: some View {
+        if editable, let onSwap {
+            Button(action: onSwap) {
+                Text("Swap once").font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink2)
+                    .frame(minHeight: 32).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Swap \(pick.title) for this night")
         }
     }
 }
@@ -171,7 +198,8 @@ struct PlanGridNightCard: View {
                 }
                 ForEach(night.picks) { pick in
                     PlanPickBox(pick: pick, stacked: true, busy: busyPick == pick.id, editable: night.picksEditable,
-                                onReroll: { actions.reroll(pick) }, onToggleLock: { actions.toggleLock(pick) })
+                                onReroll: { actions.reroll(pick) }, onToggleLock: { actions.toggleLock(pick) },
+                                onSwap: actions.swap.map { s in { s(pick) } })
                 }
                 Spacer(minLength: 0)
                 PlanNightFooter(night: night, compact: true, actions: actions)
@@ -255,7 +283,8 @@ struct PlanPhoneNightRow: View {
             if large {
                 ForEach(night.picks) { pick in
                     PlanPickBox(pick: pick, busy: busyPick == pick.id, editable: night.picksEditable,
-                                onReroll: { actions.reroll(pick) }, onToggleLock: { actions.toggleLock(pick) })
+                                onReroll: { actions.reroll(pick) }, onToggleLock: { actions.toggleLock(pick) },
+                                onSwap: actions.swap.map { s in { s(pick) } })
                 }
                 PlanNightFooter(night: night, actions: actions)
             } else if night.showsCooked {
@@ -311,10 +340,11 @@ enum PlanCommands {
     /// + its picks), the meal by id on an older server, or a single recipe.
     static func startCooking(_ e: WaffledAPI.WeekEntryDTO, cook: CookSessionStore,
                              recipes: RecipesModel, path: Binding<[MealsRoute]>) {
+        // The entry id goes along so Mark cooked logs the night, not its recipes.
         switch CookbookHeroContent.cookTarget(e) {
-        case .plate(let plate)?: Task { await cook.startPlate(plate) }
-        case .meal(let id)?: Task { await cook.startPlate(mealId: id) }
-        case .recipe(let id)?: path.wrappedValue.append(.recipeCook(e.recipeSeed(id, in: recipes)))
+        case .plate(let plate)?: Task { await cook.startPlate(plate, entryId: e.id) }
+        case .meal(let id)?: Task { await cook.startPlate(mealId: id, entryId: e.id) }
+        case .recipe(let id)?: path.wrappedValue.append(.recipeCook(e.recipeSeed(id, in: recipes), entryId: e.id))
         case nil: break
         }
     }
@@ -334,6 +364,10 @@ enum PlanCommands {
 
     static func toggleLock(_ e: WaffledAPI.WeekEntryDTO, _ pick: PlanPick) async -> WaffledAPI.WeekEntryDTO? {
         try? await WaffledAPI().lockPick(entryId: e.id, slotId: pick.slotId, index: pick.index, locked: !pick.locked)
+    }
+
+    static func swap(_ e: WaffledAPI.WeekEntryDTO, _ pick: PlanPick, recipeId: String) async -> WaffledAPI.WeekEntryDTO? {
+        try? await WaffledAPI().swapPick(entryId: e.id, slotId: pick.slotId, index: pick.index, recipeId: recipeId)
     }
 
     static func markCooked(_ e: WaffledAPI.WeekEntryDTO, body: [String: JSONValue]) async -> WaffledAPI.WeekEntryDTO? {
@@ -371,28 +405,125 @@ extension WaffledAPI.WeekEntryDTO {
     }
 }
 
-/// The thin strip of "+ Breakfast" chips for a day's empty meals (decision 14).
-struct PlanAddStrip: View {
+// MARK: header pieces shared by the week and the month
+
+/// The week or month title. On the current one it is plain text; off it, the title is a
+/// button back, marked with a small return arrow.
+struct PlanRangeTitle: View {
+    let title: String
+    let subtitle: String
+    let offNow: Bool
+    /// "this week" / "this month".
+    let now: String
+    var size: CGFloat = 30
+    var alignment: HorizontalAlignment = .leading
+    let back: () -> Void
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 2) {
+            if offNow {
+                Button { withAnimation { back() } } label: {
+                    HStack(spacing: 6) {
+                        titleText
+                        Image(systemName: "arrow.uturn.backward.circle.fill")
+                            .font(.system(size: size * 0.6)).foregroundStyle(WF.primary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(title) · Back to \(now)")
+            } else {
+                titleText.accessibilityAddTraits(.isHeader)
+            }
+            Text(subtitle).font(.system(size: size > 24 ? 14 : 13, weight: .medium)).foregroundStyle(WF.ink2).lineLimit(1)
+        }
+        .multilineTextAlignment(alignment == .center ? .center : .leading)
+    }
+
+    private var titleText: some View {
+        Text(title).font(WF.serif(size)).foregroundStyle(WF.ink).lineLimit(1).minimumScaleFactor(0.8)
+    }
+}
+
+/// Week / Month as one small menu beside the date.
+struct PlanViewMenu: View {
+    @Binding var planMode: MealsView.PlanMode
+
+    var body: some View {
+        Menu {
+            Picker("View", selection: $planMode.animation()) {
+                Text("Week").tag(MealsView.PlanMode.week)
+                Text("Month").tag(MealsView.PlanMode.month)
+            }
+        } label: {
+            WaffledFilterPill(text: planMode == .week ? "Week" : "Month")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("View: \(planMode == .week ? "Week" : "Month")")
+    }
+}
+
+/// Plan my week (AI, violet) with its menu fused on: the button runs the planner, the
+/// chevron holds Reroll unlocked picks, off with the reason when nothing can change.
+/// Reroll works a week at a time, so the month passes no `onReroll` and gets no chevron.
+struct PlanAIButton: View {
+    let label: String
+    var fullWidth = false
+    var rerolling = false
+    var blocker: String? = nil
+    var onReroll: (() -> Void)? = nil
+    let onPlan: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: onPlan) {
+                HStack(spacing: 6) {
+                    Text("✨").font(.system(size: 14))
+                    Text(label).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).lineLimit(1)
+                }
+                .padding(.leading, 16).padding(.trailing, onReroll == nil ? 16 : 12)
+                .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let onReroll {
+                Rectangle().fill(.white.opacity(0.35)).frame(width: 1, height: 24)
+                Menu {
+                    Button(action: onReroll) {
+                        Label(rerolling ? "Rerolling…" : "Reroll unlocked picks", systemImage: "arrow.triangle.2.circlepath")
+                        if let blocker { Text(blocker) }
+                    }
+                    .disabled(rerolling || blocker != nil)
+                } label: {
+                    Image(systemName: "chevron.down").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("More planning options")
+            }
+        }
+        .background(WF.ai).clipShape(Capsule())
+        .fixedSize(horizontal: !fullWidth, vertical: false)
+    }
+}
+
+/// A day header's +: the breakfast, lunch or snack that day doesn't have yet. Those rows
+/// only show once the week uses them, so this is how the first one gets added.
+struct PlanDayAddMenu: View {
     let slots: [String]
+    let dayLabel: String
     let add: (String) -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(slots, id: \.self) { slot in
-                Button { add(slot) } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "plus").font(.system(size: 11, weight: .bold))
-                        Text(PlanRows.label(slot)).font(.system(size: 13, weight: .semibold))
-                    }
-                    .foregroundStyle(WF.ink2)
-                    .padding(.horizontal, 12).frame(minHeight: 36)
-                    .overlay(Capsule().strokeBorder(WF.line, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
-                    .frame(minHeight: 44).contentShape(Capsule())
+        if !slots.isEmpty {
+            Menu {
+                ForEach(slots, id: \.self) { slot in
+                    Button("Add \(slot)") { add(slot) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Add \(slot)")
+            } label: {
+                Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(WF.ink3)
+                    .frame(width: 36, height: 36).contentShape(Rectangle())
             }
-            Spacer(minLength: 0)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add a meal on \(dayLabel)")
         }
     }
 }

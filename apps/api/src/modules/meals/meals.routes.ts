@@ -88,7 +88,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function registerMealRoutes(api: Api): void {
   api.post('/api/recipes', tenantRoute(async (tenant, req: Request, res: Response) => {
     const recipe = await createRecipeFromInput(tenant, (req.body ?? {}) as Partial<CreateRecipeInput>)
-    return res.status(201).json({ recipe: presentRecipe(recipe) })
+    return res.status(201).json({ recipe: { ...presentRecipe(recipe), ...(await recipeExtras(tenant.householdId, recipe.id)) } })
   }))
 
   api.get('/api/recipes', tenantRoute(async (tenant) => {
@@ -205,7 +205,7 @@ export function registerMealRoutes(api: Api): void {
       return res.status(400).json({ error: 'BadRequest', message: 'could not update recipe' })
     }
     if (!recipe) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
-    return { recipe: presentRecipe(recipe) }
+    return { recipe: { ...presentRecipe(recipe), ...(await recipeExtras(tenant.householdId, id)) } }
   }))
 
   // Soft-delete a recipe (and its ingredients/steps).

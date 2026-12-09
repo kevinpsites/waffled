@@ -20,6 +20,9 @@ function mockApi() {
     if (u.includes('/api/cookbook/home')) {
       return { ok: true, json: async () => ({ today: '2026-12-02', hero: null, rows: [{ key: 'to_try', kind: 'shelf', title: 'To try', rule: null, collectionId: null, count: 0, items: [] }], rowOptions: [] }) }
     }
+    if (u.includes('/api/cookbook/browse') && u.includes('to_try')) {
+      return { ok: true, json: async () => ({ set: 'shelf:to_try', label: 'Smart shelf', title: 'To try', rule: null, collectionId: null, count: 0, items: [] }) }
+    }
     if (u.includes('/api/cookbook/browse')) {
       return { ok: true, json: async () => ({ set: 'meals', label: 'Browse', title: 'All meals', rule: null, collectionId: null, count: 0, items: [] }) }
     }
@@ -41,5 +44,11 @@ describe('Cookbook routes', () => {
     mockApi()
     renderAt('/meals/cookbook/browse?set=meals')
     expect(await screen.findByRole('heading', { level: 1, name: /All meals/ })).toBeInTheDocument()
+  })
+
+  it('serves the To try screen at /meals/cookbook/to-try', async () => {
+    mockApi()
+    renderAt('/meals/cookbook/to-try')
+    expect(await screen.findByRole('heading', { level: 1, name: 'To try' })).toBeInTheDocument()
   })
 })

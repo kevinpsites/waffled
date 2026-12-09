@@ -36,7 +36,7 @@
   min-width: 0;
 }
 .cb-search {
-  width: 240px;
+  width: 280px;
   max-width: 100%;
   min-height: 44px;
   padding: 0 18px;
@@ -131,6 +131,90 @@
 .meal-collage.cb-hero-art > .rc-img.main,
 .meal-collage.cb-hero-art.one > .rc-img {
   font-size: 110px;
+}
+
+/* hero carousel: one full-width card per planned night, snapped; arrows for a mouse */
+.cb-hero-track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  /* room for the card shadow, which the scroller would otherwise clip */
+  padding: 6px 0 16px;
+  margin: -6px 0 -16px;
+}
+.cb-hero-track::-webkit-scrollbar {
+  display: none;
+}
+.cb-hero-track:focus-visible {
+  outline: none;
+}
+.cb-hero-carousel:has(.cb-hero-track:focus-visible) .cb-hero-dot.on::before {
+  box-shadow: 0 0 0 4px var(--ring);
+}
+.cb-hero-slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.cb-hero-slide > .cb-hero {
+  height: 100%;
+}
+.cb-hero-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.cb-hero-nav {
+  cursor: pointer;
+  width: 34px;
+  height: 34px;
+}
+.cb-hero-nav:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cb-hero-dots {
+  display: flex;
+  align-items: center;
+}
+.cb-hero-dot {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.cb-hero-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ink-3);
+  opacity: 0.5;
+  transition: width 0.2s ease, background 0.2s ease;
+}
+.cb-hero-dot.on::before {
+  width: 20px;
+  background: var(--primary);
+  opacity: 1;
+}
+@media (hover: none) {
+  .cb-hero-nav {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cb-hero-dot::before {
+    transition: none;
+  }
 }
 
 /* cards */
@@ -485,4 +569,206 @@
 .cb-page.is-stale :is(.cb-hero, .shelf-row, .cb-grid) {
   opacity: 0.55;
   transition: opacity 0.15s ease;
+}
+
+/* To try screen: capture row, then a list per section (decide / not cooked yet). */
+.tt-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding-top: 8px;
+}
+.tt-sub {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+.tt-capture {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+}
+.tt-capture-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.tt-capture-row .pill {
+  cursor: pointer;
+}
+.tt-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tt-section h2 {
+  margin: 0;
+}
+.tt-list {
+  padding: 4px 18px;
+}
+.tt-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--hair);
+}
+.tt-row:last-child {
+  border-bottom: 0;
+}
+.tt-thumb {
+  width: 52px;
+  height: 52px;
+  overflow: hidden;
+}
+.tt-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tt-row-b {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.tt-title {
+  font-family: var(--serif);
+  font-size: 17px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.tt-title:hover {
+  text-decoration: underline;
+}
+.tt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.tt-empty {
+  margin: 0;
+}
+@media (max-width: 700px) {
+  .tt-row {
+    flex-wrap: wrap;
+  }
+  .tt-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+/* Pick mode (the Plan's day picker): a card is a button, so it drops the browser's button look.
+   Safari 18's button style sets align-items: flex-start, which shrinks the art to the emoji. */
+.cb-card-pick {
+  align-items: stretch;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* Already taken by this picker (Add to collection): dimmed, with its mark over the photo. */
+.cb-card-pick { position: relative; }
+.cb-card-marked { cursor: default; }
+.cb-card-marked > :not(.cb-card-mark) { opacity: 0.55; }
+.cb-card-mark {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: var(--sh-1);
+}
+/* Add to collection's bar: what just happened on the left, Done on the right. */
+.cb-collect-bar { align-items: center; }
+.cb-collect-bar [role='alert'] { color: var(--danger); }
+@media (max-width: 720px) {
+  .cb-collect-bar { flex-wrap: wrap; overflow: visible; }
+}
+.cb-pick-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.cb-pick-h {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  min-width: 0;
+}
+/* The nights that need no recipe, as tinted panel tiles (the Plan draws them the same way),
+   then New recipe / New meal. */
+.cb-pick-extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+}
+.cb-pick-extra {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 16px 10px 12px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+.cb-pick-extra:hover {
+  background: var(--card);
+  box-shadow: var(--sh-1);
+}
+.cb-pick-extra:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+.cb-pick-extra-e {
+  font-size: 24px;
+  line-height: 1;
+}
+.cb-pick-extra-t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cb-pick-new {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+@media (max-width: 720px) {
+  .cb-pick-h {
+    font-size: 19px;
+  }
+  .cb-picking .cb-browse-top {
+    flex-wrap: wrap;
+  }
+  .cb-pick-extras {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .cb-pick-extra {
+    flex: none;
+  }
+  .cb-pick-new {
+    margin-left: 0;
+    flex: none;
+  }
 }

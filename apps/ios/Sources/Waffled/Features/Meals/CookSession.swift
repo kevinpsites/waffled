@@ -19,6 +19,10 @@ struct CookDish: Identifiable, Equatable {
     /// `index` is: bringing the side forward must not tick anything off the main.
     /// Session-only — nothing about a tick is written to the server.
     var ticked: Set<String> = []
+    /// Opened at least once — a tab that never was reads "not started".
+    var visited = false
+    /// Stepped through to the end on a plate ("Next dish" from its last step).
+    var done = false
 
     /// Clamp a step to one this dish actually has.
     func clamp(_ i: Int) -> Int { steps.isEmpty ? 0 : min(max(0, i), steps.count - 1) }
@@ -57,16 +61,70 @@ struct CookSession: Equatable {
         let step: Int
     }
 
+    /// The planned night being cooked, when Cook mode was started from the Plan. Its
+    /// presence decides how the cook is logged — see `logTarget`.
+    let entryId: String?
+
     /// nil when there's nothing to cook — a session always has at least one dish.
-    init?(plateId: String?, title: String, dishes: [CookDish]) {
+    init?(plateId: String?, title: String, dishes: [CookDish], entryId: String? = nil) {
         guard let first = dishes.first else { return nil }
         self.plateId = plateId
         self.title = title
         self.dishes = dishes
+        self.dishes[0].visited = true
         self.activeDishId = first.id
+        self.entryId = entryId
     }
 
     var isPlate: Bool { plateId != nil }
+
+    // MARK: finishing
+
+    enum PrimaryAction: Equatable { case next, nextDish, markCooked }
+
+    /// The nav bar's forward button: Next step, then on a plate "Next dish" until the
+    /// last unfinished dish, whose last step is "Mark cooked".
+    var primaryAction: PrimaryAction {
+        guard let dish = activeDish else { return .markCooked }
+        if dish.index < dish.steps.count - 1 { return .next }
+        if isPlate && dishes.contains(where: { !$0.done && $0.id != activeDishId }) { return .nextDish }
+        return .markCooked
+    }
+
+    /// Mark the dish on screen done and bring up the next unfinished one (wrapping). False
+    /// when none is left.
+    @discardableResult
+    mutating func finishDish() -> Bool {
+        guard let i = activeSlot else { return false }
+        dishes[i].done = true
+        let order = Array(dishes.indices[(i + 1)...]) + Array(dishes.indices[..<i])
+        guard let next = order.first(where: { !dishes[$0].done }) else { return false }
+        activeDishId = dishes[next].id
+        dishes[next].visited = true
+        return true
+    }
+
+    /// A dish tab's progress: "step 2 of 5", "not started" or "✓ done".
+    func status(of dishId: String) -> String {
+        guard let d = dishes.first(where: { $0.id == dishId }) else { return "" }
+        if d.done { return "✓ done" }
+        if !d.visited || d.steps.isEmpty { return "not started" }
+        return "step \(d.index + 1) of \(d.steps.count)"
+    }
+
+    /// How "Mark cooked" is logged. Exactly one path per cook: a night logs every dish
+    /// itself, so posting the recipes too would count each cook twice.
+    enum LogTarget: Equatable {
+        /// `POST /api/meals/entries/:id/cooked`.
+        case night(String)
+        /// `POST /api/recipes/:id/cooked`, once per recipe, same input.
+        case recipes([String])
+    }
+
+    var logTarget: LogTarget {
+        if let entryId { return .night(entryId) }
+        return .recipes(dishes.map(\.id))
+    }
 
     private var activeSlot: Int? { dishes.firstIndex { $0.id == activeDishId } }
     var activeDish: CookDish? { activeSlot.map { dishes[$0] } }
@@ -77,7 +135,11 @@ struct CookSession: Equatable {
     /// writes through to the active one (clamped to that dish's method).
     var index: Int {
         get { activeDish?.index ?? 0 }
-        set { if let i = activeSlot { dishes[i].index = dishes[i].clamp(newValue) } }
+        set {
+            guard let i = activeSlot else { return }
+            dishes[i].index = dishes[i].clamp(newValue)
+            dishes[i].visited = true
+        }
     }
 
     // MARK: ticking ingredients off
@@ -160,8 +222,9 @@ struct CookSession: Equatable {
     /// dish isn't part of this session.
     @discardableResult
     mutating func activate(_ dishId: String) -> Bool {
-        guard contains(dishId) else { return false }
+        guard let i = dishes.firstIndex(where: { $0.id == dishId }) else { return false }
         activeDishId = dishId
+        dishes[i].visited = true
         return true
     }
 
@@ -178,6 +241,7 @@ struct CookSession: Equatable {
         // "back" to the step you're reading would be noise.
         let moved = wasDish != dishId || wasStep != clamped
         dishes[i].index = clamped
+        dishes[i].visited = true
         activeDishId = dishId
         if moved { returnMark = Mark(dishId: wasDish, step: wasStep) }
         return true
@@ -223,7 +287,8 @@ struct CookSession: Equatable {
     /// arrival order), and a dish whose method failed to load is skipped rather than
     /// sinking the plate — one unreachable side shouldn't stop you cooking dinner.
     /// nil ⇒ nothing loaded, so there is nothing to cook.
-    static func plate(_ meal: WaffledAPI.MealDTO, methods: [String: CookMethod]) -> CookSession? {
+    static func plate(_ meal: WaffledAPI.MealDTO, methods: [String: CookMethod],
+                      entryId: String? = nil) -> CookSession? {
         // Sort is not stable, so tie-break on arrival order to keep equal sortOrders put.
         let ordered = meal.recipes.enumerated()
             .sorted { ($0.element.sortOrder, $0.offset) < ($1.element.sortOrder, $1.offset) }
@@ -233,7 +298,25 @@ struct CookSession: Equatable {
             return CookDish(id: d.recipeId, title: d.title ?? m.title, role: d.role,
                             steps: m.steps, ingredients: m.ingredients)
         }
-        return CookSession(plateId: meal.id, title: meal.name, dishes: dishes)
+        return CookSession(plateId: meal.id, title: meal.name, dishes: dishes, entryId: entryId)
+    }
+}
+
+/// "Note from last time" in Cook mode: the newest cook that left a note.
+struct LastCookNote: Equatable, Sendable {
+    let text: String
+    let cookedOn: String
+    let dateLabel: String
+}
+
+enum CookNotes {
+    /// `cooks` arrive newest first.
+    static func latest(_ cooks: [WaffledAPI.RecipeCookDTO]) -> LastCookNote? {
+        for c in cooks {
+            let t = (c.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty { return LastCookNote(text: t, cookedOn: c.cookedOn, dateLabel: c.dateLabel) }
+        }
+        return nil
     }
 }
 

@@ -28,6 +28,7 @@ struct MonthPlannerView: View {
     @State private var selected: String?
     @State private var busyPick: String?
     @State private var markingCooked: WaffledAPI.WeekEntryDTO?
+    @State private var swappingPick: PlanPickSwap?
 
     private let api = WaffledAPI()
     private var isKiosk: Bool { DeviceExperience.current == .kiosk }
@@ -42,10 +43,21 @@ struct MonthPlannerView: View {
         .task { await load(); await loadGrocery(); autoPlanOnceIfNeeded() }
         .onChange(of: anchor) { _, _ in selected = nil; Task { await load() } }
         .onChange(of: sync.mealsRev) { _, _ in Task { await load(); await loadGrocery() } }
+        .onChange(of: cook.loggedRev) { _, _ in Task { await load() } }
+        .sheet(item: $swappingPick) { s in
+            CookbookRecipePickSheet(title: "Swap once · this night only", recipes: recipes) { recipeId in
+                nightWrite(s.entry, s.pick, failure: "Couldn't swap that. Try again.") {
+                    await PlanCommands.swap(s.entry, s.pick, recipeId: recipeId)
+                }
+            }
+        }
         .sheet(item: $picking) { target in
-            RecipePickerSheet(model: recipes,
-                              onPick: { recipe in plan(.recipe(recipe.id), target.date, target.mealType) },
-                              onPickMeal: { meal in plan(.plate(meal.id), target.date, target.mealType) })
+            let current = target.change ? entries.first { $0.date == target.date && $0.mealType == target.mealType } : nil
+            PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),
+                            mealType: target.mealType, current: current.map(PlanSlotPick.Current.init), recipes: recipes,
+                            onClear: current == nil ? nil : {
+                                Task { _ = await sync.clearMealPlan(date: target.date, mealType: target.mealType); await load() }
+                            }) { plan($0, target.date, target.mealType) }
         }
         .sheet(item: $markingCooked) { e in
             PlanMarkCookedSheet(entry: e, tz: sync.householdTz) { replace($0) }
@@ -67,7 +79,7 @@ struct MonthPlannerView: View {
             if PlanNight(e, today: layout.today).canMarkCooked {
                 Button("Mark cooked") { markingCooked = e }
             }
-            Button("Change") { picking = .init(date: e.date, mealType: "dinner") }
+            Button("Change") { picking = .init(date: e.date, mealType: "dinner", change: true) }
             Button("Remove", role: .destructive) {
                 Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() }
             }
@@ -80,19 +92,13 @@ struct MonthPlannerView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 10) {
                 chevron("chevron.left", label: "Previous month") { step(-1) }
-                Button { withAnimation { anchor = Date() } } label: {
-                    WaffledFilterPill(text: "This month", active: isCurrentMonth, chevron: false)
-                }
-                .buttonStyle(.plain)
+                PlanRangeTitle(title: fmt(anchor, "MMMM yyyy"), subtitle: "Dinners only", offNow: !isCurrentMonth,
+                               now: "this month") { anchor = Date() }
+                    .padding(.horizontal, 4)
                 chevron("chevron.right", label: "Next month") { step(1) }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(fmt(anchor, "MMMM yyyy")).font(WF.serif(30)).foregroundStyle(WF.ink).lineLimit(1)
-                    Text("Dinners only").font(.system(size: 14, weight: .medium)).foregroundStyle(WF.ink2)
-                }
-                .padding(.leading, 6)
+                PlanViewMenu(planMode: $planMode).padding(.leading, 4)
                 Spacer(minLength: 12)
-                planMonthButton(fullWidth: false)
-                WaffledPillSwitch(options: [(MealsView.PlanMode.week, "Week"), (.month, "Month")], selection: $planMode)
+                planMonthButton
             }
             messageBanner
             VStack(spacing: 1) {
@@ -171,27 +177,25 @@ struct MonthPlannerView: View {
         let day = selected ?? layout.defaultSelection
         return ScrollView {
             VStack(spacing: 12) {
-                HStack {
-                    chevron("chevron.left", label: "Previous month") { step(-1) }
-                    Spacer(minLength: 4)
-                    VStack(spacing: 2) {
-                        Text(fmt(anchor, "MMMM yyyy")).font(WF.serif(22)).foregroundStyle(WF.ink)
-                        Text("Dinners only").font(.system(size: 13, weight: .medium)).foregroundStyle(WF.ink2)
-                        if !isCurrentMonth {
-                            Button("This month") { withAnimation { anchor = Date() } }
-                                .font(.system(size: 13, weight: .semibold)).tint(WF.primary)
+                PlanRangeTitle(title: fmt(anchor, "MMMM yyyy"), subtitle: "Dinners only", offNow: !isCurrentMonth,
+                               now: "this month", size: 22, alignment: .center) { anchor = Date() }
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .leading) { chevron("chevron.left", label: "Previous month") { step(-1) } }
+                    .overlay(alignment: .trailing) { chevron("chevron.right", label: "Next month") { step(1) } }
+                    .padding(.top, 4)
+                HStack(spacing: 8) {
+                    PlanViewMenu(planMode: $planMode)
+                    if let g = grocery {
+                        Button { path.append(.grocery(g)) } label: {
+                            WaffledFilterPill(text: "Grocery", systemImage: "cart", chevron: false)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Grocery list")
                     }
-                    Spacer(minLength: 4)
-                    chevron("chevron.right", label: "Next month") { step(1) }
-                }
-                .padding(.top, 4)
-                HStack {
-                    WaffledPillSwitch(options: [(MealsView.PlanMode.week, "Week"), (.month, "Month")], selection: $planMode)
                     Spacer(minLength: 0)
+                    planMonthButton
                 }
                 messageBanner
-                planMonthButton(fullWidth: true)
                 WaffledCard(padding: 10) {
                     VStack(spacing: 4) {
                         HStack(spacing: 2) {
@@ -208,9 +212,6 @@ struct MonthPlannerView: View {
                     }
                 }
                 selectedDayCard(day, layout)
-                Text("Tap a day to see its dinner. Hold and drag a dinner onto another day to swap.")
-                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(WF.ink3)
-                    .multilineTextAlignment(.center)
             }
             .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, WF.tabBarClearance)
         }
@@ -309,16 +310,9 @@ struct MonthPlannerView: View {
         }
     }
 
-    private func planMonthButton(fullWidth: Bool) -> some View {
-        Button { planningMonth = true } label: {
-            HStack(spacing: 6) {
-                Text("✨").font(.system(size: 14))
-                Text("Plan my month").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
-            }
-            .padding(.horizontal, 16).frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 44)
-            .background(WF.ai).clipShape(Capsule())
-        }
-        .buttonStyle(.plain)
+    /// Reroll works a week at a time, so Plan my month has no menu.
+    private var planMonthButton: some View {
+        PlanAIButton(label: "Plan my month") { planningMonth = true }
     }
 
     private func chevron(_ symbol: String, label: String, _ action: @escaping () -> Void) -> some View {
@@ -352,8 +346,9 @@ struct MonthPlannerView: View {
             markCooked: { markingCooked = e },
             reroll: { pick in nightWrite(e, pick, failure: "Couldn't reroll that. Try again.") { await PlanCommands.reroll(e, pick) } },
             toggleLock: { pick in nightWrite(e, pick, failure: "Couldn't change that lock. Try again.") { await PlanCommands.toggleLock(e, pick) } },
-            change: { picking = .init(date: e.date, mealType: "dinner") },
-            remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() } })
+            change: { picking = .init(date: e.date, mealType: "dinner", change: true) },
+            remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() } },
+            swap: { pick in swappingPick = PlanPickSwap(entry: e, pick: pick) })
     }
 
     private func nightWrite(_ e: WaffledAPI.WeekEntryDTO, _ pick: PlanPick, failure: String,
@@ -401,9 +396,9 @@ struct MonthPlannerView: View {
         }
     }
 
-    private func plan(_ choice: MealPlanApply.Pick, _ date: String, _ mealType: String) {
+    private func plan(_ choice: PlanSlotPick.Choice, _ date: String, _ mealType: String) {
         Task {
-            await sync.perform(MealPlanApply.pick(choice, date: date, mealType: mealType))
+            await sync.perform(choice.write(date: date, mealType: mealType))
             await load()
         }
     }

@@ -1,6 +1,7 @@
 // The Plan week / month redesign: white dinner cards with their picks, the today marker and
 // Start cooking, past nights' Cooked / Mark cooked, tinted no-cooking nights, collapsed empty
 // rows, the Grocery list button, Reroll unlocked, the month's pick lines and the phone list.
+// The header's own controls are pinned in Meals.header.test.tsx.
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useLocation, useParams } from 'react-router'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -125,19 +126,19 @@ describe('Plan week — header', () => {
     expect(screen.queryByRole('button', { name: /Grocery list/ })).not.toBeInTheDocument()
   })
 
-  it('drops Explore recipes and puts Reroll unlocked beside Plan my week', async () => {
+  it('drops Explore recipes and keeps Plan my week', async () => {
     mockApi()
     renderMeals()
     await screen.findByRole('button', { name: /Dinner: Honey Walnut Shrimp night/ })
     expect(screen.queryByText('Explore recipes')).not.toBeInTheDocument()
     expect(screen.getByText('Plan my week')).toBeInTheDocument()
-    expect(screen.getByText('This week')).toBeInTheDocument()
   })
 
   it('Reroll unlocked reshuffles from today on, never the nights already behind us', async () => {
     mockApi()
     renderMeals()
-    fireEvent.click(await screen.findByRole('button', { name: 'Reroll unlocked' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'More planning options' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Reroll unlocked picks/ }))
     await waitFor(() => expect(sent((c) => c.url.includes('/api/meals/plan/reroll')).length).toBe(1))
     expect(sent((c) => c.url.includes('/api/meals/plan/reroll'))[0]).toMatchObject({ method: 'POST', body: { start: '2026-12-09', days: 4 } })
   })
@@ -243,10 +244,11 @@ describe('Plan week — dinner cells', () => {
     expect(within(out).getByText('The Thai place downtown')).toBeInTheDocument()
   })
 
-  it('keeps the remove × on a card', async () => {
+  it('removes a card from its ⋯ menu', async () => {
     mockApi()
     renderMeals()
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove Honey Walnut Shrimp night' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'More for Honey Walnut Shrimp night' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
     await waitFor(() => expect(sent((c) => c.method === 'DELETE' && c.url.includes('date=2026-12-09&mealType=dinner')).length).toBe(1))
   })
 })
@@ -307,18 +309,14 @@ describe('Plan week — smaller meals', () => {
 })
 
 describe('Plan week — rows', () => {
-  it('uses horizontal eyebrow row labels and collapses an empty row to a strip of +', async () => {
+  it('uses horizontal eyebrow row labels and leaves out the meals the week has none of', async () => {
     mockApi()
     renderMeals()
     await screen.findByRole('button', { name: /Dinner: Honey Walnut Shrimp night/ })
-    // Breakfast and Snack are empty this week: a thin strip, still one + per day.
-    const strip = document.querySelector('.meals-strip[data-meal="breakfast"]') as HTMLElement
-    expect(strip).not.toBeNull()
-    expect(within(strip).getAllByRole('button', { name: /^Add breakfast for / })).toHaveLength(7)
-    expect(document.querySelector('.meals-strip[data-meal="snack"]')).not.toBeNull()
-    // Lunch has Sandwiches, so it keeps its full-height cells; Dinner never collapses.
-    expect(document.querySelector('.meals-strip[data-meal="lunch"]')).toBeNull()
-    expect(document.querySelector('.meals-strip[data-meal="dinner"]')).toBeNull()
+    // Lunch has Sandwiches, so it gets a full row; Breakfast and Snack are empty this week.
+    expect(document.querySelector('.meals-row[data-meal="lunch"]')).not.toBeNull()
+    expect(document.querySelector('.meals-row[data-meal="breakfast"]')).toBeNull()
+    expect(document.querySelector('.meals-row[data-meal="snack"]')).toBeNull()
     expect(document.querySelector('.meals-rowlabel.eyebrow')).not.toBeNull()
   })
 })
@@ -328,7 +326,8 @@ describe('Plan month', () => {
     mockApi()
     renderMeals()
     await screen.findByRole('button', { name: /Dinner: Honey Walnut Shrimp night/ })
-    fireEvent.click(screen.getByRole('button', { name: 'Month' }))
+    fireEvent.click(screen.getByRole('button', { name: 'View: Week' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Month' }))
     await waitFor(() => expect(sent((c) => c.url.includes('days=42')).length).toBeGreaterThan(0))
 
     const mon = await waitFor(() => {
@@ -367,7 +366,7 @@ describe('Plan week — phone widths', () => {
     })) as unknown as typeof window.matchMedia
   }
 
-  it('lists one card per day, dinners only by default, with a Dinner / All meals switch', async () => {
+  it('lists one card per day: its dinner, then any other meal that day, and a ＋ for the rest', async () => {
     phone()
     mockApi()
     renderMeals()
@@ -377,14 +376,12 @@ describe('Plan week — phone widths', () => {
       return els
     })
     expect(document.querySelector('.meals-grid')).toBeNull()
-    const sw = screen.getByRole('group', { name: 'Dinner or all meals' })
-    expect(within(sw).getByRole('button', { name: 'Dinner' })).toHaveAttribute('aria-pressed', 'true')
-    // Dinners only: Thursday's lunch stays out of the list.
-    expect(screen.queryByText('Sandwiches')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Dinner or all meals' })).not.toBeInTheDocument()
     expect(within(days[3] as HTMLElement).getByRole('button', { name: /Start cooking/ })).toBeInTheDocument()
     expect(within(days[6] as HTMLElement).getByRole('button', { name: /^Add dinner for Sat 12/ })).toBeInTheDocument()
-
-    fireEvent.click(within(sw).getByRole('button', { name: 'All meals' }))
-    expect(await screen.findByText('Sandwiches')).toBeInTheDocument()
+    // Thursday's lunch shows on its card; a day without one adds it from the header.
+    expect(within(days[4] as HTMLElement).getByText('Sandwiches')).toBeInTheDocument()
+    fireEvent.click(within(days[6] as HTMLElement).getByRole('button', { name: 'Add a meal on Sat 12' }))
+    expect(screen.getByRole('menuitem', { name: 'Add lunch' })).toBeInTheDocument()
   })
 })

@@ -217,18 +217,22 @@ extension WaffledAPI {
     struct CookbookHome: Decodable, Sendable {
         let today: String
         let hero: CookbookHero?
+        /// This household week's planned dinners in date order, for the hero carousel.
+        /// Empty from a server that predates it: the hero is then the single card.
+        let week: [WeekEntryDTO]
         let rows: [CookbookRow]
         let rowOptions: [CookbookRowOption]
         /// Nil from a server that predates it, or one this build can't read.
         let filterOptions: CookbookFilterOptions?
 
-        private enum CodingKeys: String, CodingKey { case today, hero, rows, rowOptions, filterOptions }
+        private enum CodingKeys: String, CodingKey { case today, hero, week, rows, rowOptions, filterOptions }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             today = try c.decodeIfPresent(String.self, forKey: .today) ?? ""
             // A hero this build can't read is no hero, not a failed home.
             hero = (try? c.decodeIfPresent(CookbookHero.self, forKey: .hero)) ?? nil
+            week = (try? c.decodeIfPresent([WeekEntryDTO].self, forKey: .week)) ?? []
             rows = try c.decodeIfPresent([CookbookRow].self, forKey: .rows) ?? []
             rowOptions = try c.decodeIfPresent([CookbookRowOption].self, forKey: .rowOptions) ?? []
             filterOptions = (try? c.decodeIfPresent(CookbookFilterOptions.self, forKey: .filterOptions)) ?? nil
@@ -314,6 +318,54 @@ extension WaffledAPI {
     func markNightCooked(entryId: String, body: [String: JSONValue] = [:]) async throws -> WeekEntryDTO? {
         struct Resp: Decodable { let entry: WeekEntryDTO? }
         return try await sendReturning("POST", "/api/meals/entries/\(entryId)/cooked", body: body, as: Resp.self).entry
+    }
+
+    /// "Swap once": put another recipe in one pick for this night only; the template is
+    /// untouched.
+    func swapPick(entryId: String, slotId: String, index: Int, recipeId: String) async throws -> WeekEntryDTO? {
+        struct Resp: Decodable { let entry: WeekEntryDTO? }
+        return try await sendReturning("PATCH", "/api/meals/entries/\(entryId)/picks",
+                                       body: PlanRequest.swap(slotId: slotId, index: index, recipeId: recipeId), as: Resp.self).entry
+    }
+
+    // MARK: meal template editor
+
+    /// Fixed → Shuffle in place: the dish becomes a pool slot in the same role and position.
+    func dishToPool(mealId: String, recipeId: String, pool: MealPool) async throws -> MealDTO {
+        struct Resp: Decodable { let meal: MealDTO }
+        return try await sendReturning("POST", "/api/meals/\(mealId)/recipes/\(recipeId)/to-pool",
+                                       body: ["pool": pool.body], as: Resp.self).meal
+    }
+
+    /// Shuffle → Fixed in place, with the chosen recipe.
+    func poolToFixed(mealId: String, slotId: String, recipeId: String) async throws -> MealDTO {
+        struct Resp: Decodable { let meal: MealDTO }
+        return try await sendReturning("POST", "/api/meals/\(mealId)/pool-slots/\(slotId)/to-fixed",
+                                       body: ["recipeId": .string(recipeId)], as: Resp.self).meal
+    }
+
+    /// One order across fixed dishes (by recipe id) and pool slots (by slot id).
+    func reorderSlots(mealId: String, slotIds: [String]) async throws -> MealDTO {
+        struct Resp: Decodable { let meal: MealDTO }
+        return try await sendReturning("PUT", "/api/meals/\(mealId)/slots/order",
+                                       body: MealTemplateRequest.slotOrder(slotIds), as: Resp.self).meal
+    }
+
+    func addPoolSlot(mealId: String, body: [String: JSONValue]) async throws {
+        try await send("POST", "/api/meals/\(mealId)/pool-slots", body: body)
+    }
+
+    func patchPoolSlot(mealId: String, slotId: String, body: [String: JSONValue]) async throws {
+        try await send("PATCH", "/api/meals/\(mealId)/pool-slots/\(slotId)", body: body)
+    }
+
+    func deletePoolSlot(mealId: String, slotId: String) async throws {
+        try await delete("/api/meals/\(mealId)/pool-slots/\(slotId)")
+    }
+
+    /// The nights planned from a template, newest first.
+    func mealInstances(mealId: String) async throws -> [MealInstanceDTO] {
+        try await getJSON("/api/meals/\(mealId)/instances", as: MealInstancesResponse.self).instances
     }
 
     /// "Reroll unlocked": every unlocked pick on the nights in `[start, start + days)`.

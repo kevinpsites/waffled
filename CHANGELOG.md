@@ -26,13 +26,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the meal is planned, can be rerolled or locked for that night, and the grocery list follows it.
   Plan entries also know whether a night is leftovers, eating out or a note.
 - **A Cookbook to browse, beside the Plan.** Meals now opens on a Plan | Cookbook switch (web,
-  iPad and iPhone). The Cookbook home shows tonight's planned meal up top with Start cooking and a
-  reroll for its shuffled side, then rows of big photo cards: Recently viewed, your saved meals,
-  To try, one row per collection, Haven't made lately and Never cooked. Filters (recipes or meals,
+  iPad and iPhone). The Cookbook home opens on tonight's planned meal with Start cooking and a
+  reroll for its shuffled side; swipe it to see every dinner planned this week. Then come rows
+  of big photo cards: Recently viewed, your saved meals, To try, one row per collection,
+  Haven't made lately and Never cooked. Filters (recipes or meals,
   course, cuisine, tag, rating) narrow every row at once, Edit rows reorders or hides rows for the
   whole household, and See all / Browse all open the same set as a searchable, sortable grid whose
-  title switches between every shelf and collection. New collections and adding recipes to one
-  happen right on the page.
+  title switches between every shelf and collection. Search finds recipes and meals together.
+  New collections are made right on the page, and **Add to collection** opens the Cookbook
+  itself: pull from any shelf, another collection or a search, each tap adds (✓ Added), and
+  Done closes it.
 - **A redesigned recipe page.** A full-width photo, then a title band with the recipe's tags,
   how often it's been cooked and its latest taste / filling / cost ratings, and three buttons:
   Mark cooked (now with a date, a note and ratings), Add to collection and Start cooking. The
@@ -45,14 +48,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its recipes, plus this week's pick for any "one from a pool" dish with **reroll** and
   **lock**. Today's dinner is outlined with **Start cooking**; a past night shows **Cooked**
   or offers **Mark cooked** (with a note and ratings). Leftovers and eating out are quiet
-  tinted cells, empty breakfast / lunch / snack rows shrink to a thin strip of + buttons, and
-  **Reroll unlocked** sits beside Plan my week. A **Grocery list** button shows how much is
-  left to buy for the week. The month view shows each night's dinner, its pick and whether it
-  was cooked; on iPhone it's a compact calendar with the chosen day's dinner below.
+  tinted cells. The header is one row of controls: the Plan | Cookbook switch, the dates (tap
+  them to jump back to this week), a Week / Month menu, **Plan my week** with **Reroll unlocked
+  picks** in its menu, and a **Grocery list** button that shows how much is left to buy. Dinner
+  always shows; breakfast, lunch and snack rows appear once the week has one, and **＋ Breakfast**,
+  **＋ Lunch** or **＋ Snack** under the grid puts one up to fill (a day's ＋ adds one to that day).
+  Tapping an empty night opens the Cookbook's own rows, filters and search to pick from, with
+  Eating out, Leftovers and Try something new at the top; each asks one optional line (where
+  you're going, what's left over, what you'll try) and the card shows it. Type a dish that isn't
+  in a recipe and plan it as typed, or (changing a night) **Clear this night**. Weekly
+  Planning's Meals step opens this same picker, on the web, iPhone and iPad, and so does
+  **Choose a recipe or meal yourself** on a night in Plan my week, Plan my month and Weekly
+  Planning's **Plan the rest**: a night picked there as Eating out (with where) or a typed dish
+  is saved that way. Each planned card has a
+  ⋯ menu (Open, Change, Remove), and its pick box offers **Swap once**. The month view shows
+  each night's dinner, its pick and whether it was cooked; on iPhone it's a compact calendar
+  with the chosen day's dinner below.
+- **Meals that change a little every week.** In the Meal Builder each dish is **Fixed** or
+  **Shuffle**: a shuffled slot picks from a tag, a collection or your own short list, and
+  avoids last time's pick. The builder suggests dishes from the main's pairings, lists the
+  nights you've planned the meal, and adds an Extras group. Edit pool's tag and collection
+  lists are searchable. **Swap once** changes one night's pick without touching the meal.
+  Swap once and changing a dish open the Cookbook held to recipes, with its shelves, filters
+  and search.
+- **Cook mode ends with a note.** The last step's **Mark cooked** asks for a note and
+  taste / filling / cost ratings, and a night started from the Plan is logged once, whole.
+  The first step shows your note from last time, and each dish's tab shows how far along it
+  is and any timer running.
+- **A To try page.** Capture a recipe (photo, describe it, or type it in), then once you've
+  cooked it choose **Keep**, **Edit, then keep** or **Discard**. Recipes you add now land in
+  To try unless you switch that off.
+- **Grocery items say where they come from** — the recipe, or "Shrimp night · shuffled side",
+  or "Combined from 2 recipes" — and the list says how many planned meals it was built from.
+- **Edit recipe covers every field.** The recipe editor sets the course (Main / Side / Dessert /
+  Snack), the collections a recipe is in (or a new one), where it came from, and whether it sits
+  on To try, on web, iPad and iPhone. The free-text Meal type and Collection fields are gone.
 
 ### Changed
 
+- **Shuffle and Plan my week fill a dinner with a main** before reaching for sides or desserts.
+
 ### Fixed
+
+- **Edited tags and details stick.** Removing or restoring a tag, or changing the cuisine or
+  other details, on a recipe you'd already adjusted now shows the same on the recipe page, in
+  the editor and in the Cookbook's filters.
 
 ## [0.16.1] - 2026-12-01
 
