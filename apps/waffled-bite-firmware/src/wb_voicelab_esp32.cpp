@@ -291,13 +291,14 @@ static uint32_t s_chimeUntil;
 
 static void play_chime()
 {
-  static int16_t tone[RATE_HZ * WB_CHIME_MS / 1000];
   if (s_playing)
   {
     s_stopPlay = true;
     while (s_playing) vTaskDelay(1);
   }
-  size_t bytes = wb_listen_chime(tone, sizeof(tone) / 2, RATE_HZ) * 2;
+  size_t samples = 0;
+  const int16_t *tone = wb_listen_chime(&samples);
+  size_t bytes = samples * 2;
   xSemaphoreTake(s_playLock, portMAX_DELAY);
   bool ok = s_play.begin(s_playMem, PLAY_CAP, (uint32_t)bytes, 1024);
   for (uint16_t i = 0; ok && i < s_play.chunkCount(); i++)
@@ -309,7 +310,7 @@ static void play_chime()
   if (!ok) return;
   s_playDone = false;
   s_playing = true;
-  s_chimeUntil = millis() + 450;
+  s_chimeUntil = millis() + wb_listen_chime_ms() + 230;
 }
 
 static void start_listening(bool woken = false)

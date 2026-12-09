@@ -1,4 +1,5 @@
 #include "wb_voice.h"
+#include "wb_listen_chime_pcm.h"
 
 #include <math.h>
 #include <string.h>
@@ -46,22 +47,13 @@ WbPttState WbPtt::onBlock(float dbfs, uint32_t nowMs)
   return m_state;
 }
 
-size_t wb_listen_chime(int16_t *out, size_t maxSamples, uint32_t rateHz)
+const int16_t *wb_listen_chime(size_t *samples)
 {
-  const float notes[2] = {880.0f, 1320.0f};
-  size_t total = (size_t)rateHz * WB_CHIME_MS / 1000, per = total / 2;
-  size_t n = total < maxSamples ? total : maxSamples;
-  size_t attack = rateHz / 200, release = rateHz / 200; // 5 ms each: no clicks
-  for (size_t i = 0; i < n; i++)
-  {
-    size_t k = i < per ? 0 : 1, t = i - k * per, len = k ? total - per : per;
-    float env = expf(-3.0f * (float)t / (float)len); // a struck, decaying note
-    if (t < attack) env *= (float)t / (float)attack;
-    if (len - t <= release) env *= (float)(len - t - 1) / (float)release;
-    out[i] = (int16_t)(20000.0f * env * sinf(2.0f * (float)M_PI * notes[k] * (float)t / (float)rateHz));
-  }
-  return n;
+  *samples = WB_LISTEN_CHIME_SAMPLES;
+  return WB_LISTEN_CHIME_PCM;
 }
+
+uint32_t wb_listen_chime_ms() { return (uint32_t)(WB_LISTEN_CHIME_SAMPLES * 1000 / 16000); }
 
 void WbPreroll::begin(uint8_t *mem, size_t capBytes)
 {

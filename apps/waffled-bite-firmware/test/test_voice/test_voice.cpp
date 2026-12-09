@@ -174,38 +174,30 @@ static void test_a_duplicate_chunk_is_harmless(void)
 
 // ── listening chime ──────────────────────────────────────────────────────────
 
-static int16_t chime[16000];
-
-static int rising_crossings(const int16_t *s, size_t n)
+static void test_chime_is_a_short_clip(void)
 {
-  int c = 0;
-  for (size_t i = 1; i < n; i++)
-    if (s[i - 1] < 0 && s[i] >= 0) c++;
-  return c;
+  size_t n = 0;
+  TEST_ASSERT_NOT_NULL(wb_listen_chime(&n));
+  TEST_ASSERT_TRUE(n >= 16000 * 3 / 10 && n <= 16000 * 6 / 5); // 0.3-1.2 s
+  TEST_ASSERT_EQUAL_UINT32(n * 1000 / 16000, wb_listen_chime_ms());
 }
 
-static void test_chime_is_short_and_fits(void)
+static void test_chime_is_loud_at_once(void)
 {
-  TEST_ASSERT_EQUAL_UINT32(16000 * WB_CHIME_MS / 1000, wb_listen_chime(chime, 16000, 16000));
-  TEST_ASSERT_EQUAL_UINT32(100, wb_listen_chime(chime, 100, 16000));
-}
-
-static void test_chime_rises_from_the_first_note_to_the_second(void)
-{
-  size_t n = wb_listen_chime(chime, 16000, 16000), half = n / 2;
-  // crossings per second of each half ~ its pitch
-  float first = rising_crossings(chime, half) * 16000.0f / half;
-  float second = rising_crossings(chime + half, n - half) * 16000.0f / (n - half);
-  TEST_ASSERT_FLOAT_WITHIN(60.0f, 880.0f, first);
-  TEST_ASSERT_FLOAT_WITHIN(60.0f, 1320.0f, second);
+  size_t n = 0;
+  const int16_t *c = wb_listen_chime(&n);
+  size_t i = 0;
+  while (i < n && abs(c[i]) < 10000) i++;
+  TEST_ASSERT_TRUE(i < 16000 * 3 / 100); // within 30 ms: no dead air before the beep
 }
 
 static void test_chime_starts_and_ends_silent_without_clipping(void)
 {
-  size_t n = wb_listen_chime(chime, 16000, 16000);
+  size_t n = 0;
+  const int16_t *c = wb_listen_chime(&n);
   int peak = 0;
-  for (size_t i = 0; i < n; i++) peak = abs(chime[i]) > peak ? abs(chime[i]) : peak;
-  TEST_ASSERT_TRUE(abs(chime[0]) < 500 && abs(chime[n - 1]) < 500); // no click at either edge
+  for (size_t i = 0; i < n; i++) peak = abs(c[i]) > peak ? abs(c[i]) : peak;
+  TEST_ASSERT_TRUE(abs(c[0]) < 500 && abs(c[n - 1]) < 500); // no click at either edge
   TEST_ASSERT_TRUE(peak > 12000 && peak < 30000);
 }
 
@@ -263,8 +255,8 @@ int main(int, char **)
   RUN_TEST(test_ready_to_start_needs_preroll_or_the_whole_reply);
   RUN_TEST(test_rejects_bad_chunks_and_oversized_replies);
   RUN_TEST(test_a_duplicate_chunk_is_harmless);
-  RUN_TEST(test_chime_is_short_and_fits);
-  RUN_TEST(test_chime_rises_from_the_first_note_to_the_second);
+  RUN_TEST(test_chime_is_a_short_clip);
+  RUN_TEST(test_chime_is_loud_at_once);
   RUN_TEST(test_chime_starts_and_ends_silent_without_clipping);
   RUN_TEST(test_preroll_holds_everything_until_full);
   RUN_TEST(test_preroll_keeps_the_newest_bytes_in_order_after_wrapping);

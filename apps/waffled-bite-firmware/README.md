@@ -112,6 +112,15 @@ against whatever the room is doing.
 ~/waffled-voicelab/.venv/bin/python tools/audio/janet_bridge.py --echo --wake
 ```
 
+**The listening beep.** Every turn, woken or tapped, starts with a short clip
+played from flash (`src/wb_listen_chime_pcm.h`). Endpointing ignores the mic
+until the clip and its echo are over, but the recording keeps everything.
+To change the sound, regenerate the header from any audio file and reflash:
+
+```sh
+~/waffled-voicelab/.venv/bin/python tools/audio/make_chime.py ~/Desktop/janet-beep.m4a
+```
+
 `mic_capture.py` still records a plain WAV (`--seconds 5 --out mic.wav`, with
 `--gain-db 20` for a louder copy: a quiet room measures about -58 dBFS RMS).
 
