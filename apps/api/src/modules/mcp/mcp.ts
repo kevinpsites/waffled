@@ -192,12 +192,13 @@ export function registerMcpRoutes(api: Api): void {
         try {
           const out = await tool.run(tenant, args, ctx)
           await audit('ok', null, out.createdId)
-          // The JSON comes first: the spec asks a tool returning structuredContent to
-          // also return it serialized, for clients that only read text.
+          // The spec asks a tool returning structuredContent to also return it serialized,
+          // for clients that only read text. The summary leads: a client that cuts a long
+          // result keeps the answer rather than half a JSON array.
           return rpcResult(res, rid, {
             content: [
-              { type: 'text', text: JSON.stringify(out.data) },
               { type: 'text', text: out.summary },
+              { type: 'text', text: JSON.stringify(out.data) },
             ],
             structuredContent: out.data,
           })

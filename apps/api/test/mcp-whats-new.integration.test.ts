@@ -123,6 +123,17 @@ beforeAll(async () => {
   const [swept] = await h.sql<{ deleted_at: Date | null }>(`select deleted_at from list_items where id = $1`, [tent])
   expect(swept.deleted_at).not.toBeNull()
   for (const id of [stove, lantern]) expect((await h.call('DELETE', `/api/list-items/${id}`, kevin)).statusCode).toBe(204)
+  // The grocery list sweeps a hand-added item checked before this week began.
+  const flour = json(await h.call('POST', '/api/lists/grocery/items', kevin, { name: 'Flour' })).item.id as string
+  expect((await h.call('PATCH', `/api/list-items/${flour}`, kevin, { checked: true })).statusCode).toBe(200)
+  await h.sql(`update list_items set checked_at = now() - interval '8 days' where id = $1`, [flour])
+  expect((await h.call('GET', '/api/lists/grocery/board', kevin)).statusCode).toBe(200)
+  const [sweptFlour] = await h.sql<{ deleted_at: Date | null }>(`select deleted_at from list_items where id = $1`, [flour])
+  expect(sweptFlour.deleted_at).not.toBeNull()
+  // A person checks an item off and removes it the same week: theirs, not the sweep's.
+  const butter = json(await h.call('POST', '/api/lists/grocery/items', kevin, { name: 'Butter' })).item.id as string
+  expect((await h.call('PATCH', `/api/list-items/${butter}`, kevin, { checked: true })).statusCode).toBe(200)
+  expect((await h.call('DELETE', `/api/list-items/${butter}`, kevin)).statusCode).toBe(204)
 
   // A real feed, synced twice: one event vanishes upstream, one is marked cancelled, one stays.
   const start = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')
@@ -225,8 +236,9 @@ describe('whats_new — chores, lists, goals, rewards, meals', () => {
 
   it('reports what a person removed, never what the auto-clear sweep did', async () => {
     const removed = titled((await whatsNew(bearer(kevin))).items, 'list_item_removed')
-    expect(removed).toEqual(expect.arrayContaining(['Stove', 'Lantern']))
+    expect(removed).toEqual(expect.arrayContaining(['Stove', 'Lantern', 'Butter']))
     expect(removed).not.toContain('Tent')
+    expect(removed).not.toContain('Flour')
   })
 
   it("reports goal progress on the goal's display axis, never from a private list the caller isn't in", async () => {

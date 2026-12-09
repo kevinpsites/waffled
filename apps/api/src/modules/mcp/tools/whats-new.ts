@@ -162,13 +162,24 @@ const SECTIONS: Section[] = [
       const { rows } = await query<{ kind: string; id: string; list_id: string; list_name: string; title: string; at: string; by: string | null; by_name: string | null }>(
         `with li as (
            select li.*, l.name as list_name,
-                  -- The auto-clear sweep's own rule (autoClearCheckedItems), so a removal it
-                  -- could have made is nobody's action. A person deleting an item already
-                  -- past the window, before the sweep ran, is indistinguishable and left out.
-                  (l.list_type = 'custom' and li.checked and li.deleted_at >= li.checked_at + l.auto_clear_checked)
+                  -- The auto-clear sweeps' own rules (autoClearCheckedItems, and for grocery
+                  -- autoClearCheckedGroceryItems: checked before the household week of the
+                  -- removal began), so a removal one could have made is nobody's action. A
+                  -- person deleting such an item themselves is indistinguishable and left out.
+                  ((l.list_type = 'custom' and li.checked and li.deleted_at >= li.checked_at + l.auto_clear_checked)
+                    or (l.list_type = 'grocery' and li.week_start is null and li.source <> 'auto' and li.checked
+                        and (li.checked_at is null or li.checked_at < (
+                          ((li.deleted_at at time zone hz.tz)::date
+                            - ((extract(dow from li.deleted_at at time zone hz.tz)::int - hz.first_dow + 7) % 7)
+                          )::timestamp at time zone hz.tz))))
                     as auto_cleared
              from list_items li
              join lists l on l.id = li.list_id and l.deleted_at is null and l.list_type <> 'template'
+             cross join (
+               select coalesce(nullif(btrim(timezone), ''), 'UTC') as tz,
+                      case when week_start = 'monday' then 1 else 0 end as first_dow
+                 from households where id = $1
+             ) hz
             where li.household_id = $1 and li.status = 'active'
          )
          select x.kind, x.id, x.list_id, x.list_name, x.title, ${us('x.at')} as at, x.by, p.name as by_name from (

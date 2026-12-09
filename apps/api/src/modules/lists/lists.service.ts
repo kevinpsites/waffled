@@ -496,8 +496,9 @@ export async function bulkPatchItems(
 // backfilled onto existing custom lists in migration 0089); a NULL value means
 // "never" (the documented sentinel), so those lists are skipped. Deliberately scoped
 // to list_type='custom': on the grocery list a "checked" row means it's in the cart
-// and the weekly rebuild relies on that state, so grocery (and templates) are never
-// touched. Returns how many rows were cleared.
+// and the weekly rebuild relies on that state, so grocery has its own week-based sweep
+// (autoClearCheckedGroceryItems) and templates are never touched. Returns how many rows
+// were cleared.
 export async function autoClearCheckedItems(householdId: string, listId: string): Promise<number> {
   const { rowCount } = await query(
     `update list_items i set deleted_at = now()
@@ -508,6 +509,25 @@ export async function autoClearCheckedItems(householdId: string, listId: string)
         and i.deleted_at is null and i.checked and i.checked_at is not null
         and i.checked_at < now() - l.auto_clear_checked`,
     [householdId, listId]
+  )
+  return rowCount ?? 0
+}
+
+// The grocery list's own sweep: a hand-added row (week_start null, so it shows on every
+// week's board) is soft-deleted once it was checked before the current household week
+// began. Meal-plan rows are left alone, including legacy ones with no week: they belong
+// to their week's board, and the rebuild relies on their checks. Lazy like
+// autoClearCheckedItems; a no-op on any other list.
+export async function autoClearCheckedGroceryItems(householdId: string, listId: string): Promise<number> {
+  const prefs = await householdWeekPrefs(householdId)
+  const { rowCount } = await query(
+    `update list_items i set deleted_at = now()
+       from lists l
+      where l.id = i.list_id
+        and l.id = $2 and l.household_id = $1 and l.list_type = 'grocery'
+        and i.deleted_at is null and i.week_start is null and i.source <> 'auto' and i.checked
+        and coalesce(i.checked_at, i.updated_at) < ($3::date::timestamp at time zone $4)`,
+    [householdId, listId, currentWeekStart(prefs), prefs.tz]
   )
   return rowCount ?? 0
 }
@@ -894,10 +914,13 @@ async function householdWeekPrefs(householdId: string): Promise<{ firstDay: Firs
 // week the board shows. Mirrors the iOS `Cal.weekStart(Date(), householdTz)`.
 // `offsetWeeks` shifts by whole weeks.
 export async function householdWeekStart(householdId: string, offsetWeeks = 0): Promise<string> {
-  const { firstDay, tz } = await householdWeekPrefs(householdId)
-  // "today" as seen in the household's timezone, then snapped by plain day arithmetic.
+  return isoAddDays(currentWeekStart(await householdWeekPrefs(householdId)), offsetWeeks * 7)
+}
+
+// "today" as seen in the household's timezone, then snapped by plain day arithmetic.
+function currentWeekStart({ firstDay, tz }: { firstDay: FirstDayOfWeek; tz: string }): string {
   const todayLocal = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-  return isoAddDays(snapToWeekStart(todayLocal, firstDay), offsetWeeks * 7)
+  return snapToWeekStart(todayLocal, firstDay)
 }
 
 // The household week containing an ARBITRARY date. Grocery rows are keyed by week start
@@ -1081,6 +1104,7 @@ const MEAL_ORDER: Record<string, number> = { breakfast: 0, lunch: 1, dinner: 2, 
 // when it's planned in more than one slot.
 export async function groceryBoard(tenant: Tenant, weekStart: string) {
   const list = await getOrCreateGroceryList(tenant)
+  await autoClearCheckedGroceryItems(tenant.householdId, list.id)
   const weekEnd = isoAddDays(weekStart, 6)
   // the two board queries are independent — fetch them in one round-trip
   const [mealRows, itemRows] = await Promise.all([

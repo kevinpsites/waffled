@@ -21,6 +21,7 @@ import {
   softDeleteItem,
   bulkPatchItems,
   listStores,
+  autoClearCheckedGroceryItems,
   autoClearCheckedItems,
   clearCompletedItems,
   addRecipeToGrocery,
@@ -152,9 +153,10 @@ export function registerListRoutes(api: Api): void {
     if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     const list = await getList(tenant.householdId, id)
     if (!list) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
-    // Lazily sweep old checked items off a custom list before we read it (no cron):
-    // a no-op for grocery/templates (scoped to list_type='custom' in the query).
+    // Lazily sweep old checked items before we read the list (no cron). Each sweep is
+    // scoped to its own list type in the query, so the other is a no-op.
     await autoClearCheckedItems(tenant.householdId, id)
+    if (list.list_type === 'grocery') await autoClearCheckedGroceryItems(tenant.householdId, id)
     const items = await listItems(tenant.householdId, id)
     return { list: presentList(list), items: items.map(presentListItem) }
   }))
@@ -178,6 +180,7 @@ export function registerListRoutes(api: Api): void {
   // ---- grocery list (unchanged; the Today dashboard depends on these) -------
   api.get('/api/lists/grocery', tenantRoute(async (tenant) => {
     const list = await getOrCreateGroceryList(tenant)
+    await autoClearCheckedGroceryItems(tenant.householdId, list.id)
     const items = await listItems(tenant.householdId, list.id)
     return { list: presentList(list), items: items.map(presentListItem) }
   }))

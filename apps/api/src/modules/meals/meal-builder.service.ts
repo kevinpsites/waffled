@@ -405,6 +405,15 @@ export async function listMeals(householdId: string, opts: { q?: string; limit?:
   return Promise.all(rows.map((m) => presentMeal(householdId, m, dishesByMeal.get(m.id), ctx)))
 }
 
+// How many saved meals the household has: listMeals' library, uncapped and unfiltered.
+export async function countSavedMeals(householdId: string): Promise<number> {
+  const { rows } = await query<{ n: number }>(
+    `select count(*)::int as n from meals where household_id = $1 and deleted_at is null and is_saved`,
+    [householdId]
+  )
+  return rows[0]?.n ?? 0
+}
+
 // Validate + normalise one dish from a request body.
 export async function readDish(householdId: string, raw: unknown): Promise<MealRecipeInput> {
   const d = (raw ?? {}) as { recipeId?: string; role?: unknown; sortOrder?: unknown; cookPersonId?: unknown }

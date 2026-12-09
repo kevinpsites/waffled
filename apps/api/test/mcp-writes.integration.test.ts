@@ -94,7 +94,7 @@ describe('list items', () => {
     const bread = await findOne(bearer(kevin), 'find_list_items', 'bread', 'delete')
     const del = await h.tool(bearer(kevin), 'delete_list_item', { id: bread.id })
     expect(del.isError).toBeFalsy()
-    const list = await h.tool(bearer(kevin), 'get_grocery_list', {})
+    const list = await h.tool(bearer(kevin), 'get_grocery_list', { includeChecked: true })
     const items = list.structuredContent.items as Array<{ name: string; checked: boolean }>
     expect(items.find((i) => i.name === 'Milk')!.checked).toBe(true)
     expect(items.find((i) => i.name === 'Bread')).toBeUndefined()
@@ -118,7 +118,7 @@ describe('events', () => {
     const res = await h.tool(bearer(kevin), 'delete_event', { id: before[0].id })
     expect(res.isError, JSON.stringify(res.content)).toBeFalsy()
     expect(res.structuredContent.scope).toBe('occurrence')
-    expect(res.content[1].text).toMatch(/only this occurrence/i)
+    expect(res.content[0].text).toMatch(/only this occurrence/i)
     const after = (await h.tool(bearer(kevin), 'list_events', window)).structuredContent.items.filter((e: { title: string }) => e.title === 'Piano lesson')
     expect(after).toHaveLength(before.length - 1)
   })

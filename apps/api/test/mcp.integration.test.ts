@@ -144,7 +144,9 @@ describe('tools with a user session (full rights)', () => {
       household: { id: householdId, name: 'Sites' },
       person: { id: ownerId, name: 'Kevin', memberType: 'adult', isAdmin: true },
     })
-    expect(JSON.parse(body.result.content[0].text)).toEqual(body.result.structuredContent)
+    // The one-line summary leads, so a client that cuts a long result keeps the answer.
+    expect(body.result.content[0].text).not.toMatch(/^\{/)
+    expect(JSON.parse(body.result.content[1].text)).toEqual(body.result.structuredContent)
   })
 
   it('an unknown tool is -32602', async () => {

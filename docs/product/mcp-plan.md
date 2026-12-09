@@ -98,9 +98,11 @@ A guard test walks the tool registry and fails on any tool whose `scope` is not 
 
 **What `run` gets and returns.** `run(tenant, args, ctx)`: `ctx` carries the caller's
 scopes, the household settings and timezone. It returns `{ data, summary, createdId? }`;
-`tools/call` sends `data` as `structuredContent` and its JSON as the first text block (the
-spec asks for both), plus the one-line `summary`. Lists are capped (`{ items, total,
-truncated }`, and the summary says when it cut). Arguments are checked by hand in
+`tools/call` sends the one-line `summary` as the first text block, then `data` as
+`structuredContent` and its JSON as the second (the spec asks for both). The summary leads so
+a client that truncates a long result still keeps the answer, which means a read's summary
+should carry the answer itself (`get_grocery_list` names the items to buy), not just counts.
+Lists are capped (`{ items, total, truncated }`, and the summary says when it cut). Arguments are checked by hand in
 `modules/mcp/args.ts`; any 4xx a service throws becomes an `isError` result.
 
 **Read tools** (`readOnlyHint: true`):
@@ -111,14 +113,14 @@ truncated }`, and the summary says when it cut). Arguments are checked by hand i
 | `get_today` | `family:read` + each section's own | per section | the reads below |
 | `list_events(from, to)` | `calendar:read` | — | `rangeEvents` (viewer visibility), ≤ 62 days |
 | `list_chores(date?, status?, personId?)` | `chores:read` | chores | `ensureTodayInstances` + `listTodayInstances` |
-| `get_grocery_list(week?)` | `lists:read` | lists | `groceryBoard` on `householdWeekStart(For)` |
-| `list_lists(listId?)` | `lists:read` | lists | `listLists`, `listItems` |
+| `get_grocery_list(week?, includeChecked?)` | `lists:read` | lists | `groceryBoard` on `householdWeekStart(For)`; open items only unless `includeChecked` (then open first), plus a `checked` count |
+| `list_lists(listId?, includeChecked?)` | `lists:read` | lists | `listLists`, with the grocery count taken from `groceryToBuy` for this week; items from `groceryBoard` (grocery) or `listItems`, open only unless `includeChecked` |
 | `get_meal_plan(week?)` | `meals:read` | meals | `weekEntries` on the household week |
 | `list_goals(personId?)` | `goals:read` | goals | `listGoals` + `visibleGoalLists`, `goalDisplay` |
 | `get_reward_balances` | `rewards:read` | rewards | `balancesSummary` |
 | `list_family` | `family:read` | — | `listPersons` (no account emails) |
-| `search_recipes(query, limit?)` | `meals:read` | meals | `listRecipes` ranked by `rankCandidates` |
-| `search_meals(query?, limit?)` | `meals:read` | meals | `listMeals` (saved meals; name or any dish's title) |
+| `search_recipes(query?, limit?)` | `meals:read` | meals | `listRecipes` ranked by `rankCandidates`, or A–Z with no query; `librarySize` is the whole library |
+| `search_meals(query?, limit?)` | `meals:read` | meals | `listMeals` (saved meals; name or any dish's title); `librarySize` from `countSavedMeals` |
 | `whats_new(since)` | `family:read` + each section's own | per section | §6 tier A |
 
 `get_today`'s sections are events (`calendar:read`), chores (`chores:read`, chores on),
@@ -394,7 +396,7 @@ each feed row, so their `updated_at` is not a change.
 |---|---|---|---|
 | events | `calendar:read` | `event_added` / `_updated` / `_cancelled` (one per event, at its latest change: `created_at`, `updated_at`, `deleted_at`, synced `status = 'cancelled'`); `occurrence_changed` / `_cancelled` (`event_overrides`) | `visibleTo` (personal events only to their owner); no `who` (events record no author) |
 | chores | `chores:read`, chores | `chore_completed` (`completed_at`, `completed_by`, awaiting approval flagged); `chore_added` (`chores.created_at`) | none beyond the household (chores are family-wide) |
-| lists | `lists:read`, lists | `list_item_added` (`created_by`), `_checked` (`checked_at`, `checked_by`), `_removed` (`deleted_at`; removals matching the custom-list auto-clear rule, `deleted_at >= checked_at + auto_clear_checked`, are the sweep's and left out) | templates and suggestions left out; meal-plan-built (`auto`) rows' adds and removals left out as rebuild noise |
+| lists | `lists:read`, lists | `list_item_added` (`created_by`), `_checked` (`checked_at`, `checked_by`), `_removed` (`deleted_at`; removals matching an auto-clear rule are the sweep's and left out: on a custom list `deleted_at >= checked_at + auto_clear_checked`, on the grocery list a checked hand-added row (`week_start is null`) checked before the household week of its removal began) | templates and suggestions left out; meal-plan-built (`auto`) rows' adds and removals left out as rebuild noise |
 | goals | `goals:read`, goals | `goal_logged` (`goal_logs.created_at`, amount, unit, the goal's `goalDisplay` progress) | `goalsVisibleTo`: no goal in a private list the caller isn't in |
 | rewards | `rewards:read`, rewards on | `reward_earned` / `reward_spent` (`ledger_entries`, sign of `amount`) | household-wide, like `get_reward_balances` |
 | meals | `meals:read`, meals | `meal_planned` / `meal_changed` / `meal_removed` (`meal_plan_entries`) | household-wide |
