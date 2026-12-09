@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Switching an event between all-day and timed syncs to Google again.** Turning a timed event
+  that was already on Google Calendar into an all-day one (or the reverse) used to fail to sync
+  and stay stuck, retrying forever. It now updates on Google like any other edit, and events
+  already stuck this way go through on the next sync.
+
 ## [0.17.0] - 2026-12-08
 
 ### Added

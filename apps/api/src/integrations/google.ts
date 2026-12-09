@@ -230,13 +230,15 @@ export async function listCalendars(accessToken: string): Promise<GoogleCalendar
 // ── Event write-back (5.4) ─────────────────────────────────────────────────────
 
 // The Google event shape we send when creating/updating. Mirrors the read side:
-// all-day events use { date }, timed events use { dateTime, timeZone }.
+// all-day events use { date }, timed events use { dateTime, timeZone }. A null
+// clears that field on PATCH, which merges `start`/`end` field by field.
+export interface GoogleEventTime { date?: string | null; dateTime?: string | null; timeZone?: string | null }
 export interface GoogleEventWrite {
   summary: string
   description?: string | null
   location?: string | null
-  start: { date?: string; dateTime?: string; timeZone?: string }
-  end: { date?: string; dateTime?: string; timeZone?: string }
+  start: GoogleEventTime
+  end: GoogleEventTime
 }
 
 // What the API returns for a written event — enough to track + reconcile it.
@@ -271,6 +273,13 @@ export async function insertEvent(accessToken: string, calendarId: string, body:
   return toWriteResult(await writeJson('POST', url, accessToken, body))
 }
 
+// PATCH merges `start`/`end` field by field, so a timed↔all-day flip must null the
+// form it no longer uses or Google holds both and rejects it ("Invalid start time.").
+// PATCH rather than PUT so Google-only fields we don't model (attendees, reminders) survive.
+function clearOtherForm(t: GoogleEventTime): GoogleEventTime {
+  return t.date ? { date: t.date, dateTime: null, timeZone: null } : { ...t, date: null }
+}
+
 export async function patchEvent(
   accessToken: string,
   calendarId: string,
@@ -278,7 +287,7 @@ export async function patchEvent(
   body: GoogleEventWrite
 ): Promise<GoogleWriteResult> {
   const url = `${config.google.apiBase}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
-  return toWriteResult(await writeJson('PATCH', url, accessToken, body))
+  return toWriteResult(await writeJson('PATCH', url, accessToken, { ...body, start: clearOtherForm(body.start), end: clearOtherForm(body.end) }))
 }
 
 // Delete tolerates 404/410 (already gone on Google) as success — idempotent.
