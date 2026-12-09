@@ -49,6 +49,11 @@ private:
   uint32_t m_startMs = 0, m_lastSpeechMs = 0;
 };
 
+// "I'm listening": two rising notes (880 then 1320 Hz, both well above the
+// speaker's ~300 Hz floor). Writes up to maxSamples, returns how many.
+constexpr uint32_t WB_CHIME_MS = 220;
+size_t wb_listen_chime(int16_t *out, size_t maxSamples, uint32_t rateHz);
+
 // The last moments of mic audio before a wake word fired, so a command said in
 // the same breath ("hey Janet, what's for dinner") isn't clipped by the time
 // detection takes.

@@ -286,8 +286,35 @@ static WbPreroll s_preroll;
 static uint16_t s_liveSeq;
 
 static float s_listenMaxDb;
+// The mic hears the chime too; endpointing ignores it until this (silence lead-in + chime + echo).
+static uint32_t s_chimeUntil;
+
+static void play_chime()
+{
+  static int16_t tone[RATE_HZ * WB_CHIME_MS / 1000];
+  if (s_playing)
+  {
+    s_stopPlay = true;
+    while (s_playing) vTaskDelay(1);
+  }
+  size_t bytes = wb_listen_chime(tone, sizeof(tone) / 2, RATE_HZ) * 2;
+  xSemaphoreTake(s_playLock, portMAX_DELAY);
+  bool ok = s_play.begin(s_playMem, PLAY_CAP, (uint32_t)bytes, 1024);
+  for (uint16_t i = 0; ok && i < s_play.chunkCount(); i++)
+  {
+    size_t off = (size_t)i * 1024;
+    s_play.put(i, (const uint8_t *)tone + off, (uint16_t)(bytes - off < 1024 ? bytes - off : 1024));
+  }
+  xSemaphoreGive(s_playLock);
+  if (!ok) return;
+  s_playDone = false;
+  s_playing = true;
+  s_chimeUntil = millis() + 450;
+}
+
 static void start_listening(bool woken = false)
 {
+  play_chime();
   s_ptt.start(millis());
   s_listenMaxDb = WB_MIC_DBFS_FLOOR;
   begin_recording(Turn::Listening, (size_t)MAX_SECONDS * RATE_HZ * 2);
@@ -489,8 +516,9 @@ void loop()
   {
     draw_meter(db, rgb(230, 70, 60));
     if (tap) s_ptt.tap(now);
-    if (haveBlock && db > s_listenMaxDb) s_listenMaxDb = db;
-    WbPttState st = haveBlock ? s_ptt.onBlock(db, now) : s_ptt.state();
+    bool heard = haveBlock && (int32_t)(now - s_chimeUntil) >= 0;
+    if (heard && db > s_listenMaxDb) s_listenMaxDb = db;
+    WbPttState st = heard ? s_ptt.onBlock(db, now) : s_ptt.state();
     if (st == WbPttState::Done)
     {
       report_listen("done");

@@ -3,6 +3,7 @@
 // Run with `pio test -e native_test -f test_voice`.
 #include <unity.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "wb_voice.h"
@@ -171,6 +172,43 @@ static void test_a_duplicate_chunk_is_harmless(void)
   TEST_ASSERT_EQUAL_UINT32(4, b.contiguousBytes());
 }
 
+// ── listening chime ──────────────────────────────────────────────────────────
+
+static int16_t chime[16000];
+
+static int rising_crossings(const int16_t *s, size_t n)
+{
+  int c = 0;
+  for (size_t i = 1; i < n; i++)
+    if (s[i - 1] < 0 && s[i] >= 0) c++;
+  return c;
+}
+
+static void test_chime_is_short_and_fits(void)
+{
+  TEST_ASSERT_EQUAL_UINT32(16000 * WB_CHIME_MS / 1000, wb_listen_chime(chime, 16000, 16000));
+  TEST_ASSERT_EQUAL_UINT32(100, wb_listen_chime(chime, 100, 16000));
+}
+
+static void test_chime_rises_from_the_first_note_to_the_second(void)
+{
+  size_t n = wb_listen_chime(chime, 16000, 16000), half = n / 2;
+  // crossings per second of each half ~ its pitch
+  float first = rising_crossings(chime, half) * 16000.0f / half;
+  float second = rising_crossings(chime + half, n - half) * 16000.0f / (n - half);
+  TEST_ASSERT_FLOAT_WITHIN(60.0f, 880.0f, first);
+  TEST_ASSERT_FLOAT_WITHIN(60.0f, 1320.0f, second);
+}
+
+static void test_chime_starts_and_ends_silent_without_clipping(void)
+{
+  size_t n = wb_listen_chime(chime, 16000, 16000);
+  int peak = 0;
+  for (size_t i = 0; i < n; i++) peak = abs(chime[i]) > peak ? abs(chime[i]) : peak;
+  TEST_ASSERT_TRUE(abs(chime[0]) < 500 && abs(chime[n - 1]) < 500); // no click at either edge
+  TEST_ASSERT_TRUE(peak > 12000 && peak < 30000);
+}
+
 // ── wake pre-roll ────────────────────────────────────────────────────────────
 
 static void test_preroll_holds_everything_until_full(void)
@@ -225,6 +263,9 @@ int main(int, char **)
   RUN_TEST(test_ready_to_start_needs_preroll_or_the_whole_reply);
   RUN_TEST(test_rejects_bad_chunks_and_oversized_replies);
   RUN_TEST(test_a_duplicate_chunk_is_harmless);
+  RUN_TEST(test_chime_is_short_and_fits);
+  RUN_TEST(test_chime_rises_from_the_first_note_to_the_second);
+  RUN_TEST(test_chime_starts_and_ends_silent_without_clipping);
   RUN_TEST(test_preroll_holds_everything_until_full);
   RUN_TEST(test_preroll_keeps_the_newest_bytes_in_order_after_wrapping);
   RUN_TEST(test_preroll_push_larger_than_the_ring_keeps_its_tail);
