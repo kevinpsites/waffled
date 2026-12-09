@@ -97,6 +97,21 @@ Hermes settings live in `~/waffled-voicelab/janet.env` (`HERMES_URL`,
 first one `/v1/models` lists). The venv has faster-whisper, piper-tts, pyserial,
 numpy and scipy; models sit in `~/waffled-voicelab/{models,voices}`.
 
+**Wake word.** `--wake` has the board stream its mic while idle and runs
+microWakeWord on it (`tools/audio/wake.py`, via `pymicro-wakeword`). That's the
+model format ESPHome runs on ESP32s, so a trained "hey Janet" model can later
+move onto the board. Until then the built-in "hey Jarvis" model stands in. On a
+detection the bridge sends `W` and the board starts listening exactly as a tap
+would, but with the second before the wake word fired included, so "hey Janet,
+what's for dinner" in one breath isn't clipped. Near misses print their peak
+score for tuning `--wake-gain-db` (default +20 dB for the quiet mic) and
+`--wake-cutoff`. `--wake --wake-dry-run --soak-minutes 10` counts false wakes
+against whatever the room is doing.
+
+```sh
+~/waffled-voicelab/.venv/bin/python tools/audio/janet_bridge.py --echo --wake
+```
+
 `mic_capture.py` still records a plain WAV (`--seconds 5 --out mic.wav`, with
 `--gain-db 20` for a louder copy: a quiet room measures about -58 dBFS RMS).
 
@@ -104,8 +119,11 @@ numpy and scipy; models sit in `~/waffled-voicelab/{models,voices}`.
 per Elecrow's `Lesson11`. The speaker is the NS4168 on I2S1, so both can run at
 once. Audio crosses the CH340 at 921600 baud as raw 16 kHz PCM in CRC-checked
 frames (`src/wb_mic.h`, laptop side `tools/audio/wb_link.py`). The board-to-Mac
-direction corrupts a few percent of frames, and both ends re-request bad chunks
-(`S<n>` from the Mac, `WB: resend <n>` from the board). The board must drain
+direction corrupts about 1 byte in 10,000 (it gets worse with baud, and the
+UART clock source made no difference), and both ends re-request bad chunks
+(`S<n>` from the Mac, `WB: resend <n>` from the board). The live wake stream is
+never resent: it goes out in 256-byte frames so a bad byte drops 8 ms of audio,
+not 32, and the Mac fills the gap with silence. The board must drain
 serial in bulk: per-byte `Serial.read()` overflows its RX buffer on a reply
 (`WB: played` reports `crc`, `fifo_ovf` and `buf_full` counts). `esptool
 read-flash` corrupts above 115200 on this link, so back up flash in small chunks
@@ -113,8 +131,10 @@ at that speed.
 
 Opening the serial port reboots the board, so the tools ping (`P`) until it
 answers `WB: ready mic=ok psram=ok`. `T` acts as a screen tap (what
-`--selftest` sends), and each turn reports `WB: listened <done|cancelled> ms=
-floor= max=`: the data for tuning `WbPtt`'s speech margin and silence window. Flashing either env rewrites only the
+`--selftest` sends), `W` wakes it with pre-roll, `L1`/`L0` turn the live stream
+on and off, and `B<baud>` changes the link speed. Each turn reports `WB: listened
+<done|cancelled> ms= floor= max=`: the data for tuning `WbPtt`'s speech margin
+and silence window. Flashing either env rewrites only the
 bootloader, partition table and app, never `nvs`, so the Bite keeps its WiFi and
 pairing across the round trip.
 

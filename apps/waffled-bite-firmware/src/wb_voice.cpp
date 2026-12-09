@@ -45,6 +45,38 @@ WbPttState WbPtt::onBlock(float dbfs, uint32_t nowMs)
   return m_state;
 }
 
+void WbPreroll::begin(uint8_t *mem, size_t capBytes)
+{
+  m_mem = mem;
+  m_cap = mem ? capBytes : 0;
+  clear();
+}
+
+void WbPreroll::push(const uint8_t *data, size_t len)
+{
+  if (m_cap == 0) return;
+  if (len > m_cap)
+  {
+    data += len - m_cap;
+    len = m_cap;
+  }
+  size_t first = m_cap - m_head < len ? m_cap - m_head : len;
+  memcpy(m_mem + m_head, data, first);
+  memcpy(m_mem, data + first, len - first);
+  m_head = (m_head + len) % m_cap;
+  m_fill = m_fill + len > m_cap ? m_cap : m_fill + len;
+}
+
+size_t WbPreroll::copyOut(uint8_t *out) const
+{
+  size_t start = (m_head + m_cap - m_fill) % (m_cap ? m_cap : 1);
+  size_t first = m_cap - start < m_fill ? m_cap - start : m_fill;
+  if (m_fill == 0) return 0;
+  memcpy(out, m_mem + start, first);
+  memcpy(out + first, m_mem, m_fill - first);
+  return m_fill;
+}
+
 bool WbPlayBuffer::begin(uint8_t *mem, size_t cap, uint32_t totalBytes, uint16_t chunkBytes)
 {
   m_total = 0;

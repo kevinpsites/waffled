@@ -20,7 +20,8 @@ import time
 import unicodedata
 import urllib.request
 
-from wb_link import FrameDecoder, Recording, encode_frame, FRAME_TEXT, TEXT_STATUS, open_port, \
+from wake import strip_wake
+from wb_link import FrameDecoder, Recording, encode_frame, FRAME_LIVE, FRAME_TEXT, TEXT_STATUS, open_port, \
     reply_frames, wait_until_ready
 
 HOME = os.path.expanduser("~/waffled-voicelab")
@@ -172,16 +173,59 @@ def receive_utterance(port, dec, rec, rounds=5):
             quiet_since = time.time()
 
 
-def serve_between_turns(port, dec, rec, last_reply, stop_when_played):
+class WakeWatch:
+    """Runs the wake word over the board's live frames and wakes the board (or, in a
+    dry run, only counts). Prints each near-miss episode's peak score for tuning."""
+
+    def __init__(self, listener, port, dry_run=False):
+        self.listener, self.port, self.dry_run = listener, port, dry_run
+        self.hits = self.frames = 0
+        self.episodes = []
+        self._seen = 0
+        self._peak = 0.0
+        self._peak_at = 0
+
+    def frame(self, seq, pcm):
+        w = self.listener
+        self.frames += 1
+        fired = w.feed(seq, pcm)
+        new = w.near[self._seen:]
+        self._seen = len(w.near)
+        if new:
+            self._peak = max(self._peak, max(p for _, p in new))
+            self._peak_at = w.samples_fed
+        elif self._peak and w.samples_fed - self._peak_at > 16000:
+            print(f"{time.strftime('%H:%M:%S')} wake score peaked {self._peak:.3f} (cutoff {w.cutoff})")
+            self.episodes.append(self._peak)
+            self._peak = 0.0
+        if fired:
+            self.hits += 1
+            print(f"{time.strftime('%H:%M:%S')} wake word: {w.name!r}" + (" (dry run)" if self.dry_run else ""))
+            if not self.dry_run:
+                self.port.write(b"W\n")
+
+    def reset(self):
+        self.listener.reset()
+        self._seen = len(self.listener.near)
+
+
+def serve_between_turns(port, dec, rec, last_reply, stop_when_played, wake=None, until=None):
     """Waits for the next recording, answering resend requests for the last reply
-    meanwhile. True if told to stop once that reply has played (or failed to)."""
+    and feeding live frames to the wake word meanwhile. True if told to stop: once
+    that reply has played (or failed to), or at `until`."""
     deadline = time.time() + 60
     while rec.sample_rate is None:
         if stop_when_played and time.time() > deadline:
             print("self-test: the board never reported the reply as played")
             return True
+        if until and time.time() > until:
+            return True
         for f in dec.feed(port.read(8192)):
-            rec.add(*f)
+            if f[0] == FRAME_LIVE:
+                if wake:
+                    wake.frame(f[1], f[2])
+            else:
+                rec.add(*f)
         for line in dec.take_lines():
             if line.startswith("WB: resend ") and last_reply:
                 seq = int(line.split()[-1])
@@ -196,6 +240,35 @@ def serve_between_turns(port, dec, rec, last_reply, stop_when_played):
     return False
 
 
+def start_wake(args, port):
+    if not args.wake:
+        return None
+    from wake import WakeListener
+
+    listener = WakeListener(None if args.wake == "builtin" else args.wake, gain_db=args.wake_gain_db,
+                            cutoff=args.wake_cutoff)
+    port.write(b"L1\n")
+    print(f"wake word {listener.name!r}, cutoff {listener.cutoff}, gain +{args.wake_gain_db:g} dB")
+    return WakeWatch(listener, port, dry_run=args.wake_dry_run)
+
+
+def soak(args):
+    """False-wake count against whatever the room is doing, no turns taken."""
+    port = open_port(args.port, args.baud)
+    print(wait_until_ready(port))
+    wake = start_wake(args, port)
+    dec = FrameDecoder()
+    t0 = time.time()
+    serve_between_turns(port, dec, Recording(), [], False, wake, until=t0 + args.soak_minutes * 60)
+    port.write(b"L0\n")
+    heard_s = wake.listener.samples_fed / 16000
+    near = sorted(wake.episodes, reverse=True)
+    print(f"soak: {heard_s / 60:.1f} min of audio in {(time.time() - t0) / 60:.1f} min, {wake.frames} frames, "
+          f"{dec.crc_errors} corrupt dropped")
+    print(f"soak: {wake.hits} false wake(s); near-miss peaks: {', '.join(f'{p:.2f}' for p in near[:10]) or 'none'}; "
+          f"highest score {wake.listener.peak:.3f}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", default=None)
@@ -206,7 +279,19 @@ def main():
     ap.add_argument("--voice", default=os.path.join(HOME, "voices", "en_US-lessac-medium.onnx"))
     ap.add_argument("--selftest", action="store_true",
                     help="one turn without touching the board: it listens as if tapped, then plays the reply")
+    ap.add_argument("--wake", nargs="?", const="builtin", default=None, metavar="MODEL_JSON",
+                    help="listen for a wake word (default: the built-in 'hey Jarvis' stand-in)")
+    ap.add_argument("--wake-gain-db", type=float, default=20.0, help="boost for the board's quiet mic")
+    ap.add_argument("--wake-cutoff", type=float, default=None, help="override the model's probability cutoff")
+    ap.add_argument("--wake-dry-run", action="store_true", help="log wake words but don't wake the board")
+    ap.add_argument("--soak-minutes", type=float, default=None,
+                    help="with --wake-dry-run: count false wakes for this long, then report and exit")
     args = ap.parse_args()
+    if args.soak_minutes and not args.wake_dry_run:
+        sys.exit("--soak-minutes needs --wake-dry-run")
+
+    if args.soak_minutes:
+        return soak(args)
 
     hermes = None
     if not args.echo:
@@ -220,23 +305,27 @@ def main():
     convo = Conversation(SYSTEM_PROMPT)
     port = open_port(args.port, args.baud)
     print(wait_until_ready(port))
+    wake = start_wake(args, port)
     if args.selftest:
         port.write(b"T\n")
         print("Self-test — the board is listening as if tapped; say something.")
     else:
-        print("Ready — tap the board and talk. Ctrl-C to quit.")
+        hint = f"say {wake.listener.name!r} or tap" if wake and not wake.dry_run else "tap the board"
+        print(f"Ready — {hint} and talk. Ctrl-C to quit.")
 
     last_reply = []
     dec = FrameDecoder()
     while True:
         rec = Recording()
-        if serve_between_turns(port, dec, rec, last_reply, args.selftest and last_reply):
+        if serve_between_turns(port, dec, rec, last_reply, args.selftest and last_reply, wake):
             return
         pcm = receive_utterance(port, dec, rec)
+        if wake:
+            wake.reset()
         if pcm is None:
             continue
         t0 = time.time()
-        heard = voice.transcribe(pcm)
+        heard = strip_wake(voice.transcribe(pcm))
         print(f"you ({len(pcm) / 32000:.1f}s audio, stt {time.time() - t0:.1f}s): {heard!r}")
         if not heard:
             answer = "Sorry, I didn't catch that."

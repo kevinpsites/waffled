@@ -20,6 +20,9 @@ enum WbMicFrameType : uint8_t
   WB_FRAME_TEXT = 4,      // seq = WbTextRole, payload = UTF-8 text
   WB_FRAME_PLAY_INFO = 5, // payload: wb_mic_info_payload for the reply audio
   WB_FRAME_PLAY_PCM = 6,  // payload: one chunk of reply PCM, seq = chunk index
+  // board -> laptop, idle + streaming on ("L1"): one mic block, seq counts up,
+  // never resent (the wake word tolerates a gap)
+  WB_FRAME_LIVE = 7,
 };
 
 enum WbTextRole : uint16_t

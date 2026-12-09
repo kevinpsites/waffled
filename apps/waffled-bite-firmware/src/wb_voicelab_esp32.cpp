@@ -263,10 +263,14 @@ static uint32_t s_waitSince, s_lastPcmMs, s_lastResendMs;
 static uint16_t s_highestSeq;
 static bool s_wasTouched;
 
+static bool s_stream; // live mic frames to the laptop while idle, for its wake word
+
+// msg nullptr: the usual prompt.
 static void go_idle(const char *msg)
 {
   s_turn = Turn::Idle;
   s_ptt.reset();
+  if (!msg) msg = s_stream ? "Say the wake word, or tap to talk" : "Tap anywhere to talk to Janet";
   status(msg, rgb(120, 220, 120));
 }
 
@@ -277,13 +281,19 @@ static void begin_recording(Turn t, uint32_t target)
   s_turn = t;
 }
 
+static constexpr size_t PREROLL_REC_BYTES = RATE_HZ * 2; // 1 s before the wake word fired
+static WbPreroll s_preroll;
+static uint16_t s_liveSeq;
+
 static float s_listenMaxDb;
-static void start_listening()
+static void start_listening(bool woken = false)
 {
   s_ptt.start(millis());
   s_listenMaxDb = WB_MIC_DBFS_FLOOR;
   begin_recording(Turn::Listening, (size_t)MAX_SECONDS * RATE_HZ * 2);
-  status("Listening... (tap to stop)", rgb(230, 70, 60));
+  if (woken) s_recLen = s_preroll.copyOut(s_rec);
+  s_preroll.clear();
+  status(woken ? "Yes? Listening..." : "Listening... (tap to stop)", rgb(230, 70, 60));
 }
 
 // Tuning data for WbPtt's thresholds, one line per turn.
@@ -298,6 +308,21 @@ static void handle_line(const char *cmd)
   int n = atoi(cmd + 1);
   if (cmd[0] == 'P') report();
   else if (cmd[0] == 'T' && s_turn == Turn::Idle && s_rec && s_micErr == ESP_OK) start_listening(); // as a tap
+  else if (cmd[0] == 'W' && s_turn == Turn::Idle && s_rec && s_micErr == ESP_OK)
+  {
+    Serial.printf("WB: woke\n");
+    start_listening(true);
+  }
+  else if (cmd[0] == 'B' && n >= 115200) // link speed; the laptop switches right after sending this
+  {
+    Serial.flush();
+    Serial.updateBaudRate((unsigned long)n);
+  }
+  else if (cmd[0] == 'L')
+  {
+    s_stream = n != 0;
+    if (s_turn == Turn::Idle) go_idle(nullptr);
+  }
   else if (cmd[0] == 'S' && n >= 0) send_chunk((uint16_t)n);
   else if (cmd[0] == 'R' && s_turn == Turn::Idle && s_rec && s_micErr == ESP_OK)
   {
@@ -420,12 +445,13 @@ void setup()
 
   s_rec = (uint8_t *)heap_caps_malloc((size_t)MAX_SECONDS * RATE_HZ * 2, MALLOC_CAP_SPIRAM);
   s_playMem = (uint8_t *)heap_caps_malloc(PLAY_CAP, MALLOC_CAP_SPIRAM);
+  s_preroll.begin((uint8_t *)heap_caps_malloc(PREROLL_REC_BYTES, MALLOC_CAP_SPIRAM), PREROLL_REC_BYTES);
   s_micErr = mic_init();
   bool spk = speaker_init();
   if (s_micErr != ESP_OK) status("Mic init failed (PDM on IO24/IO26)", rgb(230, 70, 60));
   else if (!s_rec || !s_playMem) status("PSRAM allocation failed", rgb(230, 70, 60));
   else if (!spk) status("Speaker init failed", rgb(230, 70, 60));
-  else go_idle("Tap anywhere to talk to Janet");
+  else go_idle(nullptr);
   report();
 }
 
@@ -447,7 +473,15 @@ void loop()
   switch (s_turn)
   {
   case Turn::Idle:
-    if (haveBlock) s_ptt.idleLevel(db);
+    if (haveBlock)
+    {
+      s_ptt.idleLevel(db);
+      s_preroll.push((const uint8_t *)s_block, got);
+      // Small frames: this link corrupts ~1 byte in 10k and a bad frame is dropped whole,
+      // so 256 B frames lose a quarter of the audio 1 KB frames would.
+      for (size_t off = 0; s_stream && off < got; off += 256)
+        send_frame(WB_FRAME_LIVE, s_liveSeq++, (const uint8_t *)s_block + off, (uint16_t)(got - off < 256 ? got - off : 256));
+    }
     draw_meter(db, rgb(60, 120, 80));
     if (tap && s_rec) start_listening();
     break;
@@ -478,7 +512,7 @@ void loop()
     if (s_recLen >= s_recTarget)
     {
       send_recording();
-      go_idle("Tap anywhere to talk to Janet");
+      go_idle(nullptr);
     }
     break;
   case Turn::Waiting:
@@ -492,7 +526,7 @@ void loop()
       s_playDone = false;
       Serial.printf("WB: played crc=%u fifo_ovf=%u buf_full=%u\n", (unsigned)s_parser.crcErrors(),
                     (unsigned)s_uartFifoOvf, (unsigned)s_uartBufFull);
-      go_idle("Tap anywhere to talk to Janet");
+      go_idle(nullptr);
     }
     break;
   }

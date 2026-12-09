@@ -171,6 +171,45 @@ static void test_a_duplicate_chunk_is_harmless(void)
   TEST_ASSERT_EQUAL_UINT32(4, b.contiguousBytes());
 }
 
+// ── wake pre-roll ────────────────────────────────────────────────────────────
+
+static void test_preroll_holds_everything_until_full(void)
+{
+  uint8_t ring[8], out[8];
+  WbPreroll p;
+  p.begin(ring, sizeof(ring));
+  TEST_ASSERT_EQUAL_UINT32(0, p.copyOut(out));
+  const uint8_t a[] = {1, 2, 3};
+  p.push(a, 3);
+  TEST_ASSERT_EQUAL_UINT32(3, p.copyOut(out));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(a, out, 3);
+}
+
+static void test_preroll_keeps_the_newest_bytes_in_order_after_wrapping(void)
+{
+  uint8_t ring[8], out[8];
+  WbPreroll p;
+  p.begin(ring, sizeof(ring));
+  for (uint8_t i = 0; i < 13; i++) p.push(&i, 1);
+  const uint8_t want[] = {5, 6, 7, 8, 9, 10, 11, 12};
+  TEST_ASSERT_EQUAL_UINT32(8, p.copyOut(out));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(want, out, 8);
+}
+
+static void test_preroll_push_larger_than_the_ring_keeps_its_tail(void)
+{
+  uint8_t ring[4], out[4];
+  WbPreroll p;
+  p.begin(ring, sizeof(ring));
+  const uint8_t a[] = {1, 2, 3, 4, 5, 6};
+  p.push(a, 6);
+  const uint8_t want[] = {3, 4, 5, 6};
+  TEST_ASSERT_EQUAL_UINT32(4, p.copyOut(out));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(want, out, 4);
+  p.clear();
+  TEST_ASSERT_EQUAL_UINT32(0, p.copyOut(out));
+}
+
 int main(int, char **)
 {
   UNITY_BEGIN();
@@ -186,5 +225,8 @@ int main(int, char **)
   RUN_TEST(test_ready_to_start_needs_preroll_or_the_whole_reply);
   RUN_TEST(test_rejects_bad_chunks_and_oversized_replies);
   RUN_TEST(test_a_duplicate_chunk_is_harmless);
+  RUN_TEST(test_preroll_holds_everything_until_full);
+  RUN_TEST(test_preroll_keeps_the_newest_bytes_in_order_after_wrapping);
+  RUN_TEST(test_preroll_push_larger_than_the_ring_keeps_its_tail);
   return UNITY_END();
 }

@@ -49,6 +49,23 @@ private:
   uint32_t m_startMs = 0, m_lastSpeechMs = 0;
 };
 
+// The last moments of mic audio before a wake word fired, so a command said in
+// the same breath ("hey Janet, what's for dinner") isn't clipped by the time
+// detection takes.
+class WbPreroll
+{
+public:
+  void begin(uint8_t *mem, size_t capBytes);
+  void push(const uint8_t *data, size_t len);
+  // Oldest-first copy of what's held; returns the bytes written (<= capBytes).
+  size_t copyOut(uint8_t *out) const;
+  void clear() { m_fill = m_head = 0; }
+
+private:
+  uint8_t *m_mem = nullptr;
+  size_t m_cap = 0, m_head = 0, m_fill = 0;
+};
+
 class WbPlayBuffer
 {
 public:
