@@ -271,6 +271,11 @@ export async function cookbookBrowse(tenant: Tenant, q: Record<string, unknown> 
       ? await recipeCards(tenant.householdId, await allRecipes(tenant.householdId), today)
       :await savedMeals(tenant.householdId)
     sort ??= 'az'
+  } else if (set === 'all') {
+    // The Cookbook's search under Everything: one list of both, so a meal is found by name too.
+    title = 'Recipes and meals'
+    items = [...(await recipeCards(tenant.householdId, await allRecipes(tenant.householdId), today)), ...(await savedMeals(tenant.householdId))]
+    sort ??= 'az'
   } else if (set.startsWith('shelf:') && set.slice(6) in SHELVES) {
     const key = set.slice(6) as ShelfKey
     label = 'Smart shelf'

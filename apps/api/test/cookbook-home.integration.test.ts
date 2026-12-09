@@ -195,6 +195,20 @@ describe('browse', () => {
     expect(m.items.map((x: Card) => x.id)).toEqual([id.meal])
   })
 
+  // "Everything" searches as one: a meal is found by its name or a dish, a recipe by its name.
+  it('recipes and meals together, A to Z, with search', async () => {
+    const all = json(await h.call('GET', '/api/cookbook/browse?set=all'))
+    expect(all).toMatchObject({ label: 'Browse', title: 'Recipes and meals' })
+    const recipes = json(await h.call('GET', '/api/cookbook/browse?set=recipes'))
+    expect(all.count).toBe(recipes.count + 1)
+    expect(all.items.some((c: Card) => c.id === id.meal && c.type === 'meal')).toBe(true)
+    const titles = all.items.map((c: Card) => c.title.toLowerCase())
+    expect(titles).toEqual([...titles].sort((a: string, b: string) => a.localeCompare(b)))
+    const meal = all.items.find((c: Card) => c.id === id.meal)
+    const q = json(await h.call('GET', `/api/cookbook/browse?set=all&q=${encodeURIComponent(meal.title.slice(0, 5))}`))
+    expect(q.items.some((c: Card) => c.id === id.meal)).toBe(true)
+  })
+
   it('an unknown set is a 404', async () => {
     expect((await h.call('GET', '/api/cookbook/browse?set=shelf:nope')).statusCode).toBe(404)
     expect((await h.call('GET', '/api/cookbook/browse?set=collection:00000000-0000-4000-8000-000000000000')).statusCode).toBe(404)
