@@ -273,6 +273,7 @@
 }
 .plan-day-chip {
   flex: 1;
+  min-width: 0;
   aspect-ratio: 1;
   border: 0;
   border-radius: 12px;
@@ -661,7 +662,7 @@
 /* Narrow / mobile: stack the two panes and let the whole screen scroll. */
 @media (max-width: 860px) {
   .plan-screen {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     overflow-y: auto;
     padding: 6px 16px 16px;
     gap: 18px;
@@ -689,4 +690,9 @@
     width: 100%;
     justify-content: center;
   }
+}
+/* A phone has no room for the dish beside four actions: they take their own row under it. */
+@media (max-width: 560px) {
+  .plan-day { flex-wrap: wrap; }
+  .pd-act { flex-basis: 100%; justify-content: flex-end; }
 }
