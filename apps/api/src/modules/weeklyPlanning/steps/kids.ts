@@ -11,7 +11,7 @@ import type { PoolClient } from 'pg'
 import { query, withTransaction } from '../../../platform/db'
 import { moduleEnabled, rewardsEnabled, type ModuleKey } from '../../../platform/modules'
 import type { Tenant } from '../../households/households'
-import { goalDisplay, listGoals, visibleGoalLists } from '../../goals/goals.service'
+import { goalDisplay, listVisibleGoals } from '../../goals/goals.service'
 import { rangeEvents, presentEvent } from '../../events/events'
 import { balancesSummary } from '../../rewards/rewards'
 import { getTasksBoard, type TasksBoardChore } from './tasks'
@@ -21,7 +21,7 @@ import { isUuid } from '../../../platform/validate'
 
 const STEP_KEY = 'kids'
 
-type Goal = Awaited<ReturnType<typeof listGoals>>[number]
+type Goal = Awaited<ReturnType<typeof listVisibleGoals>>[number]
 
 export type KidsFocusSource = 'goal' | 'chore' | 'routine' | 'custom'
 
@@ -276,15 +276,11 @@ function goalFraction(g: Goal): number {
   return target != null && target > 0 ? Math.min(done / target, 1) : 0
 }
 
-// `listGoals` does not enforce `goal_lists.is_private`, so without the visibility filter a
-// kid's goal in a list private to the other parent leaks onto this card.
 async function goalsPerKid(tenant: Tenant, kids: KidPerson[]): Promise<Map<string, Goal[]>> {
-  const [lists, goals] = await Promise.all([visibleGoalLists(tenant), listGoals(tenant.householdId)])
-  const visible = new Set(lists.map((l) => l.id))
+  const goals = await listVisibleGoals(tenant)
   const out = new Map<string, Goal[]>()
   for (const k of kids) {
     const mine = goals
-      .filter((g) => g.goalListId == null || visible.has(g.goalListId))
       .filter((g) => g.participants.some((p: { personId: string }) => p.personId === k.id))
       .sort((a, b) => goalFraction(a) - goalFraction(b) || a.title.localeCompare(b.title))
     out.set(k.id, mine)

@@ -1,17 +1,9 @@
-import type { Tenant } from '../../households/households'
-import { goalDisplay, listGoals, visibleGoalLists } from '../../goals/goals.service'
+import { goalDisplay, listVisibleGoals } from '../../goals/goals.service'
 import { defineTool } from '../registry'
 import { capped, ID_SCHEMA, optUuid, truncNote } from '../args'
 import { DATA_NOTE, READ } from './shared'
 
 const MAX_GOALS = 200
-
-// The caller's goals: shared lists, unlisted goals, and private lists they belong to.
-export async function goalsVisibleTo(tenant: Tenant) {
-  const [lists, goals] = await Promise.all([visibleGoalLists(tenant), listGoals(tenant.householdId)])
-  const visible = new Set(lists.map((l) => l.id))
-  return goals.filter((g) => g.goalListId == null || visible.has(g.goalListId))
-}
 
 defineTool({
   name: 'list_goals',
@@ -28,7 +20,7 @@ defineTool({
   },
   run: async (tenant, args) => {
     const personId = optUuid(args, 'personId')
-    const goals = (await goalsVisibleTo(tenant)).filter(
+    const goals = (await listVisibleGoals(tenant)).filter(
       (g) => !personId || g.participants.some((p: { personId: string }) => p.personId === personId)
     )
     const c = capped(
