@@ -89,7 +89,7 @@
   },
   "src/kiosk/Settings.tsx": {
     "@typescript-eslint/no-floating-promises": {
-      "count": 23
+      "count": 22
     }
   },
   "src/kiosk/Tasks.tsx": {
