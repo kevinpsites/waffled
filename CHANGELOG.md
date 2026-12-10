@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   link could run script on your Waffled address and steal a signed-in session. That text is
   now escaped, and the calendar and sign-in result pages now block scripts outright and are
   never cached.
+- **The Mac app's web server no longer takes configuration from other programs.** Caddy's
+  admin endpoint on `localhost:2019` is now switched off, so another program or user account
+  on the Mac can no longer reconfigure it to serve the Waffled data folder and its secrets.
 
 ## [0.17.2] - 2026-12-09
 
