@@ -192,3 +192,45 @@ describe('account API', () => {
     expect(after.email).toBe('kevin2@example.com')
   })
 })
+
+// Security M-09: a credential change ends every other session. The caller keeps theirs
+// through the fresh pair the response carries. Runs after the tests above, so the
+// login is kevin2@example.com / brandnew1.
+describe('credential changes revoke sessions', () => {
+  const login = async (email: string, password: string) => {
+    const r = await call('POST', '/api/auth/login', undefined, { email, password })
+    expect(r.statusCode).toBe(200)
+    return JSON.parse(r.body) as { accessToken: string; refreshToken: string }
+  }
+  const refresh = (refreshToken: string) => call('POST', '/api/auth/refresh', undefined, { refreshToken })
+
+  it('a password change revokes every refresh token and hands the caller a new pair', async () => {
+    const here = await login('kevin2@example.com', 'brandnew1')
+    const elsewhere = await login('kevin2@example.com', 'brandnew1')
+    const res = await call('PUT', '/api/account/password', here.accessToken, { currentPassword: 'brandnew1', newPassword: 'rotated-pass-1' })
+    expect(res.statusCode).toBe(200)
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(true)
+    expect(typeof body.accessToken).toBe('string')
+    expect((await refresh(elsewhere.refreshToken)).statusCode).toBe(401)
+    expect((await refresh(here.refreshToken)).statusCode).toBe(401)
+    expect((await refresh(body.refreshToken)).statusCode).toBe(200)
+    expect((await call('GET', '/api/account', body.accessToken)).statusCode).toBe(200)
+  })
+
+  it('an email change does the same', async () => {
+    const here = await login('kevin2@example.com', 'rotated-pass-1')
+    const elsewhere = await login('kevin2@example.com', 'rotated-pass-1')
+    const res = await call('PUT', '/api/account/email', here.accessToken, { email: 'kevin3@example.com', currentPassword: 'rotated-pass-1' })
+    expect(res.statusCode).toBe(200)
+    const body = JSON.parse(res.body)
+    expect((await refresh(elsewhere.refreshToken)).statusCode).toBe(401)
+    expect((await refresh(body.refreshToken)).statusCode).toBe(200)
+  })
+
+  it('a refresh token is spent exactly once, even when two refreshes race', async () => {
+    const s = await login('kevin3@example.com', 'rotated-pass-1')
+    const results = await Promise.all([refresh(s.refreshToken), refresh(s.refreshToken), refresh(s.refreshToken)])
+    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 401, 401])
+  })
+})

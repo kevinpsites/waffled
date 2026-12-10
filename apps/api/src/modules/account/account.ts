@@ -5,7 +5,7 @@
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { query, withTransaction } from '../../platform/db'
 import { tenantRoute } from '../../platform/route-guards'
-import { hashPassword, verifyPassword } from '../auth/auth'
+import { hashPassword, verifyPassword, revokeAccountRefreshTokens, issueAccountSession } from '../auth/auth'
 import { hasPendingInvite } from '../auth/accounts'
 import { passwordLoginAllowed, PASSWORD_LOGIN_OFF_MESSAGE } from '../auth/oidc'
 import { updatePerson, getPerson, HEX_COLOR, resolveColorHex } from '../persons/persons'
@@ -156,11 +156,12 @@ export function registerAccountRoutes(api: Api): void {
     if (!verifyPassword(currentPassword, acct.passwordHash)) {
       return res.status(403).json({ error: 'Forbidden', message: 'Current password is incorrect.' })
     }
-    await query(`update accounts set password_hash = $1, updated_at = now() where id = $2`, [
-      hashPassword(newPassword),
-      acct.accountId,
-    ])
-    return { ok: true }
+    const accountId = acct.accountId
+    await withTransaction(async (client) => {
+      await client.query(`update accounts set password_hash = $1, updated_at = now() where id = $2`, [hashPassword(newPassword), accountId])
+      await revokeAccountRefreshTokens(client, accountId)
+    })
+    return { ok: true, ...(await issueAccountSession(accountId, tenant.householdId, tenant.personId)) }
   }))
 
   // Change the caller's own email, mirrored onto the account AND the caller's identities
@@ -187,6 +188,7 @@ export function registerAccountRoutes(api: Api): void {
       return res.status(400).json({ error: 'BadRequest', message: 'a valid email is required' })
     }
 
+    const accountId = acct.accountId
     const sameAddress = email.toLowerCase() === (acct.email ?? '').toLowerCase()
     if (!sameAddress && (await hasPendingInvite(email))) {
       return res.status(409).json({ error: 'Conflict', message: 'That email has a pending household invite. Use a different address.' })
@@ -202,6 +204,7 @@ export function registerAccountRoutes(api: Api): void {
           email,
           acct.accountId,
         ])
+        await revokeAccountRefreshTokens(client, accountId)
       })
     } catch (err) {
       if ((err as { code?: string }).code === '23505') {
@@ -209,6 +212,6 @@ export function registerAccountRoutes(api: Api): void {
       }
       throw err
     }
-    return { ok: true }
+    return { ok: true, ...(await issueAccountSession(accountId, tenant.householdId, tenant.personId)) }
   }))
 }

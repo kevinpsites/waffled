@@ -73,16 +73,35 @@ export async function issueRefresh(personId: string, subject: string, deviceId: 
 // row, and return the person + the token's *old* subject — WITHOUT issuing a new
 // one. The refresh route decides the new subject/claim (and re-keys to the account
 // where one exists), which is what upgrades an in-flight legacy token.
+// One conditional UPDATE, so two racing refreshes can't both spend the same token.
 async function validateAndRevokeRefresh(token: string): Promise<{ personId: string; subject: string; deviceId: string | null } | null> {
-  const { rows } = await query<{ id: string; person_id: string; subject: string; device_id: string | null }>(
-    `select id, person_id, subject, device_id from refresh_tokens
-      where token_hash = $1 and revoked_at is null and expires_at > now() limit 1`,
+  const { rows } = await query<{ person_id: string; subject: string; device_id: string | null }>(
+    `update refresh_tokens set revoked_at = now()
+      where token_hash = $1 and revoked_at is null and expires_at > now()
+      returning person_id, subject, device_id`,
     [sha256(token)]
   )
   const r = rows[0]
   if (!r) return null
-  await query(`update refresh_tokens set revoked_at = now() where id = $1`, [r.id])
   return { personId: r.person_id, subject: r.subject, deviceId: r.device_id }
+}
+
+// Every refresh token the account holds, in any household it belongs to.
+export async function revokeAccountRefreshTokens(client: { query: typeof query }, accountId: string): Promise<void> {
+  await client.query(
+    `update refresh_tokens set revoked_at = now()
+      where revoked_at is null
+        and (subject = $1::text or person_id in (select id from persons where account_id = $1::uuid))`,
+    [accountId]
+  )
+}
+
+// A fresh account-scoped pair for the caller, so a credential change that revoked every
+// session doesn't also sign out the device that made it.
+export async function issueAccountSession(accountId: string, householdId: string, personId: string) {
+  const access = mintAccess(accountId, { [config.auth.householdClaim]: householdId })
+  const refreshToken = await issueRefresh(personId, accountId)
+  return { accessToken: access.token, refreshToken, expiresIn: access.expiresIn }
 }
 
 async function isInitialized(): Promise<boolean> {
@@ -400,12 +419,7 @@ export async function setPersonLogin(
       accountId = ins.rows[0].id
     }
     await client.query(`update persons set account_id = $1 where id = $2`, [accountId, personId])
-    await client.query(
-      `update refresh_tokens set revoked_at = now()
-        where revoked_at is null
-          and (subject = $1::text or person_id in (select id from persons where account_id = $1::uuid))`,
-      [accountId]
-    )
+    await revokeAccountRefreshTokens(client, accountId)
     // Keys and connected apps the old credentials minted go too.
     await client.query(
       `update api_keys set revoked_at = now() where revoked_at is null and person_id in (select id from persons where account_id = $1)`,
