@@ -191,6 +191,33 @@ describe('H-01 admin-set member login', () => {
     expect(json(back).memberships.map((m: { householdId: string }) => m.householdId)).toEqual([jerryHousehold])
   })
 
+  it('signing in with no household claims only a single, non-admin invite', async () => {
+    const { hashPassword } = await import('../src/modules/auth/auth')
+    const strand = async (email: string) => {
+      await query(`insert into accounts (email, password_hash) values ($1, $2)`, [email, hashPassword('strandedpass1')])
+    }
+    const kramerToken = json(await login('kramer@kramerica.demo', 'kramerpass1')).accessToken
+
+    await strand('bob@sacamano.demo')
+    expect((await call('POST', '/api/households/invites', jerryToken, { email: 'bob@sacamano.demo', isAdmin: true })).statusCode).toBe(201)
+    expect((await login('bob@sacamano.demo', 'strandedpass1')).statusCode).toBe(403)
+
+    await strand('joe@davola.demo')
+    expect((await call('POST', '/api/households/invites', jerryToken, { email: 'joe@davola.demo' })).statusCode).toBe(201)
+    expect((await call('POST', '/api/households/invites', kramerToken, { email: 'joe@davola.demo' })).statusCode).toBe(201)
+    expect((await login('joe@davola.demo', 'strandedpass1')).statusCode).toBe(403)
+    expect((await query(`select count(*)::int n from household_invites where lower(email) = 'joe@davola.demo' and accepted_at is not null`)).rows[0].n).toBe(0)
+  })
+
+  it('an unconfirmed login with no household is told how to get back in', async () => {
+    const { hashPassword } = await import('../src/modules/auth/auth')
+    await query(`insert into accounts (email, password_hash, email_verified) values ('lloyd@braun.demo', $1, false)`, [hashPassword('lloydpass1')])
+    const r = await login('lloyd@braun.demo', 'lloydpass1')
+    expect(r.statusCode).toBe(403)
+    expect(json(r).message).toMatch(/not been confirmed/i)
+    expect(json(r).message).toMatch(/admin add-member/)
+  })
+
   it('a managed login a real person has linked SSO to is no longer the household\'s', async () => {
     const tim = await addPerson('Tim', 'teen')
     expect((await call('PUT', `/api/persons/${tim}/login`, jerryToken, { email: 'tim@whatley.demo', password: 'timpass123' })).statusCode).toBe(200)

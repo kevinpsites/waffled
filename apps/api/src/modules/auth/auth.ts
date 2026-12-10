@@ -13,6 +13,7 @@ import { loginMethods } from './oidc'
 import {
   listMemberships,
   membershipsOrClaimInvite,
+  noHouseholdMessage,
   pickActiveHousehold,
   setLastHousehold,
   pendingInvitesForEmail,
@@ -168,7 +169,7 @@ export function registerAuthRoutes(api: Api): void {
     // Mint an account-scoped token landing on the last-active household.
     const accountId = account.id
     const memberships = await membershipsOrClaimInvite({ id: accountId, email: account.email, emailVerified: account.email_verified })
-    if (!memberships.length) return res.status(403).json({ error: 'Forbidden', message: "This login isn't part of any household. Ask a household admin to invite you." })
+    if (!memberships.length) return res.status(403).json({ error: 'Forbidden', message: noHouseholdMessage(account.email_verified) })
     const active = await pickActiveHousehold(accountId, memberships)
     await setLastHousehold(accountId, active)
     const activePersonId = memberships.find((m) => m.householdId === active)!.personId

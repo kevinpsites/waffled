@@ -46,8 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   invite. A login an admin creates also starts unconfirmed: an email-only login is
   confirmed by the person's first single sign-on, but one the admin set a password on never
   links to single sign-on or accepts an invite. Household invites now expire after 14 days;
-  invites already pending get 14 days from this update. **On upgrade, every existing login is treated as confirmed**, including
-  any whose email was changed before this update; only changes from now on are held back.
+  invites already pending get 14 days from this update. **On upgrade**, logins a household
+  gave out from the Family page are treated as unconfirmed, like new ones; every other
+  existing login is treated as confirmed, including any whose email was changed before this
+  update.
 - **A profile tapped on a shared kiosk stays a kiosk session.** It no longer turns into a
   full sign-in after its first token refresh, and it can't switch households, create API
   keys, see or accept household invites, or approve an AI app connection. Revoking a kiosk,

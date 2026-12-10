@@ -8,6 +8,9 @@ alter table household_invites alter column expires_at set default now() + interv
 alter table household_invites alter column expires_at set not null;
 
 alter table accounts add column if not exists email_verified boolean not null default true;
+-- A login a household issued (0111) starts unconfirmed, as a new one does: nobody has
+-- proven the address, and the admin may know its password.
+update accounts set email_verified = false where managed_by_household_id is not null;
 
 -- Down Migration
 alter table accounts drop column if exists email_verified;

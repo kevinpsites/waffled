@@ -154,14 +154,21 @@ export async function linkPersonAccount(personId: string, accountId: string): Pr
 }
 
 // An account with no household (its last login was removed) gets back in only by an
-// invite: claim the earliest live one for its email, if that email is verified.
+// invite. Signing in accepts it only when the choice is obvious and harmless: a verified
+// email with exactly one live invite, and not an admin one.
 export async function membershipsOrClaimInvite(account: { id: string; email: string; emailVerified: boolean }): Promise<Membership[]> {
   const memberships = await listMemberships(account.id)
   if (memberships.length || !account.emailVerified) return memberships
-  const invite = await firstPendingInviteForEmail(account.email)
-  if (!invite) return memberships
-  await createMembershipFromInvite(account.id, account.email, invite)
+  const invites = await pendingInvitesForEmail(account.email)
+  if (invites.length !== 1 || invites[0].isAdmin) return memberships
+  await createMembershipFromInvite(account.id, account.email, invites[0])
   return listMemberships(account.id)
+}
+
+export function noHouseholdMessage(emailVerified: boolean): string {
+  return emailVerified
+    ? "This login isn't part of any household. Ask a household admin to invite you as a member."
+    : "This login isn't part of any household, and its email has not been confirmed, so it can't join one by invite. Ask your server operator to add it with ./waffled admin add-member."
 }
 
 // Earliest pending (un-accepted, un-revoked) invite for an email, or null.
