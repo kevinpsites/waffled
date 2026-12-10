@@ -81,7 +81,7 @@ function HeadsUpCard({ refreshKey, firstDay }: { refreshKey: number; firstDay: n
     eventsApi
       .headsUp(ymd(ws), ymd(addDays(ws, 6)))
       .then((d) => alive && setCard({ headline: d.headline, body: d.body }))
-      .catch(() => {})
+      .catch(() => {}) // optional card: hidden when it can't load
     return () => { alive = false }
   }, [refreshKey, firstDay])
 

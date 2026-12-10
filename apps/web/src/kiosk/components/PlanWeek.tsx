@@ -5,6 +5,7 @@ import { Icon } from '../icons'
 import { RecipeModal } from './RecipeModal'
 import { CookbookPicker } from '../Cookbook'
 import { applyPlanCard, pickCurrent, pickedCard, type PlannerPick } from './planCard'
+import { reportFailure } from './Toast'
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MEAL_TYPES = ['breakfast', 'lunch', 'dinner'] as const
@@ -183,7 +184,7 @@ export function PlanWeek({ startStr, days, onClose, onApplied, initialUseUp, mea
       } else {
         for (const c of shown) await applyPlanCard(c)
         // "& build list": rebuild the grocery so items are linked to the planned recipes.
-        await api.rebuildGrocery(startStr).catch(() => {})
+        await api.rebuildGrocery(startStr).catch((err) => reportFailure(err, 'Your week is planned, but the grocery list didn’t rebuild — open Lists to try again.'))
       }
       onApplied()
       onClose()

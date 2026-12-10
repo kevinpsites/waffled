@@ -141,6 +141,7 @@ export function useHousehold(): {
           setMemberships(d.memberships ?? [])
           setPendingInvites(d.pendingInvites ?? [])
         })
+        // Background read: keep the last household; reachability owns the offline story.
         .catch(() => {})
     load()
     window.addEventListener(HOUSEHOLD_CHANGED, load)

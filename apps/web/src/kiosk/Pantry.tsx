@@ -5,6 +5,7 @@ import {
   type PantryItem, type PantryItemInput, type OffProduct, type ItemRecipe,
 } from '../lib/api'
 import { LocationField } from './components/LocationField'
+import { reportFailure } from './components/Toast'
 import { CookFromPantry } from './components/CookFromPantry'
 import { AllergenBadges, AllergenBadge, AllergenKey } from './components/Allergens'
 import '../styles/pantry.css'
@@ -319,6 +320,7 @@ function PantryDetail({ item, avoidAllergens, allergenPeople, onClose, onEdit, o
   const [photoBusy, setPhotoBusy] = useState(false)
   const [recipes, setRecipes] = useState<ItemRecipe[]>([])
   const fileRef = useRef<HTMLInputElement>(null)
+  // Optional "used in" list: on failure the section just stays empty.
   useEffect(() => { pantryApi.itemRecipes(item.id).then((d) => setRecipes(d.recipes)).catch(() => {}) }, [item.id])
   const flaggedList = flaggedAllergens(item, avoidAllergens, allergenPeople)
   const flagged = new Set(flaggedList)
@@ -340,7 +342,10 @@ function PantryDetail({ item, avoidAllergens, allergenPeople, onClose, onEdit, o
       setImg(up.url)
       await pantryApi.update(item.id, { imageUrl: up.url })
       onChanged()
-    } catch { /* ignore — keep old image */ } finally { setPhotoBusy(false) }
+    } catch (err) {
+      setImg(item.imageUrl)
+      reportFailure(err, 'Couldn’t update the photo — try again.')
+    } finally { setPhotoBusy(false) }
   }
 
   async function bump(delta: number) {

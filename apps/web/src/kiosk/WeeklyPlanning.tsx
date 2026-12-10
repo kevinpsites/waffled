@@ -19,6 +19,7 @@ import { StepErrorBoundary } from './planning/StepErrorBoundary'
 import { HandoffCtx, type HandoffAction } from './planning/handoff'
 import { ParkedNoteEditor, type ParkedTag } from './planning/ParkedNoteEditor'
 import { ParkNoteComposer } from './planning/ParkNoteComposer'
+import { reportFailure } from './components/Toast'
 import '../styles/planning.css'
 
 // Weekly Planning — the session shell: a step counter, a title, the step's ONE question and
@@ -134,7 +135,8 @@ function Handoff({ step, steps, sessionId, busy, onDone, action, onAct }: {
               // it feel true before the round trip lands.
       setHidden((h) => [...h, id])
       onDone()
-    } catch {
+    } catch (err) {
+      reportFailure(err, 'Couldn’t update that note — try again.')
     } finally {
       setWorking(null)
     }
@@ -303,7 +305,7 @@ export function WeeklyPlanning() {
       looseEndsApi
         .resolve('parked', id, 'done', sessionId)
         .then(() => refetch())
-        .catch(() => {})
+        .catch((err) => reportFailure(err, 'Saved, but couldn’t clear that note from Loose ends.'))
     },
     [sessionId, refetch]
   )

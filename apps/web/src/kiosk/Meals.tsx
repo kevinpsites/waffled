@@ -214,7 +214,7 @@ export function Meals() {
     const raw = sessionStorage.getItem('waffled.planUseUp')
     if (raw) {
       sessionStorage.removeItem('waffled.planUseUp')
-      try { const items = JSON.parse(raw); if (Array.isArray(items) && items.length) { setSeedUseUp(items); setPlanning(true) } } catch { /* ignore */ }
+      try { const items = JSON.parse(raw); if (Array.isArray(items) && items.length) { setSeedUseUp(items); setPlanning(true) } } catch { /* malformed seed: plan without it */ }
     }
   }, [])
 

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { pantryApi, type RecipeMatch, type ConsumeMode } from '../../lib/api'
+import { reportFailure } from './Toast'
 
 // "Used from your pantry" — shown after marking a recipe cooked. Lists the on-hand
 // items that recipe likely used, each pre-set to a sensible action (staples default to
@@ -29,7 +30,11 @@ export function CookConfirm({ title, matches, onClose, onApplied }: {
       .map((m) => ({ id: m.id, mode: choice[m.id] }))
       .filter((x): x is { id: string; mode: 'used_up' | 'decrement' } => x.mode === 'used_up' || x.mode === 'decrement')
     setBusy(true)
-    try { if (items.length) await pantryApi.consume(items) } catch { /* non-fatal */ }
+    try {
+      if (items.length) await pantryApi.consume(items)
+    } catch (err) {
+      reportFailure(err, 'Couldn’t update the pantry — adjust it from the Pantry screen.')
+    }
     setBusy(false)
     onApplied?.(items.length)
     onClose()

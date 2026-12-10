@@ -581,7 +581,7 @@ export function CaptureBar() {
 
   useEffect(() => {
     let alive = true
-    api.lists().then((d) => alive && setLists(d.lists)).catch(() => {})
+    api.lists().then((d) => alive && setLists(d.lists)).catch(() => {}) // list names only sharpen parsing
     return () => { alive = false }
   }, [])
 

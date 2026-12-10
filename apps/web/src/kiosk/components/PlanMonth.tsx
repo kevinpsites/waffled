@@ -311,8 +311,7 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
       const cleared: string[] = []
       for (const d of removed) {
         if (plannedDates.has(d)) {
-          await api.clearSlot(d, 'dinner').catch(() => {})
-          cleared.push(d)
+          await api.clearSlot(d, 'dinner').then(() => cleared.push(d), () => unsaved.push(d))
         }
       }
       // Rebuild every week this apply touched — one call per week, derived from the

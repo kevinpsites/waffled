@@ -448,6 +448,7 @@ function RewardModal({ reward, currencies, onClose, onSaved }: { reward?: Reward
   useEffect(() => {
     if (editing) return
     let alive = true
+    // Default only: without it the toggle keeps its built-in default.
     rewardsApi.settings().then((s) => alive && setRequiresApproval(s.requireApproval)).catch(() => {})
     return () => { alive = false }
   }, [editing])

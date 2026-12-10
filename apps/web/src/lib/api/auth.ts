@@ -92,9 +92,10 @@ export const authApi = {
     try {
       refreshToken = localStorage.getItem('waffled.refresh') || undefined
     } catch {
-      /* ignore */
+      /* storage unavailable: no refresh token to revoke */
     }
     if (refreshToken) {
+      // Server-side revoke is best-effort; the local session is cleared below regardless.
       await fetch('/api/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refreshToken }) }).catch(() => {})
     }
     clearSession()

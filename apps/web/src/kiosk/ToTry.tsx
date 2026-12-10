@@ -35,7 +35,7 @@ function CaptureRow() {
   const [cfg, setCfg] = useState<{ text: boolean; vision: boolean }>({ text: false, vision: false })
   useEffect(() => {
     let alive = true
-    mealsApi.ingestConfig().then((c) => alive && setCfg(c)).catch(() => {})
+    mealsApi.ingestConfig().then((c) => alive && setCfg(c)).catch(() => {}) // no config → no AI capture buttons
     return () => {
       alive = false
     }

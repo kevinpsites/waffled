@@ -157,6 +157,7 @@ export function restartPowerSyncHard(opts: { clear?: boolean } = {}): Promise<vo
   const inFlight = hardRestarting
   if (inFlight && inFlight.clear === clear) return inFlight.promise
   let entry: { clear: boolean; promise: Promise<void> }
+  // Only sequencing on the previous restart; its own caller already saw its failure.
   const promise = (inFlight ? inFlight.promise.catch(() => {}) : Promise.resolve())
     .then(() => doHardRestart({ clear }))
     .finally(() => {

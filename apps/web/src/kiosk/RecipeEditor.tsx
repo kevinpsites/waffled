@@ -303,7 +303,7 @@ export function RecipeEditorBody({
   // Names for the Collections chips; the sheet loads its own copy.
   useEffect(() => {
     let alive = true
-    cookbookApi.collections().then((c) => alive && setCollections(c)).catch(() => {})
+    cookbookApi.collections().then((c) => alive && setCollections(c)).catch(() => {}) // chip names only; the sheet loads its own
     return () => { alive = false }
   }, [])
 
@@ -582,7 +582,7 @@ export function RecipeEditorBody({
   // Global look at the household's existing section names (for suggestions).
   useEffect(() => {
     let alive = true
-    mealsApi.recipeSections().then((d) => alive && setUsedSections(d.sections)).catch(() => {})
+    mealsApi.recipeSections().then((d) => alive && setUsedSections(d.sections)).catch(() => {}) // suggestions only
     return () => { alive = false }
   }, [])
   useEffect(() => {

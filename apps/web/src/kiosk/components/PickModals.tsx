@@ -49,6 +49,7 @@ export function NewMealModal({ useLabel, onUse, onClose }: { useLabel: string; o
     const id = abandonedPlate.current
     abandonedPlate.current = null
     onClose()
+    // Cleanup of an abandoned draft; a leftover plate is harmless and deletable later.
     if (id) void mealBuilderApi.remove(id).catch(() => {})
   }
   return (

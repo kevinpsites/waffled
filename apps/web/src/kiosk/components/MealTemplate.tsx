@@ -58,7 +58,7 @@ export function useCollectionNames(enabled: boolean): Map<string, string> {
     cookbookApi
       .collections()
       .then((c) => alive && Array.isArray(c) && setList(c))
-      .catch(() => {})
+      .catch(() => {}) // names only; summaries fall back without them
     return () => {
       alive = false
     }
@@ -309,7 +309,7 @@ export function SuggestedPanel({
     cookbookApi
       .pairings(mainId)
       .then((p) => alive && setPairings(Array.isArray(p?.pairings) ? p.pairings : []))
-      .catch(() => {})
+      .catch(() => {}) // suggestions only
     return () => {
       alive = false
     }
@@ -381,7 +381,7 @@ export function NightPanel({ meal, entryId, onChanged, onSwap }: { meal: Meal; e
     mealBuilderApi
       .instances(meal.templateId)
       .then((list) => alive && setInstance(list.find((i) => i.entryId === entryId) ?? null))
-      .catch(() => {})
+      .catch(() => {}) // read-only: the panel stays empty on failure
     return () => {
       alive = false
     }
@@ -412,7 +412,7 @@ export function PastInstances({ mealId }: { mealId: string }) {
     mealBuilderApi
       .instances(mealId)
       .then((l) => alive && setList(Array.isArray(l) ? l : []))
-      .catch(() => {})
+      .catch(() => {}) // read-only history; hidden when empty
     return () => {
       alive = false
     }

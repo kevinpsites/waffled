@@ -4,6 +4,7 @@
 // Reuses the auth-card chrome.
 import { useEffect, useRef, useState } from 'react'
 import { kioskApi } from '../lib/api'
+import { reportFailure } from './components/Toast'
 
 const LEN = 6
 const clean = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')
@@ -118,8 +119,9 @@ function NameStep() {
     const label = name.trim()
     try {
       if (label && label !== 'Kiosk') await kioskApi.setDeviceLabel(label)
-    } catch {
-      /* naming is best-effort; the default "Kiosk" still applies */
+    } catch (err) {
+      // Pairing still succeeds; only the name falls back to the default.
+      reportFailure(err, 'Couldn’t save the device name — it will show as “Kiosk”. Rename it in Settings.')
     }
     kioskApi.enterKiosk() // → profile picker
   }

@@ -21,6 +21,7 @@ import {
 import { useTopbarRight } from './topbar-slot'
 import '../styles/lists.css'
 import { CHECK } from './components/CheckGlyph'
+import { reportFailure } from './components/Toast'
 
 // "Waffled suggests" chips are static in the handoff (no suggestion engine yet) —
 // they add their label to the list when tapped. Called out in the summary.
@@ -540,8 +541,8 @@ export function Lists() {
     try {
       const updated = await groceryApi.patchListItem(item.id, { assignedTo: personId })
       setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)))
-    } catch {
-      /* keep current state on failure */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t reassign that item — try again.')
     }
   }
 
@@ -587,8 +588,8 @@ export function Lists() {
       await groceryApi.bulkPatchItems(ids, patch)
       refetchItems()
       refetchLists()
-    } catch {
-      /* keep current state on failure */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t update those items — try again.')
     }
   }
 
@@ -649,7 +650,13 @@ export function Lists() {
       setConfirmDel(true)
       return
     }
-    await groceryApi.deleteList(selected.id).catch(() => {})
+    try {
+      await groceryApi.deleteList(selected.id)
+    } catch (err) {
+      setConfirmDel(false)
+      reportFailure(err, 'Couldn’t delete that list — try again.')
+      return
+    }
     setConfirmDel(false)
     setActionsMenu(false)
     setSelectedId(null)
@@ -664,8 +671,8 @@ export function Lists() {
     try {
       await groceryApi.saveAsTemplate(selected.id) // taps 'grocery' → both groups refetch
       refetchLists()
-    } catch {
-      /* keep current state on failure */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t save that list as a template — try again.')
     }
   }
 
@@ -683,8 +690,8 @@ export function Lists() {
     try {
       await groceryApi.unmarkTemplate(selected.id) // taps 'grocery' → both groups refetch
       refetchLists()
-    } catch {
-      /* keep current state on failure */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t move that template back to your lists — try again.')
     }
   }
 
