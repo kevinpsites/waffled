@@ -29,6 +29,7 @@ import {
   type Provider,
 } from '../../platform/llm'
 import { isIsoDate, isUuid } from '../../platform/validate'
+import { clientErrorStatus } from '../../platform/http-error'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -734,12 +735,11 @@ export function registerCaptureRoutes(api: Api): void {
       const { message } = await target.applyMutation(ctx, { verb, targetId, args, meta })
       return { ok: true, message }
     } catch (err) {
-      const e = err as Error & { statusCode?: unknown }
+      const e = err as Error
       // Relay only a real 4xx domain error; anything else must not leak (raw Postgres
       // messages, outages) — log it and answer with a generic 500.
-      if (typeof e.statusCode === 'number' && Number.isInteger(e.statusCode) && e.statusCode >= 400 && e.statusCode < 500) {
-        return res.status(e.statusCode).json({ error: e.name || 'Error', message: e.message })
-      }
+      const status = clientErrorStatus(e)
+      if (status != null) return res.status(status).json({ error: e.name || 'Error', message: e.message })
       log.error('capture commit failed', { err: e, requestId: (req as Request & { requestId?: string }).requestId })
       return res.status(500).json({ error: 'Error', message: "Something went wrong applying that — try again." })
     }
