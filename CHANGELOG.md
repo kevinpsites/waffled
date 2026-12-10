@@ -15,9 +15,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Failed actions now say so.** When saving something doesn't go through — editing a
+  currency, claiming or approving a chore, pinning a goal, deleting a list, changing pantry
+  settings and the like — a short message pops up at the bottom of the screen instead of the
+  tap silently doing nothing. Changes that were shown optimistically are put back.
+
 ### Changed
 
+- **The server image runs Node 24.** The API container moves from Node 20, which is past
+  its end of life, to Node 24 — the same version the app is built and tested on.
+
 ### Fixed
+
+- **Claiming an up-for-grabs chore no longer marks it done when the claim fails.** If
+  someone else got there first, the chore is left alone and you're told it didn't go through.
+- **An impossible date is rejected cleanly.** A date like February 31 sent to the server now
+  gets a clear "bad request" answer instead of a server error.
+- **Moving the Mac app's data folder no longer misses a server run by another user.** The
+  native runtime now treats a server it isn't allowed to signal as still running, so the
+  move refuses instead of copying files out from under it.
 
 ## [0.17.2] - 2026-12-09
 
