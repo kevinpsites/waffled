@@ -52,7 +52,9 @@ func (s *Supervisor) RunForeground(ctx context.Context) error {
 	if startErr != nil {
 		// Leave nothing half-running behind a failed start.
 		stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
-		_ = s.Stop(stopCtx)
+		if err := s.Stop(stopCtx); err != nil {
+			s.log.Warnf("cleanup after the failed start: %v", err)
+		}
 		stopCancel()
 		return startErr
 	}
