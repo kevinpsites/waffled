@@ -12,6 +12,8 @@ import {
 import { moduleEnabled } from '../lib/modules'
 import { wbIsOnline } from '../lib/waffledBiteStatus'
 import { WaffledBitePairModal } from './components/WaffledBitePairModal'
+import { ConfirmDialog } from './components/ConfirmDialog'
+import { reportFailure } from './components/Toast'
 import '../styles/overview.css'
 import '../styles/settings.css'
 
@@ -218,6 +220,7 @@ export function WaffledBiteDevice() {
   const [openSound, setOpenSound] = useState(false)
   const [openAlarm, setOpenAlarm] = useState(false)
   const [openScreen, setOpenScreen] = useState(false)
+  const [confirmUnpair, setConfirmUnpair] = useState(false)
   const settingsRef = useRef<WaffledBiteSettings>({})
   if (device) settingsRef.current = device.settings
 
@@ -303,8 +306,14 @@ export function WaffledBiteDevice() {
     updateSchedule(i, { days })
   }
 
-  const unpair = () => {
-    if (confirm(`Unpair ${person.name}'s Waffled-Bite?`)) waffledBitesApi.unpair(device.id).then(() => navigate(`/person/${id}`))
+  async function unpair(deviceId: string) {
+    try {
+      await waffledBitesApi.unpair(deviceId)
+      navigate(`/person/${id}`)
+    } catch (err) {
+      setConfirmUnpair(false)
+      reportFailure(err, 'Couldn’t unpair the Waffled-Bite — try again.')
+    }
   }
 
   return (
@@ -580,8 +589,18 @@ export function WaffledBiteDevice() {
           </div>
           <Toggle on={display.nightDim} onChange={(v) => patchSettings({ display: { ...display, nightDim: v } })} label="Screen goes dark at night" />
         </ListRow>
-        <ListRow icon="🔌" title="Unpair this Waffled-Bite" sub="Removes it from your family" danger onClick={unpair} />
+        <ListRow icon="🔌" title="Unpair this Waffled-Bite" sub="Removes it from your family" danger onClick={() => setConfirmUnpair(true)} />
       </div>
+      {confirmUnpair && (
+        <ConfirmDialog
+          title={`Unpair ${person.name}'s Waffled-Bite?`}
+          message="Removes it from your family."
+          confirmLabel="Unpair"
+          danger
+          onConfirm={() => unpair(device.id)}
+          onClose={() => setConfirmUnpair(false)}
+        />
+      )}
     </div>
   )
 }
