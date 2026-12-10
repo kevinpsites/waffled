@@ -253,7 +253,8 @@ export async function pendingInvitesForEmail(
       where lower(hi.email) = lower($1) and ${INVITE_PENDING}
         and not exists (
           select 1 from accounts a where lower(a.email) = lower($1) and a.deleted_at is null and not a.email_verified
-        )`,
+        )
+      order by hi.created_at`,
     [email]
   )
   return rows.map((r) => ({

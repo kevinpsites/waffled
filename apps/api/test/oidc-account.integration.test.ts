@@ -216,6 +216,24 @@ describe('P2.5 OIDC match-by-account', () => {
     expect(json(await call('GET', '/api/household', { token: session.accessToken })).person.isAdmin).toBe(true)
   })
 
+  it('SSO for an account with no household takes the earliest invite', async () => {
+    await query(`insert into accounts (email) values ('two-invites@example.com')`)
+    // Newer invite written first, so table order and age order disagree.
+    await query(
+      `insert into household_invites (household_id, email, member_type, is_admin, created_at) values ($1, 'two-invites@example.com', 'adult', true, now())`,
+      [householdB]
+    )
+    await query(
+      `insert into household_invites (household_id, email, member_type, is_admin, created_at) values ($1, 'two-invites@example.com', 'adult', false, now() - interval '1 day')`,
+      [householdA]
+    )
+    stubUser = { sub: 'idp-two-invites', email: 'two-invites@example.com', email_verified: true }
+    const session = await ssoLogin()
+    const hh = json(await call('GET', '/api/household', { token: session.accessToken }))
+    expect(hh.household.id).toBe(householdA)
+    expect(hh.person.isAdmin).toBe(false)
+  })
+
   it("an admin-given email-only login is verified by the person's first SSO sign-in (H-05)", async () => {
     const pid = json(await call('POST', '/api/persons', { token: adminToken, body: { name: 'Mickey', memberType: 'adult' } })).person.id
     expect((await call('PUT', `/api/persons/${pid}/login`, { token: adminToken, body: { email: 'mickey@example.com' } })).statusCode).toBe(200)
