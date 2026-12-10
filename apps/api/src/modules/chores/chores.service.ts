@@ -5,7 +5,7 @@ import { getPool, query } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { getDefaultCurrencyKey } from '../currencies/currencies'
 import { getBlobStore, mediaUrl } from '../../platform/storage'
-import { badRequest } from '../../platform/http-error'
+import { badRequest, httpError } from '../../platform/http-error'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { requireCapability } from '../../platform/permissions'
 import type { ChoreEditScope, ChoreRow, CreateChoreInput, PersonChoreSummary, TodayInstance } from './chores.types'
@@ -694,6 +694,52 @@ export async function updateChore(
   } finally {
     client.release()
   }
+}
+
+const CHORE_EDIT_SCOPES: readonly ChoreEditScope[] = ['this', 'following', 'all']
+
+// A real day, not just the shape: JS rolls 2026-02-31 into March, and Postgres rejects it.
+function isCalendarDate(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
+  const d = new Date(`${v}T00:00:00Z`)
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
+}
+
+// The whole PATCH /api/chores/:id contract (permission, scope, validation), shared with the
+// MCP update_chore tool. `body` is the request body: patch fields plus `scope` / `instanceId`.
+export async function updateChoreFromInput(tenant: Tenant, id: string, body: Record<string, unknown>): Promise<ChoreRow> {
+  await requireCapability(tenant, 'chore.manage')
+  if (!UUID_RE.test(id)) throw httpError(404, 'chore not found', 'NotFound')
+  const { scope: rawScope, instanceId: rawInstanceId, ...patch } = body
+  const scope = (rawScope ?? 'all') as ChoreEditScope
+  if (!CHORE_EDIT_SCOPES.includes(scope)) throw badRequest('scope must be this, following, or all')
+  const instanceId = typeof rawInstanceId === 'string' ? rawInstanceId : undefined
+  if (scope !== 'all' && (!instanceId || !UUID_RE.test(instanceId))) throw badRequest('valid instanceId required for this scope')
+
+  if (typeof patch.title === 'string') {
+    if (!patch.title.trim()) throw badRequest('title cannot be empty')
+    patch.title = patch.title.trim()
+  }
+  if (patch.personId != null) {
+    if (typeof patch.personId !== 'string' || !UUID_RE.test(patch.personId)) throw badRequest('valid personId required')
+    await assertPersonInHousehold(tenant.householdId, patch.personId)
+  }
+  if (patch.dueOn != null && patch.dueOn !== '') {
+    if (typeof patch.dueOn !== 'string' || !isCalendarDate(patch.dueOn)) throw badRequest('dueOn must be a real YYYY-MM-DD date')
+  }
+  if (!PATCHABLE_CHORE_FIELDS.some((field) => field in patch)) throw badRequest('no updatable fields provided')
+
+  let updated: ChoreRow | null
+  try {
+    updated = await updateChore(tenant.householdId, id, patch, scope, instanceId)
+  } catch (error) {
+    if (error instanceof ChoreScopeError) {
+      throw httpError(error.statusCode, error.message, error.statusCode === 409 ? 'Conflict' : 'BadRequest')
+    }
+    throw error
+  }
+  if (!updated) throw httpError(404, 'chore not found', 'NotFound')
+  return updated
 }
 
 export async function softDeleteChore(
