@@ -135,6 +135,9 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('every screen loads its own chunk without falling back to the error card', async ({ page }) => {
+  // One test walks every route with a fixed settle per screen, so the default 30s budget
+  // runs out on a loaded machine (the release checks run lanes in parallel).
+  test.setTimeout(90_000)
   const problems: string[] = []
   let current = '(before navigation)'
 
