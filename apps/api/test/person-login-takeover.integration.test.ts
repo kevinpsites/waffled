@@ -141,9 +141,12 @@ describe('H-01 admin-set member login', () => {
   it("a reset also revokes the member's API keys and connected apps", async () => {
     const kid = await addPerson('Kenny', 'teen')
     expect((await call('PUT', `/api/persons/${kid}/login`, jerryToken, { email: 'kenny@rogers.demo', password: 'kennypass1' })).statusCode).toBe(200)
-    const session = json(await login('kenny@rogers.demo', 'kennypass1'))
-    const key = await call('POST', '/api/api-keys', session.accessToken, { name: 'mine', scopes: ['family:read'] })
-    expect(key.statusCode).toBe(201)
+    // Only admins mint keys now (security M-11); a member can still hold one from before.
+    await query(
+      `insert into api_keys (household_id, person_id, name, key_hash, key_prefix, scopes)
+       values ($1, $2, 'mine', 'kenny-key-hash', 'waffled_kenn', '{family:read}')`,
+      [jerryHousehold, kid]
+    )
     await query(
       `insert into oauth_grants (household_id, person_id, client_id, client_name, redirect_uri, resource, scopes)
        values ($1, $2, 'c1', 'Claude', 'https://claude.ai/cb', 'https://w/mcp', '{family:read}')`,

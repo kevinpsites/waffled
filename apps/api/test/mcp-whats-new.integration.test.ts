@@ -145,6 +145,8 @@ beforeAll(async () => {
     res.end(feedIcs)
   })
   const port = await new Promise<number>((r) => feedServer!.listen(0, '127.0.0.1', () => r((feedServer!.address() as { port: number }).port)))
+  // The stub is on loopback, which the feed SSRF guard refuses (security M-14).
+  ;(await import('../src/modules/calendar/ics-feeds')).setFeedAddressCheckForTest(() => true)
   const feed = json(await h.call('POST', '/api/calendar/feeds', kevin, { url: `http://127.0.0.1:${port}/feed.ics`, name: 'Feed' })).feed.id
   expect((await h.call('POST', `/api/calendar/feeds/${feed}/sync`, kevin)).statusCode).toBe(200)
   await h.sql(`alter table events disable trigger trg_events_updated`)
