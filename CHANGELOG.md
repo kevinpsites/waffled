@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Mac app's web server no longer takes configuration from other programs.** Caddy's
   admin endpoint on `localhost:2019` is now switched off, so another program or user account
   on the Mac can no longer reconfigure it to serve the Waffled data folder and its secrets.
+- **Profile PINs no longer sync to every device.** Offline sync sent each family member's
+  hashed kiosk PIN and account id to every signed-in device, where a short PIN could be
+  guessed from its hash. Sync now carries only the profile fields the apps show. **Operators:
+  ask everyone with a kiosk PIN to set a new one** (open the person on the Family page → Kiosk PIN),
+  because the old hashes are already stored on devices that synced before this update.
 
 ## [0.17.2] - 2026-12-09
 
