@@ -448,9 +448,10 @@ function NewApiKeyModal({ catalog, onClose, onCreated }: {
             )
           })}
         </div>
-        <label className="pantry-field" style={{ marginTop: 12 }}><span>Expires (optional)</span>
+        <label className="pantry-field" style={{ marginTop: 12 }}><span>Expires</span>
           <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
         </label>
+        <div className="tiny muted" style={{ fontWeight: 600, marginTop: 4 }}>Leave blank and the key expires in 90 days.</div>
         {err && <div className="pantry-err">{err}</div>}
         <div className="pantry-modal-actions">
           <span style={{ flex: 1 }} />

@@ -64,7 +64,12 @@ describe('chores', () => {
   })
 
   it("a kid's key is refused where the kid's role is: reassigning a chore to someone else", async () => {
-    const key = await h.mintKey(wally.token, 'wally-agent', ['chores:read', 'chores:write'])
+    // Only admins mint keys now (security M-11); a kid can still hold one minted before that.
+    const key = `waffled_kid-${Date.now()}`
+    await h.sql(
+      `insert into api_keys (household_id, person_id, name, key_hash, key_prefix, scopes) values ($1, $2, 'wally-agent', encode(sha256(convert_to($3, 'UTF8')), 'hex'), left($3::text, 12), $4)`,
+      [h.householdId, wally.id, key, ['chores:read', 'chores:write']]
+    )
     const c = await findOne(keyed(key), 'find_chores', 'walk the dog', 'reassign')
     const res = await h.tool(keyed(key), 'reassign_chore', { id: c.id, personId: kelly.id })
     expect(res.isError).toBe(true)
