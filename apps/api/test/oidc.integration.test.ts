@@ -279,6 +279,8 @@ describe('OIDC login', () => {
     expect(result.statusCode).toBe(400)
     expect(result.body).not.toContain('<img src=x')
     expect(result.body).toContain('&lt;img src=x onerror=alert(1)&gt;')
+    expect(result.headers['Content-Security-Policy'] ?? result.headers['content-security-policy']).toContain("default-src 'none'")
+    expect(result.headers['Cache-Control'] ?? result.headers['cache-control']).toBe('no-store')
   })
 
   it('revalidates redirect destinations persisted before an upgrade', async () => {

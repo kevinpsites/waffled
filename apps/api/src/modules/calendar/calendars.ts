@@ -19,6 +19,7 @@ import { getPool, query } from '../../platform/db'
 import { adminRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { encryptSecret, encryptionAvailable } from '../../platform/crypto'
+import { escapeHtml, secureHtmlPage } from '../../platform/html-page'
 import { googleConfigured, type GoogleTokens, type GoogleUserinfo, type GoogleCalendarListEntry } from '../../integrations/google'
 import { microsoftConfigured } from '../../integrations/microsoft'
 import { providerFor, type CalendarProviderAdapter, type CalendarProviderName } from './providers/provider'
@@ -201,11 +202,17 @@ function presentCalendar(c: CalendarRow) {
 // Minimal self-contained page shown when the OAuth dance ends without a redirect
 // target (e.g. the kiosk popped a tab just for the grant).
 function resultPage(title: string, message: string): string {
+  const safeTitle = escapeHtml(title)
+  const safeMessage = escapeHtml(message)
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${title}</title><style>body{font-family:system-ui,sans-serif;background:#faf7f2;color:#2b2b2b;display:grid;place-items:center;height:100vh;margin:0}
+<title>${safeTitle}</title><style>body{font-family:system-ui,sans-serif;background:#faf7f2;color:#2b2b2b;display:grid;place-items:center;height:100vh;margin:0}
 .card{background:#fff;border-radius:16px;padding:2.5rem 3rem;box-shadow:0 10px 40px rgba(0,0,0,.08);text-align:center;max-width:28rem}
 h1{margin:0 0 .5rem;font-size:1.25rem}p{margin:0;color:#666}</style></head>
-<body><div class="card"><h1>${title}</h1><p>${message}</p></div></body></html>`
+<body><div class="card"><h1>${safeTitle}</h1><p>${safeMessage}</p></div></body></html>`
+}
+
+function htmlResult(res: Response, status: number, title: string, message: string) {
+  return secureHtmlPage(res).status(status).html(resultPage(title, message))
 }
 
 // ── Routes ───────────────────────────────────────────────────────────────────
@@ -256,12 +263,12 @@ function registerProviderConnect(api: Api, name: CalendarProviderName): void {
   api.get(`/auth/${name}/calendar/callback`, async (req: Request, res: Response) => {
     const q = (req.query ?? {}) as Record<string, string | undefined>
     if (q.error) {
-      return res.status(400).html(resultPage('Connection cancelled', `${label} returned: ${q.error}`))
+      return htmlResult(res, 400, 'Connection cancelled', `${label} returned: ${q.error}`)
     }
     const code = typeof q.code === 'string' ? q.code : ''
     const state = typeof q.state === 'string' ? q.state : ''
     if (!code || !state) {
-      return res.status(400).html(resultPage('Connection failed', 'Missing authorization code or state.'))
+      return htmlResult(res, 400, 'Connection failed', 'Missing authorization code or state.')
     }
 
     // Consume the state (one-time) and drop any other expired states while here.
@@ -274,9 +281,7 @@ function registerProviderConnect(api: Api, name: CalendarProviderName): void {
     await query(`delete from calendar_oauth_states where created_at <= now() - interval '${STATE_TTL_MIN} minutes'`)
     const st = rows[0]
     if (!st) {
-      return res
-        .status(400)
-        .html(resultPage('Link expired', 'This connection link has expired. Please try connecting again.'))
+      return htmlResult(res, 400, 'Link expired', 'This connection link has expired. Please try connecting again.')
     }
 
     try {
@@ -293,13 +298,11 @@ function registerProviderConnect(api: Api, name: CalendarProviderName): void {
       })
     } catch (err) {
       console.error('calendar callback failed', err)
-      return res
-        .status(502)
-        .html(resultPage('Connection failed', `Could not complete the ${label} connection. Please try again.`))
+      return htmlResult(res, 502, 'Connection failed', `Could not complete the ${label} connection. Please try again.`)
     }
 
     if (st.redirect_to) return res.redirect(st.redirect_to)
-    return res.html(resultPage('Calendar connected', 'You can close this tab and return to Waffled.'))
+    return htmlResult(res, 200, 'Calendar connected', 'You can close this tab and return to Waffled.')
   })
 }
 
