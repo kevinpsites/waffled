@@ -57,7 +57,7 @@ describe('0055 accounts — additive schema', () => {
     )
     const cols = res.rows.map((r) => r.column_name).sort()
     expect(cols).toEqual(
-      ['created_at', 'deleted_at', 'email', 'id', 'last_household_id', 'password_hash', 'updated_at'].sort()
+      ['created_at', 'deleted_at', 'email', 'email_verified', 'id', 'last_household_id', 'managed_by_household_id', 'password_hash', 'updated_at'].sort()
     )
   })
 
