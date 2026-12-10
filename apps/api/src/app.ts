@@ -345,10 +345,15 @@ api.use(
     if (status === 401 && req.path === MCP_PATH) {
       res.header('WWW-Authenticate', wwwAuthenticate(req, !!req.auth?.value))
     }
+    // A 5xx body names no table, column or library (security L-01): the detail goes to the
+    // log, and the request id lets an operator find it there.
     if (status >= 500) {
-      log.error('unhandled', { err, requestId: (req as Request & { requestId?: string }).requestId })
+      const requestId = (req as Request & { requestId?: string }).requestId
+      log.error('unhandled', { err, requestId })
+      res.status(status).json({ error: 'InternalError', message: 'Something went wrong on the server.', requestId })
+      return
     }
-    res.status(status).json({ ...(status < 500 ? err.details : undefined), error: err.name || 'Error', message: err.message })
+    res.status(status).json({ ...err.details, error: err.name || 'Error', message: err.message })
   }
 )
 
