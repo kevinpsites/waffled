@@ -219,6 +219,17 @@ describe('update_event', () => {
     expect(after.map((e: { title: string }) => e.title)).toEqual(before.map(() => 'Swim team'))
   })
 
+  it("refuses new times on a recurring series, which would drop the occurrences before them", async () => {
+    const ev = await addEvent({ title: 'Soccer', startsAt: `${tomorrow}T16:00`, rrule: 'FREQ=WEEKLY' })
+    const startBefore = (await eventRow(ev.seriesId)).starts_at.toISOString()
+    for (const args of [{ startsAt: `${addDays(tomorrow, 14)}T17:00` }, { endsAt: `${tomorrow}T18:00` }, { allDay: true }]) {
+      const res = await h.tool(bearer(kevin), 'update_event', { eventId: ev.seriesId, ...args })
+      expect(res.isError, JSON.stringify(args)).toBe(true)
+      expect(res.content[0].text).toMatch(/reschedule_event/)
+    }
+    expect((await eventRow(ev.seriesId)).starts_at.toISOString()).toBe(startBefore)
+  })
+
   it("refuses another household's event, an unknown id and a feed event", async () => {
     const [theirs] = await h.sql<{ id: string }>(
       `insert into events (household_id, title, starts_at, timezone) values ($1, 'Their event', now(), 'UTC') returning id`,

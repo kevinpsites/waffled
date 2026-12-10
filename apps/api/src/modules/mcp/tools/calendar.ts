@@ -131,8 +131,8 @@ defineTool({
   name: 'update_event',
   description:
     'Edit a calendar event: pass eventId (the seriesId from list_events) and only the fields to change; the rest stay as they are. ' +
-    'For a recurring event this edits the whole series; to move a single occurrence use reschedule_event. ' +
-    "startsAt/endsAt are YYYY-MM-DDTHH:MM in the household's timezone (or include an offset), or just dates for an all-day event, endsAt being the last day; the other half and the duration are not adjusted for you. " +
+    'For a recurring event this edits the whole series, but not its times: move a single occurrence with reschedule_event. ' +
+    "startsAt/endsAt (one-off events only) are YYYY-MM-DDTHH:MM in the household's timezone (or include an offset), or just dates for an all-day event, endsAt being the last day; the other half and the duration are not adjusted for you. " +
     'null clears location, description, personId or rrule (rrule null stops it repeating). participantIds replaces everyone involved. Events from a subscribed calendar feed cannot be edited.' +
     DATA_NOTE,
   scope: 'calendar:write',
@@ -161,6 +161,10 @@ defineTool({
     // Visibility first: someone else's personal event reads as not found, as in list_events.
     const current = await getEventById(tenant.householdId, eventId, tenant.personId)
     if (!current) throw new ToolInputError('event not found')
+    // A series' times live on its first occurrence; a new start would drop every one before it.
+    if (current.rrule && (startsRaw || endsRaw || args.allDay != null)) {
+      throw new ToolInputError("a repeating event's times can't be changed here; move one occurrence with reschedule_event, or change the series in the app")
+    }
     const allDay = optBool(args, 'allDay') ?? current.all_day
     const fields: Record<string, unknown> = {
       title: args.title === undefined ? undefined : reqString(args, 'title', 200),

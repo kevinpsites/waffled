@@ -166,7 +166,7 @@ both call, so validation, capability checks and side effects cannot drift:
 | `create_list(name, emoji?)` | `lists:write` | lists | `createListFromInput` (`POST /api/lists`) |
 | `update_list(listId)` | `lists:write` | lists | `updateListFromInput` (`PATCH /api/lists/:id`): name and/or emoji, `null` clears the emoji |
 | `update_list_item(itemId)` | `lists:write` | lists | `patchItemFromInput` (`PATCH /api/list-items/:id`); only the fields passed change, `null` clears quantity / section / store / assignee, `checked: false` un-checks |
-| `update_event(eventId)` | `calendar:write` | — | `updateEventFromInput` (`PATCH /api/events/:id`, scope `all`): the event or whole series by `seriesId`; refused for a feed event or one the caller can't see; `null` clears location / description / person / repeat |
+| `update_event(eventId)` | `calendar:write` | — | `updateEventFromInput` (`PATCH /api/events/:id`, scope `all`): the event or whole series by `seriesId` (a series' times are refused: they would drop earlier occurrences; `reschedule_event` moves one); refused for a feed event or one the caller can't see; `null` clears location / description / person / repeat |
 | `approve_chore(id)` | `chores:write` | chores | `approveInstance` (`POST /api/chore-instances/:id/approve`), `chore.approve`; only an `awaiting` chore, so an agent can't skip a kid's submission |
 
 `add_event` and `update_event` read a time without an offset as household-local. Events still have three
