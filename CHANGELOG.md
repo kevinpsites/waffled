@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.18.0] - 2026-12-10
+
+### Added
+
 - **AI agents can create and edit lists, edit events, approve chores and read recipes.** A
   connected agent (Claude or any MCP client) can now start a new list (`create_list`), rename
   a list or change its emoji (`update_list`), and edit any list item: rename it, change its
@@ -3326,7 +3334,8 @@ fixes bump **PATCH**. Pre-1.0, expect **MINOR** to carry the weight of feature w
 \* Most `chore`/`refactor`/`test`/`docs` commits are omitted; include one only when a
 user or operator would notice the result.
 
-[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.17.2...HEAD
+[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/kevinpsites/waffled/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/kevinpsites/waffled/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/kevinpsites/waffled/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/kevinpsites/waffled/compare/v0.16.1...v0.17.0
