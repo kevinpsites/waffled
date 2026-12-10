@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+### Security
+
+- **Calendar connect pages can no longer run injected script.** The page shown after
+  connecting Google or Outlook printed the provider's error text as raw HTML, so a crafted
+  link could run script on your Waffled address and steal a signed-in session. That text is
+  now escaped, and the calendar and sign-in result pages now block scripts outright and are
+  never cached.
+
 ## [0.17.2] - 2026-12-09
 
 ### Added
