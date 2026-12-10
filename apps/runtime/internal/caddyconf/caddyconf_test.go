@@ -178,3 +178,26 @@ func TestAdminOffJoinsAnExistingGlobalBlock(t *testing.T) {
 		t.Errorf("admin off must go inside the existing global block, not a second one:\n%s", out)
 	}
 }
+
+// Security M-12: the web app, the api and uploaded media all go out with these headers,
+// on Docker and on the Mac alike, since both serve this one file.
+func TestTheRepoCaddyfileSendsSecurityHeaders(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "infra", "compose", "caddy", "Caddyfile"))
+	if err != nil {
+		t.Skipf("repo Caddyfile not readable from here: %v", err)
+	}
+	out, err := Render(string(raw), Config{APIPort: 3002, PowerSyncPort: 8084, WebRoot: "/w", MediaRoot: "/m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`X-Content-Type-Options "nosniff"`,
+		`Referrer-Policy "strict-origin-when-cross-origin"`,
+		`X-Frame-Options "DENY"`,
+		`Permissions-Policy "`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rendered Caddyfile is missing %s", want)
+		}
+	}
+}

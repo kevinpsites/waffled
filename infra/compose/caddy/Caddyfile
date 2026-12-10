@@ -3,6 +3,16 @@
 {$CADDY_SITE_ADDRESS} {
 	encode gzip
 
+	# Security headers on every response: the SPA, the api and uploaded media (M-12).
+	# The app is never framed; camera and microphone are for barcode scan and dictation.
+	# A Content-Security-Policy is still to come (the SPA needs an inline-script audit).
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
+	}
+
 	# health check
 	respond /healthz "ok" 200
 
