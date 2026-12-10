@@ -1,0 +1,51 @@
+# Host-side unit tests for the Waffled Bite firmware (PlatformIO `native_test` env:
+# pure-logic modules + the wb_state API parser, built with the runner's g++).
+# Only `native_test` runs here: the default `native` env needs SDL2/libcurl and the
+# device env needs the ESP-IDF toolchain.
+name: Firmware
+
+on:
+  pull_request:
+    paths:
+      - 'apps/waffled-bite-firmware/**'
+      - '.github/workflows/firmware.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/waffled-bite-firmware/**'
+      - '.github/workflows/firmware.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-test:
+    name: Firmware native tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/waffled-bite-firmware
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('apps/waffled-bite-firmware/platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: pio test -e native_test
+        run: pio test -e native_test
