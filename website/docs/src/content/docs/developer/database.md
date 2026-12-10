@@ -75,7 +75,9 @@ Isolation is enforced at three layers so a bug in one is caught by the others:
 2. **PowerSync:** the sync rules (`infra/compose/powersync/sync-config.yaml`) define **one bucket
    per household** — `parameters: SELECT request.jwt() ->> 'household_id'`, and each `data:` query
    is `WHERE household_id = bucket.household_id AND deleted_at IS NULL`. A client physically only
-   receives its own household's rows.
+   receives its own household's rows. `households` and `persons` select an explicit column list
+   that matches the client schemas, so secrets such as `persons.pin_hash` never reach a device;
+   `test/powersync-sync-config.integration.test.ts` fails if a list drifts or a secret slips in.
 3. **Postgres:** every reference to a person is a **composite foreign key** —
    `foreign key (household_id, person_id) references persons (household_id, id)`, backed by a
    `unique (household_id, id)` key on `persons` (migration `0104`). A single-column FK proves only

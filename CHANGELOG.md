@@ -19,6 +19,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+### Security
+
+- **The Mac app's web server no longer takes configuration from other programs.** Caddy's
+  admin endpoint on `localhost:2019` is now switched off, so another program or user account
+  on the Mac can no longer reconfigure it to serve the Waffled data folder and its secrets.
+- **Profile PINs no longer sync to every device.** Offline sync sent each family member's
+  hashed kiosk PIN and account id to every signed-in device, where a short PIN could be
+  guessed from its hash. Sync now carries only the profile fields the apps show. **Operators:
+  ask everyone with a kiosk PIN to set a new one** (open the person on the Family page → Kiosk PIN),
+  because the old hashes are already stored on devices that synced before this update.
+- **Admins can no longer take over a member's own login.** Setting a member's email or
+  password from the Family page now works only for logins your household created that belong
+  to no other household, such as a child's. Anyone who signs in elsewhere keeps control of
+  their own login and changes it in their account settings. Changing a login also ends
+  that person's sessions, API keys and connected AI apps. Removing a login someone owns no
+  longer deletes it; invite them to bring them back. **On upgrade**, a login counts as your
+  household's only if it was given out from the Family page to someone who isn't an admin
+  and belongs to no other household. That includes adults: a non-admin adult whose login an
+  admin set up stays resettable by that household until they join another one or sign in
+  with single sign-on.
+- **Changing your email no longer lets you pick up someone else's invite.** Waffled can't
+  send a confirmation email, so an address changed in account settings (or by an admin) is
+  now treated as unconfirmed: it can't accept a household invite and isn't matched to a
+  single sign-on login. You also can't change your email to an address that has a pending
+  invite. A login an admin creates also starts unconfirmed: an email-only login is
+  confirmed by the person's first single sign-on, but one the admin set a password on never
+  links to single sign-on or accepts an invite. Household invites now expire after 14 days;
+  invites already pending get 14 days from this update. **On upgrade**, logins a household
+  gave out from the Family page are treated as unconfirmed, like new ones; every other
+  existing login is treated as confirmed, including any whose email was changed before this
+  update.
+- **A profile tapped on a shared kiosk stays a kiosk session.** It no longer turns into a
+  full sign-in after its first token refresh, and it can't switch households, create API
+  keys, see or accept household invites, or approve an AI app connection. Revoking a kiosk,
+  setting a new PIN on a person, or hiding them from the kiosk now signs out the profile
+  sessions it affects. **On upgrade, everyone who has ever tapped their profile on a kiosk is
+  signed out once, on every device**: older kiosk sessions turned into ordinary sign-ins and
+  can't be told apart from a phone's, so they're all ended. Kiosks show the profile picker
+  again.
+
 ## [0.18.0] - 2026-12-10
 
 ### Added

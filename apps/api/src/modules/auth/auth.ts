@@ -8,13 +8,16 @@ import jwt from 'jsonwebtoken'
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { config } from '../../platform/config'
 import { query, withTransaction } from '../../platform/db'
-import { provisionHousehold, presentHousehold, presentPerson, requireTenant, requireAdmin } from '../households/households'
+import { provisionHousehold, presentHousehold, presentPerson, requireTenant, requireAdmin, requireAccountSession } from '../households/households'
 import { loginMethods } from './oidc'
 import {
   listMemberships,
+  membershipsOrClaimInvite,
+  noHouseholdMessage,
   pickActiveHousehold,
   setLastHousehold,
   pendingInvitesForEmail,
+  hasPendingInvite,
 } from './accounts'
 import { HEX_COLOR } from '../persons/persons'
 
@@ -55,12 +58,13 @@ export function mintAccess(sub: string, extra: Record<string, unknown> = {}): { 
 // Shared one-way hash for opaque secrets stored at rest (refresh tokens, device secrets).
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 
-export async function issueRefresh(personId: string, subject: string): Promise<string> {
+// `deviceId` binds a kiosk profile session to the kiosk that claimed it.
+export async function issueRefresh(personId: string, subject: string, deviceId: string | null = null): Promise<string> {
   const token = randomBytes(32).toString('base64url')
   await query(
-    `insert into refresh_tokens (person_id, subject, token_hash, expires_at)
-     values ($1, $2, $3, now() + ($4 || ' days')::interval)`,
-    [personId, subject, sha256(token), String(REFRESH_TTL_DAYS)]
+    `insert into refresh_tokens (person_id, subject, token_hash, expires_at, device_id)
+     values ($1, $2, $3, now() + ($4 || ' days')::interval, $5)`,
+    [personId, subject, sha256(token), String(REFRESH_TTL_DAYS), deviceId]
   )
   return token
 }
@@ -69,16 +73,16 @@ export async function issueRefresh(personId: string, subject: string): Promise<s
 // row, and return the person + the token's *old* subject — WITHOUT issuing a new
 // one. The refresh route decides the new subject/claim (and re-keys to the account
 // where one exists), which is what upgrades an in-flight legacy token.
-async function validateAndRevokeRefresh(token: string): Promise<{ personId: string; subject: string } | null> {
-  const { rows } = await query<{ id: string; person_id: string; subject: string }>(
-    `select id, person_id, subject from refresh_tokens
+async function validateAndRevokeRefresh(token: string): Promise<{ personId: string; subject: string; deviceId: string | null } | null> {
+  const { rows } = await query<{ id: string; person_id: string; subject: string; device_id: string | null }>(
+    `select id, person_id, subject, device_id from refresh_tokens
       where token_hash = $1 and revoked_at is null and expires_at > now() limit 1`,
     [sha256(token)]
   )
   const r = rows[0]
   if (!r) return null
   await query(`update refresh_tokens set revoked_at = now() where id = $1`, [r.id])
-  return { personId: r.person_id, subject: r.subject }
+  return { personId: r.person_id, subject: r.subject, deviceId: r.device_id }
 }
 
 async function isInitialized(): Promise<boolean> {
@@ -153,8 +157,8 @@ export function registerAuthRoutes(api: Api): void {
     if (!email || !password) return res.status(400).json({ error: 'BadRequest', message: 'email and password are required' })
     // Authenticate the *account* (the global human login, keyed by lower(email)).
     // The credentials table is gone — accounts.password_hash is the password mirror.
-    const { rows } = await query<{ id: string; password_hash: string | null }>(
-      `select id, password_hash from accounts where lower(email) = lower($1) and deleted_at is null limit 1`,
+    const { rows } = await query<{ id: string; email: string; password_hash: string | null; email_verified: boolean }>(
+      `select id, email, password_hash, email_verified from accounts where lower(email) = lower($1) and deleted_at is null limit 1`,
       [email]
     )
     const account = rows[0]
@@ -164,7 +168,11 @@ export function registerAuthRoutes(api: Api): void {
     }
     // Mint an account-scoped token landing on the last-active household.
     const accountId = account.id
-    const memberships = await listMemberships(accountId)
+    const { memberships, waiting } = await membershipsOrClaimInvite(
+      { id: accountId, email: account.email, emailVerified: account.email_verified },
+      'password'
+    )
+    if (!memberships.length) return res.status(403).json({ error: 'Forbidden', message: noHouseholdMessage(account.email_verified, waiting) })
     const active = await pickActiveHousehold(accountId, memberships)
     await setLastHousehold(accountId, active)
     const activePersonId = memberships.find((m) => m.householdId === active)!.personId
@@ -185,6 +193,21 @@ export function registerAuthRoutes(api: Api): void {
     if (!token) return res.status(400).json({ error: 'BadRequest', message: 'refreshToken is required' })
     const r = await validateAndRevokeRefresh(token)
     if (!r) return res.status(401).json({ error: 'Unauthorized', message: 'Invalid or expired refresh token.' })
+    // A kiosk profile session stays one: same kiosk: subject, only while its device is
+    // live and the person is still in that device's household (security H-04).
+    if (r.subject.startsWith('kiosk:')) {
+      const live = await query(
+        `select 1 from kiosk_devices d join persons p on p.household_id = d.household_id and p.deleted_at is null
+          where d.id = $1 and d.revoked_at is null and p.id = $2 and p.show_on_kiosk`,
+        [r.deviceId, r.personId]
+      )
+      if (!r.deviceId || !live.rows.length) {
+        return res.status(401).json({ error: 'Unauthorized', message: 'Invalid or expired refresh token.' })
+      }
+      const access = mintAccess(r.subject)
+      const newToken = await issueRefresh(r.personId, r.subject, r.deviceId)
+      return res.status(200).json({ accessToken: access.token, refreshToken: newToken, expiresIn: access.expiresIn })
+    }
     // Re-key off the person's account (not the presented token's old subject): this
     // upgrades an in-flight legacy token (subject = credential id) to an account-
     // scoped session. Persons without an account (kiosk/device/no-account) keep the
@@ -212,6 +235,7 @@ export function registerAuthRoutes(api: Api): void {
   // it as last-active. 403 if the account isn't a member of the target.
   api.post('/api/auth/switch', async (req: Request, res: Response) => {
     const tenant = await requireTenant(req)
+    requireAccountSession(tenant)
     const targetHouseholdId = ((req.body ?? {}) as { householdId?: string }).householdId?.trim()
     if (!targetHouseholdId) return res.status(400).json({ error: 'BadRequest', message: 'householdId is required' })
     // Resolve the caller's account from their current membership person.
@@ -261,8 +285,17 @@ export function registerAuthRoutes(api: Api): void {
       await setPersonLogin(tenant.householdId, personId, email, password || null)
       return { ok: true }
     } catch (err) {
+      if (err instanceof LoginNotManagedError) {
+        return res.status(403).json({
+          error: 'Forbidden',
+          message: 'This member owns their login. They can change their email or password in their own account settings.',
+        })
+      }
+      if (err instanceof LoginEmailInvitedError) {
+        return res.status(409).json({ error: 'Conflict', message: 'That email has a pending household invite. Use a different address.' })
+      }
       if (err instanceof LoginEmailConflictError || (err as { code?: string }).code === '23505') {
-        return res.status(409).json({ error: 'Conflict', message: 'That email is already in use.' })
+        return res.status(409).json({ error: 'Conflict', message: 'That email already has its own login. Invite them to the household instead.' })
       }
       throw err
     }
@@ -297,8 +330,19 @@ export function registerAuthRoutes(api: Api): void {
 // password identities keep their old subject; we only refresh their email.
 //
 export class LoginEmailConflictError extends Error {}
+// Another household has a pending invite for the address.
+export class LoginEmailInvitedError extends Error {}
+// The account is not one this household created, or it belongs to another household too.
+export class LoginNotManagedError extends Error {}
 
-export async function setPersonLogin(householdId: string, personId: string, email: string, password: string | null): Promise<void> {
+// `asOperator` is for the server-shell admin CLI, which may reset any login.
+export async function setPersonLogin(
+  householdId: string,
+  personId: string,
+  email: string,
+  password: string | null,
+  opts: { asOperator?: boolean } = {}
+): Promise<void> {
   return withTransaction(async (client) => {
     const hash = password ? hashPassword(password) : undefined
     const person = await client.query<{ account_id: string | null }>(
@@ -316,6 +360,16 @@ export async function setPersonLogin(householdId: string, personId: string, emai
       [email]
     )
     let accountId = person.rows[0].account_id
+    if (accountId && !opts.asOperator) {
+      const managed = await client.query(
+        `select 1 from accounts a
+          where a.id = $1 and a.managed_by_household_id = $2
+            and not exists (select 1 from persons o where o.account_id = a.id and o.id <> $3 and o.deleted_at is null)
+          for update`,
+        [accountId, householdId, personId]
+      )
+      if (!managed.rows.length) throw new LoginNotManagedError()
+    }
     if (existingAccount.rows[0]) {
       if (accountId !== existingAccount.rows[0].id) throw new LoginEmailConflictError()
       await client.query(
@@ -325,18 +379,41 @@ export async function setPersonLogin(householdId: string, personId: string, emai
     } else if (accountId) {
       // Rename/update the person's own account rather than orphaning it and
       // silently switching the membership to a newly-created global account.
+      // Nobody confirmed the new address, so it is unverified (security H-05).
+      if (await hasPendingInvite(email, client)) throw new LoginEmailInvitedError()
       await client.query(
-        `update accounts set email = $1, password_hash = coalesce($2, password_hash), updated_at = now() where id = $3 and deleted_at is null`,
+        `update accounts set email = $1, email_verified = false, password_hash = coalesce($2, password_hash), updated_at = now()
+          where id = $3 and deleted_at is null`,
         [email, hash ?? null, accountId]
       )
     } else {
+      if (await hasPendingInvite(email, client)) throw new LoginEmailInvitedError()
       const ins = await client.query<{ id: string }>(
-        `insert into accounts (email, password_hash, last_household_id) values ($1, $2, $3) returning id`,
+        `insert into accounts (email, password_hash, last_household_id, managed_by_household_id, email_verified)
+         values ($1, $2, $3, $3, false) returning id`,
         [email, hash ?? null, householdId]
       )
       accountId = ins.rows[0].id
     }
     await client.query(`update persons set account_id = $1 where id = $2`, [accountId, personId])
+    await client.query(
+      `update refresh_tokens set revoked_at = now()
+        where revoked_at is null
+          and (subject = $1::text or person_id in (select id from persons where account_id = $1::uuid))`,
+      [accountId]
+    )
+    // Keys and connected apps the old credentials minted go too.
+    await client.query(
+      `update api_keys set revoked_at = now() where revoked_at is null and person_id in (select id from persons where account_id = $1)`,
+      [accountId]
+    )
+    const grants = await client.query<{ id: string }>(
+      `update oauth_grants set revoked_at = now() where revoked_at is null and person_id in (select id from persons where account_id = $1) returning id`,
+      [accountId]
+    )
+    if (grants.rows.length) {
+      await client.query(`delete from oauth_refresh_tokens where grant_id = any($1)`, [grants.rows.map((g) => g.id)])
+    }
     // When a password exists, make sure a password identity for this person exists
     // so OIDC invite-gating (matched by identities.email) and any legacy sub path
     // keep resolving. auth0_user_id must be unique + non-null; mint a fresh subject.
@@ -363,11 +440,14 @@ export async function setPersonLogin(householdId: string, personId: string, emai
 // person row itself stays (they become a no-login member of this household).
 async function removePersonLogin(personId: string): Promise<void> {
   return withTransaction(async (client) => {
-    const pr = await client.query<{ account_id: string | null }>(
-      `select account_id from persons where id = $1`,
+    const pr = await client.query<{ account_id: string | null; managed: boolean }>(
+      `select p.account_id, coalesce(a.managed_by_household_id = p.household_id, false) as managed
+         from persons p left join accounts a on a.id = p.account_id
+        where p.id = $1`,
       [personId]
     )
     const accountId = pr.rows[0]?.account_id ?? null
+    const managed = pr.rows[0]?.managed ?? false
     await client.query(`update persons set account_id = null where id = $1`, [personId])
     await client.query(`update identities set deleted_at = now() where person_id = $1 and deleted_at is null`, [personId])
     await client.query(`update refresh_tokens set revoked_at = now() where person_id = $1 and revoked_at is null`, [personId])
@@ -377,7 +457,9 @@ async function removePersonLogin(personId: string): Promise<void> {
         `select 1 from persons where account_id = $1 and id <> $2 and deleted_at is null limit 1`,
         [accountId, personId]
       )
-      if (!others.rows.length) {
+      // A login the person owns is unlinked here but never deleted: deleting it would
+      // free the email for this household to re-create under its control (H-01).
+      if (!others.rows.length && managed) {
         await client.query(`update accounts set deleted_at = now(), updated_at = now() where id = $1 and deleted_at is null`, [accountId])
       }
     }

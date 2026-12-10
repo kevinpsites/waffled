@@ -255,7 +255,7 @@ export function registerKioskRoutes(api: Api): void {
 
   // Claim a profile → a real, person-scoped session. The crux of the feature.
   api.post('/api/kiosk/profile/:personId', async (req: Request, res: Response) => {
-    const { householdId } = await requireDevice(req)
+    const { householdId, deviceId } = await requireDevice(req)
     const personId = req.params.personId ?? ''
     const { rows } = await query<PersonRow & { pin_hash: string | null; pin_failed_count: number; pin_locked_until: Date | null }>(
       `select * from persons
@@ -297,7 +297,7 @@ export function registerKioskRoutes(api: Api): void {
       [householdId, personId, sub]
     )
     const access = mintAccess(sub)
-    const refreshToken = await issueRefresh(personId, sub)
+    const refreshToken = await issueRefresh(personId, sub, deviceId)
     return res.status(200).json({ accessToken: access.token, refreshToken, expiresIn: access.expiresIn, person: presentPerson(person) })
   })
 
@@ -342,6 +342,7 @@ export function registerKioskRoutes(api: Api): void {
       [req.params.id, tenant.householdId]
     )
     if (!rowCount) return res.status(404).json({ error: 'NotFound', message: 'device not found' })
+    await query(`update refresh_tokens set revoked_at = now() where device_id = $1 and revoked_at is null`, [req.params.id])
     return { ok: true }
   })
 
@@ -355,6 +356,8 @@ export function registerKioskRoutes(api: Api): void {
       `update persons set pin_hash = $2, pin_failed_count = 0, pin_locked_until = null where id = $1 and household_id = $3`,
       [personId, hashPassword(pin), tenant.householdId]
     )
+    // Profile sessions claimed before this PIN existed (or under the old one) end now.
+    await query(`update refresh_tokens set revoked_at = now() where subject = $1 and revoked_at is null`, [`kiosk:${personId}`])
     return { ok: true }
   })
 

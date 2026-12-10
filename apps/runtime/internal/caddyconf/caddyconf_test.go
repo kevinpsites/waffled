@@ -157,3 +157,24 @@ func TestRewritesTheRepoCaddyfile(t *testing.T) {
 		t.Errorf("the real Caddyfile has %d api upstreams rewritten, expected 3", n)
 	}
 }
+
+// Caddy's admin API listens on localhost:2019 by default. Any local process could POST a
+// new config to it and serve the data directory, config.env included. The runtime never
+// reloads Caddy, so the rendered file must switch the endpoint off.
+func TestAdminAPIIsDisabled(t *testing.T) {
+	out := render(t, "/bundle/web", "/data/media-dir")
+	if !strings.HasPrefix(out, "{\n\tadmin off\n}\n") {
+		t.Errorf("rendered Caddyfile must open with a global block that turns the admin API off:\n%s", out)
+	}
+}
+
+func TestAdminOffJoinsAnExistingGlobalBlock(t *testing.T) {
+	src := "{\n\temail ops@example.com\n}\n\n" + composeCaddyfile
+	out, err := Render(src, Config{APIPort: 3002, PowerSyncPort: 8084, WebRoot: "/w", MediaRoot: "/m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "{\n\tadmin off\n\temail ops@example.com\n}\n") {
+		t.Errorf("admin off must go inside the existing global block, not a second one:\n%s", out)
+	}
+}

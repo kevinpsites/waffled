@@ -19,6 +19,9 @@ import { mintAccess, issueRefresh } from './auth'
 import { requireTenant, requireInstallationOwner, findTenantBySub, findPersonByEmail, linkIdentity } from '../households/households'
 import {
   listMemberships,
+  membershipsOrClaimInvite,
+  noHouseholdMessage,
+  ssoCanVerify,
   pickActiveHousehold,
   setLastHousehold,
   pendingInvitesForEmail,
@@ -277,12 +280,19 @@ export function registerOidcRoutes(api: Api): void {
         let personId: string
         let householdId: string
         if (account) {
-          const memberships = await listMemberships(account.id) // an account always has >=1
+          const { memberships, waiting } = await membershipsOrClaimInvite(account, 'sso')
+          if (!ssoCanVerify(account, memberships)) {
+            return failSignIn(req, res, redirectTo, 403, 'Sign-in blocked', `The Waffled account using ${email} has not confirmed that address. Sign in with its password instead.`, 'email_unverified')
+          }
+          if (!memberships.length) {
+            return failSignIn(req, res, redirectTo, 403, 'Not a member', noHouseholdMessage(account.emailVerified, waiting), 'no_household')
+          }
           const active = await pickActiveHousehold(account.id, memberships)
           const m = memberships.find((x) => x.householdId === active)!
           personId = m.personId
           householdId = m.householdId
           await linkIdentity({ householdId, personId, provider: 'oidc', subject, email, emailVerified, accountId: account.id })
+          if (!account.emailVerified) await query(`update accounts set email_verified = true where id = $1`, [account.id])
         } else {
           const personMatch = await findPersonByEmail(email) // legacy email-only person/credential
           const invite = await firstPendingInviteForEmail(email)

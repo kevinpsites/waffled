@@ -18,6 +18,7 @@ import {
   createHouseholdForAccount,
   presentHousehold,
   presentPerson,
+  isKioskSession,
   type Tenant,
 } from './modules/households/households'
 import { authenticateApiKey, enforceApiKeyScope, registerApiKeyRoutes } from './modules/api-keys/api-keys'
@@ -170,13 +171,14 @@ api.get('/api/household', async (req: Request) => {
   // Capabilities the client can gate UI on (admin ⇒ all; else per-role matrix).
   const capabilities = resolveCapabilities(person.member_type, person.is_admin, household.settings)
 // The account's other memberships + pending invites drive the web household switcher /
-// invite prompt on any page load. Account-less callers (kiosk/device person) get empty arrays.
+// invite prompt on any page load. Account-less callers and kiosk profile sessions get empty arrays.
   const acct = await query<{ account_id: string | null; email: string | null }>(
     `select p.account_id, a.email from persons p left join accounts a on a.id = p.account_id and a.deleted_at is null where p.id = $1`,
     [tenant.personId]
   )
-  const accountId = acct.rows[0]?.account_id ?? null
-  const accountEmail = acct.rows[0]?.email ?? null
+  const kiosk = isKioskSession(tenant)
+  const accountId = kiosk ? null : (acct.rows[0]?.account_id ?? null)
+  const accountEmail = kiosk ? null : (acct.rows[0]?.email ?? null)
   const memberships = accountId ? await listMemberships(accountId) : []
   const pendingInvites = accountEmail ? await pendingInvitesForEmail(accountEmail) : []
   return {

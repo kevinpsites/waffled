@@ -95,6 +95,13 @@ export function requireAdmin(tenant: Tenant): void {
   if (!tenant.isAdmin) throw new AuthError('Admin privileges required', 403)
 }
 
+// A kiosk profile session (sub kiosk:<personId>) acts as one person on one shared
+// device. It never gets the account-level powers: switching households, API keys.
+export const isKioskSession = (tenant: Tenant): boolean => tenant.sub.startsWith('kiosk:')
+export function requireAccountSession(tenant: Tenant): void {
+  if (isKioskSession(tenant)) throw new AuthError('Not available from a shared kiosk. Sign in on your own device.', 403)
+}
+
 // Installation-wide settings must not be writable by every household admin.
 // Ownership is stored against the global account so the same human keeps operator
 // access after switching households. The host-level admin CLI is the recovery and
@@ -166,6 +173,10 @@ export async function linkIdentity(input: {
      values ($1, $2, $3, $4, $5, $6, false, $7)`,
     [input.householdId, input.personId, input.provider, input.subject, input.email, input.emailVerified, input.accountId]
   )
+  // A person signing in with their own SSO identity owns the login from here on.
+  if (input.accountId && input.provider !== 'password') {
+    await query(`update accounts set managed_by_household_id = null where id = $1`, [input.accountId])
+  }
 }
 
 export async function getContext(

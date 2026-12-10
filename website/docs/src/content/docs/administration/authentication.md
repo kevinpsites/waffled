@@ -29,7 +29,8 @@ configured **in the app**, stored in your database, not via environment variable
 
 > **Invite-gated by design.** SSO doesn't auto-create accounts. A person can sign in via SSO
 > only if the provider's **verified email** matches an existing family member's login email. So
-> you add the person (with their email) first, then they sign in with your IdP.
+> you add the person (with their email) first, then they sign in with your IdP. Give them an
+> **email-only** login: a login you set a password on can't be used with SSO.
 
 ### Set it up
 
@@ -75,5 +76,8 @@ covers SSO. See the Auth0 variables in [Environment variables](/install/environm
 - **SSO signs in but says no matching member** — the provider's verified email doesn't match any
   family member's login email. Add/adjust the person's email in
   [Users & members](/administration/users/).
+- **SSO says the account "has not confirmed that address"** — the login has a password an
+  admin set, or its email was changed after it was created. Sign in with the password instead,
+  or remove the login and give an email-only one.
 - **Redirect mismatch** — the redirect URI registered at the provider must exactly match
   `PUBLIC_BASE_URL` + `/api/auth/oidc/callback`.

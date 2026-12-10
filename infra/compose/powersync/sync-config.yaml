@@ -5,6 +5,10 @@
 # client only ever receives its own household's rows. Soft-deleted rows are
 # filtered out so deletes propagate as removals on the client.
 #
+# households and persons list their columns: every row lands on every member's
+# device, so a secret column (persons.pin_hash, account_id) must never be selected.
+# Keep each list equal to the web and iOS client schemas.
+#
 # As more domains become offline-synced, add their tables to the publication
 # (ALTER PUBLICATION powersync ...) and a matching `data:` query here.
 
@@ -12,8 +16,8 @@ bucket_definitions:
   household:
     parameters: SELECT request.jwt() ->> 'household_id' as household_id
     data:
-      - SELECT * FROM households WHERE id = bucket.household_id AND deleted_at IS NULL
-      - SELECT * FROM persons WHERE household_id = bucket.household_id AND deleted_at IS NULL
+      - SELECT id, name, timezone, week_start FROM households WHERE id = bucket.household_id AND deleted_at IS NULL
+      - SELECT id, household_id, name, color_hex, avatar_emoji, member_type, sort_order, created_at FROM persons WHERE household_id = bucket.household_id AND deleted_at IS NULL
       - SELECT * FROM events WHERE household_id = bucket.household_id AND deleted_at IS NULL
       - SELECT * FROM event_participants WHERE household_id = bucket.household_id AND deleted_at IS NULL
       - SELECT * FROM event_occurrences WHERE household_id = bucket.household_id AND deleted_at IS NULL

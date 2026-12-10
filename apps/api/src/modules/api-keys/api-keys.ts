@@ -20,7 +20,7 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import { query } from '../../platform/db'
 import { AuthError } from '../../platform/auth'
 import { tenantRoute } from '../../platform/route-guards'
-import type { Tenant } from '../households/households'
+import { requireAccountSession, type Tenant } from '../households/households'
 import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
@@ -282,6 +282,7 @@ export function registerApiKeyRoutes(api: Api): void {
 
   // Mint a key. The full secret is returned exactly once, here.
   api.post('/api/api-keys', tenantRoute(async (tenant, req: Request, res: Response) => {
+    requireAccountSession(tenant)
     const b = (req.body ?? {}) as { name?: unknown; scopes?: unknown; expiresAt?: unknown }
     const name = typeof b.name === 'string' ? b.name.trim() : ''
     if (!name) return res.status(400).json({ error: 'BadRequest', message: 'name is required' })

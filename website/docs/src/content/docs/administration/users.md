@@ -30,9 +30,24 @@ tablet via the profile picker (and an optional PIN). See
 
 On a person's card you can grant a login: an **email** plus an **optional password**.
 
-- **With a password** — they sign in with the standard sign-in form.
+- **With a password** — they sign in with the standard sign-in form. Because you chose
+  the password, this login can't later be used with SSO and can't accept another
+  household's invite.
 - **Email only** — they sign in via **SSO** once OIDC is configured, and only if
-  they've been invite-gated for it. See [Authentication & SSO](/administration/authentication/).
+  they've been invite-gated for it. Their first SSO sign-in confirms the email and makes
+  the login theirs. See [Authentication & SSO](/administration/authentication/).
+
+You can change a login later only while your household **manages** it: a login you
+created here that hasn't joined any other household (a child's, for example). Once a
+person signs in elsewhere, or set up their own account, the login is theirs. You'll see
+"This member owns their login" and they change their email or password in their own
+account settings instead. Changing a login you manage signs that person out everywhere.
+Removing a login they own takes them out of your household's sign-in but leaves their
+login in place for them. To bring them back, send an **invite** to that email. Signing in
+with SSO accepts it; signing in with a password accepts it only if it's their one invite
+and a member (not admin) invite. If their email was changed
+since it was set up, an invite can't help; the server operator adds them with
+`./waffled admin add-member`.
 
 The **owner login is protected** — it's the first account created by the setup
 wizard and can't be removed the way an ordinary login can. Removing anyone's login
@@ -64,6 +79,14 @@ To bring in a new member who'll have their own login:
 
 This is also how email-only / SSO members get access — the invite gates who is
 allowed to sign in via OIDC.
+
+An invite **expires after 14 days**; invite the person again if it lapses. An invite
+can be accepted only by a login whose email hasn't been changed since it was set up.
+Waffled has no way to send a confirmation email, so a changed address is treated as
+unconfirmed and can't accept invites or sign in through SSO. Nobody can change their
+email to an address that has a pending invite. If someone changed their email and now
+needs to join another household, the server operator can add them with
+`./waffled admin add-member`.
 
 ## Multiple households
 
