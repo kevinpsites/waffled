@@ -13,6 +13,7 @@ import { moduleEnabled } from '../lib/modules'
 import { wbIsOnline } from '../lib/waffledBiteStatus'
 import { WaffledBitePairModal } from './components/WaffledBitePairModal'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { Toggle } from './components/Toggle'
 import { reportFailure } from './components/Toast'
 import '../styles/overview.css'
 import '../styles/settings.css'
@@ -169,10 +170,10 @@ function ChipPicker<T extends string>({ options, value, onChange, comingSoon }: 
   )
 }
 
-function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+function LabeledToggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
-    <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontWeight: 700 }} onClick={(e) => { e.preventDefault(); onChange(!on) }}>
-      <span className={`toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label={label} />
+    <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontWeight: 700 }}>
+      <Toggle on={on} onChange={onChange} label={label} />
       <span>{label}</span>
     </label>
   )
@@ -446,7 +447,7 @@ export function WaffledBiteDevice() {
 
       <div className="wb-row">
         <Card title="Nightlight">
-          <Toggle on={night.on} onChange={(v) => patchSettings({ night: { ...night, on: v } })} label={night.on ? 'On' : 'Off'} />
+          <LabeledToggle on={night.on} onChange={(v) => patchSettings({ night: { ...night, on: v } })} label={night.on ? 'On' : 'Off'} />
           {night.on && (
             <div style={{ marginTop: 12 }}>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -480,7 +481,7 @@ export function WaffledBiteDevice() {
 
         <div className="card pp-card wb-list">
           <ListRow icon="🔊" title="Sound machine" sub={soundSub} open={openSound} onClick={() => setOpenSound((v) => !v)}>
-            <Toggle on={sound.on} onChange={(v) => patchSettings({ sound: { ...sound, on: v } })} label={sound.on ? 'Playing' : 'Off'} />
+            <LabeledToggle on={sound.on} onChange={(v) => patchSettings({ sound: { ...sound, on: v } })} label={sound.on ? 'Playing' : 'Off'} />
             {sound.on && (
               <div style={{ marginTop: 12 }}>
                 <div className="tiny muted" style={{ fontWeight: 700, marginBottom: 6 }}>Sound</div>
@@ -501,7 +502,7 @@ export function WaffledBiteDevice() {
             )}
           </ListRow>
           <ListRow icon="⏰" title="Morning alarm" sub={alarmSub} open={openAlarm} onClick={() => setOpenAlarm((v) => !v)}>
-            <Toggle on={alarm.on} onChange={(v) => patchSettings({ alarm: { ...alarm, on: v } })} label={alarm.on ? 'On' : 'Off'} />
+            <LabeledToggle on={alarm.on} onChange={(v) => patchSettings({ alarm: { ...alarm, on: v } })} label={alarm.on ? 'On' : 'Off'} />
             {alarm.on && (
               <div style={{ marginTop: 12 }}>
                 <label className="field" style={{ marginBottom: 10 }}>
@@ -587,7 +588,7 @@ export function WaffledBiteDevice() {
             <span className="tiny muted" style={{ fontWeight: 700 }}>Brightness</span>
             <Stepper value={display.brightness} step={10} min={10} max={100} unit="%" onChange={(v) => patchSettings({ display: { ...display, brightness: v } })} />
           </div>
-          <Toggle on={display.nightDim} onChange={(v) => patchSettings({ display: { ...display, nightDim: v } })} label="Screen goes dark at night" />
+          <LabeledToggle on={display.nightDim} onChange={(v) => patchSettings({ display: { ...display, nightDim: v } })} label="Screen goes dark at night" />
         </ListRow>
         <ListRow icon="🔌" title="Unpair this Waffled-Bite" sub="Removes it from your family" danger onClick={() => setConfirmUnpair(true)} />
       </div>

@@ -12,6 +12,7 @@ import { PersonModal } from './components/PersonModal'
 import { ColorPicker, COLOR_SWATCHES } from './components/ColorPicker'
 import { SettingCard } from './components/SettingCard'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { Toggle } from './components/Toggle'
 import { ConnectedAppsPanel } from './components/ConnectedAppsPanel'
 import { Screensaver, screensaverPhotos } from './components/Screensaver'
 import { reportFailure } from './components/Toast'
@@ -2002,11 +2003,8 @@ function CountdownsSettings() {
         Count down to trips, birthdays, and anything you flag on the calendar. Add one from the Today “Countdowns” card, or tick “Show a countdown” when editing an event.
       </div>
 
-      <label
-        style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', fontWeight: 600 }}
-        onClick={(e) => { e.preventDefault(); toggle(!on) }}
-      >
-        <span className={`toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label="Count in sleeps instead of days" />
+      <label style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', fontWeight: 600 }}>
+        <Toggle on={on} onChange={toggle} label="Count in sleeps instead of days" />
         <span>Count in “sleeps” instead of “days” (kid-friendly)</span>
       </label>
 
@@ -3459,14 +3457,7 @@ function AppearancePanel() {
 
       <SettingCard style={{ marginTop: 4 }}>
         <SettingRow icon="🌗" title="Match system" sub="Follow your device's light/dark setting automatically.">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={matchSystem}
-            aria-label="Match system appearance"
-            className={`toggle ${matchSystem ? 'on' : ''}`}
-            onClick={() => setPref(matchSystem ? resolved : 'system')}
-          />
+          <Toggle on={matchSystem} onChange={(v) => setPref(v ? 'system' : resolved)} label="Match system appearance" />
         </SettingRow>
       </SettingCard>
 
