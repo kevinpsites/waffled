@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+### Security
+
+- **Server dependency patched against a newly published advisory.** `protobufjs`, used by
+  the OpenTelemetry trace exporter, moves to 7.6.6, which fixes unbounded recursion and
+  malformed input being decoded across message boundaries.
+
 ## [0.17.1] - 2026-12-09
 
 ### Added
