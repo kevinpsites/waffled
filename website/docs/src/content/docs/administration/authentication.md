@@ -16,6 +16,11 @@ gets a login on their card in **Settings → Family & People** — see
 - **Access tokens** last `ACCESS_TOKEN_TTL_SECONDS` (default 1 h); **refresh tokens** last
   `REFRESH_TOKEN_TTL_DAYS` (default 60). Clients refresh silently.
 - Passwords are a minimum of 8 characters. The owner login is protected from removal.
+- Changing your password or email in **Settings → My Account** signs out every other device
+  on your login; the one you're using stays signed in. **API keys and connected apps keep
+  working**, so if you're changing a password because it leaked, also revoke them under
+  **Settings → API Keys** and **Settings → Connected apps**. These changes can't be made
+  from a shared kiosk.
 - Locked out? Break-glass from the host: `./waffled admin reset-password` (also `make-admin`,
   `prune-sessions`) — see [Troubleshooting](/operations/troubleshooting/#locked-out--forgot-admin-password).
   On [Waffled for Mac](/install/mac/) the same commands are `waffled-runtime admin

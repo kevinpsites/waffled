@@ -31,8 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with a password, changing your password and an admin setting a member's password are all
   refused. `AUTH_FORCE_PASSWORD=1` on the server stays the operator's way back in.
 - **Changing your password or email signs you out everywhere else.** Every other session
-  for your login ends; the device you changed it on stays signed in. A refresh token can
-  also no longer be spent twice by two requests racing.
+  for your login ends; the device you changed it on stays signed in. API keys and
+  connected apps (Claude) keep working; revoke those in Settings if they might be
+  compromised. A shared kiosk can't make these changes. A refresh token can also no longer
+  be spent twice by two requests racing.
 - **Only admins can create API keys, and new keys expire.** A key now lasts 90 days unless
   you pick a date (up to a year out) when creating it. **Existing keys are untouched**: keys made before this
   update, including any made by non-admin members, keep working until revoked or expired —
