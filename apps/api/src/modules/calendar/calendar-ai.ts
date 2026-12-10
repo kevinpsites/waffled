@@ -10,11 +10,9 @@ import { query } from '../../platform/db'
 import { tenantRoute } from '../../platform/route-guards'
 import { completeJson } from '../../platform/llm'
 import { rangeEvents, getEventById, type EventRow } from '../events/events'
+import { isIsoDate, isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 async function householdTz(householdId: string): Promise<string> {
   const { rows } = await query<{ timezone: string }>(`select timezone from households where id = $1`, [householdId])
@@ -230,8 +228,8 @@ export function registerCalendarAiRoutes(api: Api): void {
   api.get('/api/calendar/heads-up', tenantRoute(async (tenant, req: Request, res: Response) => {
     const tz = await householdTz(tenant.householdId)
     const todayLocal = partsInTz(new Date(), tz).date
-    let from = typeof req.query?.from === 'string' && DATE_RE.test(req.query.from) ? req.query.from : todayLocal
-    let to = typeof req.query?.to === 'string' && DATE_RE.test(req.query.to) ? req.query.to : ''
+    let from = typeof req.query?.from === 'string' && isIsoDate(req.query.from) ? req.query.from : todayLocal
+    let to = typeof req.query?.to === 'string' && isIsoDate(req.query.to) ? req.query.to : ''
     if (!to) {
       const d = new Date(`${from}T00:00:00Z`)
       d.setUTCDate(d.getUTCDate() + 6)
@@ -244,7 +242,7 @@ export function registerCalendarAiRoutes(api: Api): void {
   // Per-event insight for the detail screen's AI card + "Remind me".
   api.get('/api/events/:id/insight', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
     const insight = await eventInsight(tenant.householdId, id, tenant.personId ?? null)
     if (!insight) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
     return insight

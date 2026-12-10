@@ -43,7 +43,7 @@ table):
 
 - **Caddy** terminates HTTP(S), serves the baked-in web SPA, proxies `/api/*` to the api, and
   serves uploaded media at `/media/*`.
-- **api** (lambda-api / TypeScript, bundled with esbuild to `dist/`, on Node 20) is the whole
+- **api** (lambda-api / TypeScript, bundled with esbuild to `dist/`, on Node 24) is the whole
   backend: REST routes, auth, media writes, background jobs, and minting PowerSync tokens. Two
   entrypoints share one routes app — `server.ts` (container) and `lambda.ts` (AWS Lambda).
 - **Postgres 16** is the source of truth, run with logical replication so PowerSync can mirror it.

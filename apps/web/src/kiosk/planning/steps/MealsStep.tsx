@@ -252,7 +252,7 @@ function useMealsStep(p: StepBodyProps, primary = false): StepState {
   useEffect(() => {
     if (state.key !== key) void load(key, p.weekStart, seed)
     else if (primary && !state.loading) void reread(p.weekStart).catch(() => { /* the columns simply stay as they were */ })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per session+week key
   }, [key])
   return useSyncExternalStore(subscribe, snapshot)
 }
@@ -419,7 +419,7 @@ function Body(p: StepBodyProps) {
   useEffect(() => {
     const dates = [...autoDates].sort()
     p.setDecisionData(dates.length ? { autoFilled: dates } : null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setDecisionData is a fresh closure each render
   }, [autoDates])
 
   useEffect(() => { setEditing(null); setShopping(false); setGroceryList(false); if (state.planner) set({ planner: false }) }, [s.key])

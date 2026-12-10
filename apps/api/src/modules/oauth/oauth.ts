@@ -4,7 +4,7 @@
 // Sign-in itself is the ordinary Waffled login; this only adds consent on top of it.
 import { createHash, randomBytes } from 'node:crypto'
 import createAPI, { type Request, type Response } from 'lambda-api'
-import { query, getPool } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { AuthError } from '../../platform/auth'
 import { can } from '../../platform/permissions'
 import { requireTenant, type Tenant } from '../households/households'
@@ -13,6 +13,7 @@ import { sha256 } from '../auth/auth'
 import { ClientError, markClientUsed, redirectAllowed, resolveClient, type OAuthClient } from './clients'
 import { canonicalResource, issuerUrl, mcpResource, mcpScopes, SCOPE_DESCRIPTIONS } from './metadata'
 import { claimsGrant, mintMcpAccess, verifyMcpAccess } from './tokens'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -27,7 +28,6 @@ const CODE_TTL_SECONDS = 60
 // (Claude refreshes both proactively and on a 401), not a theft: refused, not revoked.
 const REFRESH_REUSE_GRACE_SECONDS = 30
 const REFRESH_TTL_DAYS = Number(process.env.MCP_REFRESH_TOKEN_TTL_DAYS) || 30
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // Claude appends offline_access when a server lists it; we always issue a refresh token,
 // so it is accepted and dropped rather than refused.
 const IGNORED_SCOPES = new Set(['offline_access'])
@@ -387,9 +387,7 @@ export function registerOAuthRoutes(api: Api): void {
     }
 
     const code = randomBytes(32).toString('base64url')
-    const client = await getPool().connect()
-    try {
-      await client.query('begin')
+    await withTransaction(async (client) => {
       const g = await client.query<{ id: string }>(
         `insert into oauth_grants (household_id, person_id, client_id, client_name, redirect_uri, resource, scopes)
          values ($1, $2, $3, $4, $5, $6, $7) returning id`,
@@ -400,13 +398,7 @@ export function registerOAuthRoutes(api: Api): void {
          values ($1, $2, $3, $4, $5, $6, now() + ($7 || ' seconds')::interval)`,
         [sha256(code), g.rows[0].id, v.client.clientId, v.redirectUri, v.codeChallenge, v.resource, String(CODE_TTL_SECONDS)]
       )
-      await client.query('commit')
-    } catch (err) {
-      await client.query('rollback')
-      throw err
-    } finally {
-      client.release()
-    }
+    })
     if (v.client.kind === 'registered') await markClientUsed(v.client.clientId)
     // Codes are worthless a minute after issue; sweep them, and grants never exchanged.
     await query(`delete from oauth_codes where expires_at < now() - interval '1 day'`)
@@ -458,7 +450,7 @@ export function registerOAuthRoutes(api: Api): void {
 
   api.delete('/api/oauth/grants/:id', async (req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'connection not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'connection not found' })
     const accountId = await ownAccountId(req)
     const { rows } = await query<{ id: string }>(
       `select g.id from oauth_grants g

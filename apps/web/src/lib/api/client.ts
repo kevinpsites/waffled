@@ -34,7 +34,7 @@ export function isDisplayMode(): boolean {
   try {
     if (localStorage.getItem(DISPLAY_MODE_KEY) === '1') return true
   } catch {
-    /* ignore */
+    /* storage unavailable (private mode) — safe to skip */
   }
   return isKioskMode()
 }
@@ -43,7 +43,7 @@ export function setDisplayMode(on: boolean): void {
     if (on) localStorage.setItem(DISPLAY_MODE_KEY, '1')
     else localStorage.removeItem(DISPLAY_MODE_KEY)
   } catch {
-    /* ignore */
+    /* storage unavailable (private mode) — safe to skip */
   }
   window.dispatchEvent(new Event('waffled:auth-changed'))
 }
@@ -77,7 +77,7 @@ export function setKioskDevice(deviceSecret: string, deviceId: string): void {
     localStorage.setItem(DEVICE_ID_KEY, deviceId)
     localStorage.setItem(KIOSK_MODE_KEY, '1')
   } catch {
-    /* ignore */
+    /* storage unavailable (private mode) — safe to skip */
   }
 }
 // Re-resolve the AuthGate now that the device is paired → the profile picker (or, if
@@ -93,7 +93,7 @@ export function clearKioskDevice(): void {
       localStorage.removeItem(k)
     }
   } catch {
-    /* ignore */
+    /* storage unavailable (private mode) — safe to skip */
   }
   window.dispatchEvent(new Event('waffled:auth-changed'))
 }
@@ -104,7 +104,7 @@ export function clearProfileSession(): void {
     localStorage.removeItem(ACCESS_KEY)
     localStorage.removeItem(REFRESH_KEY)
   } catch {
-    /* ignore */
+    /* storage unavailable (private mode) — safe to skip */
   }
   window.dispatchEvent(new Event('waffled:auth-changed'))
 }
@@ -152,7 +152,7 @@ export function clearSession(): void {
     localStorage.removeItem(REFRESH_KEY)
     localStorage.removeItem('waffled.token')
   } catch {
-    /* ignore */
+    /* storage unavailable (private mode) — safe to skip */
   }
   window.dispatchEvent(new Event('waffled:auth-changed'))
 }
@@ -197,7 +197,7 @@ function refreshSession(): Promise<boolean> {
           localStorage.setItem(ACCESS_KEY, d.accessToken)
           localStorage.setItem(REFRESH_KEY, d.refreshToken)
         } catch {
-          /* ignore */
+          /* storage unavailable (private mode) — safe to skip */
         }
         return true
       })
@@ -268,7 +268,7 @@ function refreshDeviceToken(): Promise<boolean> {
         try {
           localStorage.setItem(DEVICE_ACCESS_KEY, d.accessToken)
         } catch {
-          /* ignore */
+          /* storage unavailable (private mode) — safe to skip */
         }
         return true
       })

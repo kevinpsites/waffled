@@ -29,6 +29,8 @@ import { createChore, updateChore, softDeleteChore } from '../../chores/chores.s
 import { groceryBoard, rebuildGroceryFromWeek } from '../../lists/lists.service'
 import type { PlanCard } from '../../meals/meals.types'
 import { copyMeal, getMeal } from '../../meals/meal-builder.service'
+import { isIsoDate, isUuid } from '../../../platform/validate'
+import { readHouseholdSettings } from '../../../platform/household-settings'
 
 // The step plans DINNERS; a step asking about twenty-one slots would be a spreadsheet.
 const MEAL_TYPE = 'dinner'
@@ -131,8 +133,7 @@ export interface FilledNight {
 }
 
 const moduleOn = async (householdId: string, key: 'lists' | 'chores'): Promise<boolean> => {
-  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [householdId])
-  return moduleEnabled(rows[0]?.settings, key)
+  return moduleEnabled(await readHouseholdSettings(householdId), key)
 }
 const listsOn = (householdId: string) => moduleOn(householdId, 'lists')
 const choresOn = (householdId: string) => moduleOn(householdId, 'chores')
@@ -177,7 +178,7 @@ export async function findShoppingTrip(householdId: string, weekStart: string, h
         and (c.id = $4::uuid or lower(c.title) = lower($5))
       order by is_hint desc, ci.due_on
       limit 1`,
-    [householdId, weekStart, weekEnd, hintChoreId && UUID_RE.test(hintChoreId) ? hintChoreId : null, GROCERY_CHORE_TITLE]
+    [householdId, weekStart, weekEnd, hintChoreId && isUuid(hintChoreId) ? hintChoreId : null, GROCERY_CHORE_TITLE]
   )
   const r = rows[0]
   if (!r) return null
@@ -192,8 +193,6 @@ export async function findShoppingTrip(householdId: string, weekStart: string, h
     status: r.status,
   }
 }
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // The seven columns for `weekStart`: that night's calendar events, then its dinner.
 export async function mealsStepView(tenant: Tenant, weekStart: string, hintChoreId?: string | null): Promise<MealsStepView> {
@@ -333,7 +332,7 @@ export async function fillEmptyDinners(tenant: Tenant, weekStart: string, chosen
 
     // A saved plate is copied first, exactly as POST /api/meals/:id/schedule does, so editing
     // this night never rewrites the library plate. The receipt names the COPY.
-    const plate = card.mealId && UUID_RE.test(card.mealId) ? await getMeal(tenant.householdId, card.mealId) : null
+    const plate = card.mealId && isUuid(card.mealId) ? await getMeal(tenant.householdId, card.mealId) : null
     if (plate) {
       if (await plannedDinner(tenant.householdId, card.date)) continue
       const scheduled = plate.is_saved ? await copyMeal(tenant, plate.id) : plate
@@ -457,7 +456,7 @@ export async function setShoppingTrip(tenant: Tenant, weekStart: string, input: 
     if (existing) await softDeleteChore(tenant.householdId, existing.choreId)
     return finish(tenant, weekStart, null)
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.dueOn) || input.dueOn < weekStart || input.dueOn > weekEnd) {
+  if (!isIsoDate(input.dueOn) || input.dueOn < weekStart || input.dueOn > weekEnd) {
     // Silently moving somebody's shopping day would be worse than refusing it.
     throw new ShoppingDayOutOfWeekError()
   }
@@ -504,7 +503,7 @@ export function parsePlanCards(raw: unknown): PlanCard[] | null {
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
     const c = item as Record<string, unknown>
-    if (typeof c.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) continue
+    if (typeof c.date !== 'string' || !isIsoDate(c.date)) continue
     out.push({
       date: c.date,
       mealType: typeof c.mealType === 'string' ? c.mealType : MEAL_TYPE,
@@ -529,7 +528,7 @@ export function parseFilledNights(raw: unknown): FilledNight[] {
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
     const c = item as Record<string, unknown>
-    if (typeof c.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) continue
+    if (typeof c.date !== 'string' || !isIsoDate(c.date)) continue
     out.push({
       date: c.date,
       entryId: typeof c.entryId === 'string' ? c.entryId : '',

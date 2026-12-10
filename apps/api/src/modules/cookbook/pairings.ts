@@ -1,7 +1,7 @@
 // "Pairs well with": notes on what goes with a recipe — another recipe or a tag. They
 // are suggestions for building a meal, never a meal themselves. Which slot a paired
 // recipe fills is inferred from its course (no role menu, plan decision 12).
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { badRequest } from '../../platform/http-error'
 import { assertRecipeInHousehold } from '../../platform/household-refs'
 import { recipeCardsByIds, type RecipeCard } from './cards'
@@ -30,9 +30,7 @@ export function readPairingItems(raw: unknown, selfId: string): PairingInput[] {
 
 export async function setPairings(householdId: string, recipeId: string, items: PairingInput[]): Promise<void> {
   for (const it of items) if (it.recipeId) await assertRecipeInHousehold(householdId, it.recipeId)
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  await withTransaction(async (client) => {
     await client.query(`delete from recipe_pairings where household_id = $1 and recipe_id = $2`, [householdId, recipeId])
     for (const [i, it] of items.entries()) {
       await client.query(
@@ -41,13 +39,7 @@ export async function setPairings(householdId: string, recipeId: string, items: 
         [householdId, recipeId, it.recipeId ?? null, it.tag ?? null, i]
       )
     }
-    await client.query('commit')
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export async function getPairings(householdId: string, recipeId: string, today: string) {

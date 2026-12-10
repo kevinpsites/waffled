@@ -220,6 +220,7 @@ async function syncCalendar(
   let syncToken = cal.sync_token
   let attemptedFull = !syncToken
 
+  // Hand-rolled: one client runs a separate transaction per page plus a non-tx cursor update.
   const client = await getPool().connect()
   try {
     runSync: for (;;) {

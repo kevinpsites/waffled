@@ -12,18 +12,14 @@ import {
   type MemberRole,
   type Capability,
 } from '../../platform/permissions'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 type Api = ReturnType<typeof createAPI>
-
-async function householdSettings(householdId: string): Promise<unknown> {
-  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [householdId])
-  return rows[0]?.settings
-}
 
 export function registerPermissionRoutes(api: Api): void {
   api.get('/api/permissions', adminRoute(async (tenant) => {
     return {
-      permissions: getPermissions(await householdSettings(tenant.householdId)),
+      permissions: getPermissions(await readHouseholdSettings(tenant.householdId)),
       capabilities: CAPABILITIES,
       roles: ROLES,
     }
@@ -52,6 +48,6 @@ export function registerPermissionRoutes(api: Api): void {
       `update households set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{permissions}', $2::jsonb) where id = $1`,
       [tenant.householdId, JSON.stringify(clean)]
     )
-    return { permissions: getPermissions(await householdSettings(tenant.householdId)) }
+    return { permissions: getPermissions(await readHouseholdSettings(tenant.householdId)) }
   }))
 }

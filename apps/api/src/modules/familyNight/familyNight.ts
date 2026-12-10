@@ -2,10 +2,12 @@
 // "parts" (roles) that auto-rotate among members and can be overridden per week. Config
 // lives in households.settings.familyNight; family_night_occurrences +
 // family_night_assignments record each actual gathering and who did what.
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { createEvent, softDeleteEvent } from '../events/events'
 import { zonedToUtc } from '../capture/tz'
 import type { Tenant } from '../households/households'
+import { isIsoDate } from '../../platform/validate'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 export interface FamilyNightPart {
   id: string // stable slug (matches family_night_assignments.part_id)
@@ -85,11 +87,7 @@ export interface FamilyNightView {
 // Read the resolved config, filling defaults. Sanitizes stored parts so a bad write
 // can't strip required fields.
 export async function getConfig(householdId: string): Promise<FamilyNightConfig> {
-  const { rows } = await query<{ settings: { familyNight?: Partial<FamilyNightConfig> } | null }>(
-    `select settings from households where id = $1`,
-    [householdId]
-  )
-  const c = rows[0]?.settings?.familyNight ?? {}
+  const c = ((await readHouseholdSettings(householdId)).familyNight as Partial<FamilyNightConfig> | undefined) ?? {}
   const parts = Array.isArray(c.parts) && c.parts.length ? c.parts.map(cleanPart) : DEFAULT_PARTS
   return {
     parts,
@@ -293,11 +291,9 @@ const VALID_STATUS = new Set(['planned', 'done', 'skipped'])
 
 // Create or update the gathering for a date and persist any provided assignments.
 export async function upsertOccurrence(tenant: Tenant, input: UpsertOccurrenceInput): Promise<{ id: string }> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw Object.assign(new Error('bad date'), { statusCode: 400 })
+  if (!isIsoDate(input.date)) throw Object.assign(new Error('bad date'), { statusCode: 400 })
   if (input.status && !VALID_STATUS.has(input.status)) throw Object.assign(new Error('bad status'), { statusCode: 400 })
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     // `event_id`: ABSENT means leave the link alone, so it needs a flag rather than a
     // coalesce — `null` is the meaningful "unlink" and coalesce cannot tell the two
     // apart.
@@ -338,14 +334,8 @@ export async function upsertOccurrence(tenant: Tenant, input: UpsertOccurrenceIn
         [tenant.householdId, occurrenceId, a.partId, setsPerson ? (a.personId ?? null) : null, detail, setsPerson, setsDetail]
       )
     }
-    await client.query('commit')
     return { id: occurrenceId }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Create/refresh the linked recurring calendar event from the current day/time,
@@ -392,7 +382,7 @@ export async function createOccurrenceEvent(
   date: string,
   details: OccurrenceEventDetails = {}
 ): Promise<{ eventId: string }> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Object.assign(new Error('bad date'), { statusCode: 400 })
+  if (!isIsoDate(date)) throw Object.assign(new Error('bad date'), { statusCode: 400 })
   const existing = await getOccurrence(tenant.householdId, date)
   if (existing?.occ.event_id) return { eventId: existing.occ.event_id }
 

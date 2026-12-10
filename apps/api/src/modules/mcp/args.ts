@@ -2,19 +2,9 @@
 // ToolInputError the model can read and correct.
 import { ToolInputError } from './registry'
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+import { isIsoDate, isUuid } from '../../platform/validate'
 
-export function isUuid(v: unknown): v is string {
-  return typeof v === 'string' && UUID_RE.test(v)
-}
-
-// A real calendar day: shape, then a round trip (JS rolls Feb 31 into March).
-export function isIsoDate(v: unknown): v is string {
-  if (typeof v !== 'string' || !DATE_RE.test(v)) return false
-  const d = new Date(`${v}T00:00:00Z`)
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
-}
+export { isIsoDate, isUuid }
 
 export function optString(args: Record<string, unknown>, key: string, max = 500): string | undefined {
   const v = args[key]

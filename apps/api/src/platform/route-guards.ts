@@ -9,9 +9,9 @@
 import type { Request, Response } from 'lambda-api'
 import { requireTenant, requireAdmin, type Tenant } from '../modules/households/households'
 import { requireCapability, type Capability } from './permissions'
-import { query } from './db'
 import { AuthError } from './auth'
 import { moduleEnabled, rewardsEnabled, type ModuleKey } from './modules'
+import { getHouseholdSettings } from './household-settings'
 
 // A guarded handler receives the resolved tenant first, then the usual req/res. Return
 // contract is lambda-api's: return a value (auto-JSON) or drive res.* yourself.
@@ -55,8 +55,7 @@ export function capRoute(cap: Capability, handler: TenantHandler) {
 // 403 unless the household has the given optional module enabled. Checked BEFORE
 // admin/capability, so a disabled module reads as "module off" regardless of role.
 export async function requireModule(tenant: Tenant, key: ModuleKey): Promise<void> {
-  const { rows } = await query<{ settings: unknown }>('select settings from households where id = $1', [tenant.householdId])
-  if (!moduleEnabled(rows[0]?.settings, key)) throw new AuthError(`The ${key} module is not enabled`, 403)
+  if (!moduleEnabled(await getHouseholdSettings(tenant), key)) throw new AuthError(`The ${key} module is not enabled`, 403)
 }
 
 // Module-bound guards: the same wrappers, but each first asserts an optional module is
@@ -96,8 +95,7 @@ export function moduleRoutes(key: ModuleKey) {
 // Rewards isn't a module of its own — it's the spend half of the chores economy, so its
 // routes require chores enabled AND the sub-flag on.
 async function requireRewards(tenant: Tenant): Promise<void> {
-  const { rows } = await query<{ settings: unknown }>('select settings from households where id = $1', [tenant.householdId])
-  const settings = rows[0]?.settings
+  const settings = await getHouseholdSettings(tenant)
   if (!moduleEnabled(settings, 'chores')) throw new AuthError('The chores module is not enabled', 403)
   if (!rewardsEnabled(settings)) throw new AuthError('Rewards are turned off', 403)
 }

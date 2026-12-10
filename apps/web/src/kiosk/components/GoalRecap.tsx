@@ -11,6 +11,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { useGoalRecap, useGoalSuggestions, goalCalendarApi, usePersons, type RecapItem, type RecapState, type Suggestion, type SuggestionsState } from '../../lib/api'
 import type { Person } from '../../lib/api'
 import { Icon } from '../icons'
+import { reportFailure } from './Toast'
 import '../../styles/goals.css'
 
 const KEY = (it: RecapItem) => `${it.eventId}:${it.occurrenceDate}`
@@ -309,6 +310,8 @@ function RecapCard({ state, variant, scoped }: { state: RecapState; variant: 'pa
 
   async function confirmAll() {
     setAllBusy(true)
+    let failed = 0
+    let lastErr: unknown = null
     for (const it of items) {
       const d = drafts[KEY(it)]
       if (!d) continue
@@ -316,10 +319,13 @@ function RecapCard({ state, variant, scoped }: { state: RecapState; variant: 'pa
       if (!Number.isFinite(amt) || amt === 0) continue
       try {
         await goalCalendarApi.confirm({ eventId: it.eventId, occurrenceDate: it.occurrenceDate, amount: amt, personIds: d.who })
-      } catch {
-        /* keep going — a failed row stays in the queue */
+      } catch (err) {
+        // Keep going: a failed row stays in the queue for another try.
+        failed++
+        lastErr = err
       }
     }
+    if (failed) reportFailure(lastErr, failed === 1 ? 'One entry didn’t save — it’s still in the list.' : `${failed} entries didn’t save — they’re still in the list.`)
     setAllBusy(false)
     refetch()
   }

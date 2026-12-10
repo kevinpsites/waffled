@@ -407,20 +407,6 @@ func mustInspect(t *testing.T, opts Options) Report {
 	return Inspect(opts)
 }
 
-// A process owned by somebody else — Waffled started by another account on a shared Mac,
-// or by a root LaunchDaemon — is still running. Signal 0 answers EPERM for it, not nil,
-// and reading that as "dead" would let uninstall walk straight past its own refusal and
-// delete the data root out from under a live Postgres.
-func TestProcessAliveCountsAProcessOwnedBySomebodyElse(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("running as root: every signal is permitted, so there is no EPERM to observe")
-	}
-	// pid 1 is launchd on macOS and init on Linux, always running and never ours.
-	if !processAlive(1) {
-		t.Error("processAlive(1) = false; a running process we may not signal is still running")
-	}
-}
-
 // --delete-data is one flag away from an rm -rf of whatever --data named, and a person
 // reaching for it is usually in a hurry. A directory with none of Waffled's own marks in
 // it is not the data directory, whatever the flag said.
@@ -998,7 +984,7 @@ func TestAnUnreadableScheduleIsKept(t *testing.T) {
 	}
 }
 
-// processAlive counts EPERM as alive on purpose, so the refusal fires for a supervisor
+// proc.Alive counts EPERM as alive on purpose, so the refusal fires for a supervisor
 // owned by another account — or for a recycled pid now belonging to a root process. Both
 // remedies it offers dead-end on the same EPERM, so the message has to name the one
 // thing that does work.

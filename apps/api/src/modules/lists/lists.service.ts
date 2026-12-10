@@ -4,7 +4,7 @@
 // (CLOTHES / GEAR / FOR THE KIDS via `category`), a freeform quantity ("×4"),
 // an assignee (avatar) and a checked state. The grocery list keeps its existing
 // get-or-create endpoints (the Today dashboard's Grocery card depends on them).
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction, rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { getRecipe, listIngredients, getOverrides } from '../meals/meals.service'
 import { aisleFor, isStaple } from './aisles'
@@ -15,6 +15,8 @@ import type { ListRow, ListItemRow, CreateListInput, PatchItemInput } from './li
 import { badRequest, httpError } from '../../platform/http-error'
 import { moduleEnabled } from '../../platform/modules'
 import { assertPersonInHousehold } from '../../platform/household-refs'
+import { isIsoDate, isUuid } from '../../platform/validate'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 export async function getOrCreateGroceryList(tenant: Tenant): Promise<ListRow> {
   const found = await query<ListRow>(
@@ -99,9 +101,7 @@ export async function updateList(
 // so any items not yet checked off go too (cascade, in one transaction) rather
 // than lingering as orphaned rows.
 export async function softDeleteList(householdId: string, id: string): Promise<boolean> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const r = await client.query(
       `update lists set deleted_at = now()
          where household_id = $1 and id = $2 and deleted_at is null`,
@@ -115,14 +115,8 @@ export async function softDeleteList(householdId: string, id: string): Promise<b
         [householdId, id]
       )
     }
-    await client.query('commit')
     return found
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // ---- list templates (mark-as-template / apply) ------------------------------
@@ -154,9 +148,7 @@ export async function listTemplates(householdId: string) {
 // limits, and templates/grocery return null). One transaction. Returns the
 // updated row, or null if there's no eligible list.
 export async function convertToTemplate(householdId: string, id: string): Promise<ListRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const upd = await client.query<ListRow>(
       `update lists set list_type = 'template'
          where household_id = $1 and id = $2 and deleted_at is null and list_type = 'custom'
@@ -165,22 +157,15 @@ export async function convertToTemplate(householdId: string, id: string): Promis
     )
     const row = upd.rows[0]
     if (!row) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     await client.query(
       `update list_items set checked = false, checked_at = null, checked_by = null
          where household_id = $1 and list_id = $2 and deleted_at is null`,
       [householdId, id]
     )
-    await client.query('commit')
     return row
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Move a template back into the active Lists rail (list_type -> 'custom'), e.g.
@@ -204,17 +189,14 @@ export async function applyTemplate(
   templateId: string,
   name?: string
 ): Promise<ListRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const tpl = await client.query<ListRow>(
       `select * from lists where household_id = $1 and id = $2 and deleted_at is null and list_type = 'template'`,
       [tenant.householdId, templateId]
     )
     const template = tpl.rows[0]
     if (!template) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     const created = await client.query<ListRow>(
       `insert into lists (household_id, name, emoji, list_type, is_auto_built, source_template_id, created_by)
@@ -231,14 +213,8 @@ export async function applyTemplate(
         where household_id = $1 and list_id = $4 and deleted_at is null`,
       [tenant.householdId, list.id, tenant.personId, templateId]
     )
-    await client.query('commit')
     return list
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export async function listItems(householdId: string, listId: string): Promise<ListItemRow[]> {
@@ -306,8 +282,6 @@ export async function addItem(
   return rows[0]
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 export interface AddItemBody {
   name?: string
   quantity?: string
@@ -325,7 +299,7 @@ export function isValidPriority(v: unknown): v is 1 | 2 | 3 | 4 | 5 {
 // POST /api/lists/:id/items and the MCP add_list_item tool: validate, then add.
 export async function addItemFromInput(tenant: Tenant, listId: string, body: AddItemBody): Promise<ListItemRow> {
   const notFound = () => httpError(404, 'list not found', 'NotFound')
-  if (!UUID_RE.test(listId)) throw notFound()
+  if (!isUuid(listId)) throw notFound()
   const list = await getList(tenant.householdId, listId)
   if (!list) throw notFound()
   if (!body.name || !body.name.trim()) throw badRequest('name is required')
@@ -889,9 +863,7 @@ export function snapToWeekStart(iso: string, firstDay: FirstDayOfWeek): string {
 //      cast 500s. A floor costs nothing real; grocery weeks are not historical data.
 export function parseWeekStartParam(raw: unknown): string | null {
   const ws = typeof raw === 'string' ? raw : ''
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ws)) return null
-  const d = new Date(`${ws}T00:00:00Z`)
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== ws) return null
+  if (!isIsoDate(ws)) return null
   if (ws < '1970-01-01') return null
   return ws
 }
@@ -936,8 +908,7 @@ export async function householdWeekStartFor(householdId: string, iso: string): P
 // items (the same rows groceryBoard lists, counted without building it or creating a list).
 // Null with the Lists module off, so callers hide their grocery button.
 export async function groceryToBuy(tenant: Tenant, iso: string): Promise<{ weekStart: string; toBuy: number } | null> {
-  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [tenant.householdId])
-  if (!moduleEnabled(rows[0]?.settings, 'lists')) return null
+  if (!moduleEnabled(await readHouseholdSettings(tenant.householdId), 'lists')) return null
   const weekStart = await householdWeekStartFor(tenant.householdId, iso)
   const { rows: count } = await query<{ n: number }>(
     `select count(*)::int as n from list_items li

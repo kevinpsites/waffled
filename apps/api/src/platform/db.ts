@@ -1,7 +1,7 @@
 // Lazily-created pg connection pool. The pool isn't opened until the first query,
 // so DB-free routes (/healthz, /api/me) and the e2e container (no DATABASE_URL)
 // never touch Postgres.
-import { Pool, types, type QueryResult, type QueryResultRow } from 'pg'
+import { Pool, types, type PoolClient, type QueryResult, type QueryResultRow } from 'pg'
 import { traceDb } from './telemetry'
 import { log } from './logger'
 
@@ -49,6 +49,47 @@ export function query<T extends QueryResultRow>(
   // traceDb wraps the query in an OTEL span when tracing is active; otherwise it
   // just runs the thunk (negligible overhead).
   return traceDb(text, () => getPool().query<T>(text, params as unknown[]))
+}
+
+// Returned from a withTransaction callback to roll back WITHOUT throwing: the
+// transaction resolves to `value`. The private field makes the class nominal, so a
+// plain `{ value }` object is never mistaken for one.
+export class Rollback<T> {
+  readonly #brand = true
+  constructor(readonly value: T) {}
+}
+
+type TxResult<U> = U extends Rollback<infer V> ? V : U
+
+export function rollback<T>(value: T): Rollback<T> {
+  return new Rollback(value)
+}
+
+// Runs fn inside begin/commit on one pooled client; any throw rolls back and is rethrown.
+// A failed rollback never masks fn's error, and that client is destroyed rather than
+// returned to the pool, since its transaction state is unknown.
+export async function withTransaction<U>(fn: (client: PoolClient) => Promise<U>): Promise<TxResult<U>> {
+  const client = await getPool().connect()
+  let broken = false
+  try {
+    await client.query('begin')
+    const result = await fn(client)
+    if (result instanceof Rollback) {
+      await client.query('rollback')
+      return result.value as TxResult<U>
+    }
+    await client.query('commit')
+    return result as TxResult<U>
+  } catch (e) {
+    try {
+      await client.query('rollback')
+    } catch {
+      broken = true
+    }
+    throw e
+  } finally {
+    client.release(broken)
+  }
 }
 
 export async function closePool(): Promise<void> {

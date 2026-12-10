@@ -15,7 +15,8 @@ import { mediaUrl } from '../../platform/storage'
 import { onHandForRecipes, loadOnHandContext, countOnHand, type OnHandCount, type OnHandContext } from '../pantry/on-hand'
 import { badRequest } from '../../platform/http-error'
 import { assertPersonInHousehold, assertRecipeInHousehold } from '../../platform/household-refs'
-import { DATE_RE, MEAL_TYPES, getOrCreateActivePlan, upsertEntry, type EntryRow } from './meals.service'
+import { MEAL_TYPES, getOrCreateActivePlan, upsertEntry, type EntryRow } from './meals.service'
+import { isIsoDate } from '../../platform/validate'
 import { syncMealEventForEntry, syncPrepReminderForEntry } from './meal-events'
 import { copyPoolSlots, listPoolSlots, nextSlotOrder, poolOf, poolRecipeIds } from '../cookbook/meal-pools'
 import { mealCookStats } from '../cookbook/cards'
@@ -473,7 +474,7 @@ export async function scheduleMeal(
   slot: { date?: unknown; mealType?: unknown; cookPersonId?: unknown }
 ): Promise<{ entry: EntryRow; scheduled: MealRow }> {
   const { date, mealType } = slot
-  if (typeof date !== 'string' || !DATE_RE.test(date) || typeof mealType !== 'string' || !MEAL_TYPES.has(mealType)) {
+  if (typeof date !== 'string' || !isIsoDate(date) || typeof mealType !== 'string' || !MEAL_TYPES.has(mealType)) {
     throw badRequest('date (YYYY-MM-DD) and mealType are required')
   }
   let cookPersonId: string | null = null

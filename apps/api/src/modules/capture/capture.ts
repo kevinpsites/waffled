@@ -28,6 +28,7 @@ import {
   PROVIDERS,
   type Provider,
 } from '../../platform/llm'
+import { isIsoDate, isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -91,11 +92,6 @@ export interface CaptureIntent {
 }
 
 const MEAL_TYPES = new Set(['breakfast', 'lunch', 'dinner', 'snack'])
-
-// Same shape the mirrored feature routes gate their :id params on — a commit's
-// targetId must be a resolved Candidate.id (always a UUID), so anything else is a
-// client bug we 400 with a friendly message instead of a raw Postgres cast error.
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // Tier 2 mutate axis. Verbs are lowercased before lookup; target kinds are camelCase
 // (listItem) so we match case-insensitively via the lower→canonical map.
@@ -279,7 +275,7 @@ export function finalizeIntent(raw: unknown, ctx: CaptureContext): CaptureIntent
     const amount = r.amount != null && String(r.amount).trim() ? String(r.amount).trim() : null
     const unit = r.unit != null && String(r.unit).trim() ? String(r.unit).trim() : null
     const location = r.location != null && String(r.location).trim() ? String(r.location).trim() : 'Pantry'
-    const expiresOn = typeof r.expiresOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.expiresOn) ? r.expiresOn : null
+    const expiresOn = typeof r.expiresOn === 'string' && isIsoDate(r.expiresOn) ? r.expiresOn : null
     const rawLow = typeof r.lowAt === 'number' ? r.lowAt : Number(r.lowAt)
     // Require an actual value: Number(null) === 0 would otherwise turn a schema-emitted
     // `lowAt: null` into a real threshold of 0 (silently disabling the low-stock warning).
@@ -306,7 +302,7 @@ export function finalizeIntent(raw: unknown, ctx: CaptureContext): CaptureIntent
     if (!title) throw new Error('meal: no dish')
     const mt = String(r.mealType ?? 'dinner').toLowerCase()
     const mealType = MEAL_TYPES.has(mt) ? mt : 'dinner'
-    const date = typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : todayInTz(ctx.timezone)
+    const date = typeof r.date === 'string' && isIsoDate(r.date) ? r.date : todayInTz(ctx.timezone)
     return { kind, title, date, mealType, whenLabel: `${mealDayLabel(date, ctx.timezone)} · ${cap(mealType)}` }
   }
   if (kind === 'countdown') {
@@ -314,7 +310,7 @@ export function finalizeIntent(raw: unknown, ctx: CaptureContext): CaptureIntent
     if (!title) throw new Error('countdown: no title')
     // Accept an ISO day as-is; a loose day ("in 12 days"/"friday") resolves like meals.
     const date =
-      typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date)
+      typeof r.date === 'string' && isIsoDate(r.date)
         ? r.date
         : typeof r.date === 'string'
           ? resolveDayFromText(r.date, ctx.timezone)
@@ -330,7 +326,7 @@ export function finalizeIntent(raw: unknown, ctx: CaptureContext): CaptureIntent
     const memberType = (['adult', 'teen', 'kid'] as const).find((t) => t === mt) ?? 'adult'
     const avatarEmoji = r.avatarEmoji ? String(r.avatarEmoji).trim() || null : null
     // Only a real ISO day — never an age. The prompt is told not to invent one either.
-    const birthday = typeof r.birthday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.birthday) ? r.birthday : null
+    const birthday = typeof r.birthday === 'string' && isIsoDate(r.birthday) ? r.birthday : null
     const isAdmin = r.isAdmin == null ? false : !!r.isAdmin
     return { kind, name, memberType, avatarEmoji, birthday, isAdmin }
   }
@@ -353,7 +349,7 @@ export function finalizeIntent(raw: unknown, ctx: CaptureContext): CaptureIntent
     const participantMode = (['count_once', 'split'] as const).find((m) => m === String(r.participantMode ?? '').toLowerCase()) ?? 'count_once'
     const targetBasis = (['family', 'per_person'] as const).find((b) => b === String(r.targetBasis ?? '').toLowerCase()) ?? 'family'
     const unit = r.unit && (goalType === 'count' || goalType === 'total') ? String(r.unit).trim() || null : null
-    const deadline = typeof r.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.deadline) ? r.deadline : null
+    const deadline = typeof r.deadline === 'string' && isIsoDate(r.deadline) ? r.deadline : null
     // Inferred who-hint that seeds the client's "who's it for" control; coerce to the enum.
     const audience = (['me', 'everyone'] as const).find((a) => a === String(r.audience ?? '').toLowerCase()) ?? null
     return { kind, title, goalType, trackingMode, participantMode, targetBasis, targetValue: cleanTarget, unit, deadline, audience, participantIds: [] }
@@ -727,7 +723,7 @@ export function registerCaptureRoutes(api: Api): void {
       return res.status(400).json({ error: 'Unsupported', message: unsupportedVerbReason(kindRaw as TargetKind, verb) })
     }
     const targetId = String(body.targetId ?? '')
-    if (!UUID_RE.test(targetId)) {
+    if (!isUuid(targetId)) {
       return res.status(400).json({ error: 'BadRequest', message: "Couldn't find that one — try picking it again." })
     }
     const ctx = await buildResolveCtx(tenant)

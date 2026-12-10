@@ -21,9 +21,9 @@ import { query } from '../../platform/db'
 import { AuthError } from '../../platform/auth'
 import { tenantRoute } from '../../platform/route-guards'
 import type { Tenant } from '../households/households'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 declare module 'lambda-api' {
   interface Request {
@@ -311,7 +311,7 @@ export function registerApiKeyRoutes(api: Api): void {
 
   api.delete('/api/api-keys/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'key not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'key not found' })
     const { rowCount } = await query(
       `update api_keys set revoked_at = now()
         where id = $1 and person_id = $2 and revoked_at is null`,

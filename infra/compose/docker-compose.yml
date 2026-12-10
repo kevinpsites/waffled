@@ -43,7 +43,7 @@ services:
     command:
       - |
         set -eu
-        # node:20-alpine defines its unprivileged `node` user as UID/GID 1000.
+        # node:24-alpine defines its unprivileged `node` user as UID/GID 1000.
         if [ "$$(stat -c %u /data/media)" != "1000" ]; then
           echo "Updating media volume ownership for the api user"
           chown -R 1000:1000 /data/media

@@ -14,6 +14,7 @@ import { SettingCard } from './components/SettingCard'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { ConnectedAppsPanel } from './components/ConnectedAppsPanel'
 import { Screensaver, screensaverPhotos } from './components/Screensaver'
+import { reportFailure } from './components/Toast'
 import '../styles/settings.css'
 
 // `admin` tabs are only shown to admins, so nobody is offered options they can't use.
@@ -532,7 +533,7 @@ function SystemHealthPanel() {
     load()
     const t = setInterval(load, 10000)
     // Update check is a slow outbound call (cached server-side) — fetch once, not on the loop.
-    updatesApi.get().then((d) => alive && setUpd(d)).catch(() => {})
+    updatesApi.get().then((d) => alive && setUpd(d)).catch(() => {}) // optional nudge: no update info is fine
     return () => { alive = false; clearInterval(t) }
   }, [])
 
@@ -2008,7 +2009,12 @@ function CurrencyRow({ c, canDelete }: { c: Currency; canDelete: boolean }) {
   const [label, setLabel] = useState(c.label)
   const [symbol, setSymbol] = useState(c.symbol ?? '')
   const [confirmDel, setConfirmDel] = useState(false)
-  const save = (patch: Record<string, unknown>) => currenciesApi.update(c.id, patch).catch(() => {})
+  const save = (patch: Record<string, unknown>) =>
+    currenciesApi.update(c.id, patch).catch((err) => {
+      setLabel(c.label)
+      setSymbol(c.symbol ?? '')
+      reportFailure(err, 'Couldn’t save that currency change — try again.')
+    })
   return (
     <div className="cur-row">
       <input className="cur-sym" value={symbol} maxLength={2} aria-label="Symbol"
@@ -2021,7 +2027,7 @@ function CurrencyRow({ c, canDelete }: { c: Currency; canDelete: boolean }) {
         onClick={() => save({ spendable: !c.spendable })}>{c.spendable ? 'Spendable' : 'Earn-only'}</button>
       {canDelete && !c.isDefault ? (
         <button type="button" className="cur-del" aria-label={`Delete ${c.label}`}
-          onClick={() => (confirmDel ? currenciesApi.remove(c.id).catch(() => {}) : setConfirmDel(true))}>
+          onClick={() => (confirmDel ? currenciesApi.remove(c.id).catch((err) => reportFailure(err, 'Couldn’t delete that currency — try again.')) : setConfirmDel(true))}>
           {confirmDel ? 'Tap to confirm' : '×'}
         </button>
       ) : <span className="cur-del-sp" />}
@@ -2364,8 +2370,8 @@ function ModulesPanel() {
     try {
       await personsApi.setModules({ [key]: on })
       emitHouseholdChanged() // refresh household settings everywhere
-    } catch {
-      /* ignore — the switch reverts on the next household refetch */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t turn that module on or off — try again.')
     } finally {
       setSaving(null)
     }
@@ -2407,6 +2413,8 @@ function ModulesPanel() {
   )
 }
 
+const PANTRY_SAVE_FAILED = 'Couldn’t save that pantry setting — try again.'
+
 // Pantry's own settings: the Today-card toggle and the location list. Saves immediately.
 function PantrySettings() {
   const { locations, showOnToday, avoidAllergens, lowThreshold, locationIcons, staleMonths, loading } = usePantry()
@@ -2421,32 +2429,32 @@ function PantrySettings() {
 
   async function commitLocations(next: string[]) {
     setList(next)
-    try { await pantryApi.setConfig({ locations: next.filter((x) => x.trim()) }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ locations: next.filter((x) => x.trim()) }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
   async function toggleShow(v: boolean) {
     setShow(v)
-    try { await pantryApi.setConfig({ showOnToday: v }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ showOnToday: v }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
   async function toggleAvoid(key: string) {
     const next = avoid.includes(key) ? avoid.filter((a) => a !== key) : [...avoid, key]
     setAvoid(next)
-    try { await pantryApi.setConfig({ avoidAllergens: next }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ avoidAllergens: next }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
   async function commitLow(v: string) {
     const n = Number(v)
     if (!Number.isFinite(n) || n < 0) return
-    try { await pantryApi.setConfig({ lowThreshold: n }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ lowThreshold: n }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
   async function commitStale(v: string) {
     const n = Math.round(Number(v))
     if (!Number.isFinite(n) || n < 1 || n > 60) return
-    try { await pantryApi.setConfig({ staleMonths: n }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ staleMonths: n }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
   async function commitIcon(loc: string, emoji: string) {
     const next = { ...icons, [loc]: emoji.trim() }
     if (!emoji.trim()) delete next[loc]
     setIcons(next)
-    try { await pantryApi.setConfig({ locationIcons: next }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ locationIcons: next }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
 
   if (loading) return null
@@ -2533,7 +2541,13 @@ function ChoresModuleSettings() {
   useEffect(() => { choresApi.getSettings().then((s) => setRewards(s.rewards)).catch(() => setRewards(true)) }, [])
   async function toggle(v: boolean) {
     setRewards(v)
-    try { await choresApi.setRewardsEnabled(v); emitHouseholdChanged() } catch { /* reverts on next refetch */ }
+    try {
+      await choresApi.setRewardsEnabled(v)
+      emitHouseholdChanged()
+    } catch (err) {
+      setRewards(!v)
+      reportFailure(err, 'Couldn’t change the rewards setting — try again.')
+    }
   }
   if (rewards === null) return null
   return (
@@ -3018,7 +3032,13 @@ function KioskDevicesSection() {
 
   async function copyCode() {
     if (!code) return
-    try { await navigator.clipboard.writeText(code.code); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* clipboard blocked */ }
+    try {
+      await navigator.clipboard.writeText(code.code)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch (err) {
+      reportFailure(err, 'Couldn’t copy — type the code in by hand.')
+    }
   }
 
     // While a code is shown, poll for the pairing: the new device appearing means it was used.
@@ -3038,7 +3058,7 @@ function KioskDevicesSection() {
       } catch { /* keep polling */ }
     }, 5000)
     return () => clearInterval(id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restart the poll only for a new code
   }, [code])
 
   async function runDialog(value?: string) {

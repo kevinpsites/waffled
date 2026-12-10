@@ -9,6 +9,7 @@
 // prototype's Month view). All date math here manipulates calendar fields
 // (year/month/day) via the local `Date` constructor and lets it normalize
 // month/year rollover — never raw epoch-ms arithmetic.
+import { startOfWeek } from './week'
 
 export interface DayEntry {
   dateKey: string
@@ -55,7 +56,7 @@ export function addDaysKey(key: string, n: number): string {
 // week rather than a rolling 7-day window. Mirrored by `GoalDateKey.startOfWeek` on
 // iOS — keep the two in step.
 export function startOfWeekKey(key: string, firstDay: number): string {
-  return addDaysKey(key, -((parseLocalDateKey(key).getDay() - firstDay + 7) % 7))
+  return toLocalDateKey(startOfWeek(parseLocalDateKey(key), firstDay))
 }
 
 // Leading blank cells before the 1st in a month grid cut on `firstDay`.

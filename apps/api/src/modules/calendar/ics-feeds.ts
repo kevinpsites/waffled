@@ -22,16 +22,16 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import type { PoolClient, QueryResultRow } from 'pg'
 import ICAL from 'ical.js'
 import { DateTime, IANAZone } from 'luxon'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { log } from '../../platform/logger'
 import { runJob, registerJob } from '../../platform/jobs'
 import { adminRoute, tenantRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { materializeMaster } from './expansion.service'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const FETCH_TIMEOUT_MS = 30_000
 
 // ── Feed rows ────────────────────────────────────────────────────────────────
@@ -298,9 +298,7 @@ export async function syncIcsFeed(feed: FeedRow): Promise<IcsFeedSyncResult> {
 
     const masterIds: string[] = []
     const seenUids: string[] = []
-    const client = await getPool().connect()
-    try {
-      await client.query('begin')
+    await withTransaction(async (client) => {
       for (const ev of events) {
         seenUids.push(ev.uid)
         const applied = await applyVevent(client, feed, ev)
@@ -327,13 +325,7 @@ export async function syncIcsFeed(feed: FeedRow): Promise<IcsFeedSyncResult> {
           [sweptMasters]
         )
       }
-      await client.query('commit')
-    } catch (err) {
-      await client.query('rollback')
-      throw err
-    } finally {
-      client.release()
-    }
+    })
 
     // Materialize recurring masters outside the transaction (mirrors events.ts):
     // occurrences appear immediately instead of waiting for the expansion tick.
@@ -429,7 +421,7 @@ export function registerIcsFeedRoutes(api: Api): void {
       return res.status(400).json({ error: 'BadRequest', message: 'url must be a valid http(s) URL' })
     }
     const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : null
-    const personId = typeof body.personId === 'string' && UUID_RE.test(body.personId) ? body.personId : null
+    const personId = typeof body.personId === 'string' && isUuid(body.personId) ? body.personId : null
     const visibility = body.visibility ?? 'family'
     if (visibility !== 'family' && visibility !== 'personal') {
       return res.status(400).json({ error: 'BadRequest', message: "visibility must be 'family' or 'personal'" })
@@ -451,7 +443,7 @@ export function registerIcsFeedRoutes(api: Api): void {
 
   api.patch('/api/calendar/feeds/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
     const body = (req.body ?? {}) as { url?: unknown; name?: unknown; personId?: unknown; visibility?: unknown }
 
     // Read first, so the personal/owner rule can be judged on the state the edit
@@ -475,7 +467,7 @@ export function registerIcsFeedRoutes(api: Api): void {
       values.push(typeof body.name === 'string' && body.name.trim() ? body.name.trim() : null)
     }
     if ('personId' in body) {
-      const personId = typeof body.personId === 'string' && UUID_RE.test(body.personId) ? body.personId : null
+      const personId = typeof body.personId === 'string' && isUuid(body.personId) ? body.personId : null
       if (personId) await assertPersonInHousehold(tenant.householdId, personId)
       sets.push(`person_id = $${i++}`)
       values.push(personId)
@@ -492,7 +484,7 @@ export function registerIcsFeedRoutes(api: Api): void {
     }
     const nextVisibility = 'visibility' in body ? String(body.visibility) : existing.visibility
     const nextPersonId = 'personId' in body
-      ? (typeof body.personId === 'string' && UUID_RE.test(body.personId) ? body.personId : null)
+      ? (typeof body.personId === 'string' && isUuid(body.personId) ? body.personId : null)
       : existing.person_id
     if (orphanedPersonalFeed(nextVisibility, nextPersonId)) {
       return res.status(400).json({ error: 'BadRequest', message: ORPHANED_PERSONAL_MESSAGE })
@@ -531,7 +523,7 @@ export function registerIcsFeedRoutes(api: Api): void {
   // only source, so they go with it).
   api.delete('/api/calendar/feeds/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
     const { rowCount } = await query(
       `update ics_feeds set deleted_at = now()
         where id = $1 and household_id = $2 and deleted_at is null`,
@@ -557,7 +549,7 @@ export function registerIcsFeedRoutes(api: Api): void {
   // Poll one feed right now (the panel's per-feed "Sync" action + the smoke test).
   api.post('/api/calendar/feeds/:id/sync', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
     const feed = await getFeed(tenant.householdId, id)
     if (!feed) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
     return syncIcsFeed(feed)

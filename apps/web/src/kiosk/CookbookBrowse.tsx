@@ -132,7 +132,7 @@ export function CookbookBrowseView({
   // picked while typing isn't overwritten.
   const latest = useRef(params)
   latest.current = params
-  useEffect(() => setText(q), [set]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setText(q), [set]) // eslint-disable-line react-hooks/exhaustive-deps -- resync the box only when the URL params object changes
   useEffect(() => {
     if (text.trim() === q) return
     const t = setTimeout(() => {
@@ -142,7 +142,7 @@ export function CookbookBrowseView({
       setParams(next)
     }, 250)
     return () => clearTimeout(t)
-  }, [text]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [text]) // eslint-disable-line react-hooks/exhaustive-deps -- debounce on typing; params are read from latest.current
 
   const update = (patch: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params)

@@ -2,8 +2,7 @@
 // alone do not enforce tenant ownership, so every write path must prove both the
 // referenced row and the current household. A 404 avoids confirming foreign rows.
 import { query } from './db'
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+import { isUuid } from './validate'
 
 export class InvalidReferenceError extends Error {
   statusCode = 400
@@ -26,7 +25,7 @@ export class HouseholdReferenceError extends Error {
 export async function assertPersonsInHousehold(householdId: string, personIds: readonly string[]): Promise<void> {
   const ids = [...new Set(personIds)]
   if (ids.length === 0) return
-  if (ids.some((id) => !UUID_RE.test(id))) throw new InvalidReferenceError('invalid person id')
+  if (ids.some((id) => !isUuid(id))) throw new InvalidReferenceError('invalid person id')
   const { rows } = await query<{ id: string }>(
     `select id from persons
       where household_id = $1 and id = any($2::uuid[]) and deleted_at is null`,
@@ -45,7 +44,7 @@ async function assertHouseholdRow(
   id: string,
   label: string
 ): Promise<void> {
-  if (!UUID_RE.test(id)) throw new InvalidReferenceError(`invalid ${label} id`)
+  if (!isUuid(id)) throw new InvalidReferenceError(`invalid ${label} id`)
   // `table` is an internal closed union above; all request-derived values stay parameterized.
   const { rowCount } = await query(
     `select 1 from ${table} where household_id = $1 and id = $2 and deleted_at is null`,
@@ -86,8 +85,8 @@ export async function assertGoalStepInHousehold(
   stepId: string,
   goalId?: string | null
 ): Promise<void> {
-  if (!UUID_RE.test(stepId)) throw new InvalidReferenceError('invalid goal step id')
-  if (goalId != null && !UUID_RE.test(goalId)) throw new InvalidReferenceError('invalid goal id')
+  if (!isUuid(stepId)) throw new InvalidReferenceError('invalid goal step id')
+  if (goalId != null && !isUuid(goalId)) throw new InvalidReferenceError('invalid goal id')
   const { rowCount } = await query(
     `select 1 from goal_steps
       where household_id = $1 and id = $2 and deleted_at is null

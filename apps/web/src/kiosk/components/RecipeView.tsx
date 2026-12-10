@@ -27,6 +27,7 @@ import { Stepper } from './Stepper'
 import { cardGradient, formatMinutes } from './CookbookCards'
 import { CollectionsSheet, CookSheet, EditPairingsSheet } from './RecipeSheets'
 import { CookLog, MealsIncluding, PairsWellWith, ToTryBand, ratingParts, shortDay } from './RecipeSections'
+import { reportFailure } from './Toast'
 import '../../styles/recipe.css'
 import '../../styles/cookbook.css'
 
@@ -228,6 +229,7 @@ export function RecipeView({ id, onSelect, selectLabel, fullScreen }: { id: stri
   useEffect(() => {
     if (recipe) {
       shareMd.current = null
+      // Prefetch for Share; the share action fetches again if this missed.
       mealsApi.recipeMarkdown(recipe.id).then((r) => { shareMd.current = r }).catch(() => {})
     }
   }, [recipe])
@@ -256,8 +258,8 @@ export function RecipeView({ id, onSelect, selectLabel, fullScreen }: { id: stri
     try {
       await mealsApi.updateRecipe(recipe.id, { overrides: mutate(recipe.overrides ?? {}) })
       refetch()
-    } catch {
-      /* ignore */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t save that change to the recipe — try again.')
     }
   }
   function setSub(name: string, value: string) {
@@ -305,7 +307,7 @@ export function RecipeView({ id, onSelect, selectLabel, fullScreen }: { id: stri
     // Cooked today: offer to update the pantry with what it likely used (skipped silently
     // when the pantry module is off or nothing on hand matched).
     if ((input.date ?? localToday()) === localToday()) {
-      pantryApi.forRecipe(id).then((m) => { if (m.length) setUsedMatches(m) }).catch(() => {})
+      pantryApi.forRecipe(id).then((m) => { if (m.length) setUsedMatches(m) }).catch(() => {}) // optional follow-up offer
     }
   }
   async function editCook(cookId: string, input: RecipeCookInput) {

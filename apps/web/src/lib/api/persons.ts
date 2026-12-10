@@ -38,11 +38,13 @@ export interface OnboardingState {
   opened?: boolean
 }
 
+export type WeekStart = 'sunday' | 'monday'
+
 export interface Household {
   id: string
   name: string
   timezone: string
-  weekStart: string
+  weekStart: WeekStart
   location: string | null
   ownerPersonId: string | null
   settings?: {
@@ -139,6 +141,7 @@ export function useHousehold(): {
           setMemberships(d.memberships ?? [])
           setPendingInvites(d.pendingInvites ?? [])
         })
+        // Background read: keep the last household; reachability owns the offline story.
         .catch(() => {})
     load()
     window.addEventListener(HOUSEHOLD_CHANGED, load)

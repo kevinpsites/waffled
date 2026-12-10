@@ -3,8 +3,8 @@
 // matrix only governs non-admin members. The defaults are conservative: only adults
 // manage/approve out of the box.
 import { AuthError } from './auth'
-import { query } from './db'
 import type { Tenant } from '../modules/households/households'
+import { getHouseholdSettings } from './household-settings'
 
 // `planning.manage` is the odd one out: it does not gate RUNNING a weekly planning session —
 // anybody in the household can — only the household-wide choices the session offers, currently
@@ -90,11 +90,7 @@ export async function assertSelfOrCapability(
 // matrix for their member_type. Throws 403 on a miss.
 export async function requireCapability(tenant: Tenant, cap: Capability): Promise<void> {
   if (tenant.isAdmin) return
-  const { rows } = await query<{ settings: unknown }>(
-    `select settings from households where id = $1`,
-    [tenant.householdId]
-  )
-  if (!can(tenant.memberType, tenant.isAdmin, cap, rows[0]?.settings)) {
+  if (!can(tenant.memberType, tenant.isAdmin, cap, await getHouseholdSettings(tenant))) {
     throw new AuthError('You do not have permission to do this', 403)
   }
 }

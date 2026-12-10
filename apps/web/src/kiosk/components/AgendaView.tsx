@@ -7,6 +7,7 @@ import { DayPicker } from './DayPicker'
 import { eventDayKeys } from './month-spans'
 import {
   ymd, addDays, startOfWeek, fmtTime, eventPeople,
+  firstDayOf,
 } from './cal-utils'
 
 // A day's worth of upcoming events, with a friendly header.
@@ -80,7 +81,7 @@ function HeadsUpCard({ refreshKey, firstDay }: { refreshKey: number; firstDay: n
     eventsApi
       .headsUp(ymd(ws), ymd(addDays(ws, 6)))
       .then((d) => alive && setCard({ headline: d.headline, body: d.body }))
-      .catch(() => {})
+      .catch(() => {}) // optional card: hidden when it can't load
     return () => { alive = false }
   }, [refreshKey, firstDay])
 
@@ -119,7 +120,7 @@ export function AgendaView({
   // The agenda's week-shaped bits (heads-up window, "whose week is busy", the mini
   // month) follow the household's own week, same as the grids.
   const { household } = useHousehold()
-  const firstDay = household?.weekStart === 'monday' ? 1 : 0
+  const firstDay = firstDayOf(household)
   // The agenda surfaces use a lighter unassigned grey than the calendar grids.
   const colorOf = useEventColor('#A6A29B')
   const today = new Date()

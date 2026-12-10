@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router'
 import { pantryApi, groceryApi, mealsApi, daysUntil, useHousehold, type PantryItem, type CookReady, type CookMain } from '../../lib/api'
 import { MEALS, MEAL_LABEL } from './PickModals'
 import { moduleEnabled } from '../../lib/modules'
+import { reportFailure } from './Toast'
 
 const PROTEIN_EMOJI: Record<string, string> = {
   pork: '🐖', beef: '🥩', chicken: '🍗', turkey: '🦃', fish: '🐟', shrimp: '🦐', seafood: '🦐',
@@ -39,6 +40,7 @@ export function CookFromPantry({ items, onChanged }: { items: PantryItem[]; onCh
   const mealsOn = moduleEnabled(household, 'meals')
   const [cook, setCook] = useState<{ ready: CookReady[]; mains: CookMain[] } | null>(null)
   const [open, setOpen] = useState(false)
+  // Optional suggestions: nothing to cook is shown when it can't load.
   useEffect(() => { if (mealsOn) pantryApi.cookable().then(setCook).catch(() => {}) }, [mealsOn])
   if (!mealsOn) return null
 
@@ -79,7 +81,12 @@ function CookModal({ items, ready, mains, onClose, onChanged }: { items: PantryI
   const [eaten, setEaten] = useState<Set<string>>(new Set())
   async function ateIt(item: PantryItem) {
     setEaten((s) => new Set(s).add(item.id))
-    try { await pantryApi.consume([{ id: item.id, mode: 'used_up' }]) } catch { /* ignore */ }
+    try {
+      await pantryApi.consume([{ id: item.id, mode: 'used_up' }])
+    } catch (err) {
+      setEaten((s) => { const n = new Set(s); n.delete(item.id); return n })
+      reportFailure(err, `Couldn’t mark ${item.name} as eaten — try again.`)
+    }
     onChanged?.()
   }
   // Planning a meal-flagged item into a slot (tonight or another day/meal).
@@ -95,12 +102,17 @@ function CookModal({ items, ready, mains, onClose, onChanged }: { items: PantryI
       const m: Record<string, string> = {}
       for (const e of d.entries) if (e.title && e.date >= today) m[e.title.trim().toLowerCase()] = e.date
       setPlannedMap(m)
-    }).catch(() => {})
+    }).catch(() => {}) // only drives the "Planned" badges
   }, [today])
   const plannedDate = (item: PantryItem) => plannedMap[item.name.trim().toLowerCase()]
 
   async function planItem(item: PantryItem) {
-    try { await mealsApi.planSlot({ date: planDate, mealType: planMeal, title: item.name }) } catch { /* ignore */ }
+    try {
+      await mealsApi.planSlot({ date: planDate, mealType: planMeal, title: item.name })
+    } catch (err) {
+      reportFailure(err, `Couldn’t plan ${item.name} — try again.`)
+      return
+    }
     setPlannedMap((m) => ({ ...m, [item.name.trim().toLowerCase()]: planDate }))
     setPlanFor(null)
   }
@@ -116,7 +128,12 @@ function CookModal({ items, ready, mains, onClose, onChanged }: { items: PantryI
   }
   async function addMissing(key: string, missing: string[]) {
     setAdded((s) => new Set(s).add(key))
-    try { await Promise.all(missing.map((m) => groceryApi.addGroceryItem(m))) } catch { /* ignore */ }
+    try {
+      await Promise.all(missing.map((m) => groceryApi.addGroceryItem(m)))
+    } catch (err) {
+      setAdded((s) => { const n = new Set(s); n.delete(key); return n })
+      reportFailure(err, 'Couldn’t add those to the grocery list — try again.')
+    }
   }
 
   return (

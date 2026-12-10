@@ -148,7 +148,7 @@ function useAgendaFeed(
       alive = false
       dispose()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller owns the dependency list
   }, deps)
 
   // REST baseline — applies whenever the local replica hasn't (trustedly) taken
@@ -170,7 +170,7 @@ function useAgendaFeed(
     return () => {
       alive = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller owns the dependency list
   }, [...deps, nonce])
 
   // When replica trust flips (the engine stalls, or recovers), re-arbitrate: hand

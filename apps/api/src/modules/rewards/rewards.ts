@@ -4,13 +4,14 @@
 // ledger remains the single source of truth for every balance.
 import createAPI, { type Request, type Response } from 'lambda-api'
 import type { QueryResultRow } from 'pg'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction, rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { rewardsRoutes, moduleRoutes } from '../../platform/route-guards'
 import { registerRewardCaptureTarget } from './rewards-capture'
 import { listCurrencies, getDefaultCurrencyKey, presentCurrency } from '../currencies/currencies'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { requireCapability, assertSelfOrCapability } from '../../platform/permissions'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 // Rewards is the spend half of the chores economy: these routes require the chores
@@ -20,7 +21,6 @@ const { tenantRoute, capRoute } = rewardsRoutes()
 // rewards shop sub-toggle is off. So it gates on the plain chores module, not the
 // rewards-shop gate above.
 const { capRoute: choresCapRoute } = moduleRoutes('chores')
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface RewardRow extends QueryResultRow {
   id: string
@@ -192,17 +192,14 @@ export async function requestRedemption(tenant: Tenant, rewardId: string, person
   // Gate off → auto-approve: insert as approved + write the debit, transactionally, so a
   // redemption never lands without its matching ledger row. `decided_by` stays null (no
   // parent decided — the household opted into instant redemption).
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const bal = await client.query<{ balance: string | null }>(
       `select coalesce(sum(amount),0) as balance from ledger_entries
          where household_id=$1 and person_id=$2 and currency=$3 and deleted_at is null`,
       [tenant.householdId, personId, reward.currency]
     )
     if (Number(bal.rows[0]?.balance ?? 0) < reward.cost) {
-      await client.query('rollback')
-      return { error: 'not enough stars' }
+      return rollback({ error: 'not enough stars' })
     }
     const ins = await client.query<RedemptionRow>(
       `insert into reward_redemptions
@@ -220,36 +217,27 @@ export async function requestRedemption(tenant: Tenant, rewardId: string, person
       `update reward_redemptions set ledger_id=$1 where id=$2 returning *`,
       [led.rows[0].id, red.id]
     )
-    await client.query('commit')
     return upd.rows[0]
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Parent approves → write the debit ledger entry and link it. Transactional so a
 // redemption never approves without its matching ledger row.
 export async function decideRedemption(tenant: Tenant, id: string, approve: boolean): Promise<{ redemption: RedemptionRow } | { error: string } | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const cur = await client.query<RedemptionRow>(
       `select * from reward_redemptions where household_id=$1 and id=$2 and deleted_at is null for update`,
       [tenant.householdId, id]
     )
     const red = cur.rows[0]
-    if (!red) { await client.query('rollback'); return null }
-    if (red.status !== 'pending') { await client.query('rollback'); return { error: 'already decided' } }
+    if (!red) { return rollback(null) }
+    if (red.status !== 'pending') { return rollback({ error: 'already decided' }) }
 
     if (!approve) {
       const upd = await client.query<RedemptionRow>(
         `update reward_redemptions set status='denied', decided_by=$1, decided_at=now() where id=$2 returning *`,
         [tenant.personId, id]
       )
-      await client.query('commit')
       return { redemption: upd.rows[0] }
     }
 
@@ -259,8 +247,7 @@ export async function decideRedemption(tenant: Tenant, id: string, approve: bool
       [tenant.householdId, red.person_id, red.currency]
     )
     if (Number(bal.rows[0]?.balance ?? 0) < red.cost) {
-      await client.query('rollback')
-      return { error: 'not enough stars' }
+      return rollback({ error: 'not enough stars' })
     }
     const led = await client.query<{ id: string }>(
       `insert into ledger_entries (household_id, person_id, currency, amount, reason, ref_type, ref_id, created_by)
@@ -271,14 +258,8 @@ export async function decideRedemption(tenant: Tenant, id: string, approve: bool
       `update reward_redemptions set status='approved', decided_by=$1, decided_at=now(), ledger_id=$2 where id=$3 returning *`,
       [tenant.personId, led.rows[0].id, id]
     )
-    await client.query('commit')
     return { redemption: upd.rows[0] }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export function registerRewardRoutes(api: Api): void {
@@ -308,7 +289,7 @@ export function registerRewardRoutes(api: Api): void {
   // Edit a reward (title / emoji / cost / currency / requiresApproval).
   api.patch('/api/rewards/:id', capRoute('reward.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
     const body = (req.body ?? {}) as { title?: string; emoji?: string | null; cost?: number; currency?: string; category?: string | null; requiresApproval?: boolean }
     const sets: string[] = []
     const vals: unknown[] = []
@@ -334,7 +315,7 @@ export function registerRewardRoutes(api: Api): void {
 
   api.delete('/api/rewards/:id', capRoute('reward.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
     const { rowCount } = await query(
       `update rewards set deleted_at=now() where household_id=$1 and id=$2 and deleted_at is null`,
       [tenant.householdId, id]
@@ -357,7 +338,7 @@ export function registerRewardRoutes(api: Api): void {
   // Restore an archived reward to the catalog (admin).
   api.post('/api/rewards/:id/restore', capRoute('reward.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
     const { rows } = await query<RewardRow>(
       `update rewards set deleted_at=null where household_id=$1 and id=$2 and deleted_at is not null returning *`,
       [tenant.householdId, id]
@@ -376,7 +357,7 @@ export function registerRewardRoutes(api: Api): void {
   // works even when the rewards shop sub-toggle is off (it's an *earn*, not a spend).
   api.post('/api/persons/:id/award', choresCapRoute('reward.grant', async (tenant, req: Request, res: Response) => {
     const personId = req.params.id ?? ''
-    if (!UUID_RE.test(personId)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
+    if (!isUuid(personId)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
     // The ledger row is stamped with the CALLER's household but the id from the URL —
     // without this, an admin could credit (and so alter the Today board of) a person
     // in someone else's household.
@@ -410,10 +391,10 @@ export function registerRewardRoutes(api: Api): void {
 
   api.post('/api/rewards/:id/redeem', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
     const body = (req.body ?? {}) as { personId?: string }
     const personId = body.personId?.trim() || tenant.personId
-    if (!UUID_RE.test(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
+    if (!isUuid(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
     await assertPersonInHousehold(tenant.householdId, personId)
     // Spending your own balance is yours to decide; spending someone else's is a
     // parent action — the same rule POST /api/conversions/:id/apply enforces.
@@ -454,7 +435,7 @@ export function registerRewardRoutes(api: Api): void {
 
   async function decide(tenant: Tenant, req: Request, res: Response, approve: boolean) {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'redemption not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'redemption not found' })
     const result = await decideRedemption(tenant, id, approve)
     if (result === null) return res.status(404).json({ error: 'NotFound', message: 'redemption not found' })
     if ('error' in result) return res.status(409).json({ error: 'Conflict', message: result.error })

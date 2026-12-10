@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router'
 import type { ReactElement } from 'react'
 import { Tasks } from './Tasks'
 import { uploadImage } from '../lib/api'
+import { Toaster } from './components/Toast'
 
 // Photo-proof completion uploads through uploadImage(), which re-encodes via a
 // <canvas> jsdom can't run — so stub it to a fixed { key, url, contentType }.
@@ -185,5 +186,27 @@ describe('Tasks screen', () => {
     const modal = document.querySelector('.chore-proof-modal') as HTMLElement
     fireEvent.click(within(modal).getByRole('button', { name: 'Approve' }))
     await waitFor(() => expect(approved).toEqual(['7']))
+  })
+
+  it('up-for-grabs: a failed claim does not complete the chore and says so', async () => {
+    const calls: string[] = []
+    globalThis.fetch = vi.fn(async (url: string, opts?: { method?: string }) => {
+      const u = String(url)
+      const m = opts?.method ?? 'GET'
+      if (m !== 'GET') calls.push(`${m} ${u}`)
+      if (u.includes('/api/household') && m === 'GET') return householdPerson()
+      if (u.includes('/api/persons') && m === 'GET') return ok({ persons: [{ id: 'p1', name: 'Wally' }] })
+      if (u.includes('/api/chore-instances/today') && m === 'GET')
+        return ok({ date: 'x', instances: [{ id: '3', choreTitle: 'Take out trash', emoji: null, personId: null, personName: null, status: 'pending', rewardAmount: 1 }] })
+      if (u.includes('/claim')) return { ok: false, status: 409, json: async () => ({ error: 'already claimed' }) }
+      if (u.includes('/complete')) return ok({ instance: { id: '3', status: 'done' } })
+      return { ok: false, status: 404, json: async () => ({}) }
+    }) as unknown as typeof fetch
+    render(<MemoryRouter><Tasks /><Toaster /></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button', { name: /Claim and complete Take out trash/ }))
+    fireEvent.click(screen.getByTitle('Wally did it'))
+    expect(await screen.findByText(/Couldn’t mark that chore done/)).toBeInTheDocument()
+    expect(calls.some((c) => c.includes('/claim'))).toBe(true)
+    expect(calls.some((c) => c.includes('/complete'))).toBe(false)
   })
 })

@@ -3,6 +3,7 @@ import type { Request, Response } from 'lambda-api'
 import { moduleRoutes } from '../../../platform/route-guards'
 import { resolveWeekStart, getSessionById } from '../weeklyPlanning'
 import { getKidsStepView, answerKid, repeatLastWeek } from './kids'
+import { isUuid } from '../../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -18,8 +19,7 @@ type Api = ReturnType<typeof createAPI>
 // option. `?weekStart=` resolves the sessionless read through the shell's resolveWeekStart.
 const { tenantRoute } = moduleRoutes('weeklyPlanning')
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const uuidOrNull = (v: unknown): string | null => (typeof v === 'string' && UUID_RE.test(v) ? v : null)
+const uuidOrNull = (v: unknown): string | null => (typeof v === 'string' && isUuid(v) ? v : null)
 
 export function registerKidsStepRoutes(api: Api): void {
   // The whole read: a card per child, with their week, their stars, and both option sets.
