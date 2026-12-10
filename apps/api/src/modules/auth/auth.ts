@@ -397,6 +397,18 @@ export async function setPersonLogin(
           and (subject = $1::text or person_id in (select id from persons where account_id = $1::uuid))`,
       [accountId]
     )
+    // Keys and connected apps the old credentials minted go too.
+    await client.query(
+      `update api_keys set revoked_at = now() where revoked_at is null and person_id in (select id from persons where account_id = $1)`,
+      [accountId]
+    )
+    const grants = await client.query<{ id: string }>(
+      `update oauth_grants set revoked_at = now() where revoked_at is null and person_id in (select id from persons where account_id = $1) returning id`,
+      [accountId]
+    )
+    if (grants.rows.length) {
+      await client.query(`delete from oauth_refresh_tokens where grant_id = any($1)`, [grants.rows.map((g) => g.id)])
+    }
     // When a password exists, make sure a password identity for this person exists
     // so OIDC invite-gating (matched by identities.email) and any legacy sub path
     // keep resolving. auth0_user_id must be unique + non-null; mint a fresh subject.

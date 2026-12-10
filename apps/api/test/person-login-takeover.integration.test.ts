@@ -138,6 +138,24 @@ describe('H-01 admin-set member login', () => {
     expect((await call('POST', '/api/auth/refresh', undefined, { refreshToken: s2.refreshToken })).statusCode).toBe(401)
   })
 
+  it("a reset also revokes the member's API keys and connected apps", async () => {
+    const kid = await addPerson('Kenny', 'teen')
+    expect((await call('PUT', `/api/persons/${kid}/login`, jerryToken, { email: 'kenny@rogers.demo', password: 'kennypass1' })).statusCode).toBe(200)
+    const session = json(await login('kenny@rogers.demo', 'kennypass1'))
+    const key = await call('POST', '/api/api-keys', session.accessToken, { name: 'mine', scopes: ['family:read'] })
+    expect(key.statusCode).toBe(201)
+    await query(
+      `insert into oauth_grants (household_id, person_id, client_id, client_name, redirect_uri, resource, scopes)
+       values ($1, $2, 'c1', 'Claude', 'https://claude.ai/cb', 'https://w/mcp', '{family:read}')`,
+      [jerryHousehold, kid]
+    )
+
+    expect((await call('PUT', `/api/persons/${kid}/login`, jerryToken, { email: 'kenny@rogers.demo', password: 'kennypass2' })).statusCode).toBe(200)
+    const live = async (table: string) => (await query(`select count(*)::int n from ${table} where person_id = $1 and revoked_at is null`, [kid])).rows[0].n
+    expect(await live('api_keys')).toBe(0)
+    expect(await live('oauth_grants')).toBe(0)
+  })
+
   it('refuses once a household-created login has joined another household', async () => {
     const newman = await addPerson('Newman')
     expect((await call('PUT', `/api/persons/${newman}/login`, jerryToken, { email: 'newman@usps.demo', password: 'newmanpass1' })).statusCode).toBe(200)
