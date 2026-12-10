@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for your login ends; the device you changed it on stays signed in. A refresh token can
   also no longer be spent twice by two requests racing.
 - **Only admins can create API keys, and new keys expire.** A key now lasts 90 days unless
-  you pick a date when creating it. **Existing keys are untouched**: keys made before this
+  you pick a date (up to a year out) when creating it. **Existing keys are untouched**: keys made before this
   update, including any made by non-admin members, keep working until revoked or expired —
   review Settings → API Keys if that matters to you.
 - **Calendar feeds can no longer reach your private network.** Waffled won't fetch a feed,

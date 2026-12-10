@@ -267,6 +267,7 @@ function present(r: ApiKeyRow) {
 
 // A key with no expiry chosen at creation lasts this long.
 const DEFAULT_KEY_TTL_DAYS = 90
+const MAX_KEY_TTL_DAYS = 365
 
 export function registerApiKeyRoutes(api: Api): void {
   api.get('/api/api-keys/scopes', tenantRoute(async () => ({ scopes: API_SCOPES })))
@@ -303,6 +304,10 @@ export function registerApiKeyRoutes(api: Api): void {
     if (b.expiresAt != null && b.expiresAt !== '') {
       const t = Date.parse(String(b.expiresAt))
       if (Number.isNaN(t)) return res.status(400).json({ error: 'BadRequest', message: 'expiresAt must be an ISO date' })
+      if (t <= Date.now()) return res.status(400).json({ error: 'BadRequest', message: 'expiresAt must be in the future' })
+      if (t > Date.now() + MAX_KEY_TTL_DAYS * 86_400_000) {
+        return res.status(400).json({ error: 'BadRequest', message: `expiresAt must be within ${MAX_KEY_TTL_DAYS} days` })
+      }
       expiresAt = new Date(t).toISOString()
     }
 

@@ -129,10 +129,20 @@ describe('who may mint a key, and for how long', () => {
     const days = (Date.parse(dflt.expiresAt) - Date.now()) / 86_400_000
     expect(days).toBeGreaterThan(89.9)
     expect(days).toBeLessThan(90.1)
-    const chosen = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'chosen', scopes: ['lists:read'], expiresAt: '2030-01-01T00:00:00Z' })).body).apiKey
-    expect(chosen.expiresAt).toBe('2030-01-01T00:00:00.000Z')
+    const in200Days = new Date(Date.now() + 200 * 86_400_000).toISOString()
+    const chosen = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'chosen', scopes: ['lists:read'], expiresAt: in200Days })).body).apiKey
+    expect(chosen.expiresAt).toBe(in200Days)
     const nulled = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'nulled', scopes: ['lists:read'], expiresAt: null })).body).apiKey
     expect(nulled.expiresAt).not.toBeNull()
+  })
+
+  it('refuses an expiry in the past or more than a year out', async () => {
+    const past = await call('POST', '/api/api-keys', kevin, { name: 'past', scopes: ['lists:read'], expiresAt: '2000-01-01T00:00:00Z' })
+    expect(past.statusCode).toBe(400)
+    expect(JSON.parse(past.body).message).toMatch(/future/)
+    const forever = await call('POST', '/api/api-keys', kevin, { name: 'forever', scopes: ['lists:read'], expiresAt: '9999-12-31T00:00:00Z' })
+    expect(forever.statusCode).toBe(400)
+    expect(JSON.parse(forever.body).message).toMatch(/365 days/)
   })
 
   it('leaves keys minted before the change (no expiry) working', async () => {
@@ -193,7 +203,10 @@ describe('api-key authentication + scope gate', () => {
   })
 
   it('rejects an expired key', async () => {
-    const key = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'old', scopes: ['lists:read'], expiresAt: '2000-01-01T00:00:00Z' })).body).key
+    const created = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'old', scopes: ['lists:read'] })).body)
+    const { query } = await import('../src/platform/db')
+    await query(`update api_keys set expires_at = '2000-01-01' where id = $1`, [created.apiKey.id])
+    const key = created.key
     expect((await keyCall('GET', '/api/lists', key)).statusCode).toBe(401)
   })
 })
