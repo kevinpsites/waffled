@@ -191,7 +191,9 @@ function refreshSession(): Promise<boolean> {
       body: JSON.stringify({ refreshToken: rt }),
     })
       .then(async (res) => {
-        if (!res.ok) return false
+        // Refresh tokens are single-use: another tab sharing this storage may have
+        // spent ours first. If it left a newer pair behind, that pair is our session.
+        if (!res.ok) return getRefreshToken() !== rt
         const d = (await res.json()) as { accessToken: string; refreshToken: string }
         try {
           localStorage.setItem(ACCESS_KEY, d.accessToken)
