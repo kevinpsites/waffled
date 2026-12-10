@@ -14,6 +14,7 @@ import { SettingCard } from './components/SettingCard'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { ConnectedAppsPanel } from './components/ConnectedAppsPanel'
 import { Screensaver, screensaverPhotos } from './components/Screensaver'
+import { reportFailure } from './components/Toast'
 import '../styles/settings.css'
 
 // `admin` tabs are only shown to admins, so nobody is offered options they can't use.
@@ -2008,7 +2009,12 @@ function CurrencyRow({ c, canDelete }: { c: Currency; canDelete: boolean }) {
   const [label, setLabel] = useState(c.label)
   const [symbol, setSymbol] = useState(c.symbol ?? '')
   const [confirmDel, setConfirmDel] = useState(false)
-  const save = (patch: Record<string, unknown>) => currenciesApi.update(c.id, patch).catch(() => {})
+  const save = (patch: Record<string, unknown>) =>
+    currenciesApi.update(c.id, patch).catch((err) => {
+      setLabel(c.label)
+      setSymbol(c.symbol ?? '')
+      reportFailure(err, 'Couldn’t save that currency change — try again.')
+    })
   return (
     <div className="cur-row">
       <input className="cur-sym" value={symbol} maxLength={2} aria-label="Symbol"
@@ -2021,7 +2027,7 @@ function CurrencyRow({ c, canDelete }: { c: Currency; canDelete: boolean }) {
         onClick={() => save({ spendable: !c.spendable })}>{c.spendable ? 'Spendable' : 'Earn-only'}</button>
       {canDelete && !c.isDefault ? (
         <button type="button" className="cur-del" aria-label={`Delete ${c.label}`}
-          onClick={() => (confirmDel ? currenciesApi.remove(c.id).catch(() => {}) : setConfirmDel(true))}>
+          onClick={() => (confirmDel ? currenciesApi.remove(c.id).catch((err) => reportFailure(err, 'Couldn’t delete that currency — try again.')) : setConfirmDel(true))}>
           {confirmDel ? 'Tap to confirm' : '×'}
         </button>
       ) : <span className="cur-del-sp" />}

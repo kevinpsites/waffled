@@ -3,6 +3,7 @@ import { AvatarStack } from './components/Avatar'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Icon } from './icons'
 import { LogModal } from './components/LogModal'
+import { reportFailure } from './components/Toast'
 import { ListModal } from './components/ListModal'
 import { api, useGoalLists, useGoals, useHousehold, can, goalDisplayProgress as dispProgress, goalDisplayTarget as dispTarget, goalWeekTargetLabel, fmtGoalNum, type Goal, type GoalList, type GoalParticipant } from '../lib/api'
 import { parseGoalDate } from '../lib/goalStats'
@@ -275,7 +276,12 @@ export function Goals() {
   // a solo goal. Quick toggle of the Pinned tier (isFeatured) straight from the card.
   const canEditGoal = (g: Goal) => canManageGoals || (g.participants.length === 1 && g.participants[0].personId === person?.id)
   const togglePin = async (g: Goal) => {
-    try { await api.updateGoal(g.id, { isFeatured: !g.isFeatured }); refetch() } catch { /* leave as-is on failure */ }
+    try {
+      await api.updateGoal(g.id, { isFeatured: !g.isFeatured })
+      refetch()
+    } catch (err) {
+      reportFailure(err, g.isFeatured ? 'Couldn’t unpin that goal — try again.' : 'Couldn’t pin that goal — try again.')
+    }
   }
 
   const isIndividual = (selected?.members.length ?? 0) === 1
