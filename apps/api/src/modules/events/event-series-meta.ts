@@ -9,7 +9,7 @@
 // Waffled-native events (single events / Waffled-owned recurring masters) have no ical_uid —
 // for them there's no series fan-out, so callers fall back to today's per-event behavior.
 import type { PoolClient } from 'pg'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 
 // Upsert the series meta row for (household, ical_uid) and fan the goal link out to
 // EVERY current non-deleted events row sharing that ical_uid. Called when a goal is
@@ -21,9 +21,7 @@ export async function upsertSeriesMeta(
   goalId: string | null,
   goalStepId: string | null
 ): Promise<void> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  await withTransaction(async (client) => {
     await client.query(
       `insert into event_series_meta (household_id, ical_uid, goal_id, goal_step_id)
        values ($1, $2, $3, $4)
@@ -37,13 +35,7 @@ export async function upsertSeriesMeta(
         where household_id = $1 and ical_uid = $2 and deleted_at is null`,
       [householdId, icalUid, goalId, goalStepId]
     )
-    await client.query('commit')
-  } catch (err) {
-    await client.query('rollback').catch(() => {})
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // On sync: a freshly-persisted Google instance with no explicit goal link inherits the

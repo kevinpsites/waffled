@@ -3,7 +3,7 @@
 // progress), milestones, and a detail read model.
 import { randomUUID } from 'node:crypto'
 import type { PoolClient, QueryResultRow } from 'pg'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction, rollback, type Rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import type { CreateGoalListInput, UpdateGoalListInput, CreateGoalInput, UpdateGoalInput } from './goals.types'
 
@@ -99,9 +99,7 @@ export async function listGoalLists(householdId: string) {
 }
 
 export async function createGoalList(tenant: Tenant, input: CreateGoalListInput): Promise<{ id: string }> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const r = await client.query<{ id: string }>(
       `insert into goal_lists (household_id, name, emoji, color_hex, is_private)
        values ($1,$2,$3,$4,$5) returning id`,
@@ -114,14 +112,8 @@ export async function createGoalList(tenant: Tenant, input: CreateGoalListInput)
         [tenant.householdId, listId, pid]
       )
     }
-    await client.query('commit')
     return { id: listId }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Edit a goal list; `memberIds` replaces the membership wholesale. Existing goals keep
@@ -131,9 +123,7 @@ export async function updateGoalList(
   id: string,
   input: UpdateGoalListInput
 ): Promise<boolean> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const sets: string[] = []
     const vals: unknown[] = []
     let n = 1
@@ -167,23 +157,15 @@ export async function updateGoalList(
         )
       }
     }
-    await client.query('commit')
     return found
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Deleting a goal group does NOT delete its goals — they are long-lived (history,
 // progress, participants), so they are detached (goal_list_id → null) and the membership
 // rows dropped, in one txn.
 export async function softDeleteGoalList(householdId: string, id: string): Promise<boolean> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const r = await client.query(
       `update goal_lists set deleted_at = now() where household_id=$1 and id=$2 and deleted_at is null`,
       [householdId, id]
@@ -193,14 +175,8 @@ export async function softDeleteGoalList(householdId: string, id: string): Promi
       await client.query(`update goals set goal_list_id = null where household_id=$1 and goal_list_id=$2 and deleted_at is null`, [householdId, id])
       await client.query(`update goal_list_members set deleted_at = now() where household_id=$1 and goal_list_id=$2 and deleted_at is null`, [householdId, id])
     }
-    await client.query('commit')
     return found
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // ---- goals ------------------------------------------------------------------
@@ -218,9 +194,7 @@ async function demoteListSpotlight(client: PoolClient, householdId: string, list
 }
 
 export async function createGoal(tenant: Tenant, input: CreateGoalInput): Promise<{ id: string }> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     // Demote the list's current spotlight BEFORE inserting — the partial unique index
     // forbids two live spotlights.
     if (input.isSpotlight) {
@@ -280,14 +254,8 @@ export async function createGoal(tenant: Tenant, input: CreateGoalInput): Promis
         [tenant.householdId, goalId, s.label.trim(), stepOrder++]
       )
     }
-    await client.query('commit')
     return { id: goalId }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Per-goal participant rollup (shared by list + detail reads).
@@ -901,9 +869,7 @@ export async function toggleGoalStep(
   stepId: string,
   done: boolean
 ): Promise<boolean> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const upd = await client.query(
       `update goal_steps set done_at = ${done ? 'now()' : 'null'}, done_by = $1
         where id = $2 and goal_id = $3 and household_id = $4 and deleted_at is null`,
@@ -925,14 +891,8 @@ export async function toggleGoalStep(
         )
       }
     }
-    await client.query('commit')
     return found
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100
@@ -1069,9 +1029,7 @@ export async function syncHealthProgress(
   day: string,
   value: number
 ): Promise<{ goalLogId: string | null }> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const meta = await client.query<{ goal_type: string; health_daily_target: string | null }>(
       `select goal_type, health_daily_target from goals where id=$1 and household_id=$2 and deleted_at is null`,
       [goalId, tenant.householdId]
@@ -1099,7 +1057,6 @@ export async function syncHealthProgress(
         }
         await client.query(`delete from health_goal_logs where id=$1`, [existing.rows[0].id])
       }
-      await client.query('commit')
       return { goalLogId: null }
     }
 
@@ -1129,14 +1086,8 @@ export async function syncHealthProgress(
         [tenant.householdId, goalId, tenant.personId, metric, day, goalLogId]
       )
     }
-    await client.query('commit')
     return { goalLogId }
-  } catch (e) {
-    await client.query('rollback')
-    throw e
-  } finally {
-    client.release()
-  }
+  })
 }
 
 const GOAL_COLUMNS: Record<string, string> = {
@@ -1163,9 +1114,7 @@ const GOAL_COLUMNS: Record<string, string> = {
 }
 
 export async function updateGoal(tenant: Tenant, id: string, patch: UpdateGoalInput): Promise<boolean> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     // Promoting to spotlight demotes the target list's hero FIRST, before this goal's
     // flag flips (the partial unique index forbids two per list). Target = the patched
     // goalListId if present, else the current one.
@@ -1217,8 +1166,7 @@ export async function updateGoal(tenant: Tenant, id: string, patch: UpdateGoalIn
       exists = !!r.rowCount
     }
     if (!exists) {
-      await client.query('rollback')
-      return false
+      return rollback(false)
     }
     if (Array.isArray(patch.participantIds)) {
       await client.query(`update goal_participants set deleted_at=now() where goal_id=$1 and deleted_at is null`, [id])
@@ -1262,14 +1210,8 @@ export async function updateGoal(tenant: Tenant, id: string, patch: UpdateGoalIn
         }
       }
     }
-    await client.query('commit')
     return true
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Derived logs (checklist tick, Health sync, confirmed calendar event) are owned by their
@@ -1299,25 +1241,17 @@ async function loadLogGroup(
 
 // Soft-delete a whole logged entry (every row in its batch). Refuses derived entries.
 export async function deleteGoalLog(tenant: Tenant, goalId: string, logId: string): Promise<LogEditResult> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client): Promise<LogEditResult | Rollback<LogEditResult>> => {
     const group = await loadLogGroup(client, tenant.householdId, goalId, logId)
-    if (group.length === 0) { await client.query('rollback'); return 'not_found' }
-    if (!EDITABLE_LOG_SOURCES.has(group[0].source)) { await client.query('rollback'); return 'not_editable' }
+    if (group.length === 0) { return rollback('not_found') }
+    if (!EDITABLE_LOG_SOURCES.has(group[0].source)) { return rollback('not_editable') }
     await client.query(
       `update goal_logs set deleted_at = now()
         where household_id=$1 and goal_id=$2 and deleted_at is null and coalesce(batch_id, id) = $3`,
       [tenant.householdId, goalId, logId]
     )
-    await client.query('commit')
     return 'ok'
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Edit an entry's amount / note / date / participants, re-planning through the goal's
@@ -1328,11 +1262,9 @@ export async function editGoalLog(
   logId: string,
   patch: { amount?: number; note?: string | null; loggedOn?: string | null; personIds?: string[] }
 ): Promise<LogEditResult> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client): Promise<LogEditResult | Rollback<LogEditResult>> => {
     const group = await loadLogGroup(client, tenant.householdId, goalId, logId)
-    if (group.length === 0) { await client.query('rollback'); return 'not_found' }
+    if (group.length === 0) { return rollback('not_found') }
     const source = group[0].source
 
     const enteredAmount = group.filter((r) => r.counts_total).reduce((s, r) => s + Number(r.amount), 0)
@@ -1351,7 +1283,7 @@ export async function editGoalLog(
       const changesAmount = patch.amount != null && Math.abs(patch.amount - enteredAmount) > 1e-9
       const changesWho = patch.personIds != null &&
         (participants.length !== current.length || participants.some((p) => !current.includes(p)))
-      if (movesDay || changesAmount || changesWho) { await client.query('rollback'); return 'not_editable' }
+      if (movesDay || changesAmount || changesWho) { return rollback('not_editable') }
       if (patch.note !== undefined) {
         await client.query(
           `update goal_logs set note=$4, updated_at=now()
@@ -1359,7 +1291,6 @@ export async function editGoalLog(
           [tenant.householdId, goalId, logId, patch.note]
         )
       }
-      await client.query('commit')
       return 'ok'
     }
     const newAmount = patch.amount != null ? patch.amount : enteredAmount
@@ -1384,14 +1315,8 @@ export async function editGoalLog(
         [tenant.householdId, goalId, row.personId, row.amount, newNote, source, tenant.personId, batchId, row.countsTotal, newDay]
       )
     }
-    await client.query('commit')
     return 'ok'
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export async function softDeleteGoal(householdId: string, id: string): Promise<boolean> {

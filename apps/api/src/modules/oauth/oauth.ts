@@ -4,7 +4,7 @@
 // Sign-in itself is the ordinary Waffled login; this only adds consent on top of it.
 import { createHash, randomBytes } from 'node:crypto'
 import createAPI, { type Request, type Response } from 'lambda-api'
-import { query, getPool } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { AuthError } from '../../platform/auth'
 import { can } from '../../platform/permissions'
 import { requireTenant, type Tenant } from '../households/households'
@@ -387,9 +387,7 @@ export function registerOAuthRoutes(api: Api): void {
     }
 
     const code = randomBytes(32).toString('base64url')
-    const client = await getPool().connect()
-    try {
-      await client.query('begin')
+    await withTransaction(async (client) => {
       const g = await client.query<{ id: string }>(
         `insert into oauth_grants (household_id, person_id, client_id, client_name, redirect_uri, resource, scopes)
          values ($1, $2, $3, $4, $5, $6, $7) returning id`,
@@ -400,13 +398,7 @@ export function registerOAuthRoutes(api: Api): void {
          values ($1, $2, $3, $4, $5, $6, now() + ($7 || ' seconds')::interval)`,
         [sha256(code), g.rows[0].id, v.client.clientId, v.redirectUri, v.codeChallenge, v.resource, String(CODE_TTL_SECONDS)]
       )
-      await client.query('commit')
-    } catch (err) {
-      await client.query('rollback')
-      throw err
-    } finally {
-      client.release()
-    }
+    })
     if (v.client.kind === 'registered') await markClientUsed(v.client.clientId)
     // Codes are worthless a minute after issue; sweep them, and grants never exchanged.
     await query(`delete from oauth_codes where expires_at < now() - interval '1 day'`)

@@ -1,7 +1,7 @@
 // Meals & recipes — data access + business logic (incl. AI "Plan my week").
 // Routes live in meals.routes.ts; shared types in meals.types.ts.
 import type { PoolClient, QueryResultRow } from 'pg'
-import { getPool, query } from '../../platform/db'
+import { query, rollback, withTransaction } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { completeJson } from '../../platform/llm'
 import { aisleFor, isStaple } from '../lists/aisles'
@@ -153,9 +153,7 @@ function strippedOverrides(current: RecipeOverrides, patch: UpdateRecipeInput): 
 // `source_type='manual'` (the column default) so the dev/seed importer never touches
 // them.
 export async function createRecipe(tenant: Tenant, input: CreateRecipeInput): Promise<RecipeRow> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const { rows } = await client.query<RecipeRow>(
       `insert into recipes
          (household_id, title, emoji, description, category, tags,
@@ -200,14 +198,8 @@ export async function createRecipe(tenant: Tenant, input: CreateRecipeInput): Pr
     await writeCollections(client, tenant.householdId, recipe.id, input.collectionIds)
     if (input.ingredients?.length) await insertIngredients(client, tenant.householdId, recipe.id, input.ingredients)
     if (input.steps?.length) await insertSteps(client, tenant.householdId, recipe.id, input.steps)
-    await client.query('commit')
     return recipe
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // camelCase input field → recipes column, for the partial scalar/metadata update.
@@ -275,9 +267,7 @@ export async function updateRecipe(
   const replacingImage = patch.storageKey !== undefined
   let oldStorageKey: string | null = null
 
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  const recipe = await withTransaction(async (client) => {
     if (replacingImage) {
       const { rows } = await client.query<{ storage_key: string | null }>(
         `select storage_key from recipes where household_id = $1 and id = $2 and deleted_at is null`,
@@ -318,7 +308,7 @@ export async function updateRecipe(
       )
       recipe = rows[0]
     }
-    if (!recipe) { await client.query('rollback'); return null }
+    if (!recipe) return rollback(null)
 
     if (replaceIngredients) {
       await client.query(`delete from recipe_ingredients where household_id = $1 and recipe_id = $2`, [tenant.householdId, id])
@@ -330,56 +320,47 @@ export async function updateRecipe(
     }
     if (joinCollection) await joinNamedCollection(client, tenant.householdId, id, joinCollection)
     await writeCollections(client, tenant.householdId, id, patch.collectionIds)
-    await client.query('commit')
-
-    // Best-effort: drop the replaced blob (only when the key actually changed).
-    if (oldStorageKey && oldStorageKey !== ((recipe as { storage_key?: string | null }).storage_key ?? null)) {
-      try {
-        await getBlobStore().delete(oldStorageKey)
-      } catch {
-        // ignore — an orphaned blob is harmless.
-      }
-    }
     return recipe
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
+  })
+  if (!recipe) return null
+
+  // Best-effort: drop the replaced blob (only when the key actually changed).
+  if (oldStorageKey && oldStorageKey !== ((recipe as { storage_key?: string | null }).storage_key ?? null)) {
+    try {
+      await getBlobStore().delete(oldStorageKey)
+    } catch {
+      // ignore — an orphaned blob is harmless.
+    }
   }
+  return recipe
 }
 
 // Soft-delete a recipe and its ingredient/step rows. Returns true if a recipe was
 // deleted. Planned-meal entries that referenced it simply lose the join (reads filter
 // on recipes.deleted_at).
 export async function softDeleteRecipe(tenant: Tenant, id: string): Promise<boolean> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  const deleted = await withTransaction(async (client) => {
     const { rows } = await client.query<{ storage_key: string | null }>(
       `update recipes set deleted_at = now() where household_id = $1 and id = $2 and deleted_at is null returning storage_key`,
       [tenant.householdId, id]
     )
-    if (!rows.length) { await client.query('rollback'); return false }
+    if (!rows.length) return rollback(null)
     const storageKey = rows[0].storage_key
     await client.query(`update recipe_ingredients set deleted_at = now() where household_id = $1 and recipe_id = $2 and deleted_at is null`, [tenant.householdId, id])
     await client.query(`update recipe_steps set deleted_at = now() where household_id = $1 and recipe_id = $2 and deleted_at is null`, [tenant.householdId, id])
-    await client.query('commit')
-    // Best-effort: drop the backing blob. Failure must not fail the delete.
-    if (storageKey) {
-      try {
-        await getBlobStore().delete(storageKey)
-      } catch {
-        // ignore — an orphaned blob is harmless.
-      }
+    return { storageKey }
+  })
+  if (!deleted) return false
+  const { storageKey } = deleted
+  // Best-effort: drop the backing blob. Failure must not fail the delete.
+  if (storageKey) {
+    try {
+      await getBlobStore().delete(storageKey)
+    } catch {
+      // ignore — an orphaned blob is harmless.
     }
-    return true
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
   }
+  return true
 }
 
 // Record that a person opened a recipe. One row per (person, recipe) whose timestamp

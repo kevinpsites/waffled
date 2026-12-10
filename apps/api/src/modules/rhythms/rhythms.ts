@@ -6,7 +6,7 @@
 //   'scheduling' — a calendar event exists for the period. We never ask whether it
 //                  happened; getting the opportunity on the calendar IS the outcome.
 //                  That last sentence is the whole line between a rhythm and a goal.
-import { query, getPool } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { log } from '../../platform/logger'
 import { InvalidReferenceError } from '../../platform/household-refs'
 import { createEvent, type EventRow } from '../events/events'
@@ -767,9 +767,7 @@ export async function completeRhythm(
   // taking whatever pooled connection was free. If the second failed, a completion row
   // existed while the rhythm's clock had not moved — the item stayed due, and the next tap
   // folded into a history row for a completion the register had never acknowledged.
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     await client.query(
     `with stamp as (select coalesce($4::timestamptz, now()) as at),
           zone as (select timezone from households where id = $1),
@@ -806,14 +804,8 @@ export async function completeRhythm(
                   last_completed_at, next_due_at, is_active`,
       [householdId, id, completedAt]
     )
-    await client.query('commit')
     return rows[0] ? toRhythm(rows[0]) : null
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export interface Completion {

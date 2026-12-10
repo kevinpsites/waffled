@@ -2,7 +2,7 @@
 // "parts" (roles) that auto-rotate among members and can be overridden per week. Config
 // lives in households.settings.familyNight; family_night_occurrences +
 // family_night_assignments record each actual gathering and who did what.
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { createEvent, softDeleteEvent } from '../events/events'
 import { zonedToUtc } from '../capture/tz'
 import type { Tenant } from '../households/households'
@@ -296,9 +296,7 @@ const VALID_STATUS = new Set(['planned', 'done', 'skipped'])
 export async function upsertOccurrence(tenant: Tenant, input: UpsertOccurrenceInput): Promise<{ id: string }> {
   if (!isIsoDate(input.date)) throw Object.assign(new Error('bad date'), { statusCode: 400 })
   if (input.status && !VALID_STATUS.has(input.status)) throw Object.assign(new Error('bad status'), { statusCode: 400 })
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     // `event_id`: ABSENT means leave the link alone, so it needs a flag rather than a
     // coalesce — `null` is the meaningful "unlink" and coalesce cannot tell the two
     // apart.
@@ -339,14 +337,8 @@ export async function upsertOccurrence(tenant: Tenant, input: UpsertOccurrenceIn
         [tenant.householdId, occurrenceId, a.partId, setsPerson ? (a.personId ?? null) : null, detail, setsPerson, setsDetail]
       )
     }
-    await client.query('commit')
     return { id: occurrenceId }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Create/refresh the linked recurring calendar event from the current day/time,

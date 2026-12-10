@@ -8,7 +8,7 @@
 // household toggles separately, so gating on either would delete the step for a family
 // that runs the other.
 import type { PoolClient } from 'pg'
-import { query, getPool } from '../../../platform/db'
+import { query, withTransaction } from '../../../platform/db'
 import { moduleEnabled, rewardsEnabled, type ModuleKey } from '../../../platform/modules'
 import type { Tenant } from '../../households/households'
 import { goalDisplay, listGoals, visibleGoalLists } from '../../goals/goals.service'
@@ -597,10 +597,7 @@ export async function answerKid(tenant: Tenant, input: KidsAnswerInput): Promise
     forward = { eventId: o.eventId, emoji: o.emoji, label: o.label, when: o.when }
   }
 
-  const pool = getPool()
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
+  await withTransaction(async (client) => {
     const answers = await readAnswers(sessionId, client)
     const current = answers[personId] ?? { focus: null, forward: null }
     answers[personId] = {
@@ -608,13 +605,7 @@ export async function answerKid(tenant: Tenant, input: KidsAnswerInput): Promise
       forward: forward === undefined ? current.forward : forward,
     }
     await writeAnswers(client, sessionId, answers)
-    await client.query('commit')
-  } catch (e) {
-    await client.query('rollback')
-    throw e
-  } finally {
-    client.release()
-  }
+  })
   return { ok: true, view: await getKidsStepView(tenant, weekStart, sessionId) }
 }
 
@@ -701,10 +692,7 @@ export async function repeatLastWeek(tenant: Tenant, sessionId: unknown): Promis
   ])
   const { view, allKeys } = built
 
-  const pool = getPool()
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
+  await withTransaction(async (client) => {
     const answers = await readAnswers(sessionId, client)
     for (const card of view.kids) {
       const was = prior[card.personId]
@@ -717,13 +705,7 @@ export async function repeatLastWeek(tenant: Tenant, sessionId: unknown): Promis
       answers[card.personId] = { focus: current.focus ?? focus, forward: current.forward ?? forward }
     }
     await writeAnswers(client, sessionId, answers)
-    await client.query('commit')
-  } catch (e) {
-    await client.query('rollback')
-    throw e
-  } finally {
-    client.release()
-  }
+  })
   return { ok: true, view: await getKidsStepView(tenant, weekStart, sessionId) }
 }
 

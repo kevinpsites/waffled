@@ -3,7 +3,7 @@
 // login (keyed by email); a `person` is that account's membership in one household.
 // Password login authenticates the account, then these helpers enumerate its
 // memberships and pick which household to land on.
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 
 export interface Membership {
   householdId: string
@@ -76,9 +76,7 @@ export async function findAccountByEmail(
 // ensureAccountForLogin to avoid racing the partial unique index. Does NOT set
 // last_household_id — the membership creation / login picks it.
 export async function ensureSsoAccount(email: string): Promise<string> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const existing = await client.query<{ id: string }>(
       `select id from accounts where lower(email) = lower($1) and deleted_at is null for update`,
       [email]
@@ -93,14 +91,8 @@ export async function ensureSsoAccount(email: string): Promise<string> {
       )
       accountId = ins.rows[0].id
     }
-    await client.query('commit')
     return accountId
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Backfill a legacy email-only person onto an account (only if not already linked).
@@ -132,9 +124,7 @@ export async function createMembershipFromInvite(
   accountEmail: string,
   invite: { id: string; householdId: string; memberType: string; isAdmin: boolean }
 ): Promise<{ personId: string; householdId: string; memberType: string; isAdmin: boolean; created: boolean }> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const existing = await client.query<{ id: string; member_type: string; is_admin: boolean }>(
       `select id, member_type, is_admin from persons
         where household_id = $1 and account_id = $2 and deleted_at is null
@@ -143,7 +133,6 @@ export async function createMembershipFromInvite(
     )
     if (existing.rows[0]) {
       await client.query(`update household_invites set accepted_at = now() where id = $1`, [invite.id])
-      await client.query('commit')
       const m = existing.rows[0]
       return { personId: m.id, householdId: invite.householdId, memberType: m.member_type, isAdmin: m.is_admin, created: false }
     }
@@ -158,14 +147,8 @@ export async function createMembershipFromInvite(
       [invite.householdId, name, invite.memberType, invite.isAdmin, accountId]
     )
     await client.query(`update household_invites set accepted_at = now() where id = $1`, [invite.id])
-    await client.query('commit')
     return { personId: personRow.rows[0].id, householdId: invite.householdId, memberType: invite.memberType, isAdmin: invite.isAdmin, created: true }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Pending (un-accepted, un-revoked) invites for an email, enriched with the

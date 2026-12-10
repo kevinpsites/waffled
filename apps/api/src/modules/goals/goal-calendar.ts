@@ -7,7 +7,7 @@
 // That row is keyed on (event_id, occurrence_date, goal_id) so a sync re-run or a
 // double-confirm never double-counts. See ROADMAP "auto-from-calendar bridge".
 import createAPI, { type Request, type Response } from 'lambda-api'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction, rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { moduleRoutes } from '../../platform/route-guards'
 import { localNoonSql, logProgress } from './goals.service'
@@ -189,9 +189,7 @@ export async function confirmRecap(
   personIds: string[],
   note?: string | null
 ): Promise<'logged' | 'already_logged' | 'duplicate' | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  const claimed = await withTransaction(async (client) => {
     // The event must still exist, belong to the household, and be linked to a goal
     // that accepts calendar contributions.
     const { rows } = await client.query<{ goal_id: string; goal_type: string; goal_step_id: string | null }>(
@@ -202,8 +200,7 @@ export async function confirmRecap(
     )
     const link = rows[0]
     if (!link) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     const goalId = link.goal_id
     // Claim the (event, occurrence, goal) slot first. ON CONFLICT DO NOTHING +
@@ -217,8 +214,7 @@ export async function confirmRecap(
       [tenant.householdId, eventId, occurrenceDate, goalId, link.goal_step_id, tenant.personId]
     )
     if (claim.rowCount === 0) {
-      await client.query('rollback')
-      return 'duplicate'
+      return rollback('duplicate' as const)
     }
 
     // Checklist goals don't take an amount — confirming ticks the linked step.
@@ -245,36 +241,32 @@ export async function confirmRecap(
           )
         }
       }
-      await client.query('commit')
-      return 'logged'
+      return 'logged' as const
     }
+    return { goalId, claimId: claim.rows[0].id }
+  })
+  if (claimed === null || typeof claimed === 'string') return claimed
+  const { goalId, claimId } = claimed
 
-    await client.query('commit')
-    // Write progress OUTSIDE the claim transaction (logProgress opens its own
-    // connection). The claim row already guarantees idempotency.
-    // Backdated to the occurrence: you answer "did this happen?" days after the
-    // event, but the progress belongs on the event's own day — not on today.
-    const logIds = await logProgress(tenant, goalId, amount, personIds, note ?? null, {
-      source: 'auto_calendar',
-      refType: 'event',
-      refId: eventId,
-      at: occurrenceDate,
-    })
-    if (!logIds[0]) {
-      // Nothing was written: for a habit, backdating means the dedupe now compares
-      // against the event's own day, so a log already made by hand that day wins.
-      // The occurrence still resolves — asking again would only invite a double
-      // count — but say plainly that no new progress came of it.
-      return 'already_logged'
-    }
-    await query(`update event_goal_logs set goal_log_id = $1 where id = $2`, [logIds[0], claim.rows[0].id])
-    return 'logged'
-  } catch (err) {
-    await client.query('rollback').catch(() => {})
-    throw err
-  } finally {
-    client.release()
+  // Write progress OUTSIDE the claim transaction (logProgress opens its own
+  // connection). The claim row already guarantees idempotency.
+  // Backdated to the occurrence: you answer "did this happen?" days after the
+  // event, but the progress belongs on the event's own day — not on today.
+  const logIds = await logProgress(tenant, goalId, amount, personIds, note ?? null, {
+    source: 'auto_calendar',
+    refType: 'event',
+    refId: eventId,
+    at: occurrenceDate,
+  })
+  if (!logIds[0]) {
+    // Nothing was written: for a habit, backdating means the dedupe now compares
+    // against the event's own day, so a log already made by hand that day wins.
+    // The occurrence still resolves — asking again would only invite a double
+    // count — but say plainly that no new progress came of it.
+    return 'already_logged'
   }
+  await query(`update event_goal_logs set goal_log_id = $1 where id = $2`, [logIds[0], claimId])
+  return 'logged'
 }
 
 // Skip a recap occurrence — record it as resolved so the recap stops asking,

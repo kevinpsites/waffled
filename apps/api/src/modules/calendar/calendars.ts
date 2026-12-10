@@ -15,7 +15,7 @@
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { randomBytes } from 'node:crypto'
 import type { QueryResultRow } from 'pg'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { adminRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { encryptSecret, encryptionAvailable } from '../../platform/crypto'
@@ -73,12 +73,11 @@ async function storeConnection(opts: {
   calendars: GoogleCalendarListEntry[]
 }): Promise<void> {
   const { householdId, personId, provider, tokens, info, calendars } = opts
-  if (!tokens.refreshToken) {
+  const { refreshToken } = tokens
+  if (!refreshToken) {
     throw new Error(`${provider} did not return a refresh token (revoke access and reconnect)`)
   }
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const acc = await client.query<{ id: string }>(
       `insert into calendar_accounts
          (household_id, person_id, provider, google_sub, email, scope, refresh_token_encrypted)
@@ -92,7 +91,7 @@ async function storeConnection(opts: {
          last_sync_error_at = null,
          deleted_at = null
        returning id`,
-      [householdId, personId, provider, info.sub, info.email, tokens.scope, encryptSecret(tokens.refreshToken)]
+      [householdId, personId, provider, info.sub, info.email, tokens.scope, encryptSecret(refreshToken)]
     )
     const accountId = acc.rows[0].id
 
@@ -128,13 +127,7 @@ async function storeConnection(opts: {
         ]
       )
     }
-    await client.query('commit')
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 async function listAccounts(householdId: string): Promise<AccountRow[]> {

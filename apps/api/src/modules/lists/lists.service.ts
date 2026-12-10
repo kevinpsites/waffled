@@ -4,7 +4,7 @@
 // (CLOTHES / GEAR / FOR THE KIDS via `category`), a freeform quantity ("×4"),
 // an assignee (avatar) and a checked state. The grocery list keeps its existing
 // get-or-create endpoints (the Today dashboard's Grocery card depends on them).
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction, rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { getRecipe, listIngredients, getOverrides } from '../meals/meals.service'
 import { aisleFor, isStaple } from './aisles'
@@ -100,9 +100,7 @@ export async function updateList(
 // so any items not yet checked off go too (cascade, in one transaction) rather
 // than lingering as orphaned rows.
 export async function softDeleteList(householdId: string, id: string): Promise<boolean> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const r = await client.query(
       `update lists set deleted_at = now()
          where household_id = $1 and id = $2 and deleted_at is null`,
@@ -116,14 +114,8 @@ export async function softDeleteList(householdId: string, id: string): Promise<b
         [householdId, id]
       )
     }
-    await client.query('commit')
     return found
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // ---- list templates (mark-as-template / apply) ------------------------------
@@ -155,9 +147,7 @@ export async function listTemplates(householdId: string) {
 // limits, and templates/grocery return null). One transaction. Returns the
 // updated row, or null if there's no eligible list.
 export async function convertToTemplate(householdId: string, id: string): Promise<ListRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const upd = await client.query<ListRow>(
       `update lists set list_type = 'template'
          where household_id = $1 and id = $2 and deleted_at is null and list_type = 'custom'
@@ -166,22 +156,15 @@ export async function convertToTemplate(householdId: string, id: string): Promis
     )
     const row = upd.rows[0]
     if (!row) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     await client.query(
       `update list_items set checked = false, checked_at = null, checked_by = null
          where household_id = $1 and list_id = $2 and deleted_at is null`,
       [householdId, id]
     )
-    await client.query('commit')
     return row
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Move a template back into the active Lists rail (list_type -> 'custom'), e.g.
@@ -205,17 +188,14 @@ export async function applyTemplate(
   templateId: string,
   name?: string
 ): Promise<ListRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const tpl = await client.query<ListRow>(
       `select * from lists where household_id = $1 and id = $2 and deleted_at is null and list_type = 'template'`,
       [tenant.householdId, templateId]
     )
     const template = tpl.rows[0]
     if (!template) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     const created = await client.query<ListRow>(
       `insert into lists (household_id, name, emoji, list_type, is_auto_built, source_template_id, created_by)
@@ -232,14 +212,8 @@ export async function applyTemplate(
         where household_id = $1 and list_id = $4 and deleted_at is null`,
       [tenant.householdId, list.id, tenant.personId, templateId]
     )
-    await client.query('commit')
     return list
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export async function listItems(householdId: string, listId: string): Promise<ListItemRow[]> {

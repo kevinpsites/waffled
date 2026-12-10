@@ -22,7 +22,7 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import type { PoolClient, QueryResultRow } from 'pg'
 import ICAL from 'ical.js'
 import { DateTime, IANAZone } from 'luxon'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { log } from '../../platform/logger'
 import { runJob, registerJob } from '../../platform/jobs'
 import { adminRoute, tenantRoute } from '../../platform/route-guards'
@@ -298,9 +298,7 @@ export async function syncIcsFeed(feed: FeedRow): Promise<IcsFeedSyncResult> {
 
     const masterIds: string[] = []
     const seenUids: string[] = []
-    const client = await getPool().connect()
-    try {
-      await client.query('begin')
+    await withTransaction(async (client) => {
       for (const ev of events) {
         seenUids.push(ev.uid)
         const applied = await applyVevent(client, feed, ev)
@@ -327,13 +325,7 @@ export async function syncIcsFeed(feed: FeedRow): Promise<IcsFeedSyncResult> {
           [sweptMasters]
         )
       }
-      await client.query('commit')
-    } catch (err) {
-      await client.query('rollback')
-      throw err
-    } finally {
-      client.release()
-    }
+    })
 
     // Materialize recurring masters outside the transaction (mirrors events.ts):
     // occurrences appear immediately instead of waiting for the expansion tick.

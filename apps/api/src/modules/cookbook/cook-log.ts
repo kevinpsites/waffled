@@ -2,7 +2,7 @@
 // cost ratings (1–5, one set per household). recipes.cooked_count stays the counter, so
 // a cook logged here also bumps it, and deleting a mistaken one takes it back off.
 import type { PoolClient, QueryResultRow } from 'pg'
-import { getPool, query } from '../../platform/db'
+import { query, rollback, withTransaction } from '../../platform/db'
 import { badRequest, httpError } from '../../platform/http-error'
 import type { Tenant } from '../households/households'
 import { isIsoDate } from '../../platform/validate'
@@ -149,16 +149,13 @@ export async function updateCook(householdId: string, recipeId: string, cookId: 
 // roll last-cooked back to the newest remaining cook. Cooks from before the log existed
 // have no rows, so with nothing left to roll back to the date stays as it was.
 export async function deleteCook(householdId: string, recipeId: string, cookId: string): Promise<boolean> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const { rows } = await client.query<{ cooked_on: string }>(
       `delete from recipe_cooks where household_id = $1 and recipe_id = $2 and id = $3 returning to_char(cooked_on, 'YYYY-MM-DD') as cooked_on`,
       [householdId, recipeId, cookId]
     )
     if (!rows[0]) {
-      await client.query('rollback')
-      return false
+      return rollback(false)
     }
     await client.query(
       `update recipes r set cooked_count = greatest(r.cooked_count - 1, 0),
@@ -168,14 +165,8 @@ export async function deleteCook(householdId: string, recipeId: string, cookId: 
         where r.household_id = $1 and r.id = $2`,
       [householdId, recipeId, rows[0].cooked_on]
     )
-    await client.query('commit')
     return true
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Each recipe's household rating: per dimension, the most recent cook that rated it.

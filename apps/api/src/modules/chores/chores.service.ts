@@ -1,7 +1,7 @@
 // Chores domain — data access + business logic. Routes live in chores.routes.ts. Today's
 // instances materialize on demand; completion awards stars via the ledger.
 import type { QueryResultRow, PoolClient } from 'pg'
-import { getPool, query } from '../../platform/db'
+import { query, rollback, withTransaction } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { getDefaultCurrencyKey } from '../currencies/currencies'
 import { getBlobStore, mediaUrl } from '../../platform/storage'
@@ -567,15 +567,13 @@ export async function updateChore(
   scope: ChoreEditScope = 'all',
   instanceId?: string
 ): Promise<ChoreRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const currentResult = await client.query<ChoreRow>(
       `select * from chores where household_id = $1 and id = $2 and deleted_at is null for update`,
       [householdId, id]
     )
     const current = currentResult.rows[0]
-    if (!current) { await client.query('rollback'); return null }
+    if (!current) return rollback(null)
 
     if (scope === 'this') {
       const instance = await lockedInstance(client, householdId, id, instanceId)
@@ -589,7 +587,6 @@ export async function updateChore(
         `update chore_instances set ${set.sql.join(', ')} where id = $${set.next}`,
         [...set.values, instance.id]
       )
-      await client.query('commit')
       return current
     }
 
@@ -649,7 +646,6 @@ export async function updateChore(
         )
         await updatePendingSnapshots(client, householdId, newId, patch, dueOn)
       }
-      await client.query('commit')
       return updated
     }
 
@@ -684,14 +680,8 @@ export async function updateChore(
         [patch.dueOn.trim(), householdId, id]
       )
     }
-    await client.query('commit')
     return updated
-  } catch (error) {
-    await client.query('rollback')
-    throw error
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export async function getChore(householdId: string, id: string): Promise<ChoreRow | null> {
@@ -759,14 +749,12 @@ export async function softDeleteChore(
   scope: ChoreEditScope = 'all',
   instanceId?: string
 ): Promise<boolean> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const current = await client.query<ChoreRow>(
       `select * from chores where household_id = $1 and id = $2 and deleted_at is null for update`,
       [householdId, id]
     )
-    if (!current.rows[0]) { await client.query('rollback'); return false }
+    if (!current.rows[0]) return rollback(false)
 
     if (scope === 'this') {
       const instance = await lockedInstance(client, householdId, id, instanceId)
@@ -794,14 +782,8 @@ export async function softDeleteChore(
         [householdId, id]
       )
     }
-    await client.query('commit')
     return true
-  } catch (error) {
-    await client.query('rollback')
-    throw error
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export function presentInstance(i: ChoreInstanceRow) {
@@ -837,25 +819,20 @@ export async function completeInstance(
   id: string,
   proof?: { storageKey?: string | null; contentType?: string | null }
 ): Promise<ChoreInstanceRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const cur = await client.query<ChoreInstanceRow>(
       `select * from chore_instances where household_id=$1 and id=$2 and deleted_at is null for update`,
       [tenant.householdId, id]
     )
     const inst = cur.rows[0]
     if (!inst) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     if (inst.status === 'done' || inst.status === 'awaiting') {
-      await client.query('commit')
       return inst
     }
     const newKey = proof?.storageKey?.trim() || null
     if (inst.requires_photo && !newKey && !inst.proof_storage_key) {
-      await client.query('rollback')
       throw new ProofRequiredError()
     }
     const nextStatus = inst.requires_approval ? 'awaiting' : 'done'
@@ -870,42 +847,28 @@ export async function completeInstance(
     )
     const updated = upd.rows[0]
     if (nextStatus === 'done' && (await awardStars(client, tenant, updated, id))) updated.awarded = true
-    await client.query('commit')
     return updated
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Parent approves an 'awaiting' instance → 'done' + award. Idempotent on 'done'.
 export async function approveInstance(tenant: Tenant, id: string): Promise<ChoreInstanceRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const cur = await client.query<ChoreInstanceRow>(
       `select * from chore_instances where household_id=$1 and id=$2 and deleted_at is null for update`,
       [tenant.householdId, id]
     )
     const inst = cur.rows[0]
-    if (!inst) { await client.query('rollback'); return null }
-    if (inst.status === 'done') { await client.query('commit'); return inst }
+    if (!inst) return rollback(null)
+    if (inst.status === 'done') return inst
     const upd = await client.query<ChoreInstanceRow>(
       `update chore_instances set status='done', completed_at=coalesce(completed_at, now()) where id=$1 returning *`,
       [id]
     )
     const updated = upd.rows[0]
     if (await awardStars(client, tenant, updated, id)) updated.awarded = true
-    await client.query('commit')
     return updated
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Parent rejects an 'awaiting' instance → back to 'pending'; any proof photo is cleared.
@@ -928,17 +891,14 @@ export async function rejectInstance(tenant: Tenant, id: string): Promise<ChoreI
 
 // Revert to pending; if stars were awarded, write a reversing ledger entry.
 export async function uncompleteInstance(tenant: Tenant, id: string): Promise<ChoreInstanceRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const cur = await client.query<ChoreInstanceRow>(
       `select * from chore_instances where household_id=$1 and id=$2 and deleted_at is null for update`,
       [tenant.householdId, id]
     )
     const inst = cur.rows[0]
     if (!inst) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     const upd = await client.query<ChoreInstanceRow>(
       `update chore_instances set status='pending', completed_by=null, completed_at=null,
@@ -963,14 +923,8 @@ export async function uncompleteInstance(tenant: Tenant, id: string): Promise<Ch
       await client.query(`update chore_instances set awarded=false where id=$1`, [id])
       updated.awarded = false
     }
-    await client.query('commit')
     return updated
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export function presentChore(c: ChoreRow) {

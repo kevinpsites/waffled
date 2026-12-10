@@ -4,7 +4,7 @@
 // this is presentation + the set of currencies chores/rewards can use.
 import createAPI, { type Request, type Response } from 'lambda-api'
 import type { QueryResultRow } from 'pg'
-import { getPool, query } from '../../platform/db'
+import { query, rollback, withTransaction } from '../../platform/db'
 import { requireTenant, requireAdmin, type Tenant } from '../households/households'
 import { tenantRoute, adminRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
@@ -89,9 +89,7 @@ export interface CreateCurrencyInput {
 
 export async function createCurrency(tenant: Tenant, input: CreateCurrencyInput): Promise<CurrencyRow> {
   await ensureDefaultCurrency(tenant.householdId)
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     if (input.isDefault) {
       await client.query(`update currencies set is_default=false where household_id=$1 and deleted_at is null`, [tenant.householdId])
     }
@@ -106,14 +104,8 @@ export async function createCurrency(tenant: Tenant, input: CreateCurrencyInput)
        values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
       [tenant.householdId, key, input.label.trim(), input.symbol ?? null, input.color ?? null, input.isDefault ?? false, input.spendable ?? true, sort]
     )
-    await client.query('commit')
     return rows[0]
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 const UPDATABLE: Record<string, string> = {
@@ -125,9 +117,7 @@ const UPDATABLE: Record<string, string> = {
 }
 
 export async function updateCurrency(householdId: string, id: string, patch: Record<string, unknown>): Promise<CurrencyRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     // Promoting a new default demotes the others first (one default per household).
     if (patch.isDefault === true) {
       await client.query(`update currencies set is_default=false where household_id=$1 and deleted_at is null`, [householdId])
@@ -141,7 +131,6 @@ export async function updateCurrency(householdId: string, id: string, patch: Rec
     if (patch.isDefault === true) sets.push(`is_default=true`)
     if (sets.length === 0) {
       const cur = await client.query<CurrencyRow>(`select * from currencies where household_id=$1 and id=$2 and deleted_at is null`, [householdId, id])
-      await client.query('commit')
       return cur.rows[0] ?? null
     }
     vals.push(householdId, id)
@@ -149,14 +138,8 @@ export async function updateCurrency(householdId: string, id: string, patch: Rec
       `update currencies set ${sets.join(', ')} where household_id=$${i++} and id=$${i} and deleted_at is null returning *`,
       vals
     )
-    await client.query('commit')
     return rows[0] ?? null
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Soft-delete. The default can't be removed (promote another first) and we keep at
@@ -247,15 +230,13 @@ export async function applyConversion(
   times: number
 ): Promise<{ ok: true; from: { currency: string; amount: number }; to: { currency: string; amount: number } } | { ok: false; error: string }> {
   const n = Math.max(1, Math.round(times || 1))
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const cur = await client.query<ConversionRow>(
       `select * from currency_conversions where household_id=$1 and id=$2 and deleted_at is null`,
       [tenant.householdId, id]
     )
     const conv = cur.rows[0]
-    if (!conv) { await client.query('rollback'); return { ok: false, error: 'conversion not found' } }
+    if (!conv) return rollback({ ok: false as const, error: 'conversion not found' })
     const debit = conv.from_amount * n
     const credit = conv.to_amount * n
     const bal = await client.query<{ balance: string | null }>(
@@ -264,8 +245,7 @@ export async function applyConversion(
       [tenant.householdId, personId, conv.from_currency]
     )
     if (Number(bal.rows[0]?.balance ?? 0) < debit) {
-      await client.query('rollback')
-      return { ok: false, error: 'not enough to trade' }
+      return rollback({ ok: false as const, error: 'not enough to trade' })
     }
     for (const [currency, amount] of [[conv.from_currency, -debit], [conv.to_currency, credit]] as const) {
       await client.query(
@@ -274,14 +254,8 @@ export async function applyConversion(
         [tenant.householdId, personId, currency, amount, id, tenant.personId]
       )
     }
-    await client.query('commit')
     return { ok: true, from: { currency: conv.from_currency, amount: debit }, to: { currency: conv.to_currency, amount: credit } }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export function registerCurrencyRoutes(api: Api): void {
