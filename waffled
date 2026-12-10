@@ -73,10 +73,13 @@ backup_safety_warnings() {
   [ "$warned" -eq 0 ] || echo "${c_dim}Verify your backup plan: https://docs.waffled.app/operations/backup/${c_reset}"
 }
 
-# Set (or append) KEY=value in .env. '|' is a safe sed delimiter (no '|' in URLs/secrets here).
+# Set (or append) KEY=value in .env. The value goes through ENVIRON, not sed or awk -v,
+# so &, \ and / are written verbatim. Rewriting in place keeps the file's mode.
 set_env_var() {
   if grep -qE "^$1=" "$ENV_FILE" 2>/dev/null; then
-    sed -i.bak -E "s|^$1=.*$|$1=$2|" "$ENV_FILE" && rm -f "$ENV_FILE.bak"
+    WAFFLED_KEY="$1" WAFFLED_VAL="$2" awk '
+      index($0, ENVIRON["WAFFLED_KEY"] "=") == 1 { print ENVIRON["WAFFLED_KEY"] "=" ENVIRON["WAFFLED_VAL"]; next }
+      { print }' "$ENV_FILE" > "$ENV_FILE.tmp" && cat "$ENV_FILE.tmp" > "$ENV_FILE" && rm -f "$ENV_FILE.tmp"
   else
     echo "$1=$2" >> "$ENV_FILE"
   fi

@@ -838,6 +838,23 @@ EOF
   esac
 '
 
+# --- set_env_var writes values with sed-special characters verbatim (CLI-03) ---------
+t "set_env_var keeps & \\ / | in values intact" '
+  source "$WAFFLED" help >/dev/null 2>&1
+  tmp="$(mktemp -d)"; ENV_FILE="$tmp/.env"
+  printf "%s\n" "KEEP=1" "SECRET=old" "OTHER=x" > "$ENV_FILE"
+  val='"'"'a&b\c/d|e$f'"'"'
+  set_env_var SECRET "$val"
+  set_env_var NEWKEY "$val"
+  got="$(grep "^SECRET=" "$ENV_FILE")"; new="$(grep "^NEWKEY=" "$ENV_FILE")"
+  [ "$got" = "SECRET=$val" ] || { echo "FAIL: replaced value is [$got]"; exit 0; }
+  [ "$new" = "NEWKEY=$val" ] || { echo "FAIL: appended value is [$new]"; exit 0; }
+  [ "$(grep -c "" "$ENV_FILE")" = 4 ] || { echo "FAIL: line count changed: $(cat "$ENV_FILE")"; exit 0; }
+  grep -qxF "KEEP=1" "$ENV_FILE" && grep -qxF "OTHER=x" "$ENV_FILE" || { echo "FAIL: other lines touched"; exit 0; }
+  [ ! -e "$ENV_FILE.tmp" ] && [ ! -e "$ENV_FILE.bak" ] || { echo "FAIL: temp file left behind"; exit 0; }
+  echo PASS
+'
+
 echo
 if [ "$fails" -gt 0 ]; then
   echo "$fails/$runs waffled test(s) FAILED"
