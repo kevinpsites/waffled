@@ -14,6 +14,7 @@ let h: McpHarness
 let kevin = ''
 let readKey = ''
 let groceryListId = ''
+let recipeId = ''
 const secrets: Record<string, string> = {}
 
 beforeAll(async () => {
@@ -29,7 +30,9 @@ beforeAll(async () => {
   expect((await h.call('POST', '/api/lists/grocery/items', kevin, { name: 'Milk' })).statusCode).toBe(201)
   groceryListId = (await h.sql<{ id: string }>(`select id from lists where household_id = $1 and list_type = 'grocery'`, [h.householdId]))[0].id
   expect((await h.call('POST', '/api/meals/plan', kevin, { date: today, mealType: 'dinner', title: 'Tacos' })).statusCode).toBe(200)
-  expect((await h.call('POST', '/api/recipes', kevin, { title: 'Chicken Tacos' })).statusCode).toBe(201)
+  const recipe = await h.call('POST', '/api/recipes', kevin, { title: 'Chicken Tacos' })
+  expect(recipe.statusCode).toBe(201)
+  recipeId = json(recipe).recipe.id
   expect((await h.call('POST', '/api/goals', kevin, { title: 'Reading minutes', goalType: 'total', unit: 'minutes', targetValue: 600, trackingMode: 'shared_total' })).statusCode).toBe(201)
   expect((await h.call('POST', '/api/rewards', kevin, { title: 'Ice cream night', cost: 5, requiresApproval: false })).statusCode).toBe(201)
   expect((await h.call('POST', `/api/persons/${wally.id}/award`, kevin, { amount: 10 })).statusCode).toBe(201)
@@ -108,6 +111,8 @@ function readArgs(today: string): Record<string, Record<string, unknown>> {
     search_meals: {},
     list_goals: {},
     get_reward_balances: {},
+    list_rewards: {},
+    get_recipe: { recipeId },
     find_chores: { description: 'feed the cat' },
     find_list_items: { description: 'milk' },
     find_events: { description: 'soccer' },

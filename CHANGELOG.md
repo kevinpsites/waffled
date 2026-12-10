@@ -15,6 +15,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.18.0] - 2026-12-10
+
+### Added
+
+- **AI agents can create and edit lists, edit events, approve chores and read recipes.** A
+  connected agent (Claude or any MCP client) can now start a new list (`create_list`), rename
+  a list or change its emoji (`update_list`), and edit any list item: rename it, change its
+  quantity, section, store, priority or assignee, or put a checked-off item back
+  (`update_list_item`). It can also edit a calendar event or a whole repeating series: title,
+  times, place, notes, people or repeat (`update_event`). A parent's agent can approve a chore
+  a kid submitted, which pays the stars (`approve_chore`). And an agent can now read the
+  reward catalog with costs (`list_rewards`) and a full recipe with its ingredients and steps
+  (`get_recipe`). Each tool follows the same rules and permissions as the app.
 - **Failed actions now say so.** When saving something doesn't go through — editing a
   currency, claiming or approving a chore, pinning a goal, deleting a list, changing pantry
   settings and the like — a short message pops up at the bottom of the screen instead of the
@@ -3342,7 +3359,8 @@ fixes bump **PATCH**. Pre-1.0, expect **MINOR** to carry the weight of feature w
 \* Most `chore`/`refactor`/`test`/`docs` commits are omitted; include one only when a
 user or operator would notice the result.
 
-[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.17.2...HEAD
+[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/kevinpsites/waffled/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/kevinpsites/waffled/compare/v0.17.1...v0.17.2
 [0.17.1]: https://github.com/kevinpsites/waffled/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/kevinpsites/waffled/compare/v0.16.1...v0.17.0

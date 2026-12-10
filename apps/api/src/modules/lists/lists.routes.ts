@@ -9,15 +9,15 @@ import {
   getOrCreateGroceryList,
   listLists,
   getList,
-  createList,
-  updateList,
+  createListFromInput,
+  updateListFromInput,
   softDeleteList,
   listItems,
   addItem,
   addItemFromInput,
   isValidPriority,
   type AddItemBody,
-  patchItem,
+  patchItemFromInput,
   softDeleteItem,
   bulkPatchItems,
   listStores,
@@ -61,11 +61,7 @@ export function registerListRoutes(api: Api): void {
   }))
 
   api.post('/api/lists', tenantRoute(async (tenant, req: Request, res: Response) => {
-    const body = (req.body ?? {}) as Partial<CreateListInput>
-    if (!body.name || !body.name.trim()) {
-      return res.status(400).json({ error: 'BadRequest', message: 'name is required' })
-    }
-    const list = await createList(tenant, { ...body, name: body.name.trim() } as CreateListInput)
+    const list = await createListFromInput(tenant, (req.body ?? {}) as Partial<CreateListInput>)
     return res.status(201).json({ list: presentList(list) })
   }))
 
@@ -124,19 +120,9 @@ export function registerListRoutes(api: Api): void {
     return { stores: await listStores(tenant.householdId) }
   }))
 
-  api.patch('/api/lists/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
-    const id = req.params.id ?? ''
-    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
-    const body = (req.body ?? {}) as { name?: string; emoji?: string | null }
-    if (typeof body.name === 'string' && !body.name.trim()) {
-      return res.status(400).json({ error: 'BadRequest', message: 'name cannot be empty' })
-    }
-    const patch: { name?: string; emoji?: string | null } = {}
-    if (typeof body.name === 'string') patch.name = body.name.trim()
-    if ('emoji' in body) patch.emoji = body.emoji ?? null
-    const list = await updateList(tenant.householdId, id, patch)
-    if (!list) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
-    return { list: presentList(list) }
+  api.patch('/api/lists/:id', tenantRoute(async (tenant, req: Request) => {
+    const body = (req.body ?? {}) as { name?: unknown; emoji?: string | null }
+    return { list: presentList(await updateListFromInput(tenant.householdId, req.params.id ?? '', body)) }
   }))
 
   api.delete('/api/lists/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
@@ -232,23 +218,8 @@ export function registerListRoutes(api: Api): void {
   }))
 
   // Check/uncheck, reassign, change quantity, or move section.
-  api.patch('/api/list-items/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
-    const id = req.params.id ?? ''
-    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
-    const body = (req.body ?? {}) as PatchItemInput
-    const known = ['checked', 'assignedTo', 'quantity', 'category', 'store', 'priority', 'name']
-    if (!known.some((k) => k in body)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'no patchable fields provided' })
-    }
-    if ('checked' in body && typeof body.checked !== 'boolean') {
-      return res.status(400).json({ error: 'BadRequest', message: 'checked must be a boolean' })
-    }
-    if ('priority' in body && !isValidPriority(body.priority)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'priority must be an integer from 1 (not urgent) to 5 (urgent)' })
-    }
-    if (body.assignedTo != null) await assertPersonInHousehold(tenant.householdId, body.assignedTo)
-    const item = await patchItem(tenant, id, body)
-    if (!item) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
+  api.patch('/api/list-items/:id', tenantRoute(async (tenant, req: Request) => {
+    const item = await patchItemFromInput(tenant, req.params.id ?? '', (req.body ?? {}) as PatchItemInput)
     return { item: presentListItem(item) }
   }))
 

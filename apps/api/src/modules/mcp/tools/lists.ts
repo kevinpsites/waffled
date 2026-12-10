@@ -2,6 +2,7 @@ import {
   addItemFromInput,
   addMealToGrocery,
   addRecipeToGrocery,
+  createListFromInput,
   getList,
   autoClearCheckedItems,
   getOrCreateGroceryList,
@@ -11,10 +12,14 @@ import {
   householdWeekStartFor,
   listItems,
   listLists,
+  patchItemFromInput,
+  presentList,
   presentListItem,
+  updateListFromInput,
 } from '../../lists/lists.service'
+import type { PatchItemInput } from '../../lists/lists.types'
 import { defineTool, ToolInputError } from '../registry'
-import { capped, DATE_SCHEMA, ID_SCHEMA, optBool, optDate, optNumber, optString, optUuid, reqString, truncNote } from '../args'
+import { capped, DATE_SCHEMA, ID_SCHEMA, optBool, optDate, optNumber, optString, optUuid, reqString, reqUuid, truncNote } from '../args'
 import { DATA_NOTE, READ, WRITE } from './shared'
 
 const MAX_ITEMS = 300
@@ -54,7 +59,7 @@ function presentItemForAgent(i: ReturnType<typeof presentListItem> & { aisle?: s
 defineTool({
   name: 'get_grocery_list',
   description:
-    "What is left to buy on the grocery list for one household week: hand-added items plus those built from that week's meal plan. Only unchecked items unless includeChecked; `checked` counts the ones already in the cart. week is any date in the week (default this week); the result's weekStart is the server's key for it. Item ids work with complete_list_item / delete_list_item." +
+    "What is left to buy on the grocery list for one household week: hand-added items plus those built from that week's meal plan. Only unchecked items unless includeChecked; `checked` counts the ones already in the cart. week is any date in the week (default this week); the result's weekStart is the server's key for it. Item ids work with update_list_item / complete_list_item / delete_list_item." +
     DATA_NOTE,
   scope: 'lists:read',
   module: 'lists',
@@ -86,7 +91,7 @@ defineTool({
 defineTool({
   name: 'list_lists',
   description:
-    "The household's lists (grocery first, then custom lists) with their open-item counts; the grocery count is this week's, as get_grocery_list gives it. Pass listId to get that list's items: only unchecked ones unless includeChecked, and the grocery list's for this week. A list id works with add_list_item." +
+    "The household's lists (grocery first, then custom lists) with their open-item counts; the grocery count is this week's, as get_grocery_list gives it. Pass listId to get that list's items: only unchecked ones unless includeChecked, and the grocery list's for this week. A list id works with add_list_item and update_list; an item id with update_list_item." +
     DATA_NOTE,
   scope: 'lists:read',
   module: 'lists',
@@ -199,5 +204,109 @@ defineTool({
       data: { weekStart, added: added.length, items: added.map((i) => presentItemForAgent(presentListItem(i))) },
       summary: `Added ${added.length} item(s) to the grocery list for the week of ${weekStart}.`,
     }
+  },
+})
+
+// A short emoji, or null to clear it; anything else is a mistake worth reporting.
+function optEmoji(args: Record<string, unknown>): string | null | undefined {
+  if (args.emoji === null) return null
+  return optString(args, 'emoji', 16)
+}
+
+defineTool({
+  name: 'create_list',
+  description:
+    'Create a new list (packing, to-do, a store run…) next to the grocery list, the same as New list in the app. The new list id works with add_list_item, update_list and list_lists.' +
+    DATA_NOTE,
+  scope: 'lists:write',
+  module: 'lists',
+  annotations: { title: 'Create a list', ...WRITE },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      name: { type: 'string', description: 'e.g. "Lake trip packing"' },
+      emoji: { type: 'string', description: 'One emoji shown beside the name' },
+    },
+    required: ['name'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const list = await createListFromInput(tenant, { name: reqString(args, 'name', 200), emoji: optEmoji(args) ?? null })
+    return { data: { list: presentList(list) }, summary: `Created the list "${list.name}".`, createdId: list.id }
+  },
+})
+
+defineTool({
+  name: 'update_list',
+  description:
+    'Rename a list or change its emoji: pass listId (from list_lists) and only what changes; emoji null clears it.' + DATA_NOTE,
+  scope: 'lists:write',
+  module: 'lists',
+  annotations: { title: 'Edit a list', ...WRITE },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      listId: { ...ID_SCHEMA, description: 'The list to edit: an id from list_lists' },
+      name: { type: 'string' },
+      emoji: { type: ['string', 'null'], description: 'One emoji; null clears it' },
+    },
+    required: ['listId'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const listId = reqUuid(args, 'listId')
+    const body: { name?: string; emoji?: string | null } = {}
+    if (args.name !== undefined) body.name = reqString(args, 'name', 200)
+    const emoji = optEmoji(args)
+    if (emoji !== undefined) body.emoji = emoji
+    if (!Object.keys(body).length) throw new ToolInputError('pass name or emoji to change')
+    const list = await updateListFromInput(tenant.householdId, listId, body)
+    return { data: { list: presentList(list) }, summary: `Updated the list "${list.name}".` }
+  },
+})
+
+// Item fields a null clears.
+const CLEARABLE_ITEM_FIELDS = { quantity: 'quantity', section: 'category', store: 'store', assignedTo: 'assignedTo' } as const
+
+defineTool({
+  name: 'update_list_item',
+  description:
+    'Edit an item on any list, the grocery list included: pass itemId (an item id from get_grocery_list, list_lists or find_list_items) and only the fields to change; the rest stay as they are. ' +
+    'null clears quantity, section, store or assignedTo. checked: false puts a checked-off item back on the list (complete_list_item checks one off).' +
+    DATA_NOTE,
+  scope: 'lists:write',
+  module: 'lists',
+  annotations: { title: 'Edit a list item', ...WRITE },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      itemId: { ...ID_SCHEMA, description: 'The item to edit' },
+      name: { type: 'string' },
+      quantity: { type: ['string', 'null'], description: 'Free text, e.g. "2 lb"' },
+      section: { type: ['string', 'null'], description: 'Aisle or section, e.g. Produce' },
+      store: { type: ['string', 'null'] },
+      assignedTo: { ...ID_SCHEMA, type: ['string', 'null'], description: 'A member id from list_family; null for nobody' },
+      priority: { type: 'integer', minimum: 1, maximum: 5, description: '1 (not urgent) to 5 (urgent)' },
+      checked: { type: 'boolean' },
+    },
+    required: ['itemId'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const itemId = reqUuid(args, 'itemId')
+    const fields: PatchItemInput = {
+      name: args.name === undefined ? undefined : reqString(args, 'name', 200),
+      quantity: optString(args, 'quantity', 100),
+      category: optString(args, 'section', 100),
+      store: optString(args, 'store', 100),
+      assignedTo: optUuid(args, 'assignedTo'),
+      priority: optNumber(args, 'priority'),
+      checked: optBool(args, 'checked'),
+    }
+    for (const [arg, field] of Object.entries(CLEARABLE_ITEM_FIELDS)) if (args[arg] === null) fields[field] = null
+    const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as PatchItemInput
+    if (!Object.keys(patch).length) throw new ToolInputError('pass at least one field to change')
+    const item = await patchItemFromInput(tenant, itemId, patch)
+    return { data: { item: presentItemForAgent(presentListItem(item)) }, summary: `Updated "${item.name}".` }
   },
 })

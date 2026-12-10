@@ -852,7 +852,8 @@ export async function completeInstance(
 }
 
 // Parent approves an 'awaiting' instance → 'done' + award. Idempotent on 'done'.
-export async function approveInstance(tenant: Tenant, id: string): Promise<ChoreInstanceRow | null> {
+// onlyAwaiting (the MCP tool) refuses any other status, so an agent can't skip a submission.
+export async function approveInstance(tenant: Tenant, id: string, opts: { onlyAwaiting?: boolean } = {}): Promise<ChoreInstanceRow | null> {
   return withTransaction(async (client) => {
     const cur = await client.query<ChoreInstanceRow>(
       `select * from chore_instances where household_id=$1 and id=$2 and deleted_at is null for update`,
@@ -860,6 +861,9 @@ export async function approveInstance(tenant: Tenant, id: string): Promise<Chore
     )
     const inst = cur.rows[0]
     if (!inst) return rollback(null)
+    if (opts.onlyAwaiting && inst.status !== 'awaiting') {
+      throw httpError(409, `this chore is ${inst.status}, not awaiting approval`, 'Conflict')
+    }
     if (inst.status === 'done') return inst
     const upd = await client.query<ChoreInstanceRow>(
       `update chore_instances set status='done', completed_at=coalesce(completed_at, now()) where id=$1 returning *`,

@@ -1,6 +1,7 @@
-import { createChoreFromInput, ensureTodayInstances, getChore, getOccurrence, updateChoreFromInput, listTodayInstances, presentChore, requestedDate, todayDate } from '../../chores/chores.service'
+import { approveInstance, createChoreFromInput, ensureTodayInstances, getChore, getOccurrence, updateChoreFromInput, listTodayInstances, presentChore, presentInstance, requestedDate, todayDate } from '../../chores/chores.service'
 import { isValidRrule } from '../../calendar/recurrence'
 import type { TodayInstance } from '../../chores/chores.types'
+import { requireCapability } from '../../../platform/permissions'
 import { defineTool, ToolInputError } from '../registry'
 import { capped, DATE_SCHEMA, ID_SCHEMA, optBool, optDate, optEnum, optNumber, optString, optUuid, reqString, reqUuid, truncNote } from '../args'
 import { DATA_NOTE, READ, WRITE } from './shared'
@@ -33,7 +34,7 @@ export async function choresForDay(householdId: string, date: string, tz: string
 defineTool({
   name: 'list_chores',
   description:
-    "Chores for one day (default today, household-local; within 31 days). status: pending (open), awaiting (submitted, needs a parent's OK) or done. A chore with no person is up for grabs. Ids work with complete_chore / reassign_chore." +
+    "Chores for one day (default today, household-local; within 31 days). status: pending (open), awaiting (submitted, needs a parent's OK) or done. A chore with no person is up for grabs. Ids work with complete_chore / reassign_chore, and an awaiting one's with approve_chore." +
     DATA_NOTE,
   scope: 'chores:read',
   module: 'chores',
@@ -188,5 +189,29 @@ defineTool({
     }
     const what = scope === 'following' ? 'the rest of ' : ''
     return { data: { chore: presentChore(chore) }, summary: `Updated ${what}chore "${chore.title}".` }
+  },
+})
+
+defineTool({
+  name: 'approve_chore',
+  description:
+    "Approve a chore a kid submitted for a parent's OK: id is the chore's id from list_chores with status 'awaiting'. It becomes done and its stars are paid. Only an awaiting chore can be approved; to finish an open one use complete_chore. Needs a parent's permission." +
+    DATA_NOTE,
+  scope: 'chores:write',
+  module: 'chores',
+  annotations: { title: 'Approve a chore', ...WRITE },
+  inputSchema: {
+    type: 'object',
+    properties: { id: { ...ID_SCHEMA, description: "A chore id from list_chores (status 'awaiting')" } },
+    required: ['id'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const id = reqUuid(args, 'id')
+    await requireCapability(tenant, 'chore.approve')
+    const inst = await approveInstance(tenant, id, { onlyAwaiting: true })
+    if (!inst) throw new ToolInputError('chore not found')
+    const paid = inst.awarded && inst.reward_amount ? ` and ${inst.reward_amount} ${inst.reward_currency ?? 'stars'} paid` : ''
+    return { data: { chore: { ...presentInstance(inst), title: inst.title_snapshot } }, summary: `Approved "${inst.title_snapshot}"${paid}.` }
   },
 })
