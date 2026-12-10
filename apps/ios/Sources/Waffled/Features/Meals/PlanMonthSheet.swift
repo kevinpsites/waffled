@@ -416,7 +416,7 @@ struct PlanMonthSheet: View {
         if full { phase = .loading } else { redrafting = true; draftingDates = Set(dates) }
         defer { redrafting = false; draftingDates = [] }
         do {
-            let result = try await api.planMonth(
+            let result = try await api.planMonth(.init(
                 start: monthStart,
                 weekdays: full ? weekdays.sorted() : nil,
                 skipDates: full ? skipped.sorted() : nil,
@@ -424,7 +424,7 @@ struct PlanMonthSheet: View {
                 cookingFor: cookingFor > 0 ? cookingFor : nil,
                 keepInMind: keepInMind, useUp: Array(useUp.prefix(12)), avoidTitles: avoid,
                 allowRepeats: allowRepeats, repeatGapDays: repeatGapDays,
-                weekdayThemes: themesDict, weeknightMaxMin: quickWeeknights ? weeknightMax : nil, leftovers: leftovers)
+                weekdayThemes: themesDict, weeknightMaxMin: quickWeeknights ? weeknightMax : nil, leftovers: leftovers))
             via = result.via
             if let err = result.error, result.suggestions.isEmpty { errorMessage = MealPlanText.friendly(err); if full { phase = .failed }; return }
             if full {

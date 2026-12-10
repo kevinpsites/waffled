@@ -69,6 +69,7 @@ struct WaffledAPI: Sendable {
     /// One shared decoder (default config) — JSONDecoder is reusable and decoding is
     /// thread-safe, so there's no reason to allocate one per request.
     static let decoder = JSONDecoder()
+    static let encoder = JSONEncoder()
 
     // MARK: built-in auth (login / refresh / logout)
     // Public (no bearer) and they bypass `perform`'s refresh-retry so a failed login can't
@@ -105,21 +106,13 @@ struct WaffledAPI: Sendable {
 
     /// Has this instance been set up, and which sign-in methods are offered.
     func authStatus() async throws -> AuthStatus {
-        let req = URLRequest(url: try url("/api/auth/status"))
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        try check(resp, data)
-        return try Self.decoder.decode(AuthStatus.self, from: data)
+        try await request("/api/auth/status", auth: .anonymous, as: AuthStatus.self)
     }
 
     /// Exchange email + password for an access + refresh pair.
     func login(email: String, password: String) async throws -> Session {
-        var req = URLRequest(url: try url("/api/auth/login"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["email": email, "password": password])
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        try check(resp, data)
-        return try Self.decoder.decode(Session.self, from: data)
+        try await request("/api/auth/login", method: "POST", body: ["email": email, "password": password],
+                          auth: .anonymous, as: Session.self)
     }
 
     /// The deep link the OIDC flow returns to (intercepted by ASWebAuthenticationSession).
@@ -133,23 +126,12 @@ struct WaffledAPI: Sendable {
 
     /// Exchange the one-time handoff `code` (from the deep-link callback) for a session.
     func oidcExchange(code: String) async throws -> Session {
-        var req = URLRequest(url: try url("/api/auth/oidc/exchange"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["code": code])
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        try check(resp, data)
-        return try Self.decoder.decode(Session.self, from: data)
+        try await request("/api/auth/oidc/exchange", method: "POST", body: ["code": code], auth: .anonymous, as: Session.self)
     }
 
     /// Best-effort server-side revocation of a refresh token (logout).
     func revoke(refreshToken: String) async {
-        guard let endpoint = try? url("/api/auth/logout") else { return }
-        var req = URLRequest(url: endpoint)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(["refreshToken": refreshToken])
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await rawResponse("/api/auth/logout", method: "POST", body: ["refreshToken": refreshToken], auth: .anonymous)
     }
 
     // MARK: multi-household identity (memberships, switch, invites)
@@ -197,11 +179,7 @@ struct WaffledAPI: Sendable {
     /// Fetch the account's household memberships + pending invites (and which household is
     /// active) for the switcher UI.
     func householdOverview() async throws -> HouseholdOverview {
-        var req = URLRequest(url: try url("/api/household"))
-        authorize(&req)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(HouseholdOverview.self, from: data)
+        try await request("/api/household", as: HouseholdOverview.self)
     }
 
     /// The fresh session `POST /api/auth/switch` mints for the target household.
@@ -215,35 +193,18 @@ struct WaffledAPI: Sendable {
     /// Switch the active household. Returns a pair whose token carries the *target*
     /// household claim — persist both and re-scope PowerSync. 403 if not a member.
     func switchHousehold(householdId: String) async throws -> SwitchResult {
-        var req = URLRequest(url: try url("/api/auth/switch"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["householdId": householdId])
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(SwitchResult.self, from: data)
+        try await request("/api/auth/switch", method: "POST", body: ["householdId": householdId], as: SwitchResult.self)
     }
 
     /// Accept a pending invite (creates the membership; 200 if it already existed). Does
     /// NOT switch you into it — re-fetch the overview, then switch separately.
     func acceptInvite(id: String) async throws {
-        var req = URLRequest(url: try url("/api/auth/invites/\(id)/accept"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = "{}".data(using: .utf8)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
+        try await request("/api/auth/invites/\(id)/accept", method: "POST", body: [String: String]())
     }
 
     /// Exchange the session token for a short-lived PowerSync token + endpoint.
     func fetchPowerSyncToken() async throws -> TokenResponse {
-        var req = URLRequest(url: try url("/api/powersync/token"))
-        authorize(&req)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(TokenResponse.self, from: data)
+        try await request("/api/powersync/token", as: TokenResponse.self)
     }
 
     struct CaptureResponse: Decodable {
@@ -254,25 +215,12 @@ struct WaffledAPI: Sendable {
 
     /// Parse free text into an intent via the server's pluggable-LLM endpoint.
     func capture(text: String) async throws -> CaptureResponse {
-        var req = URLRequest(url: try url("/api/capture"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["text": text])
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(CaptureResponse.self, from: data)
+        try await request("/api/capture", method: "POST", body: ["text": text], as: CaptureResponse.self)
     }
 
     /// Preload the model (fire-and-forget) so the first parse isn't a cold start.
     func warmCapture() async {
-        guard let endpoint = try? url("/api/capture/warm") else { return }
-        var req = URLRequest(url: endpoint)
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = "{}".data(using: .utf8)
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await rawResponse("/api/capture/warm", method: "POST", body: [String: String](), auth: .bearerNoRefresh)
     }
 
     // MARK: capture Tier 2 (mutate — resolve → commit)
@@ -307,30 +255,19 @@ struct WaffledAPI: Sendable {
     /// call: `{ verb, targetKind, target: { description }, args }`.
     func resolveMutate(verb: String, targetKind: String?, description: String,
                        args: [String: JSONValue]) async throws -> ResolveResponse {
-        var req = URLRequest(url: try url("/api/capture/resolve"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: JSONValue] = [
             "verb": .string(verb),
             "targetKind": targetKind.map(JSONValue.string) ?? .null,
             "target": .object(["description": .string(description)]),
             "args": .object(args),
         ]
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(ResolveResponse.self, from: data)
+        return try await request("/api/capture/resolve", method: "POST", body: body, as: ResolveResponse.self)
     }
 
     /// Apply a chosen mutate (body = the web `MutateCommand`). On 4xx/5xx throws a
     /// `CaptureCommitError` carrying the server's friendly `message`.
     func commitMutate(verb: String, targetKind: String?, targetId: String,
                       args: [String: JSONValue], meta: [String: JSONValue]?) async throws -> String {
-        var req = URLRequest(url: try url("/api/capture/commit"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var body: [String: JSONValue] = [
             "verb": .string(verb),
             "targetKind": targetKind.map(JSONValue.string) ?? .null,
@@ -338,8 +275,7 @@ struct WaffledAPI: Sendable {
             "args": .object(args),
         ]
         if let meta { body["meta"] = .object(meta) }
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
+        let (data, resp) = try await rawResponse("/api/capture/commit", method: "POST", body: body)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if (200..<300).contains(code) {
             return try Self.decoder.decode(CommitResult.self, from: data).message
@@ -447,15 +383,7 @@ struct WaffledAPI: Sendable {
         // "Try New Recipe" steering: specific dishes to feature + a novelty nudge.
         if let wantToTry, !wantToTry.isEmpty { body["wantToTry"] = .array(wantToTry.map { .string($0) }) }
         if let trySomethingNew, trySomethingNew { body["trySomethingNew"] = .bool(true) }
-        var req = URLRequest(url: try url("/api/meals/plan-week"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 120
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(PlanWeekResult.self, from: data)
+        return try await request("/api/meals/plan-week", method: "POST", body: body, timeout: 120, as: PlanWeekResult.self)
     }
 
     /// The result of an AI "plan my month" run: drafted nights (`suggestions`) plus the
@@ -469,34 +397,45 @@ struct WaffledAPI: Sendable {
         let error: String?
     }
 
+    /// The `/api/meals/plan-month` options. Empty collections and blank text are left out
+    /// of the body, so the server applies its own defaults.
+    struct PlanMonthRequest: Sendable {
+        var start: String
+        var weekdays: [Int]? = nil
+        var skipDates: [String]? = nil
+        var dates: [String]? = nil
+        var cookingFor: Int? = nil
+        var keepInMind: String? = nil
+        var useUp: [String]? = nil
+        var avoidTitles: [String]? = nil
+        var allowRepeats: Bool
+        var repeatGapDays: Int
+        var weekdayThemes: [String: String]? = nil
+        var weeknightMaxMin: Int? = nil
+        var leftovers: Bool
+
+        var body: [String: JSONValue] {
+            var body: [String: JSONValue] = ["start": .string(start)]
+            if let weekdays, !weekdays.isEmpty { body["weekdays"] = .array(weekdays.map { .int($0) }) }
+            if let skipDates, !skipDates.isEmpty { body["skipDates"] = .array(skipDates.map { .string($0) }) }
+            if let dates, !dates.isEmpty { body["dates"] = .array(dates.map { .string($0) }) }
+            if let cookingFor { body["cookingFor"] = .int(cookingFor) }
+            if let keepInMind, !keepInMind.isEmpty { body["keepInMind"] = .string(keepInMind) }
+            if let useUp, !useUp.isEmpty { body["useUp"] = .array(useUp.map { .string($0) }) }
+            if let avoidTitles, !avoidTitles.isEmpty { body["avoidTitles"] = .array(avoidTitles.map { .string($0) }) }
+            body["allowRepeats"] = .bool(allowRepeats)
+            body["repeatGapDays"] = .int(repeatGapDays)
+            if let weekdayThemes, !weekdayThemes.isEmpty { body["weekdayThemes"] = .object(weekdayThemes.mapValues { .string($0) }) }
+            if let weeknightMaxMin { body["weeknightMaxMin"] = .int(weeknightMaxMin) }
+            body["leftovers"] = .bool(leftovers)
+            return body
+        }
+    }
+
     /// Ask the LLM to draft a month of dinners as a rotation with guardrails (themes,
     /// repeat gap, weeknight time cap, leftovers). `dates` re-drafts specific nights.
-    func planMonth(start: String, weekdays: [Int]?, skipDates: [String]?, dates: [String]?,
-                   cookingFor: Int?, keepInMind: String?, useUp: [String]?, avoidTitles: [String]?,
-                   allowRepeats: Bool, repeatGapDays: Int, weekdayThemes: [String: String]?,
-                   weeknightMaxMin: Int?, leftovers: Bool) async throws -> PlanMonthResult {
-        var body: [String: JSONValue] = ["start": .string(start)]
-        if let weekdays, !weekdays.isEmpty { body["weekdays"] = .array(weekdays.map { .int($0) }) }
-        if let skipDates, !skipDates.isEmpty { body["skipDates"] = .array(skipDates.map { .string($0) }) }
-        if let dates, !dates.isEmpty { body["dates"] = .array(dates.map { .string($0) }) }
-        if let cookingFor { body["cookingFor"] = .int(cookingFor) }
-        if let keepInMind, !keepInMind.isEmpty { body["keepInMind"] = .string(keepInMind) }
-        if let useUp, !useUp.isEmpty { body["useUp"] = .array(useUp.map { .string($0) }) }
-        if let avoidTitles, !avoidTitles.isEmpty { body["avoidTitles"] = .array(avoidTitles.map { .string($0) }) }
-        body["allowRepeats"] = .bool(allowRepeats)
-        body["repeatGapDays"] = .int(repeatGapDays)
-        if let weekdayThemes, !weekdayThemes.isEmpty { body["weekdayThemes"] = .object(weekdayThemes.mapValues { .string($0) }) }
-        if let weeknightMaxMin { body["weeknightMaxMin"] = .int(weeknightMaxMin) }
-        body["leftovers"] = .bool(leftovers)
-        var req = URLRequest(url: try url("/api/meals/plan-month"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 120
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(PlanMonthResult.self, from: data)
+    func planMonth(_ plan: PlanMonthRequest) async throws -> PlanMonthResult {
+        try await request("/api/meals/plan-month", method: "POST", body: plan.body, timeout: 120, as: PlanMonthResult.self)
     }
 
     struct RecipeRef: Decodable { let id: String; let title: String? }
@@ -2275,7 +2214,7 @@ struct WaffledAPI: Sendable {
 
     /// The household's kiosk-visible profiles (device-authed).
     func kioskProfiles() async throws -> KioskProfiles {
-        try await deviceGet("/api/kiosk/profiles", as: KioskProfiles.self)
+        try await request("/api/kiosk/profiles", auth: .device(), as: KioskProfiles.self)
     }
 
     /// Claim a profile (device-authed), optionally with a PIN. On success returns that
@@ -2287,7 +2226,8 @@ struct WaffledAPI: Sendable {
         // device token, so retrying re-submits the PIN and burns an attempt against the
         // lockout. A genuinely stale device token is refreshed by the profiles poll long
         // before a claim.
-        let (data, resp) = try await deviceSend("POST", "/api/kiosk/profile/\(personId)", body: body, retryOn401: false)
+        let (data, resp) = try await rawResponse("/api/kiosk/profile/\(personId)", method: "POST", body: body,
+                                                 auth: .device(retryOn401: false))
         let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
         switch code {
         case 200..<300: return try Self.decoder.decode(KioskClaim.self, from: data)
@@ -2300,12 +2240,12 @@ struct WaffledAPI: Sendable {
 
     /// Name this device from the kiosk itself (device-authed) — e.g. right after pairing.
     func setKioskDeviceLabel(_ label: String) async throws {
-        _ = try await deviceSend("PUT", "/api/kiosk/device/label", body: ["label": .string(label)])
+        _ = try await rawResponse("/api/kiosk/device/label", method: "PUT", body: ["label": JSONValue.string(label)], auth: .device())
     }
 
     /// Liveness ping so the admin device list shows this kiosk as active (device-authed).
     func kioskHeartbeat() async {
-        _ = try? await deviceSend("POST", "/api/kiosk/heartbeat", body: [:])
+        _ = try? await rawResponse("/api/kiosk/heartbeat", method: "POST", body: [String: JSONValue](), auth: .device())
     }
 
     /// The server's error CODE off a failure body (`{ "error": "NoHousehold", … }`).
@@ -2318,18 +2258,6 @@ struct WaffledAPI: Sendable {
     // device-token request helpers
     private static func intField(_ data: Data, _ key: String) -> Int? {
         ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?[key] as? Int
-    }
-    private func deviceGet<T: Decodable>(_ path: String, as: T.Type) async throws -> T {
-        let (data, resp) = try await deviceFetch(URLRequest(url: try url(path)))
-        try check(resp, data)
-        return try Self.decoder.decode(T.self, from: data)
-    }
-    private func deviceSend(_ method: String, _ path: String, body: [String: JSONValue], retryOn401: Bool = true) async throws -> (Data, URLResponse) {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = method
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(body)
-        return try await deviceFetch(req, retryOn401: retryOn401)
     }
     /// Run a device-authed request, refreshing the device token once on a 401. Callers
     /// where a 401 is a *business* outcome (a wrong PIN on claim) pass `retryOn401:
@@ -4070,13 +3998,7 @@ struct WaffledAPI: Sendable {
 
     /// Forward a batch of queued local writes to the server's CRUD sink.
     func uploadCrud(_ ops: [CrudOpDTO]) async throws {
-        var req = URLRequest(url: try url("/api/powersync/crud"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["ops": ops])
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
+        try await request("/api/powersync/crud", method: "POST", body: ["ops": ops])
     }
 
     // MARK: - Rhythms (the things that should keep happening)
@@ -4322,75 +4244,83 @@ struct WaffledAPI: Sendable {
 
     // MARK: helpers
 
-    // THE SIX HELPERS BELOW ARE INTERNAL, NOT PRIVATE, and it is load-bearing. Weekly
+    // THE TRANSPORT BELOW IS INTERNAL, NOT PRIVATE, and it is load-bearing. Weekly
     // Planning's reads live in their own files under `Features/Planning/API/` and extend
     // `WaffledAPI` to reach exactly this plumbing: one `url(path:)`, one auth header, one
     // 401-refresh, one decoder. Private would mean each of those hand-rolling its own
     // request building, which is how two clients of the same API start disagreeing about
     // what a 401 means.
-    /// POST/PATCH a JSON body to `path`, throwing on non-2xx. The response body is ignored
-    /// — capture commits only care that the write succeeded.
+
+    enum Auth {
+        /// The signed-in user's bearer, refreshed once on a 401 (`perform`).
+        case user
+        /// The user's bearer with no refresh — fire-and-forget calls that must not rotate tokens.
+        case bearerNoRefresh
+        /// The kiosk device token; a 401 refreshes it unless it's a business outcome.
+        case device(retryOn401: Bool = true)
+        /// Public endpoints (login, status) — no header, no refresh.
+        case anonymous
+    }
+
+    /// Send one request and decode the 2xx JSON body; throws `APIError.http` otherwise.
+    func request<T: Decodable>(_ path: String, method: String = "GET", body: (any Encodable)? = nil,
+                               timeout: TimeInterval? = nil, auth: Auth = .user, as: T.Type) async throws -> T {
+        let data = try await request(path, method: method, body: body, timeout: timeout, auth: auth)
+        return try Self.decoder.decode(T.self, from: data)
+    }
+
+    /// Send one request, throwing on non-2xx; the body is returned for callers that want it.
+    @discardableResult
+    func request(_ path: String, method: String = "GET", body: (any Encodable)? = nil,
+                 timeout: TimeInterval? = nil, auth: Auth = .user) async throws -> Data {
+        let (data, resp) = try await rawResponse(path, method: method, body: body, timeout: timeout, auth: auth)
+        try check(resp, data)
+        return data
+    }
+
+    /// Send one request without checking the status — for callers that map error bodies.
+    func rawResponse(_ path: String, method: String = "GET", body: (any Encodable)? = nil,
+                     timeout: TimeInterval? = nil, auth: Auth = .user) async throws -> (Data, URLResponse) {
+        var req = URLRequest(url: try url(path))
+        req.httpMethod = method
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try Self.encoder.encode(body)
+        }
+        if let timeout { req.timeoutInterval = timeout }
+        switch auth {
+        case .user:
+            authorize(&req)
+            return try await perform(req)
+        case .bearerNoRefresh:
+            authorize(&req)
+            return try await URLSession.shared.data(for: req)
+        case .device(let retryOn401):
+            return try await deviceFetch(req, retryOn401: retryOn401)
+        case .anonymous:
+            return try await URLSession.shared.data(for: req)
+        }
+    }
+
+    // Verb-shaped shorthands over `request`, kept for their ~300 call sites.
     func send(_ method: String, _ path: String, body: [String: JSONValue]) async throws {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = method
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
+        try await request(path, method: method, body: body)
     }
-
-    /// POST/PATCH a JSON body and decode the JSON response, throwing on non-2xx.
     func sendReturning<T: Decodable>(_ method: String, _ path: String, body: [String: JSONValue], as: T.Type) async throws -> T {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = method
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(T.self, from: data)
+        try await request(path, method: method, body: body, as: T.self)
     }
-
-    /// PATCH an arbitrary Encodable body and decode the JSON response. Nil optionals are
-    /// omitted (`encodeIfPresent`), so only the fields you set are sent.
+    /// Nil optionals are omitted (`encodeIfPresent`), so only the fields you set are sent.
     func patchEncodable<B: Encodable, T: Decodable>(_ path: String, body: B, as: T.Type) async throws -> T {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = "PATCH"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(T.self, from: data)
+        try await request(path, method: "PATCH", body: body, as: T.self)
     }
-
-    /// POST/PATCH (no body) and decode the JSON response, throwing on non-2xx.
     func sendJSON<T: Decodable>(_ method: String, _ path: String, as: T.Type) async throws -> T {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = method
-        authorize(&req)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(T.self, from: data)
+        try await request(path, method: method, as: T.self)
     }
-
-    /// GET `path` and decode the JSON body, throwing on non-2xx.
     func getJSON<T: Decodable>(_ path: String, as: T.Type) async throws -> T {
-        var req = URLRequest(url: try url(path))
-        authorize(&req)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(T.self, from: data)
+        try await request(path, as: T.self)
     }
-
-    /// DELETE `path`, throwing on non-2xx (204 is success).
     func delete(_ path: String) async throws {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = "DELETE"
-        authorize(&req)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
+        try await request(path, method: "DELETE")
     }
 
     private func url(_ path: String) throws -> URL {
