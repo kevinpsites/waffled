@@ -19,9 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Goals in a private list stay private everywhere.** The goals list the apps load now
-  leaves out goals in a private goal list you aren't a member of, the same rule the AI
-  assistant, the capture bar and weekly planning already followed.
+- **The goals list hides goals in private lists you aren't in.** The goals list the apps
+  load now leaves out goals in a private goal list you aren't a member of, the same rule the
+  AI assistant, the capture bar and weekly planning already followed.
 - **Rescheduling Family Night no longer leaves a stray calendar event.** If the old Family
   Night event couldn't be removed, Waffled used to add the new one anyway and lose track of
   the old one. It now stops and reports the error, so nothing is left behind.
