@@ -71,13 +71,13 @@ export interface SafeGetResult {
   headers: http.IncomingHttpHeaders
 }
 
-function getOnce(u: URL, opts: SafeGetOptions): Promise<SafeGetResult> {
+function getOnce(u: URL, opts: SafeGetOptions, signal: AbortSignal): Promise<SafeGetResult> {
   return new Promise((resolve, reject) => {
     const check = opts.check ?? publicOnly
     const literal = u.hostname.replace(/^\[|\]$/g, '')
     if (net.isIP(literal) && !check(literal, literal)) return reject(new BlockedAddressError(literal))
     const client = u.protocol === 'https:' ? https : http
-    const req = client.get(u, { lookup: guardedLookup(check) as never, timeout: opts.timeoutMs, headers: opts.headers }, (res) => {
+    const req = client.get(u, { lookup: guardedLookup(check) as never, timeout: opts.timeoutMs, headers: opts.headers, signal }, (res) => {
       let size = 0
       const chunks: Buffer[] = []
       res.on('data', (c: Buffer) => {
@@ -101,15 +101,22 @@ function getOnce(u: URL, opts: SafeGetOptions): Promise<SafeGetResult> {
 export async function safeGet(url: string, opts: SafeGetOptions): Promise<SafeGetResult> {
   const protocols = opts.protocols ?? ['https:']
   const maxRedirects = opts.maxRedirects ?? 0
+  // Aborting tears down the socket in flight and stops further hops; rejecting alone
+  // would leave it downloading after the caller had given up.
+  const aborter = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('timed out')), opts.timeoutMs)
+    timer = setTimeout(() => {
+      reject(new Error('timed out'))
+      aborter.abort()
+    }, opts.timeoutMs)
   })
   const walk = async (): Promise<SafeGetResult> => {
     let current = new URL(url)
     for (let hop = 0; ; hop++) {
+      if (aborter.signal.aborted) throw new Error('timed out')
       if (!protocols.includes(current.protocol as 'http:' | 'https:')) throw new Error(`unsupported protocol ${current.protocol}`)
-      const res = await getOnce(current, opts)
+      const res = await getOnce(current, opts, aborter.signal)
       const location = res.headers.location
       if (res.status >= 300 && res.status < 400 && location && hop < maxRedirects) {
         current = new URL(location, current)
