@@ -136,6 +136,8 @@ export async function createMembershipFromInvite(
       const m = existing.rows[0]
       return { personId: m.id, householdId: invite.householdId, memberType: m.member_type, isAdmin: m.is_admin, created: false }
     }
+    // A second household means the human now owns this login, not the household that made it.
+    await client.query(`update accounts set managed_by_household_id = null where id = $1`, [accountId])
     const nameRow = await client.query<{ name: string }>(
       `select name from persons where account_id = $1 and deleted_at is null order by created_at limit 1`,
       [accountId]

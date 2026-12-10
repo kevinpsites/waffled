@@ -261,6 +261,12 @@ export function registerAuthRoutes(api: Api): void {
       await setPersonLogin(tenant.householdId, personId, email, password || null)
       return { ok: true }
     } catch (err) {
+      if (err instanceof LoginNotManagedError) {
+        return res.status(403).json({
+          error: 'Forbidden',
+          message: 'This member owns their login. They can change their email or password in their own account settings.',
+        })
+      }
       if (err instanceof LoginEmailConflictError || (err as { code?: string }).code === '23505') {
         return res.status(409).json({ error: 'Conflict', message: 'That email is already in use.' })
       }
@@ -297,8 +303,17 @@ export function registerAuthRoutes(api: Api): void {
 // password identities keep their old subject; we only refresh their email.
 //
 export class LoginEmailConflictError extends Error {}
+// The account is not one this household created, or it belongs to another household too.
+export class LoginNotManagedError extends Error {}
 
-export async function setPersonLogin(householdId: string, personId: string, email: string, password: string | null): Promise<void> {
+// `asOperator` is for the server-shell admin CLI, which may reset any login.
+export async function setPersonLogin(
+  householdId: string,
+  personId: string,
+  email: string,
+  password: string | null,
+  opts: { asOperator?: boolean } = {}
+): Promise<void> {
   return withTransaction(async (client) => {
     const hash = password ? hashPassword(password) : undefined
     const person = await client.query<{ account_id: string | null }>(
@@ -316,6 +331,16 @@ export async function setPersonLogin(householdId: string, personId: string, emai
       [email]
     )
     let accountId = person.rows[0].account_id
+    if (accountId && !opts.asOperator) {
+      const managed = await client.query(
+        `select 1 from accounts a
+          where a.id = $1 and a.managed_by_household_id = $2
+            and not exists (select 1 from persons o where o.account_id = a.id and o.id <> $3 and o.deleted_at is null)
+          for update`,
+        [accountId, householdId, personId]
+      )
+      if (!managed.rows.length) throw new LoginNotManagedError()
+    }
     if (existingAccount.rows[0]) {
       if (accountId !== existingAccount.rows[0].id) throw new LoginEmailConflictError()
       await client.query(
@@ -331,12 +356,18 @@ export async function setPersonLogin(householdId: string, personId: string, emai
       )
     } else {
       const ins = await client.query<{ id: string }>(
-        `insert into accounts (email, password_hash, last_household_id) values ($1, $2, $3) returning id`,
+        `insert into accounts (email, password_hash, last_household_id, managed_by_household_id) values ($1, $2, $3, $3) returning id`,
         [email, hash ?? null, householdId]
       )
       accountId = ins.rows[0].id
     }
     await client.query(`update persons set account_id = $1 where id = $2`, [accountId, personId])
+    await client.query(
+      `update refresh_tokens set revoked_at = now()
+        where revoked_at is null
+          and (subject = $1::text or person_id in (select id from persons where account_id = $1::uuid))`,
+      [accountId]
+    )
     // When a password exists, make sure a password identity for this person exists
     // so OIDC invite-gating (matched by identities.email) and any legacy sub path
     // keep resolving. auth0_user_id must be unique + non-null; mint a fresh subject.

@@ -50,6 +50,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   guessed from its hash. Sync now carries only the profile fields the apps show. **Operators:
   ask everyone with a kiosk PIN to set a new one** (open the person on the Family page → Kiosk PIN),
   because the old hashes are already stored on devices that synced before this update.
+- **Admins can no longer take over a member's own login.** Setting a member's email or
+  password from the Family page now works only for logins your household created that belong
+  to no other household, such as a child's. Anyone who signs in elsewhere keeps control of
+  their own login and changes it in their account settings. Changing a login also signs out
+  that person's existing sessions.
 
 ## [0.17.2] - 2026-12-09
 

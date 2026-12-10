@@ -78,8 +78,8 @@ export function PersonModal({ person, onClose, onSaved }: { person: SettingsMemb
       setLoginSaved(true)
       setTimeout(() => setLoginSaved(false), 1800)
       onSaved()
-    } catch {
-      setLoginErr('Could not save — that email may already be in use.')
+    } catch (err) {
+      setLoginErr((err as ApiSendError)?.body?.message || 'Could not save — that email may already be in use.')
     } finally {
       setLoginBusy(false)
     }

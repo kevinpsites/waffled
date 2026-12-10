@@ -34,6 +34,12 @@ On a person's card you can grant a login: an **email** plus an **optional passwo
 - **Email only** — they sign in via **SSO** once OIDC is configured, and only if
   they've been invite-gated for it. See [Authentication & SSO](/administration/authentication/).
 
+You can change a login later only while your household **manages** it: a login you
+created here that hasn't joined any other household (a child's, for example). Once a
+person signs in elsewhere, or set up their own account, the login is theirs. You'll see
+"This member owns their login" and they change their email or password in their own
+account settings instead. Changing a login you manage signs that person out everywhere.
+
 The **owner login is protected** — it's the first account created by the setup
 wizard and can't be removed the way an ordinary login can. Removing anyone's login
 **revokes that person's active sessions** immediately.

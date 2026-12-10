@@ -172,7 +172,7 @@ async function resetPassword(): Promise<void> {
   }
   // Reuse the API's own helper: hashes with scrypt, writes accounts.password_hash
   // (the auth source of truth), and ensures a password identity exists.
-  await setPersonLogin(person.household_id, person.person_id, email, password)
+  await setPersonLogin(person.household_id, person.person_id, email, password, { asOperator: true })
   // Revoke sessions across EVERY household the human belongs to.
   const account = await accountByEmail(email)
   if (account) await revokeAccountSessions(account.id)

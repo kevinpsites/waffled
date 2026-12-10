@@ -62,3 +62,16 @@ describe('PersonModal save failures', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
   })
 })
+
+describe('PersonModal login save failures', () => {
+  it('shows the server’s reason when the member owns their login', async () => {
+    const withLogin = { ...member, hasLogin: true, loginEmail: 'kramer@kramerica.demo', hasPassword: true } as unknown as SettingsMember
+    const message = 'This member owns their login. They can change their email or password in their own account settings.'
+    mockSave({ ok: false, status: 403, body: { error: 'Forbidden', message } })
+    render(<PersonModal person={withLogin} onClose={() => {}} onSaved={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign-in' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Update login' }))
+    expect(await screen.findByText(message)).toBeInTheDocument()
+  })
+})
