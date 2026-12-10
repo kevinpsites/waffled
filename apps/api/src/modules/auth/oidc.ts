@@ -20,6 +20,7 @@ import { requireTenant, requireInstallationOwner, findTenantBySub, findPersonByE
 import {
   listMemberships,
   membershipsOrClaimInvite,
+  ssoCanVerify,
   pickActiveHousehold,
   setLastHousehold,
   pendingInvitesForEmail,
@@ -277,11 +278,11 @@ export function registerOidcRoutes(api: Api): void {
         const account = await findAccountByEmail(email)
         let personId: string
         let householdId: string
-        if (account && !account.emailVerified) {
-          return failSignIn(req, res, redirectTo, 403, 'Sign-in blocked', `The Waffled account using ${email} has not confirmed that address. Sign in with its password instead.`, 'email_unverified')
-        }
         if (account) {
           const memberships = await membershipsOrClaimInvite(account)
+          if (!ssoCanVerify(account, memberships)) {
+            return failSignIn(req, res, redirectTo, 403, 'Sign-in blocked', `The Waffled account using ${email} has not confirmed that address. Sign in with its password instead.`, 'email_unverified')
+          }
           if (!memberships.length) {
             return failSignIn(req, res, redirectTo, 403, 'Not a member', "This login isn't part of any household. Ask a household admin to invite you.", 'no_household')
           }
@@ -290,6 +291,7 @@ export function registerOidcRoutes(api: Api): void {
           personId = m.personId
           householdId = m.householdId
           await linkIdentity({ householdId, personId, provider: 'oidc', subject, email, emailVerified, accountId: account.id })
+          if (!account.emailVerified) await query(`update accounts set email_verified = true where id = $1`, [account.id])
         } else {
           const personMatch = await findPersonByEmail(email) // legacy email-only person/credential
           const invite = await firstPendingInviteForEmail(email)

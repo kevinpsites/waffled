@@ -43,8 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   send a confirmation email, so an address changed in account settings (or by an admin) is
   now treated as unconfirmed: it can't accept a household invite and isn't matched to a
   single sign-on login. You also can't change your email to an address that has a pending
-  invite. Household invites now expire after 14 days; invites already pending get 14 days
-  from this update. **On upgrade, every existing login is treated as confirmed**, including
+  invite. A login an admin creates also starts unconfirmed: an email-only login is
+  confirmed by the person's first single sign-on, but one the admin set a password on never
+  links to single sign-on or accepts an invite. Household invites now expire after 14 days;
+  invites already pending get 14 days from this update. **On upgrade, every existing login is treated as confirmed**, including
   any whose email was changed before this update; only changes from now on are held back.
 - **A profile tapped on a shared kiosk stays a kiosk session.** It no longer turns into a
   full sign-in after its first token refresh, and it can't switch households, create API

@@ -30,9 +30,12 @@ tablet via the profile picker (and an optional PIN). See
 
 On a person's card you can grant a login: an **email** plus an **optional password**.
 
-- **With a password** — they sign in with the standard sign-in form.
+- **With a password** — they sign in with the standard sign-in form. Because you chose
+  the password, this login can't later be used with SSO and can't accept another
+  household's invite.
 - **Email only** — they sign in via **SSO** once OIDC is configured, and only if
-  they've been invite-gated for it. See [Authentication & SSO](/administration/authentication/).
+  they've been invite-gated for it. Their first SSO sign-in confirms the email and makes
+  the login theirs. See [Authentication & SSO](/administration/authentication/).
 
 You can change a login later only while your household **manages** it: a login you
 created here that hasn't joined any other household (a child's, for example). Once a

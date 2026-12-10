@@ -385,7 +385,8 @@ export async function setPersonLogin(
     } else {
       if (await hasPendingInvite(email, client)) throw new LoginEmailInvitedError()
       const ins = await client.query<{ id: string }>(
-        `insert into accounts (email, password_hash, last_household_id, managed_by_household_id) values ($1, $2, $3, $3) returning id`,
+        `insert into accounts (email, password_hash, last_household_id, managed_by_household_id, email_verified)
+         values ($1, $2, $3, $3, false) returning id`,
         [email, hash ?? null, householdId]
       )
       accountId = ins.rows[0].id

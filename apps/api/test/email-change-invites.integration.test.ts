@@ -98,6 +98,15 @@ describe('H-05 email change vs. household invites', () => {
     expect((await call('PUT', `/api/persons/${george}/login`, jerryToken, { email: 'auntie@example.com' })).statusCode).toBe(409)
   })
 
+  it('a login an admin created (with a password) cannot claim an invite to its address', async () => {
+    const puddy = json(await call('POST', '/api/persons', jerryToken, { name: 'Puddy', memberType: 'adult' })).person.id
+    expect((await call('PUT', `/api/persons/${puddy}/login`, jerryToken, { email: 'aunt-maple@example.com', password: 'puddypass1' })).statusCode).toBe(200)
+    const inv = await invite('aunt-maple@example.com')
+    const s = await login('aunt-maple@example.com', 'puddypass1')
+    expect(s.pendingInvites).toEqual([])
+    expect((await call('POST', `/api/auth/invites/${inv.id}/accept`, s.accessToken)).statusCode).toBe(403)
+  })
+
   it('invites expire after 14 days and are not matched once expired', async () => {
     const inv = await invite('cousin@example.com', false)
     const days = (new Date(inv.expiresAt).getTime() - Date.now()) / 86_400_000

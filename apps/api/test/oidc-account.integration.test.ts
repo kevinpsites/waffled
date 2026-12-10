@@ -208,6 +208,29 @@ describe('P2.5 OIDC match-by-account', () => {
     expect(json(await call('GET', '/api/household', { token: session.accessToken })).household.name).toBe('A')
   })
 
+  it("an admin-given email-only login is verified by the person's first SSO sign-in (H-05)", async () => {
+    const pid = json(await call('POST', '/api/persons', { token: adminToken, body: { name: 'Mickey', memberType: 'adult' } })).person.id
+    expect((await call('PUT', `/api/persons/${pid}/login`, { token: adminToken, body: { email: 'mickey@example.com' } })).statusCode).toBe(200)
+    const before = (await query(`select email_verified, managed_by_household_id from accounts where email = 'mickey@example.com'`)).rows[0]
+    expect(before.email_verified).toBe(false)
+    expect(before.managed_by_household_id).toBe(householdA)
+
+    stubUser = { sub: 'idp-mickey', email: 'mickey@example.com', email_verified: true }
+    const session = await ssoLogin()
+    expect(json(await call('GET', '/api/household', { token: session.accessToken })).person.id).toBe(pid)
+    const after = (await query(`select email_verified, managed_by_household_id from accounts where email = 'mickey@example.com'`)).rows[0]
+    expect(after.email_verified).toBe(true)
+    expect(after.managed_by_household_id).toBeNull()
+  })
+
+  it('a login an admin set a password on is never linked by SSO (H-05)', async () => {
+    const pid = json(await call('POST', '/api/persons', { token: adminToken, body: { name: 'Bania', memberType: 'adult' } })).person.id
+    expect((await call('PUT', `/api/persons/${pid}/login`, { token: adminToken, body: { email: 'bania@example.com', password: 'baniapass1' } })).statusCode).toBe(200)
+    stubUser = { sub: 'idp-bania', email: 'bania@example.com', email_verified: true }
+    expect((await ssoCallback()).statusCode).toBe(403)
+    expect((await query(`select 1 from identities where provider = 'oidc' and email = 'bania@example.com'`)).rows).toHaveLength(0)
+  })
+
   it("an account whose email was changed (unverified) is not linked to an SSO identity with that email (H-05)", async () => {
     const { hashPassword } = await import('../src/modules/auth/auth')
     await query(`insert into accounts (email, password_hash) values ('newman@usps.demo', $1)`, [hashPassword('newmanpass1')])

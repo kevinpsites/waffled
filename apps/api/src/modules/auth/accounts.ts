@@ -61,14 +61,54 @@ export async function setLastHousehold(accountId: string, householdId: string): 
 // Active account for an email (case-insensitive). Null when none exists.
 export async function findAccountByEmail(
   email: string
-): Promise<{ id: string; email: string; lastHouseholdId: string | null; emailVerified: boolean } | null> {
-  const { rows } = await query<{ id: string; email: string; last_household_id: string | null; email_verified: boolean }>(
-    `select id, email, last_household_id, email_verified from accounts
+): Promise<{
+  id: string
+  email: string
+  lastHouseholdId: string | null
+  emailVerified: boolean
+  hasPassword: boolean
+  managedByHouseholdId: string | null
+} | null> {
+  const { rows } = await query<{
+    id: string
+    email: string
+    last_household_id: string | null
+    email_verified: boolean
+    has_password: boolean
+    managed_by_household_id: string | null
+  }>(
+    `select id, email, last_household_id, email_verified, password_hash is not null as has_password, managed_by_household_id
+       from accounts
       where lower(email) = lower($1) and deleted_at is null limit 1`,
     [email]
   )
   const r = rows[0]
-  return r ? { id: r.id, email: r.email, lastHouseholdId: r.last_household_id, emailVerified: r.email_verified } : null
+  return r
+    ? {
+        id: r.id,
+        email: r.email,
+        lastHouseholdId: r.last_household_id,
+        emailVerified: r.email_verified,
+        hasPassword: r.has_password,
+        managedByHouseholdId: r.managed_by_household_id,
+      }
+    : null
+}
+
+// An unverified login is verified by the person's first SSO sign-in only when it is an
+// email-only login a household gave out and still manages alone: nobody else can hold a
+// password to it, so the IdP-verified email proves it is theirs.
+export function ssoCanVerify(
+  account: { emailVerified: boolean; hasPassword: boolean; managedByHouseholdId: string | null },
+  memberships: Membership[]
+): boolean {
+  if (account.emailVerified) return true
+  return (
+    !account.hasPassword &&
+    account.managedByHouseholdId !== null &&
+    memberships.length === 1 &&
+    memberships[0].householdId === account.managedByHouseholdId
+  )
 }
 
 // SQL predicate (alias hi) for an invite that can still be accepted.
