@@ -396,6 +396,13 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
 
 ## Planned 🚧
 
+- **"Sign out everything" on the password form** (potential). Changing your password or
+  email already ends every other session on your login, but API keys and connected apps
+  (Claude, via OAuth) deliberately keep working, so a routine password change doesn't break
+  someone's Home Assistant key. For the "my password leaked" case, offer an opt-in choice
+  on the My Account password form that also revokes the account's refresh tokens, API keys
+  and OAuth grants in one step, the way an admin resetting a member's login already does.
+  Decided 2026-12-10 while landing the security easy lifts (PR #256).
 - **The rest of the Mac Settings design** — each its own piece of runtime work before a
   control can appear: photos in a folder of their own (media relocation), backups in a
   folder of their own, backups that include photos, keeping every backup ("Forever"), an
