@@ -15,6 +15,7 @@ import type { ListRow, ListItemRow, CreateListInput, PatchItemInput } from './li
 import { badRequest, httpError } from '../../platform/http-error'
 import { moduleEnabled } from '../../platform/modules'
 import { assertPersonInHousehold } from '../../platform/household-refs'
+import { isIsoDate, isUuid } from '../../platform/validate'
 
 export async function getOrCreateGroceryList(tenant: Tenant): Promise<ListRow> {
   const found = await query<ListRow>(
@@ -306,8 +307,6 @@ export async function addItem(
   return rows[0]
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 export interface AddItemBody {
   name?: string
   quantity?: string
@@ -325,7 +324,7 @@ export function isValidPriority(v: unknown): v is 1 | 2 | 3 | 4 | 5 {
 // POST /api/lists/:id/items and the MCP add_list_item tool: validate, then add.
 export async function addItemFromInput(tenant: Tenant, listId: string, body: AddItemBody): Promise<ListItemRow> {
   const notFound = () => httpError(404, 'list not found', 'NotFound')
-  if (!UUID_RE.test(listId)) throw notFound()
+  if (!isUuid(listId)) throw notFound()
   const list = await getList(tenant.householdId, listId)
   if (!list) throw notFound()
   if (!body.name || !body.name.trim()) throw badRequest('name is required')
@@ -889,9 +888,7 @@ export function snapToWeekStart(iso: string, firstDay: FirstDayOfWeek): string {
 //      cast 500s. A floor costs nothing real; grocery weeks are not historical data.
 export function parseWeekStartParam(raw: unknown): string | null {
   const ws = typeof raw === 'string' ? raw : ''
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ws)) return null
-  const d = new Date(`${ws}T00:00:00Z`)
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== ws) return null
+  if (!isIsoDate(ws)) return null
   if (ws < '1970-01-01') return null
   return ws
 }

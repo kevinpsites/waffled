@@ -11,6 +11,7 @@ import { registerRewardCaptureTarget } from './rewards-capture'
 import { listCurrencies, getDefaultCurrencyKey, presentCurrency } from '../currencies/currencies'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { requireCapability, assertSelfOrCapability } from '../../platform/permissions'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 // Rewards is the spend half of the chores economy: these routes require the chores
@@ -20,7 +21,6 @@ const { tenantRoute, capRoute } = rewardsRoutes()
 // rewards shop sub-toggle is off. So it gates on the plain chores module, not the
 // rewards-shop gate above.
 const { capRoute: choresCapRoute } = moduleRoutes('chores')
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface RewardRow extends QueryResultRow {
   id: string
@@ -308,7 +308,7 @@ export function registerRewardRoutes(api: Api): void {
   // Edit a reward (title / emoji / cost / currency / requiresApproval).
   api.patch('/api/rewards/:id', capRoute('reward.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
     const body = (req.body ?? {}) as { title?: string; emoji?: string | null; cost?: number; currency?: string; category?: string | null; requiresApproval?: boolean }
     const sets: string[] = []
     const vals: unknown[] = []
@@ -334,7 +334,7 @@ export function registerRewardRoutes(api: Api): void {
 
   api.delete('/api/rewards/:id', capRoute('reward.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
     const { rowCount } = await query(
       `update rewards set deleted_at=now() where household_id=$1 and id=$2 and deleted_at is null`,
       [tenant.householdId, id]
@@ -357,7 +357,7 @@ export function registerRewardRoutes(api: Api): void {
   // Restore an archived reward to the catalog (admin).
   api.post('/api/rewards/:id/restore', capRoute('reward.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
     const { rows } = await query<RewardRow>(
       `update rewards set deleted_at=null where household_id=$1 and id=$2 and deleted_at is not null returning *`,
       [tenant.householdId, id]
@@ -376,7 +376,7 @@ export function registerRewardRoutes(api: Api): void {
   // works even when the rewards shop sub-toggle is off (it's an *earn*, not a spend).
   api.post('/api/persons/:id/award', choresCapRoute('reward.grant', async (tenant, req: Request, res: Response) => {
     const personId = req.params.id ?? ''
-    if (!UUID_RE.test(personId)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
+    if (!isUuid(personId)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
     // The ledger row is stamped with the CALLER's household but the id from the URL —
     // without this, an admin could credit (and so alter the Today board of) a person
     // in someone else's household.
@@ -410,10 +410,10 @@ export function registerRewardRoutes(api: Api): void {
 
   api.post('/api/rewards/:id/redeem', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
     const body = (req.body ?? {}) as { personId?: string }
     const personId = body.personId?.trim() || tenant.personId
-    if (!UUID_RE.test(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
+    if (!isUuid(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
     await assertPersonInHousehold(tenant.householdId, personId)
     // Spending your own balance is yours to decide; spending someone else's is a
     // parent action — the same rule POST /api/conversions/:id/apply enforces.
@@ -454,7 +454,7 @@ export function registerRewardRoutes(api: Api): void {
 
   async function decide(tenant: Tenant, req: Request, res: Response, approve: boolean) {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'redemption not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'redemption not found' })
     const result = await decideRedemption(tenant, id, approve)
     if (result === null) return res.status(404).json({ error: 'NotFound', message: 'redemption not found' })
     if ('error' in result) return res.status(409).json({ error: 'Conflict', message: result.error })

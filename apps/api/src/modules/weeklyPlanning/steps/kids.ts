@@ -17,6 +17,7 @@ import { balancesSummary } from '../../rewards/rewards'
 import { getTasksBoard, type TasksBoardChore } from './tasks'
 import { getSessionById } from '../weeklyPlanning'
 import { listRoutes } from './looseEnds'
+import { isUuid } from '../../../platform/validate'
 
 const STEP_KEY = 'kids'
 
@@ -107,7 +108,6 @@ export interface KidsStepView {
   canRepeat: boolean
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_TEXT = 120
 // Four leaves room for step 1's triage to promote something without pushing a real option
 // off the card; beyond that the picker stops being readable to a six-year-old.
@@ -313,7 +313,7 @@ function parseAnswers(data: unknown): AnswerMap {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const out: AnswerMap = {}
   for (const [personId, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (!UUID_RE.test(personId) || !v || typeof v !== 'object') continue
+    if (!isUuid(personId) || !v || typeof v !== 'object') continue
     const r = v as Record<string, unknown>
     out[personId] = {
       focus: isFocusAnswer(r.focus) ? r.focus : null,
@@ -512,7 +512,7 @@ async function resolveRoutedKeys(
   const out = new Set<string>()
   const instanceIds: string[] = []
   for (const r of mine) {
-    if (r.kind === 'chore' && UUID_RE.test(r.id)) instanceIds.push(r.id)
+    if (r.kind === 'chore' && isUuid(r.id)) instanceIds.push(r.id)
   }
   if (instanceIds.length) {
     const { rows } = await query<{ chore_id: string }>(
@@ -556,8 +556,8 @@ function readPick(v: unknown): Pick_ | { kind: 'bad'; message: string } {
 
 export async function answerKid(tenant: Tenant, input: KidsAnswerInput): Promise<KidsAnswerResult> {
   const bad = (message: string): KidsAnswerResult => ({ ok: false, status: 400, message })
-  if (typeof input.sessionId !== 'string' || !UUID_RE.test(input.sessionId)) return bad('sessionId must be a session id')
-  if (typeof input.personId !== 'string' || !UUID_RE.test(input.personId)) return bad('personId must be a person id')
+  if (typeof input.sessionId !== 'string' || !isUuid(input.sessionId)) return bad('sessionId must be a session id')
+  if (typeof input.personId !== 'string' || !isUuid(input.personId)) return bad('personId must be a person id')
   const sessionId = input.sessionId
   const personId = input.personId
 
@@ -688,7 +688,7 @@ export type KidsRepeatResult = { ok: true; view: KidsStepView } | { ok: false; s
 // a finished goal or a departed event would tell a kid to do something that is over. Free
 // text refers to nothing, so it copies verbatim.
 export async function repeatLastWeek(tenant: Tenant, sessionId: unknown): Promise<KidsRepeatResult> {
-  if (typeof sessionId !== 'string' || !UUID_RE.test(sessionId)) {
+  if (typeof sessionId !== 'string' || !isUuid(sessionId)) {
     return { ok: false, status: 404, message: 'session not found' }
   }
   const session = await getSessionById(tenant.householdId, sessionId)

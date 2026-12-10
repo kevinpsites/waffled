@@ -13,10 +13,9 @@ import { type Tenant } from '../households/households'
 import { tenantRoute } from '../../platform/route-guards'
 import { getBlobStore, mediaKeyBelongsToHousehold, mediaUrl } from '../../platform/storage'
 import { assertPersonInHousehold } from '../../platform/household-refs'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 interface PhotoRow extends QueryResultRow {
   id: string
@@ -190,7 +189,7 @@ export function registerPhotoRoutes(api: Api): void {
 
   api.get('/api/photos/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'photo not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'photo not found' })
     const photo = await getPhoto(tenant.householdId, id)
     if (!photo) return res.status(404).json({ error: 'NotFound', message: 'photo not found' })
     return { photo }
@@ -217,7 +216,7 @@ export function registerPhotoRoutes(api: Api): void {
 
   api.patch('/api/photos/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'photo not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'photo not found' })
     const body = (req.body ?? {}) as Partial<UpdatePhotoInput>
     const patch: UpdatePhotoInput = {}
     if (body.caption !== undefined) patch.caption = body.caption
@@ -231,7 +230,7 @@ export function registerPhotoRoutes(api: Api): void {
 
   api.delete('/api/photos/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'photo not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'photo not found' })
     const deleted = await softDeletePhoto(tenant.householdId, id)
     if (!deleted) return res.status(404).json({ error: 'NotFound', message: 'photo not found' })
     // Best-effort: drop the backing blob. A storage failure must not fail the delete.

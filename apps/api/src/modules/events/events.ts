@@ -23,11 +23,9 @@ import {
 } from '../../platform/household-refs'
 import { registerEventCaptureTarget } from './events-capture'
 import { badRequest } from '../../platform/http-error'
+import { isIsoDate, isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // Origins whose events Waffled mirrors but does not own. An ICS feed is somebody
 // else's published calendar: there is no write-back channel, and the next poll
@@ -879,7 +877,7 @@ export function registerEventRoutes(api: Api): void {
   // Today's agenda (bucketed by household timezone).
   api.get('/api/events/today', tenantRoute(async (tenant, req: Request) => {
     const dateParam = typeof req.query?.date === 'string' ? req.query.date : ''
-    const date = DATE_RE.test(dateParam) ? dateParam : localToday()
+    const date = isIsoDate(dateParam) ? dateParam : localToday()
     const events = await todayEvents(tenant.householdId, date, tenant.personId ?? null)
     return { date, events: events.map(presentEvent) }
   }))
@@ -888,7 +886,7 @@ export function registerEventRoutes(api: Api): void {
   api.get('/api/events', tenantRoute(async (tenant, req: Request, res: Response) => {
     const from = typeof req.query?.from === 'string' ? req.query.from : ''
     const to = typeof req.query?.to === 'string' ? req.query.to : ''
-    if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
+    if (!isIsoDate(from) || !isIsoDate(to)) {
       return res.status(400).json({ error: 'BadRequest', message: 'from and to (YYYY-MM-DD) are required' })
     }
     const events = await rangeEvents(tenant.householdId, from, to, tenant.personId ?? null)
@@ -898,7 +896,7 @@ export function registerEventRoutes(api: Api): void {
   // A single event with its full detail (rrule, calendar) — the detail screen.
   api.get('/api/events/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
     const event = await getEventById(tenant.householdId, id, tenant.personId ?? null)
     if (!event) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
     return { event: presentEvent(event) }
@@ -906,7 +904,7 @@ export function registerEventRoutes(api: Api): void {
 
   api.patch('/api/events/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
     const patch = (req.body ?? {}) as Record<string, unknown>
     const roPatch = await readOnlyOrigin(tenant.householdId, id)
     if (roPatch) {
@@ -981,7 +979,7 @@ export function registerEventRoutes(api: Api): void {
 
   api.delete('/api/events/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
     const roDelete = await readOnlyOrigin(tenant.householdId, id)
     if (roDelete) {
       return res.status(409).json({

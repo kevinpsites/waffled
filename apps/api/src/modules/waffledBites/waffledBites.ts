@@ -28,6 +28,7 @@ import {
   presentInstance,
   ProofRequiredError,
 } from '../chores/chores.service'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -40,8 +41,6 @@ function genCode(len = 6): string {
   return out
 }
 const genSecret = () => randomBytes(32).toString('base64url')
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const { tenantRoute, adminRoute } = moduleRoutes('waffledBites')
 
@@ -459,7 +458,7 @@ export function registerWaffledBiteRoutes(api: Api): void {
   api.post('/api/waffled-bites/device/tasks/:instanceId/complete', async (req: Request, res: Response) => {
     const device = await requireWaffledBiteDevice(req)
     const instanceId = req.params.instanceId ?? ''
-    if (!UUID_RE.test(instanceId)) return res.status(404).json({ error: 'NotFound', message: 'task not found' })
+    if (!isUuid(instanceId)) return res.status(404).json({ error: 'NotFound', message: 'task not found' })
     const owns = await query(
       `select 1 from chore_instances where id = $1 and household_id = $2 and person_id = $3 and deleted_at is null`,
       [instanceId, device.householdId, device.personId]
@@ -491,7 +490,7 @@ export function registerWaffledBiteRoutes(api: Api): void {
   api.post('/api/waffled-bites/device/tasks/:instanceId/uncomplete', async (req: Request, res: Response) => {
     const device = await requireWaffledBiteDevice(req)
     const instanceId = req.params.instanceId ?? ''
-    if (!UUID_RE.test(instanceId)) return res.status(404).json({ error: 'NotFound', message: 'task not found' })
+    if (!isUuid(instanceId)) return res.status(404).json({ error: 'NotFound', message: 'task not found' })
     const owns = await query(
       `select 1 from chore_instances where id = $1 and household_id = $2 and person_id = $3 and deleted_at is null`,
       [instanceId, device.householdId, device.personId]

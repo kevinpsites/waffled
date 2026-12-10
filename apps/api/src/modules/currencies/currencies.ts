@@ -9,9 +9,9 @@ import { requireTenant, requireAdmin, type Tenant } from '../households/househol
 import { tenantRoute, adminRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { requireCapability } from '../../platform/permissions'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface CurrencyRow extends QueryResultRow {
   id: string
@@ -298,7 +298,7 @@ export function registerCurrencyRoutes(api: Api): void {
 
   api.patch('/api/currencies/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
     const currency = await updateCurrency(tenant.householdId, id, (req.body ?? {}) as Record<string, unknown>)
     if (!currency) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
     return { currency: presentCurrency(currency) }
@@ -306,7 +306,7 @@ export function registerCurrencyRoutes(api: Api): void {
 
   api.delete('/api/currencies/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
     const result = await deleteCurrency(tenant.householdId, id)
     if (!result.ok && !result.error) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
     if (!result.ok) return res.status(409).json({ error: 'Conflict', message: result.error })
@@ -337,7 +337,7 @@ export function registerCurrencyRoutes(api: Api): void {
     const tenant = await requireTenant(req)
     requireAdmin(tenant)
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
     if (!(await deleteConversion(tenant.householdId, id))) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
     return res.status(204).send('')
   })
@@ -346,10 +346,10 @@ export function registerCurrencyRoutes(api: Api): void {
   api.post('/api/conversions/:id/apply', async (req: Request, res: Response) => {
     const tenant = await requireTenant(req)
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
     const body = (req.body ?? {}) as { personId?: string; times?: number }
     const personId = body.personId?.trim() || tenant.personId
-    if (!UUID_RE.test(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
+    if (!isUuid(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
     await assertPersonInHousehold(tenant.householdId, personId)
     if (personId !== tenant.personId) await requireCapability(tenant, 'reward.manage')
     const result = await applyConversion(tenant, id, personId, body.times ?? 1)

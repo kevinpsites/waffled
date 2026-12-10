@@ -17,6 +17,7 @@ import { addIgnores, isIgnored, loadIgnores, loadIgnoresGrouped, removeIgnore, u
 import { loadMemory, loadMemoryGrouped, forgetMemory, clearMemory, memoryMatch, recordMatch, WEIGHT, AUTO_LINK_THRESHOLD } from './goal-match-memory'
 import { getAiConfig, completeJson } from '../../platform/llm'
 import { assertPersonsInHousehold } from '../../platform/household-refs'
+import { isIsoDate, isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -25,8 +26,6 @@ type Api = ReturnType<typeof createAPI>
 // turned off. Calendar events themselves stay (calendar is never gated).
 const { tenantRoute } = moduleRoutes('goals')
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const HOUR_UNITS = new Set(['hour', 'hours', 'hr', 'hrs', 'h'])
 const MIN_UNITS = new Set(['min', 'mins', 'minute', 'minutes'])
 
@@ -598,7 +597,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
   // The "did these happen?" queue (Today + goal detail). Optional ?goalId scopes
   // it to one goal.
   api.get('/api/goal-calendar/recap', tenantRoute(async (tenant, req: Request) => {
-    const goalId = typeof req.query?.goalId === 'string' && UUID_RE.test(req.query.goalId) ? req.query.goalId : null
+    const goalId = typeof req.query?.goalId === 'string' && isUuid(req.query.goalId) ? req.query.goalId : null
     return { items: await recapQueue(tenant.householdId, goalId) }
   }))
 
@@ -610,10 +609,10 @@ export function registerGoalCalendarRoutes(api: Api): void {
       personIds?: string[]
       note?: string | null
     }
-    if (!body.eventId || !UUID_RE.test(body.eventId)) {
+    if (!body.eventId || !isUuid(body.eventId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'eventId is required' })
     }
-    if (!body.occurrenceDate || !DATE_RE.test(body.occurrenceDate)) {
+    if (!body.occurrenceDate || !isIsoDate(body.occurrenceDate)) {
       return res.status(400).json({ error: 'BadRequest', message: 'occurrenceDate (YYYY-MM-DD) is required' })
     }
     const amount = Number(body.amount)
@@ -629,10 +628,10 @@ export function registerGoalCalendarRoutes(api: Api): void {
 
   api.post('/api/goal-calendar/recap/skip', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { eventId?: string; occurrenceDate?: string }
-    if (!body.eventId || !UUID_RE.test(body.eventId)) {
+    if (!body.eventId || !isUuid(body.eventId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'eventId is required' })
     }
-    if (!body.occurrenceDate || !DATE_RE.test(body.occurrenceDate)) {
+    if (!body.occurrenceDate || !isIsoDate(body.occurrenceDate)) {
       return res.status(400).json({ error: 'BadRequest', message: 'occurrenceDate (YYYY-MM-DD) is required' })
     }
     const ok = await skipRecap(tenant, body.eventId, body.occurrenceDate)
@@ -647,10 +646,10 @@ export function registerGoalCalendarRoutes(api: Api): void {
 
   api.post('/api/goal-calendar/suggestions/link', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { eventId?: string; goalId?: string }
-    if (!body.eventId || !UUID_RE.test(body.eventId)) {
+    if (!body.eventId || !isUuid(body.eventId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'eventId is required' })
     }
-    if (!body.goalId || !UUID_RE.test(body.goalId)) {
+    if (!body.goalId || !isUuid(body.goalId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'goalId is required' })
     }
     const result = await linkSuggestion(tenant, body.eventId, body.goalId)
@@ -662,7 +661,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
   api.post('/api/goal-calendar/suggest-one', tenantRoute(async (tenant, req: Request) => {
     const body = (req.body ?? {}) as { title?: string; participantIds?: string[] }
     const title = typeof body.title === 'string' ? body.title : ''
-    const personIds = Array.isArray(body.participantIds) ? body.participantIds.filter((p) => typeof p === 'string' && UUID_RE.test(p)) : []
+    const personIds = Array.isArray(body.participantIds) ? body.participantIds.filter((p) => typeof p === 'string' && isUuid(p)) : []
     if (!title.trim()) return { suggestion: null }
     return { suggestion: await suggestOne(tenant.householdId, title, personIds) }
   }))
@@ -674,7 +673,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
 
   api.post('/api/goal-calendar/memory/forget', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { goalId?: string; token?: string | null }
-    if (!body.goalId || !UUID_RE.test(body.goalId)) {
+    if (!body.goalId || !isUuid(body.goalId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'goalId is required' })
     }
     await forgetMemory(tenant.householdId, body.goalId, body.token ?? null)
@@ -688,7 +687,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
 
   api.post('/api/goal-calendar/suggestions/dismiss', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { eventId?: string }
-    if (!body.eventId || !UUID_RE.test(body.eventId)) {
+    if (!body.eventId || !isUuid(body.eventId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'eventId is required' })
     }
     const ok = await dismissSuggestion(tenant, body.eventId)
@@ -699,7 +698,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
   // "Never suggest events with these words for this goal."
   api.post('/api/goal-calendar/suggestions/ignore', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { goalId?: string; words?: unknown }
-    if (!body.goalId || !UUID_RE.test(body.goalId)) {
+    if (!body.goalId || !isUuid(body.goalId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'goalId is required' })
     }
     const words = usableIgnoreWords(body.words)
@@ -718,7 +717,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
 
   api.post('/api/goal-calendar/ignores/remove', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { goalId?: string; word?: unknown }
-    if (!body.goalId || !UUID_RE.test(body.goalId) || typeof body.word !== 'string' || !body.word.trim()) {
+    if (!body.goalId || !isUuid(body.goalId) || typeof body.word !== 'string' || !body.word.trim()) {
       return res.status(400).json({ error: 'BadRequest', message: 'goalId and word are required' })
     }
     await removeIgnore(tenant.householdId, body.goalId, body.word)

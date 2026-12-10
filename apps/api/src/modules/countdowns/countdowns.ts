@@ -8,10 +8,9 @@ import { query } from '../../platform/db'
 import { tenantRoute } from '../../platform/route-guards'
 import { moduleEnabled } from '../../platform/modules'
 import type { Tenant } from '../households/households'
+import { isIsoDate, isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 export type CountdownSource = 'standalone' | 'event' | 'birthday' | 'rhythm'
 export interface Countdown {
@@ -165,7 +164,7 @@ export function registerCountdownRoutes(api: Api): void {
     const title = typeof b.title === 'string' ? b.title.trim() : ''
     const date = typeof b.date === 'string' ? b.date.trim() : ''
     if (!title) return res.status(400).json({ error: 'BadRequest', message: 'title is required' })
-    if (!DATE_RE.test(date)) return res.status(400).json({ error: 'BadRequest', message: 'date must be YYYY-MM-DD' })
+    if (!isIsoDate(date)) return res.status(400).json({ error: 'BadRequest', message: 'date must be YYYY-MM-DD' })
     const emoji = typeof b.emoji === 'string' && b.emoji.trim() ? b.emoji.trim().slice(0, 8) : null
     const color = typeof b.color === 'string' && b.color.trim() ? b.color.trim().slice(0, 16) : null
     const { rows } = await query<{ id: string }>(
@@ -179,14 +178,14 @@ export function registerCountdownRoutes(api: Api): void {
   // Edit a standalone countdown.
   api.patch('/api/countdowns/:id', tenantRoute(async (tenant: Tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'countdown not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'countdown not found' })
     const b = (req.body ?? {}) as Record<string, unknown>
     const cols: string[] = []
     const vals: unknown[] = []
     let i = 1
     const set = (c: string, v: unknown) => { cols.push(`${c} = $${i++}`); vals.push(v) }
     if (typeof b.title === 'string') { if (!b.title.trim()) return res.status(400).json({ error: 'BadRequest', message: 'title cannot be empty' }); set('title', b.title.trim()) }
-    if ('date' in b) { if (!DATE_RE.test(String(b.date))) return res.status(400).json({ error: 'BadRequest', message: 'date must be YYYY-MM-DD' }); set('date', String(b.date)) }
+    if ('date' in b) { if (!isIsoDate(String(b.date))) return res.status(400).json({ error: 'BadRequest', message: 'date must be YYYY-MM-DD' }); set('date', String(b.date)) }
     if ('emoji' in b) set('emoji', b.emoji != null && String(b.emoji).trim() ? String(b.emoji).trim().slice(0, 8) : null)
     if ('color' in b) set('color', b.color != null && String(b.color).trim() ? String(b.color).trim().slice(0, 16) : null)
     if (!cols.length) return res.status(400).json({ error: 'BadRequest', message: 'no updatable fields provided' })
@@ -203,7 +202,7 @@ export function registerCountdownRoutes(api: Api): void {
   // Delete a standalone countdown.
   api.delete('/api/countdowns/:id', tenantRoute(async (tenant: Tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'countdown not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'countdown not found' })
     const { rowCount } = await query(
       `update countdowns set deleted_at = now() where household_id = $1 and id = $2 and deleted_at is null`,
       [tenant.householdId, id]

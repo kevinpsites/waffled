@@ -9,9 +9,9 @@ import { listCurrencies, getDefaultCurrencyKey, presentCurrency } from '../curre
 // because the whole feature is opt-in.
 import { focusForPerson } from '../weeklyPlanning/steps/kids'
 import { moduleEnabled } from '../../platform/modules'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const CATEGORIES = ['physical', 'intellectual', 'spiritual', 'creative', 'social'] as const
 const CATEGORY_META: Record<string, { emoji: string; label: string }> = {
@@ -291,7 +291,7 @@ export function registerOverviewRoutes(api: Api): void {
 
   api.get('/api/persons/:id/overview', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
     const overview = await personOverview(tenant.householdId, id)
     if (!overview) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
     return overview

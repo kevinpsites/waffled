@@ -5,8 +5,7 @@ import type { PoolClient, QueryResultRow } from 'pg'
 import { getPool, query } from '../../platform/db'
 import { badRequest, httpError } from '../../platform/http-error'
 import type { Tenant } from '../households/households'
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+import { isIsoDate } from '../../platform/validate'
 
 export interface Ratings {
   taste: number | null
@@ -64,7 +63,7 @@ export function readCookInput(raw: unknown): CookInput {
   const b = (raw ?? {}) as Record<string, unknown>
   const out: CookInput = {}
   if (b.date !== undefined && b.date !== null) {
-    if (typeof b.date !== 'string' || !DATE_RE.test(b.date)) throw badRequest('date must be YYYY-MM-DD')
+    if (typeof b.date !== 'string' || !isIsoDate(b.date)) throw badRequest('date must be YYYY-MM-DD')
     out.date = b.date
   }
   if (b.note !== undefined) {

@@ -43,13 +43,13 @@ import {
   presentList,
   presentListItem,
 } from './lists.service'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
 // Every route here is gated by the optional `lists` module (403 when off).
 const { tenantRoute } = moduleRoutes('lists')
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 
 export function registerListRoutes(api: Api): void {
@@ -81,7 +81,7 @@ export function registerListRoutes(api: Api): void {
   // A template + its (always-unchecked) items.
   api.get('/api/lists/templates/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'template not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'template not found' })
     const tpl = await getList(tenant.householdId, id)
     if (!tpl || tpl.list_type !== 'template') return res.status(404).json({ error: 'NotFound', message: 'template not found' })
     const items = await listItems(tenant.householdId, id)
@@ -92,7 +92,7 @@ export function registerListRoutes(api: Api): void {
   // active rail and becomes the single editable template).
   api.post('/api/lists/:id/save-as-template', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     const template = await convertToTemplate(tenant.householdId, id)
     if (!template) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     return res.status(201).json({ template: presentList(template) })
@@ -101,7 +101,7 @@ export function registerListRoutes(api: Api): void {
   // Move a template back into the active Lists rail (undo a convert).
   api.post('/api/lists/:id/unmark-template', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'template not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'template not found' })
     const list = await convertToList(tenant.householdId, id)
     if (!list) return res.status(404).json({ error: 'NotFound', message: 'template not found' })
     return res.status(201).json({ list: presentList(list) })
@@ -110,7 +110,7 @@ export function registerListRoutes(api: Api): void {
   // Apply a template → a fresh custom list with everything unchecked.
   api.post('/api/lists/templates/:id/apply', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'template not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'template not found' })
     const name = ((req.body ?? {}) as { name?: string }).name
     const list = await applyTemplate(tenant, id, name)
     if (!list) return res.status(404).json({ error: 'NotFound', message: 'template not found' })
@@ -126,7 +126,7 @@ export function registerListRoutes(api: Api): void {
 
   api.patch('/api/lists/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     const body = (req.body ?? {}) as { name?: string; emoji?: string | null }
     if (typeof body.name === 'string' && !body.name.trim()) {
       return res.status(400).json({ error: 'BadRequest', message: 'name cannot be empty' })
@@ -141,7 +141,7 @@ export function registerListRoutes(api: Api): void {
 
   api.delete('/api/lists/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     const ok = await softDeleteList(tenant.householdId, id)
     if (!ok) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     return res.status(204).send('')
@@ -150,7 +150,7 @@ export function registerListRoutes(api: Api): void {
   // A list + its items grouped by section (CLOTHES / GEAR / …).
   api.get('/api/lists/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     const list = await getList(tenant.householdId, id)
     if (!list) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     // Lazily sweep old checked items before we read the list (no cron). Each sweep is
@@ -164,7 +164,7 @@ export function registerListRoutes(api: Api): void {
   // Clear a custom list's Completed section now (soft-delete its checked items).
   api.post('/api/lists/:id/clear-completed', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     const list = await getList(tenant.householdId, id)
     if (!list) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     const cleared = await clearCompletedItems(tenant.householdId, id)
@@ -206,7 +206,7 @@ export function registerListRoutes(api: Api): void {
   api.patch('/api/list-items/bulk', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { ids?: unknown; patch?: Record<string, unknown> }
     const ids = body.ids
-    if (!Array.isArray(ids) || ids.length === 0 || !ids.every((x) => typeof x === 'string' && UUID_RE.test(x))) {
+    if (!Array.isArray(ids) || ids.length === 0 || !ids.every((x) => typeof x === 'string' && isUuid(x))) {
       return res.status(400).json({ error: 'BadRequest', message: 'ids must be a non-empty array of item ids' })
     }
     const p = (body.patch ?? {}) as { section?: string | null; category?: string | null; store?: string | null; assignedTo?: string | null; priority?: number }
@@ -234,7 +234,7 @@ export function registerListRoutes(api: Api): void {
   // Check/uncheck, reassign, change quantity, or move section.
   api.patch('/api/list-items/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
     const body = (req.body ?? {}) as PatchItemInput
     const known = ['checked', 'assignedTo', 'quantity', 'category', 'store', 'priority', 'name']
     if (!known.some((k) => k in body)) {
@@ -255,7 +255,7 @@ export function registerListRoutes(api: Api): void {
   // Remove an item (soft-delete).
   api.delete('/api/list-items/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
     const ok = await softDeleteItem(tenant.householdId, id)
     if (!ok) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
     return res.status(204).send('')
@@ -264,13 +264,13 @@ export function registerListRoutes(api: Api): void {
   // Add a recipe's ingredients to the grocery list (the meal card's "To list").
   api.post('/api/lists/grocery/from-recipe/:recipeId', tenantRoute(async (tenant, req: Request, res: Response) => {
     const recipeId = req.params.recipeId ?? ''
-    if (!UUID_RE.test(recipeId)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
+    if (!isUuid(recipeId)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     // Optional subset: the "choose specific ingredients" picker sends the ids to add;
     // omitting it keeps the original add-all-non-staples behavior.
     const body = (req.body ?? {}) as { ingredientIds?: unknown }
     let ingredientIds: string[] | undefined
     if ('ingredientIds' in body && body.ingredientIds != null) {
-      if (!Array.isArray(body.ingredientIds) || !body.ingredientIds.every((v) => typeof v === 'string' && UUID_RE.test(v))) {
+      if (!Array.isArray(body.ingredientIds) || !body.ingredientIds.every((v) => typeof v === 'string' && isUuid(v))) {
         return res.status(400).json({ error: 'BadRequest', message: 'ingredientIds must be an array of ingredient ids' })
       }
       ingredientIds = body.ingredientIds as string[]
@@ -284,7 +284,7 @@ export function registerListRoutes(api: Api): void {
   // removes it from the by-meal "Unscheduled" group).
   api.delete('/api/lists/grocery/from-recipe/:recipeId', tenantRoute(async (tenant, req: Request, res: Response) => {
     const recipeId = req.params.recipeId ?? ''
-    if (!UUID_RE.test(recipeId)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
+    if (!isUuid(recipeId)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const removed = await removeRecipeFromGrocery(tenant, recipeId, await weekStartFor(tenant, req))
     if (removed === null) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     return res.status(200).json({ removed })
@@ -335,7 +335,7 @@ export function registerListRoutes(api: Api): void {
 
   api.delete('/api/pantry-staples/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'staple not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'staple not found' })
     const ok = await removePantryStaple(tenant.householdId, id)
     if (!ok) return res.status(404).json({ error: 'NotFound', message: 'staple not found' })
     return res.status(204).send('')

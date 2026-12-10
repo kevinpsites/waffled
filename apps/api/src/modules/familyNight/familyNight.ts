@@ -6,6 +6,7 @@ import { getPool, query } from '../../platform/db'
 import { createEvent, softDeleteEvent } from '../events/events'
 import { zonedToUtc } from '../capture/tz'
 import type { Tenant } from '../households/households'
+import { isIsoDate } from '../../platform/validate'
 
 export interface FamilyNightPart {
   id: string // stable slug (matches family_night_assignments.part_id)
@@ -293,7 +294,7 @@ const VALID_STATUS = new Set(['planned', 'done', 'skipped'])
 
 // Create or update the gathering for a date and persist any provided assignments.
 export async function upsertOccurrence(tenant: Tenant, input: UpsertOccurrenceInput): Promise<{ id: string }> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw Object.assign(new Error('bad date'), { statusCode: 400 })
+  if (!isIsoDate(input.date)) throw Object.assign(new Error('bad date'), { statusCode: 400 })
   if (input.status && !VALID_STATUS.has(input.status)) throw Object.assign(new Error('bad status'), { statusCode: 400 })
   const client = await getPool().connect()
   try {
@@ -392,7 +393,7 @@ export async function createOccurrenceEvent(
   date: string,
   details: OccurrenceEventDetails = {}
 ): Promise<{ eventId: string }> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Object.assign(new Error('bad date'), { statusCode: 400 })
+  if (!isIsoDate(date)) throw Object.assign(new Error('bad date'), { statusCode: 400 })
   const existing = await getOccurrence(tenant.householdId, date)
   if (existing?.occ.event_id) return { eventId: existing.occ.event_id }
 

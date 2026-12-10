@@ -23,10 +23,10 @@ import { googleConfigured, type GoogleTokens, type GoogleUserinfo, type GoogleCa
 import { microsoftConfigured } from '../../integrations/microsoft'
 import { providerFor, type CalendarProviderAdapter, type CalendarProviderName } from './providers/provider'
 import { listIcsFeeds, presentIcsFeed } from './ics-feeds'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const STATE_TTL_MIN = 15
 
 interface AccountRow extends QueryResultRow {
@@ -331,7 +331,7 @@ export function registerCalendarRoutes(api: Api): void {
   // Map a calendar to a person / toggle whether Waffled syncs it (admins).
   api.patch('/api/calendar/google/calendars/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'calendar not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'calendar not found' })
     const body = (req.body ?? {}) as { personId?: string | null; selected?: boolean; isWriteTarget?: boolean; visibility?: string }
 
     if ('visibility' in body && body.visibility !== 'family' && body.visibility !== 'personal') {
@@ -407,7 +407,7 @@ export function registerCalendarRoutes(api: Api): void {
   // refresh_token_encrypted is NOT NULL, so it's blanked rather than nulled.
   api.delete('/api/calendar/google/accounts/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'account not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'account not found' })
     const { rowCount } = await query(
       `update calendar_accounts
           set deleted_at = now(),

@@ -93,6 +93,7 @@ describe('countdowns', () => {
   it('rejects a bad date', async () => {
     expect((await call('POST', '/api/countdowns', kevin, { title: 'x', date: 'soon' })).statusCode).toBe(400)
     expect((await call('POST', '/api/countdowns', kevin, { title: '', date: inDays(5) })).statusCode).toBe(400)
+    expect((await call('POST', '/api/countdowns', kevin, { title: 'x', date: '2026-02-31' })).statusCode).toBe(400)
   })
 
   it('includes an event flagged as a countdown', async () => {

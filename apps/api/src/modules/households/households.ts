@@ -7,8 +7,7 @@ import { getPool, query } from '../../platform/db'
 import { AuthError, type Principal, NoHouseholdError } from '../../platform/auth'
 import { config } from '../../platform/config'
 import { seedDefaultRecipe } from '../meals/seed-default-recipe'
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+import { isUuid } from '../../platform/validate'
 
 export interface Tenant {
   sub: string
@@ -63,7 +62,7 @@ export function inferProvider(sub: string): string {
 // sub → identity → person → household path (covers pre-P2 tokens, kiosk, device).
 export async function resolveTenant(principal: Principal): Promise<Tenant | null> {
   const claim = principal.claims?.[config.auth.householdClaim]
-  if (typeof claim === 'string' && claim && UUID_RE.test(principal.sub)) {
+  if (typeof claim === 'string' && claim && isUuid(principal.sub)) {
     const { rows } = await query<{ person_id: string; is_admin: boolean; member_type: string }>(
       `select p.id as person_id, p.is_admin, p.member_type
          from persons p

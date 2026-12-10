@@ -13,6 +13,7 @@ import { sha256 } from '../auth/auth'
 import { ClientError, markClientUsed, redirectAllowed, resolveClient, type OAuthClient } from './clients'
 import { canonicalResource, issuerUrl, mcpResource, mcpScopes, SCOPE_DESCRIPTIONS } from './metadata'
 import { claimsGrant, mintMcpAccess, verifyMcpAccess } from './tokens'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -27,7 +28,6 @@ const CODE_TTL_SECONDS = 60
 // (Claude refreshes both proactively and on a 401), not a theft: refused, not revoked.
 const REFRESH_REUSE_GRACE_SECONDS = 30
 const REFRESH_TTL_DAYS = Number(process.env.MCP_REFRESH_TOKEN_TTL_DAYS) || 30
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // Claude appends offline_access when a server lists it; we always issue a refresh token,
 // so it is accepted and dropped rather than refused.
 const IGNORED_SCOPES = new Set(['offline_access'])
@@ -458,7 +458,7 @@ export function registerOAuthRoutes(api: Api): void {
 
   api.delete('/api/oauth/grants/:id', async (req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'connection not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'connection not found' })
     const accountId = await ownAccountId(req)
     const { rows } = await query<{ id: string }>(
       `select g.id from oauth_grants g

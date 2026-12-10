@@ -5,8 +5,8 @@
 import type { QueryResultRow } from 'pg'
 import { getPool, query } from '../../platform/db'
 import { badRequest, httpError } from '../../platform/http-error'
+import { isUuid } from '../../platform/validate'
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ROLES = new Set(['main', 'side', 'extra', 'dessert'])
 
 export type Pool = { kind: 'tag'; tag: string } | { kind: 'collection'; collectionId: string } | { kind: 'recipes'; recipeIds: string[] }
@@ -61,9 +61,9 @@ export function readPoolSlotInput(raw: unknown, partial: boolean): PoolSlotInput
   if (b.pool !== undefined || !partial) {
     const p = (b.pool ?? {}) as Record<string, unknown>
     if (p.kind === 'tag' && typeof p.tag === 'string' && p.tag.trim()) out.pool = { kind: 'tag', tag: p.tag.trim().slice(0, 60) }
-    else if (p.kind === 'collection' && typeof p.collectionId === 'string' && UUID_RE.test(p.collectionId)) {
+    else if (p.kind === 'collection' && typeof p.collectionId === 'string' && isUuid(p.collectionId)) {
       out.pool = { kind: 'collection', collectionId: p.collectionId }
-    } else if (p.kind === 'recipes' && Array.isArray(p.recipeIds) && p.recipeIds.every((x) => typeof x === 'string' && UUID_RE.test(x))) {
+    } else if (p.kind === 'recipes' && Array.isArray(p.recipeIds) && p.recipeIds.every((x) => typeof x === 'string' && isUuid(x))) {
       out.pool = { kind: 'recipes', recipeIds: [...new Set(p.recipeIds as string[])] }
     } else throw badRequest('pool must be { kind: tag, tag } | { kind: collection, collectionId } | { kind: recipes, recipeIds }')
   }
@@ -106,7 +106,7 @@ export async function listPoolSlots(mealIds: string[]): Promise<PoolSlotRow[]> {
 }
 
 export async function getPoolSlot(mealId: string, slotId: string): Promise<PoolSlotRow | null> {
-  if (!UUID_RE.test(slotId)) return null
+  if (!isUuid(slotId)) return null
   const { rows } = await query<PoolSlotRow>(`select * from meal_pool_slots where meal_id = $1 and id = $2`, [mealId, slotId])
   return rows[0] ?? null
 }
@@ -171,7 +171,7 @@ export async function deletePoolSlot(slotId: string): Promise<void> {
 // Fixed ↔ Shuffle in the template editor: the slot keeps its role and place. Both
 // directions swap a row between two tables, so they run in one transaction.
 export async function convertDishToPool(householdId: string, mealId: string, recipeId: string, input: PoolSlotInput): Promise<boolean> {
-  if (!UUID_RE.test(recipeId)) return false
+  if (!isUuid(recipeId)) return false
   await assertPoolRefs(householdId, input.pool)
   const client = await getPool().connect()
   try {
@@ -214,7 +214,7 @@ export async function convertDishToPool(householdId: string, mealId: string, rec
 export async function convertPoolToDish(householdId: string, slot: PoolSlotRow, recipeId: string): Promise<void> {
   const { rowCount } = await query(
     `select 1 from recipes where household_id = $1 and id = $2 and deleted_at is null`,
-    [householdId, UUID_RE.test(recipeId) ? recipeId : null]
+    [householdId, isUuid(recipeId) ? recipeId : null]
   )
   if (!rowCount) throw httpError(404, 'recipe not found', 'NotFound')
   const client = await getPool().connect()

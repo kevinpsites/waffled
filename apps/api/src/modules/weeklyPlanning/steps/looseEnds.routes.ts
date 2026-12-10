@@ -3,6 +3,7 @@ import type { Request, Response } from 'lambda-api'
 import { moduleRoutes } from '../../../platform/route-guards'
 import { resolveWeekStart, getSessionById } from '../weeklyPlanning'
 import { getLooseEnds, parkItem, resolveLooseEnd, routeLooseEnd, updateParkedItem } from './looseEnds'
+import { isUuid } from '../../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -19,8 +20,7 @@ type Api = ReturnType<typeof createAPI>
 // checks the SOURCE module's own toggle as well (see resolveLooseEnd).
 const { tenantRoute } = moduleRoutes('weeklyPlanning')
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const uuidOrNull = (v: unknown): string | null => (typeof v === 'string' && UUID_RE.test(v) ? v : null)
+const uuidOrNull = (v: unknown): string | null => (typeof v === 'string' && isUuid(v) ? v : null)
 
 export function registerLooseEndsStepRoutes(api: Api): void {
   // Both groups for the week being planned, the destinations each group can send an item

@@ -23,6 +23,7 @@ import type {
   PlanWeekInput,
   PlanMonthInput,
 } from './meals.types'
+import { isIsoDate, isUuid } from '../../platform/validate'
 
 // Build a verbatim "display" line for an ingredient the user entered as structured
 // parts (so recipe detail + grocery still have the original-style string to fall
@@ -110,11 +111,9 @@ export function courseFromMealType(mealType: string | null | undefined): string 
   return mt === 'side' || mt === 'dessert' || mt === 'snack' ? mt : 'main'
 }
 
-const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 function assertCollectionIds(ids: unknown): void {
   if (ids === undefined) return
-  if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string' || !ID_RE.test(x))) {
+  if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string' || !isUuid(x))) {
     throw badRequest('collectionIds must be a list of collection ids')
   }
 }
@@ -683,8 +682,6 @@ export async function suggestRecipeMetadata(
 }
 
 export const MEAL_TYPES = new Set(['breakfast', 'lunch', 'dinner', 'snack'])
-export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function todayDate(): string {
   return new Date().toISOString().slice(0, 10)
@@ -794,12 +791,12 @@ export interface PlanSlotBody {
 // so it is refused here. Re-planning with a plate moves it (a planner drag); it is not a
 // copy, which is POST /api/meals/:id/schedule's job.
 export async function planMealSlot(tenant: Tenant, body: PlanSlotBody): Promise<EntryRow> {
-  if (!body.date || !DATE_RE.test(body.date) || !body.mealType || !MEAL_TYPES.has(body.mealType)) {
+  if (!body.date || !isIsoDate(body.date) || !body.mealType || !MEAL_TYPES.has(body.mealType)) {
     throw badRequest('date (YYYY-MM-DD) and mealType are required')
   }
   let recipeId: string | null = null
   if (body.recipeId != null && body.recipeId !== '') {
-    if (!UUID_RE.test(body.recipeId)) throw badRequest('recipeId must be a uuid')
+    if (!isUuid(body.recipeId)) throw badRequest('recipeId must be a uuid')
     recipeId = body.recipeId
     await assertRecipeInHousehold(tenant.householdId, recipeId)
   }
@@ -808,13 +805,13 @@ export async function planMealSlot(tenant: Tenant, body: PlanSlotBody): Promise<
   }
   let mealId: string | null = null
   if (body.mealId != null && body.mealId !== '') {
-    if (!UUID_RE.test(body.mealId)) throw badRequest('mealId must be a uuid')
+    if (!isUuid(body.mealId)) throw badRequest('mealId must be a uuid')
     mealId = body.mealId
     await assertMealInHousehold(tenant.householdId, mealId)
   }
   let cookPersonId: string | null = null
   if (body.cookPersonId != null && body.cookPersonId !== '') {
-    if (!UUID_RE.test(body.cookPersonId)) throw badRequest('cookPersonId must be a uuid')
+    if (!isUuid(body.cookPersonId)) throw badRequest('cookPersonId must be a uuid')
     cookPersonId = body.cookPersonId
     await assertPersonInHousehold(tenant.householdId, cookPersonId)
   }
