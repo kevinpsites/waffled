@@ -157,6 +157,7 @@ both call, so validation, capability checks and side effects cannot drift:
 | `add_list_item(listId?)` | `lists:write` | lists | `addItemFromInput` (`POST /api/lists/:id/items`); grocery list by default |
 | `plan_meal` | `meals:write` | meals | one of: `recipeId` → `planMealSlot` (`POST /api/meals/plan`); `mealId` → `scheduleMeal` (`POST /api/meals/:id/schedule`, copies a saved meal first); free-text `title`. Calendar mirroring included; destructive (replaces the slot) |
 | `create_chore` | `chores:write` | chores | `createChoreFromInput` (`POST /api/chores`), `chore.manage` for someone else |
+| `update_chore(choreId, scope?, instanceId?)` | `chores:write` | chores | `updateChoreFromInput` (`PATCH /api/chores/:id`), `chore.manage`; only the fields passed change, `null` clears person / emoji / time / repeat |
 | `create_recipe` | `meals:write` | meals | `createRecipeFromInput` (`POST /api/recipes`): title, ingredients, steps, times, tags. No URL import — the agent reads the page and passes the recipe |
 | `create_meal(name, recipeIds)` | `meals:write` | meals | `createMealFromInput` (`POST /api/meals`); every recipe id checked before the meal exists; saved to the library unless `save: false` |
 | `add_recipe_to_grocery_list(recipeId \| mealId, week?)` | `lists:write` | lists | `addRecipeToGrocery` / `addMealToGrocery`; also needs `meals:read` and the meals module, since it reads recipes; skips pantry staples |

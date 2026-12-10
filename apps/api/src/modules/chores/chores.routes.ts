@@ -6,7 +6,7 @@ import { moduleRoutes } from '../../platform/route-guards'
 import type { ChoreEditScope, CreateChoreInput } from './chores.types'
 import {
   createChoreFromInput,
-  updateChore,
+  updateChoreFromInput,
   softDeleteChore,
   requestedDate,
   todayDate,
@@ -25,7 +25,6 @@ import {
   presentChore,
   presentInstance,
   UPDATABLE_CHORE,
-  PATCHABLE_CHORE_FIELDS,
   ProofRequiredError,
   listStoredProofs,
   deleteStoredProof,
@@ -45,16 +44,6 @@ type Api = ReturnType<typeof createAPI>
 const { tenantRoute, adminRoute, capRoute } = moduleRoutes('chores')
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
-// Shape is not existence, and `Date` throws on the unparseable ones — `toISOString()` on an
-// Invalid Date raises, which would turn this guard into the 500 it exists to prevent. So:
-// shape, then parseability, then a round trip (JS rolls Feb 31 to Mar 3).
-const isCalendarDate = (v: string): boolean => {
-  if (!DATE_ONLY_RE.test(v)) return false
-  const d = new Date(`${v}T00:00:00Z`)
-  if (Number.isNaN(d.getTime())) return false
-  return d.toISOString().slice(0, 10) === v
-}
 const CHORE_SCOPES = new Set<ChoreEditScope>(['this', 'following', 'all'])
 
 function editTarget(body: Record<string, unknown>, res: Response): { scope: ChoreEditScope; instanceId?: string } | null {
@@ -118,45 +107,10 @@ export function registerChoreRoutes(api: Api): void {
     return res.status(201).json({ chore: presentChore(chore) })
   }))
 
-  // Edit a chore definition (chore.manage).
-  api.patch('/api/chores/:id', capRoute('chore.manage', async (tenant, req: Request, res: Response) => {
-    const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'chore not found' })
-    const body = (req.body ?? {}) as Record<string, unknown>
-    const target = editTarget(body, res)
-    if (!target) return
-    const { scope: _scope, instanceId: _instanceId, ...patch } = body
-    if (typeof patch.title === 'string' && !patch.title.trim()) {
-      return res.status(400).json({ error: 'BadRequest', message: 'title cannot be empty' })
-    }
-    if (typeof patch.title === 'string') patch.title = patch.title.trim()
-    if (patch.personId != null) {
-      if (typeof patch.personId !== 'string' || !UUID_RE.test(patch.personId)) {
-        return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
-      }
-      await assertPersonInHousehold(tenant.householdId, patch.personId)
-    }
-    // A REAL DATE, not just the shape: `2026-02-31` matches the regex and then fails in
-    // Postgres, so a typo answered 500 where this should answer 400.
-    if (patch.dueOn != null && patch.dueOn !== '') {
-      if (typeof patch.dueOn !== 'string' || !isCalendarDate(patch.dueOn)) {
-        return res.status(400).json({ error: 'BadRequest', message: 'dueOn must be a real YYYY-MM-DD date' })
-      }
-      patch.dueOn = patch.dueOn.trim()
-    }
-    if (!PATCHABLE_CHORE_FIELDS.some((field) => field in patch)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'no updatable fields provided' })
-    }
-    try {
-      const chore = await updateChore(tenant.householdId, id, patch, target.scope, target.instanceId)
-      if (!chore) return res.status(404).json({ error: 'NotFound', message: 'chore not found' })
-      return { chore: presentChore(chore) }
-    } catch (error) {
-      if (error instanceof ChoreScopeError) {
-        return res.status(error.statusCode).json({ error: error.statusCode === 409 ? 'Conflict' : 'BadRequest', message: error.message })
-      }
-      throw error
-    }
+  // Edit a chore definition (chore.manage, checked in the service).
+  api.patch('/api/chores/:id', tenantRoute(async (tenant, req: Request) => {
+    const chore = await updateChoreFromInput(tenant, req.params.id ?? '', (req.body ?? {}) as Record<string, unknown>)
+    return { chore: presentChore(chore) }
   }))
 
   // Delete one occurrence, this-and-following, or the entire active series. Settled

@@ -203,6 +203,113 @@ describe('create_chore', () => {
   })
 })
 
+describe('update_chore', () => {
+  const choreRow = async (id: string) =>
+    (await h.sql<{ title: string; person_id: string | null; reward_amount: number; emoji: string | null; rrule: string | null; requires_photo: boolean }>(
+      `select title, person_id, reward_amount, emoji, rrule, requires_photo from chores where id = $1`,
+      [id]
+    ))[0]
+
+  it('edits a chore through the same path as PATCH /api/chores/:id, changing only the fields given', async () => {
+    const made = await h.tool(bearer(kevin), 'create_chore', { title: 'Empty the dishwasher', personId: wally.id, rewardAmount: 3, emoji: '🍽️' })
+    const choreId = made.structuredContent.chore.id
+    const res = await h.tool(bearer(kevin), 'update_chore', { choreId, title: 'Unload the dishwasher', requiresPhoto: true })
+    expect(res.isError, JSON.stringify(res.content)).toBeFalsy()
+    expect(res.structuredContent.chore).toMatchObject({ id: choreId, title: 'Unload the dishwasher' })
+    expect(await choreRow(choreId)).toMatchObject({ title: 'Unload the dishwasher', person_id: wally.id, reward_amount: 3, emoji: '🍽️', requires_photo: true })
+    expect(await lastAudit()).toMatchObject({ tool: 'update_chore', outcome: 'ok', target_ids: { choreId } })
+    const listed = await h.tool(bearer(kevin), 'list_chores', { personId: wally.id })
+    expect(listed.structuredContent.items.map((i: { title: string }) => i.title)).toContain('Unload the dishwasher')
+  })
+
+  it('null clears a field: personId null puts it up for grabs, rrule null makes it a one-off', async () => {
+    const made = await h.tool(bearer(kevin), 'create_chore', { title: 'Sweep the porch', personId: wally.id, rrule: 'FREQ=DAILY' })
+    const choreId = made.structuredContent.chore.id
+    const res = await h.tool(bearer(kevin), 'update_chore', { choreId, personId: null, rrule: null })
+    expect(res.isError, JSON.stringify(res.content)).toBeFalsy()
+    expect(await choreRow(choreId)).toMatchObject({ title: 'Sweep the porch', person_id: null, rrule: null })
+  })
+
+  it('scope this changes one occurrence of a recurring chore and leaves the series', async () => {
+    const made = await h.tool(bearer(kevin), 'create_chore', { title: 'Make the bed', personId: wally.id, rrule: 'FREQ=DAILY' })
+    const choreId = made.structuredContent.chore.id
+    const listed = await h.tool(bearer(kevin), 'list_chores', { personId: wally.id })
+    const occ = listed.structuredContent.items.find((i: { choreId: string }) => i.choreId === choreId)
+    const res = await h.tool(bearer(kevin), 'update_chore', { choreId, scope: 'this', instanceId: occ.id, title: 'Make the bed (fresh sheets)' })
+    expect(res.isError, JSON.stringify(res.content)).toBeFalsy()
+    expect(res.structuredContent.occurrence).toMatchObject({ id: occ.id, title: 'Make the bed (fresh sheets)' })
+    expect(res.content[0].text).toMatch(/fresh sheets/)
+    expect((await choreRow(choreId)).title).toBe('Make the bed')
+    const after = await h.tool(bearer(kevin), 'list_chores', { personId: wally.id })
+    expect(after.structuredContent.items.find((i: { id: string }) => i.id === occ.id).title).toBe('Make the bed (fresh sheets)')
+  })
+
+  it("needs the chore.manage permission, like the app's edit", async () => {
+    const made = await h.tool(bearer(kevin), 'create_chore', { title: 'Brush the dog', personId: wally.id })
+    const choreId = made.structuredContent.chore.id
+    const res = await h.tool(bearer(wally.token), 'update_chore', { choreId, title: 'Skip it' })
+    expect(res.isError).toBe(true)
+    expect(await lastAudit()).toMatchObject({ tool: 'update_chore', outcome: 'denied', person_id: wally.id })
+    expect((await choreRow(choreId)).title).toBe('Brush the dog')
+  })
+
+  it("refuses another household's chore and an unknown id as not found", async () => {
+    const [other] = await h.sql<{ id: string }>(`insert into households (name, timezone) values ('Other','UTC') returning id`)
+    const [theirs] = await h.sql<{ id: string }>(`insert into chores (household_id, title) values ($1, 'Their chore') returning id`, [other.id])
+    const res = await h.tool(bearer(kevin), 'update_chore', { choreId: theirs.id, title: 'Hijacked' })
+    expect(res.isError).toBe(true)
+    expect(res.content[0].text).toMatch(/not found/i)
+    expect((await choreRow(theirs.id)).title).toBe('Their chore')
+    const gone = await h.tool(bearer(kevin), 'update_chore', { choreId: '11111111-2222-4333-8444-555555555555', title: 'x' })
+    expect(gone.isError).toBe(true)
+    expect(gone.content[0].text).toMatch(/not found/i)
+  })
+
+  it('refuses edits it cannot apply as asked, instead of reporting a silent no-op', async () => {
+    const made = await h.tool(bearer(kevin), 'create_chore', { title: 'Take out trash', personId: wally.id, rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' })
+    const choreId = made.structuredContent.chore.id
+    const instanceId = (await h.sql<{ id: string }>(`select id from chore_instances where chore_id = $1 limit 1`, [choreId]))[0]?.id
+      ?? '11111111-2222-4333-8444-555555555555'
+    const refused = [
+      { choreId, dueOn: tomorrow },
+      { choreId, scope: 'this', instanceId, title: 'Trash (late)', dueOn: tomorrow },
+      { choreId, instanceId, personId: kelly.id },
+    ]
+    for (const args of refused) {
+      const res = await h.tool(bearer(kevin), 'update_chore', args)
+      expect(res.isError, JSON.stringify(args)).toBe(true)
+    }
+    expect(await choreRow(choreId)).toMatchObject({ title: 'Take out trash', person_id: wally.id })
+
+    // Turning it into a one-off in the same call is what dueOn is for.
+    const ok = await h.tool(bearer(kevin), 'update_chore', { choreId, rrule: null, dueOn: tomorrow })
+    expect(ok.isError, JSON.stringify(ok.content)).toBeFalsy()
+    const [inst] = await h.sql<{ due_on: string }>(
+      `select to_char(due_on, 'YYYY-MM-DD') as due_on from chore_instances where chore_id = $1 and deleted_at is null and status = 'pending'`, [choreId])
+    expect(inst.due_on).toBe(tomorrow)
+  })
+
+  it('validates its arguments', async () => {
+    const made = await h.tool(bearer(kevin), 'create_chore', { title: 'Fold laundry' })
+    const choreId = made.structuredContent.chore.id
+    const bad = [
+      {},
+      { choreId: 'not-an-id', title: 'x' },
+      { choreId },
+      { choreId, title: '   ' },
+      { choreId, rewardAmount: -1 },
+      { choreId, dueTime: '25:00' },
+      { choreId, rrule: 'NOT A RULE' },
+      { choreId, dueOn: '2026-02-31' },
+      { choreId, scope: 'this', title: 'x' },
+    ]
+    for (const args of bad) {
+      expect((await h.tool(bearer(kevin), 'update_chore', args)).isError, JSON.stringify(args)).toBe(true)
+    }
+    expect((await choreRow(choreId)).title).toBe('Fold laundry')
+  })
+})
+
 describe('add_list_item', () => {
   it('adds to the grocery list by default and to any list by id', async () => {
     const res = await h.tool(bearer(kevin), 'add_list_item', { name: 'Eggs', quantity: '12' })

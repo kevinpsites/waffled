@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **AI agents can edit chores.** A connected agent (Claude or any MCP client) can now change an
+  existing chore with the new `update_chore` tool — rename it, reassign it or put it up for
+  grabs, change its stars, time or repeat — for the whole chore or just one day of a
+  recurring one. It follows the same rules as editing in the app, so it needs a parent's
+  permission.
+
 ### Changed
 
 ### Fixed
