@@ -90,6 +90,9 @@ are fixed. Over a limit the api answers **429** with `Retry-After`.
 | `RATE_LIMIT_KIOSK_PAIR_MAX` | Kiosk pairing, per 10 min | `10` |
 | `RATE_LIMIT_KIOSK_TOKEN_MAX` | Kiosk sign-ins, per 10 min | `30` |
 | `RATE_LIMIT_MEDIA_MAX` | Photo uploads, per minute | `30` |
+| `RATE_LIMIT_BITE_PAIR_MAX` | Waffled Bite pairing, per 10 min | `10` |
+| `RATE_LIMIT_BITE_TOKEN_MAX` | Waffled Bite sign-ins, per 10 min | `30` |
+| `RATE_LIMIT_ACCOUNT_CREDENTIAL_MAX` | Password and email changes in My Account (both check your current password), per 15 min | `10` |
 | `RATE_LIMIT_OAUTH_REGISTER_MAX` | AI connector registrations, per 10 min | `30` |
 | `RATE_LIMIT_OAUTH_TOKEN_MAX` | AI connector token requests per connector and address, per 10 min | `30` |
 | `RATE_LIMIT_OAUTH_TOKEN_IP_MAX` | AI connector token requests per address, per 10 min | `300` |
