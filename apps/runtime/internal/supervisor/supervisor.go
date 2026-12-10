@@ -29,6 +29,7 @@ import (
 	"github.com/kevinpsites/waffled/apps/runtime/internal/datadir"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/manifest"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/ports"
+	"github.com/kevinpsites/waffled/apps/runtime/internal/proc"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/rtstate"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/services"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/status"
@@ -368,11 +369,11 @@ func (s *Supervisor) serviceRunning(name string) bool {
 	if ok {
 		return c.running()
 	}
-	pid, err := readPidfile(s.runner.pidPath(name))
+	pid, err := proc.ReadPidfile(s.runner.pidPath(name))
 	if err != nil {
 		return false
 	}
-	return processAlive(pid)
+	return proc.Alive(pid)
 }
 
 // Start brings the whole stack up in dependency order, gating on health at each step.
@@ -574,27 +575,27 @@ func (s *Supervisor) startChild(ctx context.Context, spec services.Spec, timeout
 
 // stopOrphan terminates a service left behind by an earlier supervisor process.
 func (s *Supervisor) stopOrphan(name string) error {
-	pid, err := readPidfile(s.runner.pidPath(name))
+	pid, err := proc.ReadPidfile(s.runner.pidPath(name))
 	if err != nil {
 		return nil
 	}
-	if !processAlive(pid) {
+	if !proc.Alive(pid) {
 		_ = os.Remove(s.runner.pidPath(name))
 		return nil
 	}
-	_ = signalPid(pid, syscall.SIGTERM)
+	_ = proc.Signal(pid, syscall.SIGTERM)
 	deadline := time.Now().Add(stopGrace)
 	for time.Now().Before(deadline) {
-		if !processAlive(pid) {
+		if !proc.Alive(pid) {
 			_ = os.Remove(s.runner.pidPath(name))
 			return nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	_ = signalPid(pid, syscall.SIGKILL)
+	_ = proc.Signal(pid, syscall.SIGKILL)
 	time.Sleep(500 * time.Millisecond)
 	_ = os.Remove(s.runner.pidPath(name))
-	if processAlive(pid) {
+	if proc.Alive(pid) {
 		return fmt.Errorf("an old %s process (pid %d) will not exit", name, pid)
 	}
 	return nil
@@ -715,8 +716,8 @@ func (s *Supervisor) Status(ctx context.Context) *status.Report {
 		r.Bundle.PreviousVersion = s.state.PreviousBundleVersion
 		r.Bundle.VersionChangedAt = s.state.BundleVersionChangedAt
 	}
-	if pid, err := readPidfile(s.runner.pidPath(SupervisorPidName)); err == nil {
-		r.Supervisor = status.Supervisor{PID: pid, Running: processAlive(pid)}
+	if pid, err := proc.ReadPidfile(s.runner.pidPath(SupervisorPidName)); err == nil {
+		r.Supervisor = status.Supervisor{PID: pid, Running: proc.Alive(pid)}
 	}
 
 	// Postgres: pid from postmaster.pid, health from pg_isready.
@@ -774,7 +775,7 @@ func (s *Supervisor) serviceStatus(ctx context.Context, spec services.Spec) stat
 			svc.PID = 0
 			return svc
 		}
-	} else if pid, err := readPidfile(s.runner.pidPath(spec.Name)); err == nil && processAlive(pid) {
+	} else if pid, err := proc.ReadPidfile(s.runner.pidPath(spec.Name)); err == nil && proc.Alive(pid) {
 		svc.PID = pid
 	} else {
 		return svc
