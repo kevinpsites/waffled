@@ -12,6 +12,7 @@ import jwt, { type JwtPayload, type GetPublicKeyOrSecret } from 'jsonwebtoken'
 import { JwksClient } from 'jwks-rsa'
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { query } from '../../platform/db'
+import { escapeHtml, secureHtmlPage } from '../../platform/html-page'
 import { config } from '../../platform/config'
 import { encryptSecret, decryptSecret, encryptionAvailable } from '../../platform/crypto'
 import { mintAccess, issueRefresh } from './auth'
@@ -233,10 +234,10 @@ export function registerOidcRoutes(api: Api): void {
   // back to the SPA with a one-time handoff code.
   api.get('/api/auth/oidc/callback', async (req: Request, res: Response) => {
     const q = req.query as Record<string, string | undefined>
-    if (q.error) return res.status(400).html(resultPage('Sign-in failed', q.error_description || q.error, appOrigin(req)))
+    if (q.error) return secureHtmlPage(res).status(400).html(resultPage('Sign-in failed', q.error_description || q.error, appOrigin(req)))
     const code = q.code
     const state = q.state
-    if (!code || !state) return res.status(400).html(resultPage('Sign-in failed', 'Missing authorization code or state.', appOrigin(req)))
+    if (!code || !state) return secureHtmlPage(res).status(400).html(resultPage('Sign-in failed', 'Missing authorization code or state.', appOrigin(req)))
 
     // One-time consume of the state (and sweep expired ones while here).
     const { rows } = await query<{ code_verifier: string; nonce: string; redirect_to: string | null }>(
@@ -247,7 +248,7 @@ export function registerOidcRoutes(api: Api): void {
     )
     await query(`delete from oidc_login_states where created_at <= now() - interval '${STATE_TTL_MIN} minutes'`)
     const st = rows[0]
-    if (!st) return res.status(400).html(resultPage('Sign-in expired', 'This sign-in link expired. Please try again.', appOrigin(req)))
+    if (!st) return secureHtmlPage(res).status(400).html(resultPage('Sign-in expired', 'This sign-in link expired. Please try again.', appOrigin(req)))
     // Revalidate persisted state as well, so states created before an upgrade can
     // never send a newly-minted handoff to an old, untrusted destination.
     const redirectTo = allowedRedirect(req, st.redirect_to)
@@ -508,7 +509,7 @@ function failSignIn(
     res.redirect(`${redirectTo}${sep}error=${encodeURIComponent(errorCode)}&error_description=${encodeURIComponent(message)}`)
     return
   }
-  res.status(status).html(resultPage(title, message, appOrigin(req, redirectTo)))
+  secureHtmlPage(res).status(status).html(resultPage(title, message, appOrigin(req, redirectTo)))
 }
 
 // The SPA's origin: prefer the redirect the /start call carried (the real browser
@@ -539,14 +540,4 @@ function resultPage(title: string, message: string, backUrl = '/'): string {
 <div style="color:#6b6b6b;font-weight:500">${safeMessage}</div>
 <a href="${safeBackUrl}" style="display:inline-block;margin-top:18px;color:#e0653f;font-weight:700;text-decoration:none">← Back to Waffled</a>
 </div></body>`
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (ch) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[ch]!)
 }
