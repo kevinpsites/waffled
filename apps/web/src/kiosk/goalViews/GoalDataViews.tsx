@@ -60,7 +60,7 @@ export function GoalDataViews({ goal }: { goal: GoalDetailT }) {
     setView(saved && offered.includes(saved) ? saved : defaultView(goal.goalType, timeframe))
     // Only re-derive the initial view when the goal identity or its offer list changes —
     // NOT on every `view` state update, or a user's tap would immediately be overwritten.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above: re-deriving on view would undo a tap
   }, [goal.id, goal.goalType, timeframe, offered.join('|')])
 
   const stats = useMemo(() => {

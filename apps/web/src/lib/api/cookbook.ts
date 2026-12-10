@@ -249,7 +249,7 @@ function useLoad<T>(load: () => Promise<T>, key: string): Loaded<T> {
       alive = false
     }
     // `key` is the serialized request; `load` is rebuilt every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- key serializes the request; load is rebuilt each render
   }, [key, nonce])
   useRefetchOn(['cookbook', 'recipes', 'meals'], refetch)
   const error = state.errorKey === key

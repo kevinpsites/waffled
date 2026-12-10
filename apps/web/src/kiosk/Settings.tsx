@@ -3058,7 +3058,7 @@ function KioskDevicesSection() {
       } catch { /* keep polling */ }
     }, 5000)
     return () => clearInterval(id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restart the poll only for a new code
   }, [code])
 
   async function runDialog(value?: string) {

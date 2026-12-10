@@ -346,7 +346,7 @@ export function WeeklyPlanning() {
     // A path naming a step that can't run resumes instead; a runnable one is left alone —
     // a pasted link outranks the pointer.
     if (!runnable.some((s) => s.key === urlStep)) navigate(hrefFor(current.key), { replace: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- navigate/hrefFor/runnable are derived from the listed values
   }, [view, viewMatchesUrlWeek, session?.id, session?.status, current?.key, urlStep, paused])
 
   // EVERY WRITE ON THIS SCREEN GOES THROUGH HERE, so this is the only place that can surface

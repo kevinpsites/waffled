@@ -517,7 +517,7 @@ export function RecipeEditorBody({
       }
     }, 1200)
     return () => clearTimeout(handle)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- aiSig is the debounced input; the rest is read at fire time
   }, [aiSig])
 
   // A scalar suggestion shows only when the field is empty and not dismissed.

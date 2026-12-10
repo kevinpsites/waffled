@@ -111,7 +111,7 @@ export function Pantry() {
       byLoc[loc] = (byLoc[loc] ?? 0) + 1
     }
     return { all: live.length, use_soon: live.filter(isSoon).length, running_low: live.filter(isLow).length, aging: live.filter(isOld).length, byLoc }
-  }, [live, locations, lowThreshold, staleMonths]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, locations, lowThreshold, staleMonths]) // eslint-disable-line react-hooks/exhaustive-deps -- the isSoon/isLow/isOld closures read only the listed values
 
   // Apply the selected view, the search, then the sort.
   function applyView(list: PantryItem[]): PantryItem[] {
@@ -139,8 +139,8 @@ export function Pantry() {
     return c
   }
 
-  const shown = useMemo(() => sortItems(applyView(live)), [live, view, q, sort, locations, lowThreshold, staleMonths]) // eslint-disable-line react-hooks/exhaustive-deps
-  const shownUsed = useMemo(() => applyView(used), [used, view, q, locations]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => sortItems(applyView(live)), [live, view, q, sort, locations, lowThreshold, staleMonths]) // eslint-disable-line react-hooks/exhaustive-deps -- applyView/sortItems read only the listed values
+  const shownUsed = useMemo(() => applyView(used), [used, view, q, locations]) // eslint-disable-line react-hooks/exhaustive-deps -- applyView reads only the listed values
 
   const viewLabel = view === 'all' ? 'All items' : view === 'use_soon' ? 'Use soon' : view === 'running_low' ? 'Running low' : view === 'aging' ? 'Been a while' : view
   const soonInView = shown.filter(isSoon).length

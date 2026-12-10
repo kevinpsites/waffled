@@ -9,7 +9,6 @@
 import type { Request, Response } from 'lambda-api'
 import { requireTenant, requireAdmin, type Tenant } from '../modules/households/households'
 import { requireCapability, type Capability } from './permissions'
-import { query } from './db'
 import { AuthError } from './auth'
 import { moduleEnabled, rewardsEnabled, type ModuleKey } from './modules'
 import { getHouseholdSettings } from './household-settings'

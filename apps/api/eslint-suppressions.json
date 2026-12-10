@@ -1,0 +1,226 @@
+{
+  "src/integrations/weather.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "src/modules/auth/oidc.ts": {
+    "no-console": {
+      "count": 2
+    }
+  },
+  "src/modules/calendar/calendar-ai.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "src/modules/calendar/calendar-sync.service.ts": {
+    "no-console": {
+      "count": 2
+    }
+  },
+  "src/modules/calendar/calendars.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "src/modules/calendar/expansion.service.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "src/modules/chores/chore-proof-cleanup.service.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "src/modules/chores/chores.routes.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/modules/cookbook/cookbook.routes.ts": {
+    "no-console": {
+      "count": 2
+    }
+  },
+  "src/modules/layout/today-layout.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/modules/meals/meal-builder.service.ts": {
+    "no-console": {
+      "count": 2
+    }
+  },
+  "src/modules/meals/meals.routes.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-console": {
+      "count": 3
+    }
+  },
+  "src/modules/meals/meals.service.ts": {
+    "no-console": {
+      "count": 2
+    }
+  },
+  "src/modules/meals/recipe-ingest.service.ts": {
+    "no-console": {
+      "count": 1
+    }
+  },
+  "src/modules/pantry/pantry.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/modules/rewards/rewards.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/modules/waffledBites/waffledBites.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/modules/weeklyPlanning/steps/looseEnds.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "src/modules/weeklyPlanning/steps/meals.ts": {
+    "no-console": {
+      "count": 6
+    }
+  },
+  "src/modules/weeklyPlanning/weeklyPlanning.routes.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/otel.ts": {
+    "no-console": {
+      "count": 2
+    }
+  },
+  "src/platform/logger.ts": {
+    "no-console": {
+      "count": 2
+    }
+  },
+  "test/admin-cli.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "test/calendar-sync-msft.integration.test.ts": {
+    "prefer-const": {
+      "count": 2
+    }
+  },
+  "test/calendar-sync.integration.test.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "test/calendar-write.integration.test.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "test/calendars.integration.test.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "test/capture.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "test/cookbook-home.integration.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "test/helpers/app.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "test/helpers/mcp.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "test/lists.integration.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-expressions": {
+      "count": 1
+    }
+  },
+  "test/llm-config.unit.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "test/mcp.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "test/meal-builder.integration.test.ts": {
+    "@typescript-eslint/no-unused-expressions": {
+      "count": 1
+    }
+  },
+  "test/meals-plan.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "test/powersync-crud.integration.test.ts": {
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "test/recipe-ingest.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "test/resolve-tenant.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "test/rewards.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "test/waffled-bites.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    },
+    "prefer-const": {
+      "count": 1
+    }
+  },
+  "test/weather.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "test/weekly-planning-kids.integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  }
+}

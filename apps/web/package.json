@@ -13,7 +13,9 @@
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "lint": "eslint .",
+    "lint:prune": "eslint . --prune-suppressions"
   },
   "dependencies": {
     "@powersync/react": "^1.10.0",
@@ -28,6 +30,7 @@
     "react-router": "^8.5.3"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.61.1",
     "@testing-library/jest-dom": "^6.5.0",
     "@testing-library/react": "^16.0.1",
@@ -35,8 +38,12 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^4.3.2",
     "axe-core": "^4.12.1",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-sonarjs": "^4.2.3",
     "jsdom": "^25.0.1",
     "typescript": "^5.6.2",
+    "typescript-eslint": "^8.75.0",
     "vite": "^5.4.8",
     "vitest": "^2.1.2"
   }

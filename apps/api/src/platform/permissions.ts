@@ -3,7 +3,6 @@
 // matrix only governs non-admin members. The defaults are conservative: only adults
 // manage/approve out of the box.
 import { AuthError } from './auth'
-import { query } from './db'
 import type { Tenant } from '../modules/households/households'
 import { getHouseholdSettings } from './household-settings'
 

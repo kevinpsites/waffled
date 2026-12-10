@@ -76,7 +76,7 @@ function useKidsStep(p: StepBodyProps, primary = false): StepState {
   useEffect(() => {
     if (state.key !== key) void load(key, p.sessionId, p.weekStart)
     else if (primary && !state.loading) void reread(p.sessionId, p.weekStart).catch(() => { /* the cards stay as they were */ })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per session+week key
   }, [key])
   return useSyncExternalStore(subscribe, snapshot)
 }

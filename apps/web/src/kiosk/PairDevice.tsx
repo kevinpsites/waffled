@@ -68,7 +68,7 @@ function CodeStep({ onPaired, onCancel }: { onPaired: () => void; onCancel: () =
   // Auto-submit once all six boxes are filled (OTP-style).
   useEffect(() => {
     if (code.length === LEN && !busy) void submit()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- submit once per completed code, not on busy flips
   }, [code])
 
   return (

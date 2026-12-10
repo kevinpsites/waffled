@@ -30,6 +30,7 @@ on:
       - 'apps/web/**'
       - 'waffled'
       - 'tests/**'
+      - 'eslint.shared.mjs'
       - '.github/workflows/ci.yml'
   push:
     branches: [main]
@@ -38,6 +39,7 @@ on:
       - 'apps/web/**'
       - 'waffled'
       - 'tests/**'
+      - 'eslint.shared.mjs'
       - '.github/workflows/ci.yml'
 
 # Cancel superseded runs on the same ref (e.g. rapid pushes to a PR branch).
@@ -136,6 +138,41 @@ jobs:
       - name: Typecheck web
         working-directory: apps/web
         run: npm run typecheck        # tsc -b --noEmit
+
+  lint:
+    name: Lint (api + web, ratcheted)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            apps/api/package-lock.json
+            apps/web/package-lock.json
+
+      # Fails on new errors only; existing ones are listed in each app's
+      # eslint-suppressions.json (see eslint.shared.mjs). Warnings never fail.
+      - name: Install api deps
+        working-directory: apps/api
+        run: npm ci
+
+      - name: Lint api
+        working-directory: apps/api
+        run: npm run lint
+
+      - name: Install web deps
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Lint web
+        working-directory: apps/web
+        run: npm run lint
 
   web-tests:
     name: Web tests (vitest / jsdom)
