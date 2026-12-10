@@ -74,12 +74,14 @@ backup_safety_warnings() {
 }
 
 # Set (or append) KEY=value in .env. The value goes through ENVIRON, not sed or awk -v,
-# so &, \ and / are written verbatim. Rewriting in place keeps the file's mode.
+# so &, \ and / are written verbatim. The new contents stay in memory (no temp copy of the
+# secrets on disk) and are written back in place, which keeps the file's mode.
 set_env_var() {
   if grep -qE "^$1=" "$ENV_FILE" 2>/dev/null; then
-    WAFFLED_KEY="$1" WAFFLED_VAL="$2" awk '
+    local updated
+    updated="$(WAFFLED_KEY="$1" WAFFLED_VAL="$2" awk '
       index($0, ENVIRON["WAFFLED_KEY"] "=") == 1 { print ENVIRON["WAFFLED_KEY"] "=" ENVIRON["WAFFLED_VAL"]; next }
-      { print }' "$ENV_FILE" > "$ENV_FILE.tmp" && cat "$ENV_FILE.tmp" > "$ENV_FILE" && rm -f "$ENV_FILE.tmp"
+      { print }' "$ENV_FILE")" && printf '%s\n' "$updated" > "$ENV_FILE"
   else
     echo "$1=$2" >> "$ENV_FILE"
   fi

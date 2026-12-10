@@ -851,7 +851,7 @@ t "set_env_var keeps & \\ / | in values intact" '
   [ "$new" = "NEWKEY=$val" ] || { echo "FAIL: appended value is [$new]"; exit 0; }
   [ "$(grep -c "" "$ENV_FILE")" = 4 ] || { echo "FAIL: line count changed: $(cat "$ENV_FILE")"; exit 0; }
   grep -qxF "KEEP=1" "$ENV_FILE" && grep -qxF "OTHER=x" "$ENV_FILE" || { echo "FAIL: other lines touched"; exit 0; }
-  [ ! -e "$ENV_FILE.tmp" ] && [ ! -e "$ENV_FILE.bak" ] || { echo "FAIL: temp file left behind"; exit 0; }
+  [ "$(ls -A "$tmp")" = ".env" ] || { echo "FAIL: extra files next to .env: $(ls -A "$tmp")"; exit 0; }
   echo PASS
 '
 
