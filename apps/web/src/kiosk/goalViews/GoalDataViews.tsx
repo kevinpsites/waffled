@@ -17,6 +17,7 @@ import { YearRing } from './YearRing'
 import { CollectionGrid } from './CollectionGrid'
 import { ConsistencyCalendar } from './ConsistencyCalendar'
 import type { DataViewProps } from './types'
+import { firstDayOf } from '../components/cal-utils'
 
 const VIEW_LABEL: Record<ViewKey, string> = {
   week: 'Week',
@@ -45,7 +46,7 @@ export function GoalDataViews({ goal }: { goal: GoalDetailT }) {
   // The week/month/consistency/year views bucket by calendar week, so they follow the
   // household's own first day rather than a fixed Sunday.
   const { household } = useHousehold()
-  const firstDay = household?.weekStart === 'monday' ? 1 : 0
+  const firstDay = firstDayOf(household)
   const [view, setView] = useState<ViewKey | null>(null)
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
   const [selectedMonth, setSelectedMonth] = useState<{ year: number; month: number } | null>(null)

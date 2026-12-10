@@ -38,11 +38,13 @@ export interface OnboardingState {
   opened?: boolean
 }
 
+export type WeekStart = 'sunday' | 'monday'
+
 export interface Household {
   id: string
   name: string
   timezone: string
-  weekStart: string
+  weekStart: WeekStart
   location: string | null
   ownerPersonId: string | null
   settings?: {
