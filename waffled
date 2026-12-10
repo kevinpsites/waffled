@@ -98,6 +98,8 @@ ensure_env() {
     cp "$ROOT/infra/compose/.env.example" "$ENV_FILE"
     created=1
   fi
+  # Secrets live here: owner-only, before any are written (security M-27).
+  chmod 600 "$ENV_FILE"
 
   if command -v openssl >/dev/null 2>&1; then
     # POSTGRES_PASSWORD is interpolated into postgres:// URLs in docker-compose.yml, so it

@@ -180,6 +180,7 @@ See [Backups](/install/mac/#backups).
 | `BACKUP_HOST_PATH` | Write dumps to a host folder instead of the volume | volume |
 | `BACKUP_S3_BUCKET` | e.g. `s3://my-bucket/waffled`; empty = local-only | empty |
 | `BACKUP_S3_ENDPOINT` | Set for B2 / R2 / MinIO; empty = AWS | empty |
+| `BACKUP_S3_SSE` | Server-side encryption for uploads: `AES256`, `aws:kms`, or `none`. Empty means `AES256` on AWS and off on other endpoints, since not every S3-compatible service accepts it | empty |
 | `BACKUP_S3_ACCESS_KEY_ID` / `BACKUP_S3_SECRET_ACCESS_KEY` | S3 credentials | empty |
 | `BACKUP_S3_REGION` | S3 region | `us-east-1` |
 
