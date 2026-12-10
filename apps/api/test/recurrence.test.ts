@@ -155,6 +155,23 @@ describe('rrule limits', () => {
     expect(isValidRrule('FREQ=HOURLY;INTERVAL=4')).toBe(true)
   })
 
+  it('refuses BYMINUTE/BYSECOND lists that make an hourly or daily rule fire every second', () => {
+    const everyMinute = Array.from({ length: 60 }, (_, i) => i).join(',')
+    expect(rruleProblem(`FREQ=HOURLY;BYMINUTE=${everyMinute};BYSECOND=${everyMinute}`)).toMatch(/too often/)
+    expect(rruleProblem(`FREQ=DAILY;BYHOUR=9;BYMINUTE=${everyMinute}`)).toMatch(/too often/)
+    expect(isValidRrule('FREQ=HOURLY;BYMINUTE=0,15,30,45')).toBe(true)
+    expect(isValidRrule('FREQ=DAILY;BYHOUR=9,17;BYMINUTE=0,30')).toBe(true)
+  })
+
+  it('expands a stored every-second BY* rule to nothing, quickly', () => {
+    const everyMinute = Array.from({ length: 60 }, (_, i) => i).join(',')
+    const t0 = Date.now()
+    const occ = expand(master({ rrule: `FREQ=HOURLY;BYMINUTE=${everyMinute};BYSECOND=${everyMinute}`, startsAt: new Date('2000-01-01T00:00:00Z'), endsAt: null }), [],
+      new Date('2026-01-01T00:00:00Z'), new Date('2026-02-01T00:00:00Z'))
+    expect(occ).toEqual([])
+    expect(Date.now() - t0).toBeLessThan(1000)
+  })
+
   it('caps COUNT and INTERVAL', () => {
     expect(isValidRrule('FREQ=DAILY;COUNT=1000')).toBe(true)
     expect(isValidRrule('FREQ=DAILY;COUNT=1001')).toBe(false)
