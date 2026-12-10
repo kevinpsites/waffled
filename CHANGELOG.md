@@ -44,8 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   full sign-in after its first token refresh, and it can't switch households, create API
   keys, see or accept household invites, or approve an AI app connection. Revoking a kiosk,
   setting a new PIN on a person, or hiding them from the kiosk now signs out the profile
-  sessions it affects. After this update, kiosks show the profile picker once, because
-  existing profile sessions were not tied to a device.
+  sessions it affects. **On upgrade, everyone who has ever tapped their profile on a kiosk is
+  signed out once, on every device**: older kiosk sessions turned into ordinary sign-ins and
+  can't be told apart from a phone's, so they're all ended. Kiosks show the profile picker
+  again.
 
 ## [0.18.0] - 2026-12-10
 
