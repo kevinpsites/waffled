@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   single sign-on login. You also can't change your email to an address that has a pending
   invite. Household invites now expire after 14 days; invites already pending get 14 days
   from this update.
+- **A profile tapped on a shared kiosk stays a kiosk session.** It no longer turns into a
+  full sign-in after its first token refresh, and it can't switch households, create API
+  keys or approve an AI app connection. Revoking a kiosk in Settings now also signs out the
+  profiles claimed on it. After this update, kiosks show the profile picker once, because
+  existing profile sessions were not tied to a device.
 
 ## [0.17.2] - 2026-12-09
 

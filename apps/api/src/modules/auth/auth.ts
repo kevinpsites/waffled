@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken'
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { config } from '../../platform/config'
 import { query, withTransaction } from '../../platform/db'
-import { provisionHousehold, presentHousehold, presentPerson, requireTenant, requireAdmin } from '../households/households'
+import { provisionHousehold, presentHousehold, presentPerson, requireTenant, requireAdmin, requireAccountSession } from '../households/households'
 import { loginMethods } from './oidc'
 import {
   listMemberships,
@@ -56,12 +56,13 @@ export function mintAccess(sub: string, extra: Record<string, unknown> = {}): { 
 // Shared one-way hash for opaque secrets stored at rest (refresh tokens, device secrets).
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
 
-export async function issueRefresh(personId: string, subject: string): Promise<string> {
+// `deviceId` binds a kiosk profile session to the kiosk that claimed it.
+export async function issueRefresh(personId: string, subject: string, deviceId: string | null = null): Promise<string> {
   const token = randomBytes(32).toString('base64url')
   await query(
-    `insert into refresh_tokens (person_id, subject, token_hash, expires_at)
-     values ($1, $2, $3, now() + ($4 || ' days')::interval)`,
-    [personId, subject, sha256(token), String(REFRESH_TTL_DAYS)]
+    `insert into refresh_tokens (person_id, subject, token_hash, expires_at, device_id)
+     values ($1, $2, $3, now() + ($4 || ' days')::interval, $5)`,
+    [personId, subject, sha256(token), String(REFRESH_TTL_DAYS), deviceId]
   )
   return token
 }
@@ -70,16 +71,16 @@ export async function issueRefresh(personId: string, subject: string): Promise<s
 // row, and return the person + the token's *old* subject — WITHOUT issuing a new
 // one. The refresh route decides the new subject/claim (and re-keys to the account
 // where one exists), which is what upgrades an in-flight legacy token.
-async function validateAndRevokeRefresh(token: string): Promise<{ personId: string; subject: string } | null> {
-  const { rows } = await query<{ id: string; person_id: string; subject: string }>(
-    `select id, person_id, subject from refresh_tokens
+async function validateAndRevokeRefresh(token: string): Promise<{ personId: string; subject: string; deviceId: string | null } | null> {
+  const { rows } = await query<{ id: string; person_id: string; subject: string; device_id: string | null }>(
+    `select id, person_id, subject, device_id from refresh_tokens
       where token_hash = $1 and revoked_at is null and expires_at > now() limit 1`,
     [sha256(token)]
   )
   const r = rows[0]
   if (!r) return null
   await query(`update refresh_tokens set revoked_at = now() where id = $1`, [r.id])
-  return { personId: r.person_id, subject: r.subject }
+  return { personId: r.person_id, subject: r.subject, deviceId: r.device_id }
 }
 
 async function isInitialized(): Promise<boolean> {
@@ -186,6 +187,21 @@ export function registerAuthRoutes(api: Api): void {
     if (!token) return res.status(400).json({ error: 'BadRequest', message: 'refreshToken is required' })
     const r = await validateAndRevokeRefresh(token)
     if (!r) return res.status(401).json({ error: 'Unauthorized', message: 'Invalid or expired refresh token.' })
+    // A kiosk profile session stays one: same kiosk: subject, only while its device is
+    // live and the person is still in that device's household (security H-04).
+    if (r.subject.startsWith('kiosk:')) {
+      const live = await query(
+        `select 1 from kiosk_devices d join persons p on p.household_id = d.household_id and p.deleted_at is null
+          where d.id = $1 and d.revoked_at is null and p.id = $2`,
+        [r.deviceId, r.personId]
+      )
+      if (!r.deviceId || !live.rows.length) {
+        return res.status(401).json({ error: 'Unauthorized', message: 'Invalid or expired refresh token.' })
+      }
+      const access = mintAccess(r.subject)
+      const newToken = await issueRefresh(r.personId, r.subject, r.deviceId)
+      return res.status(200).json({ accessToken: access.token, refreshToken: newToken, expiresIn: access.expiresIn })
+    }
     // Re-key off the person's account (not the presented token's old subject): this
     // upgrades an in-flight legacy token (subject = credential id) to an account-
     // scoped session. Persons without an account (kiosk/device/no-account) keep the
@@ -213,6 +229,7 @@ export function registerAuthRoutes(api: Api): void {
   // it as last-active. 403 if the account isn't a member of the target.
   api.post('/api/auth/switch', async (req: Request, res: Response) => {
     const tenant = await requireTenant(req)
+    requireAccountSession(tenant)
     const targetHouseholdId = ((req.body ?? {}) as { householdId?: string }).householdId?.trim()
     if (!targetHouseholdId) return res.status(400).json({ error: 'BadRequest', message: 'householdId is required' })
     // Resolve the caller's account from their current membership person.
