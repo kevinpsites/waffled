@@ -7,6 +7,7 @@ import { query, withTransaction } from '../../platform/db'
 import { tenantRoute } from '../../platform/route-guards'
 import { hashPassword, verifyPassword } from '../auth/auth'
 import { hasPendingInvite } from '../auth/accounts'
+import { passwordLoginAllowed, PASSWORD_LOGIN_OFF_MESSAGE } from '../auth/oidc'
 import { updatePerson, getPerson, HEX_COLOR, resolveColorHex } from '../persons/persons'
 import type { Tenant } from '../households/households'
 
@@ -145,6 +146,9 @@ export function registerAccountRoutes(api: Api): void {
     const acct = await lookupAccount(tenant)
     if (!acct.accountId || !acct.passwordHash) {
       return res.status(400).json({ error: 'BadRequest', message: 'No password login on this account.' })
+    }
+    if (!(await passwordLoginAllowed())) {
+      return res.status(403).json({ error: 'Forbidden', message: PASSWORD_LOGIN_OFF_MESSAGE })
     }
     if (newPassword.length < 8) {
       return res.status(400).json({ error: 'BadRequest', message: 'password must be at least 8 characters' })

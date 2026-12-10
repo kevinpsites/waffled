@@ -9,7 +9,7 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import { config } from '../../platform/config'
 import { query, withTransaction } from '../../platform/db'
 import { provisionHousehold, presentHousehold, presentPerson, requireTenant, requireAdmin, requireAccountSession } from '../households/households'
-import { loginMethods } from './oidc'
+import { loginMethods, passwordLoginAllowed, PASSWORD_LOGIN_OFF_MESSAGE } from './oidc'
 import {
   listMemberships,
   membershipsOrClaimInvite,
@@ -155,6 +155,7 @@ export function registerAuthRoutes(api: Api): void {
     const email = b.email?.trim()
     const password = b.password ?? ''
     if (!email || !password) return res.status(400).json({ error: 'BadRequest', message: 'email and password are required' })
+    if (!(await passwordLoginAllowed())) return res.status(403).json({ error: 'Forbidden', message: PASSWORD_LOGIN_OFF_MESSAGE })
     // Authenticate the *account* (the global human login, keyed by lower(email)).
     // The credentials table is gone — accounts.password_hash is the password mirror.
     const { rows } = await query<{ id: string; email: string; password_hash: string | null; email_verified: boolean }>(
@@ -277,6 +278,9 @@ export function registerAuthRoutes(api: Api): void {
     if (!email || !EMAIL_RE.test(email)) return res.status(400).json({ error: 'BadRequest', message: 'a valid email is required' })
     if (password !== undefined && password !== '' && password.length < 8) {
       return res.status(400).json({ error: 'BadRequest', message: 'password must be at least 8 characters' })
+    }
+    if (password && !(await passwordLoginAllowed())) {
+      return res.status(403).json({ error: 'Forbidden', message: PASSWORD_LOGIN_OFF_MESSAGE })
     }
     // The person must belong to the caller's household.
     const owns = await query(`select 1 from persons where id = $1 and household_id = $2 and deleted_at is null`, [personId, tenant.householdId])

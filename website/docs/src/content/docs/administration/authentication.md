@@ -52,10 +52,16 @@ Configure in **Settings → Login & security** (admin only):
 
 ### Force SSO (optional)
 
-Once SSO works, you can **disable password login** to require it. This is guarded so you can't
-lock yourself out. If you ever do need the password form back in an SSO-only setup, the
-break-glass override is `AUTH_FORCE_PASSWORD=1` in `infra/compose/.env` — on the Mac app,
-**Settings… → Advanced → Always show the password form**, then restart Waffled.
+Once SSO works, you can **disable password login** to require it. That switches passwords off
+on the server, not just on the sign-in screen: password sign-in, changing your own password and
+an admin setting a member's password are all refused, so someone removed at your identity
+provider can't fall back to an old Waffled password. Existing passwords are kept, so turning
+password login back on restores them.
+
+This is guarded so you can't lock yourself out. If SSO breaks, the break-glass override is
+`AUTH_FORCE_PASSWORD=1` in `infra/compose/.env` — on the Mac app, **Settings… → Advanced →
+Always show the password form** — then restart Waffled. It needs access to the server, so only
+whoever runs the install can use it. Remove it again once SSO is fixed.
 
 ### On iOS
 
