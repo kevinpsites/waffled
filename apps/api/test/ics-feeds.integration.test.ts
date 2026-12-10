@@ -144,12 +144,27 @@ const workIcs = vcal([[
   'END:VEVENT',
 ]])
 
+// A feed-borne rule that repeats every second (security M-01): must not hang the sync.
+const floodIcs = vcal([[
+  'BEGIN:VEVENT',
+  'UID:flood-1@feed.example',
+  `DTSTART:${fmtUtc(utcStart.minus({ years: 3 }))}`,
+  `DTEND:${fmtUtc(utcStart.minus({ years: 3 }).plus({ minutes: 1 }))}`,
+  'RRULE:FREQ=SECONDLY',
+  'SUMMARY:Every second',
+  'END:VEVENT',
+]])
+
 function startStub(): Promise<number> {
   return new Promise((resolve) => {
     stub = createServer((req, res) => {
       if (req.url === '/school.ics') {
         res.setHeader('content-type', 'text/calendar')
         return res.end(schoolIcs)
+      }
+      if (req.url === '/flood.ics') {
+        res.setHeader('content-type', 'text/calendar')
+        return res.end(floodIcs)
       }
       if (req.url === '/work.ics') {
         res.setHeader('content-type', 'text/calendar')
@@ -409,6 +424,24 @@ describe('ICS calendar feeds', () => {
 
     // Clean up the broken feed so later assertions stay focused.
     await call('DELETE', `/api/calendar/feeds/${brokenId}`, kevin)
+  })
+
+  it('a feed rule that repeats every second is dropped, not expanded, and noted in lastError', async () => {
+    const add = await call('POST', '/api/calendar/feeds', kevin, { url: `http://127.0.0.1:${stubPort}/flood.ics`, name: 'Flood' })
+    const floodId = JSON.parse(add.body).feed.id
+    const t0 = Date.now()
+    const sync = await call('POST', `/api/calendar/feeds/${floodId}/sync`, kevin)
+    expect(sync.statusCode).toBe(200)
+    expect(Date.now() - t0).toBeLessThan(5000)
+    const rows = await dbQuery<{ rrule: string | null }>(
+      `select rrule from events where origin_ref_id = $1 and deleted_at is null`, [floodId]
+    )
+    expect(rows).toEqual([{ rrule: null }])
+    const feeds = JSON.parse((await call('GET', '/api/calendar/feeds', kevin)).body).feeds as Array<{ id: string; lastError: string | null; lastSyncedAt: string | null }>
+    const flood = feeds.find((f) => f.id === floodId)!
+    expect(flood.lastSyncedAt).not.toBeNull()
+    expect(flood.lastError).toMatch(/1 event's repeat rule was ignored/)
+    await call('DELETE', `/api/calendar/feeds/${floodId}`, kevin)
   })
 
   it('feeds appear in the /api/calendar/google/status payload', async () => {

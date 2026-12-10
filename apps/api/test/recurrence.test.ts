@@ -2,7 +2,7 @@
 // overrides (move/cancel), DST correctness, the recurrence_end_at clamp, and the
 // open-ended-rule horizon guard.
 import { describe, it, expect } from 'vitest'
-import { expand, type MasterEvent, type OverrideRow } from '../src/modules/calendar/recurrence'
+import { expand, isValidRrule, rruleProblem, MAX_OCCURRENCES, type MasterEvent, type OverrideRow } from '../src/modules/calendar/recurrence'
 
 const CHI = 'America/Chicago'
 // 2026-01-06 is a Tuesday. 09:00 America/Chicago (CST, UTC-6) = 15:00Z.
@@ -143,5 +143,42 @@ describe('expand', () => {
     // ~52 Tuesdays in a year — finite, bounded by the window
     expect(occ.length).toBeGreaterThan(50)
     expect(occ.length).toBeLessThan(54)
+  })
+})
+
+// Security M-01: one stored rule could hold the API for 30s+ and crash the container.
+describe('rrule limits', () => {
+  it('refuses rules that repeat every second or minute', () => {
+    expect(isValidRrule('FREQ=SECONDLY')).toBe(false)
+    expect(isValidRrule('RRULE:FREQ=MINUTELY;INTERVAL=5')).toBe(false)
+    expect(rruleProblem('FREQ=SECONDLY')).toMatch(/too often/)
+    expect(isValidRrule('FREQ=HOURLY;INTERVAL=4')).toBe(true)
+  })
+
+  it('caps COUNT and INTERVAL', () => {
+    expect(isValidRrule('FREQ=DAILY;COUNT=1000')).toBe(true)
+    expect(isValidRrule('FREQ=DAILY;COUNT=1001')).toBe(false)
+    expect(isValidRrule('FREQ=WEEKLY;INTERVAL=1000')).toBe(true)
+    expect(isValidRrule('FREQ=WEEKLY;INTERVAL=1001')).toBe(false)
+    expect(rruleProblem('FREQ=DAILY;COUNT=99999')).toMatch(/COUNT/)
+  })
+
+  it('still names an unparseable rule as invalid', () => {
+    expect(rruleProblem('NOT A RULE')).toBe('rrule is not a valid RFC5545 recurrence rule')
+  })
+
+  it('expands a stored SECONDLY rule to nothing, quickly, instead of walking every second', () => {
+    const t0 = Date.now()
+    const occ = expand(master({ rrule: 'FREQ=SECONDLY', startsAt: new Date('2020-01-01T00:00:00Z'), endsAt: null }), [],
+      new Date('2026-01-01T00:00:00Z'), new Date('2027-01-01T00:00:00Z'))
+    expect(occ).toEqual([])
+    expect(Date.now() - t0).toBeLessThan(1000)
+  })
+
+  it('stops at the occurrence limit rather than materialising the whole window first', () => {
+    const t0 = Date.now()
+    const occ = expand(master({ rrule: 'FREQ=HOURLY', timezone: 'UTC' }), [], new Date('2026-01-01T00:00:00Z'), new Date('2036-01-01T00:00:00Z'))
+    expect(occ).toHaveLength(MAX_OCCURRENCES)
+    expect(Date.now() - t0).toBeLessThan(1000)
   })
 })

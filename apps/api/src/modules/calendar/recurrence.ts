@@ -48,9 +48,17 @@ export interface Occurrence {
   overrideId: string | null
 }
 
-// Safety rail: a window should never yield more than this; protects against a
-// pathological rule (e.g. SECONDLY) slipping through.
-const MAX_OCCURRENCES = 2000
+// Safety rails (security M-01). Expansion stops at MAX_OCCURRENCES instead of
+// materialising the window first; SECONDLY/MINUTELY are refused on write and expand to
+// nothing if one is already stored, since rrule.js walks every slot from DTSTART.
+export const MAX_OCCURRENCES = 2000
+const MAX_COUNT = 1000
+const MAX_INTERVAL = 1000
+const TOO_FREQUENT = new Set<number>([RRule.SECONDLY, RRule.MINUTELY])
+const INVALID_RRULE = 'rrule is not a valid RFC5545 recurrence rule'
+
+const stripPrefix = (rrule: string) => rrule.replace(/^RRULE:/i, '').trim()
+const underCap = (_d: Date, i: number) => i < MAX_OCCURRENCES
 
 // Absolute instant → floating Date (UTC fields hold the local wall-clock in tz).
 function toFloating(instant: Date, tz: string): Date {
@@ -86,8 +94,7 @@ export function expand(master: MasterEvent, overrides: OverrideRow[], windowStar
   const durationMs = master.endsAt ? master.endsAt.getTime() - master.startsAt.getTime() : null
 
   // Build the rule in the floating domain.
-  const ruleText = master.rrule.replace(/^RRULE:/i, '').trim()
-  const opts = RRule.parseString(ruleText)
+  const opts = RRule.parseString(stripPrefix(master.rrule))
   opts.dtstart = toFloating(master.startsAt, tz)
   // recurrence_end_at clamps the series even if the rule itself is open-ended.
   if (master.recurrenceEndAt) {
@@ -97,8 +104,10 @@ export function expand(master: MasterEvent, overrides: OverrideRow[], windowStar
   const rule = new RRule(opts)
 
   // Walk the pattern across the window (floating), then re-localize each slot.
-  const floats = rule.between(toFloating(windowStart, tz), toFloating(windowEnd, tz), true)
-  const slots = floats.slice(0, MAX_OCCURRENCES).map((f) => fromFloating(f, tz))
+  const floats = opts.freq == null || TOO_FREQUENT.has(opts.freq)
+    ? []
+    : rule.between(toFloating(windowStart, tz), toFloating(windowEnd, tz), true, underCap)
+  const slots = floats.map((f) => fromFloating(f, tz))
 
   const overrideBy = new Map(overrides.map((o) => [o.originalStart.getTime(), o]))
   const exSet = new Set((master.exdate ?? []).map((d) => d.getTime()))
@@ -141,14 +150,26 @@ export function expand(master: MasterEvent, overrides: OverrideRow[], windowStar
   return out
 }
 
-// Validate an RRULE string for the create/patch API: parseable and has a FREQ.
-export function isValidRrule(rrule: string): boolean {
+// Why an RRULE can't be stored, or null if it can: parseable, has a FREQ, repeats no
+// more often than hourly, and keeps COUNT/INTERVAL within bounds.
+export function rruleProblem(rrule: string): string | null {
+  let opts: ReturnType<typeof RRule.parseString>
   try {
-    const opts = RRule.parseString(rrule.replace(/^RRULE:/i, '').trim())
-    return opts.freq !== undefined && opts.freq !== null
+    opts = RRule.parseString(stripPrefix(rrule))
   } catch {
-    return false
+    return INVALID_RRULE
   }
+  if (opts.freq === undefined || opts.freq === null) return INVALID_RRULE
+  if (TOO_FREQUENT.has(opts.freq)) return 'rrule repeats too often; the shortest allowed repeat is FREQ=HOURLY'
+  if (opts.count != null && opts.count > MAX_COUNT) return `rrule COUNT must be ${MAX_COUNT} or less`
+  if (opts.interval != null && (opts.interval < 1 || opts.interval > MAX_INTERVAL)) {
+    return `rrule INTERVAL must be between 1 and ${MAX_INTERVAL}`
+  }
+  return null
+}
+
+export function isValidRrule(rrule: string): boolean {
+  return rruleProblem(rrule) === null
 }
 
 /**
@@ -167,8 +188,8 @@ export function isValidRrule(rrule: string): boolean {
  */
 export function firstSlotOnOrAfter(from: Date, rrule: string, tz: string): Date | null {
   try {
-    const opts = RRule.parseString(rrule.replace(/^RRULE:/i, '').trim())
-    if (opts.freq === undefined || opts.freq === null) return null
+    const opts = RRule.parseString(stripPrefix(rrule))
+    if (opts.freq === undefined || opts.freq === null || TOO_FREQUENT.has(opts.freq)) return null
     const floatFrom = toFloating(from, tz)
     opts.dtstart = floatFrom
     const slot = new RRule(opts).after(floatFrom, true) // inclusive: `from` itself may qualify
@@ -190,14 +211,13 @@ export function firstSlotOnOrAfter(from: Date, rrule: string, tz: string): Date 
  * shift the wall-clock time and quietly move a slot across a period boundary.
  */
 export function slotsBetween(rrule: string, dtstart: Date, tz: string, from: Date, to: Date): Date[] {
-  const opts = RRule.parseString(rrule.replace(/^RRULE:/i, '').trim())
-  if (opts.freq === undefined || opts.freq === null) return []
+  const opts = RRule.parseString(stripPrefix(rrule))
+  if (opts.freq === undefined || opts.freq === null || TOO_FREQUENT.has(opts.freq)) return []
   opts.dtstart = toFloating(dtstart, tz)
   // `to` is exclusive — a period's end boundary is the next period's start, and counting
   // it in both would report a period as filled by an occurrence belonging to the next one.
   return new RRule(opts)
-    .between(toFloating(from, tz), toFloating(to, tz), true)
-    .slice(0, MAX_OCCURRENCES)
+    .between(toFloating(from, tz), toFloating(to, tz), true, underCap)
     .map((f) => fromFloating(f, tz))
     .filter((d) => d >= from && d < to)
 }

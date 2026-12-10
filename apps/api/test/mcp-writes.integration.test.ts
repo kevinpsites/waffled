@@ -365,6 +365,17 @@ describe('add_event', () => {
     expect((await h.tool(bearer(kevin), 'add_event', { title: 'X', startsAt: `${day}T10:00`, rrule: 'NOT A RULE' })).isError).toBe(true)
   })
 
+  it('refuses a rule that repeats every second or minute, on add and update (security M-01)', async () => {
+    const day = addDays(today, 5)
+    const add = await h.tool(bearer(kevin), 'add_event', { title: 'Flood', startsAt: `${day}T10:00`, rrule: 'FREQ=SECONDLY' })
+    expect(add.isError).toBe(true)
+    expect(add.content[0].text).toMatch(/too often/)
+    const ok = await h.tool(bearer(kevin), 'add_event', { title: 'Calm', startsAt: `${day}T11:00` })
+    const upd = await h.tool(bearer(kevin), 'update_event', { eventId: ok.structuredContent.event.id, rrule: 'FREQ=MINUTELY' })
+    expect(upd.isError).toBe(true)
+    expect(await h.sql(`select 1 from events where title = 'Flood' or rrule is not null and title = 'Calm'`)).toHaveLength(0)
+  })
+
   it('refuses an endsAt that does not parse or ends before it starts, timed or all-day', async () => {
     const day = addDays(today, 6)
     const cases = [

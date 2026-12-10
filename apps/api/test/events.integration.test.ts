@@ -394,6 +394,19 @@ describe('recurring events api', () => {
     expect(bad.statusCode).toBe(400)
   })
 
+  // Security M-01: this exact request once held the API for 33s and restarted the container.
+  it('refuses FREQ=SECONDLY quickly, and MINUTELY or an oversized COUNT on update', async () => {
+    const t0 = Date.now()
+    const bad = await call('POST', '/api/events', kevin, { title: 'Flood', startsAt: '2026-09-01T14:00:00Z', rrule: 'FREQ=SECONDLY' })
+    expect(bad.statusCode).toBe(400)
+    expect(JSON.parse(bad.body).message).toMatch(/too often/)
+    expect(Date.now() - t0).toBeLessThan(2000)
+    const ok = await call('POST', '/api/events', kevin, { title: 'Calm', startsAt: '2026-09-01T15:00:00Z' })
+    const id = JSON.parse(ok.body).event.id
+    expect((await call('PATCH', `/api/events/${id}`, kevin, { rrule: 'FREQ=MINUTELY' })).statusCode).toBe(400)
+    expect((await call('PATCH', `/api/events/${id}`, kevin, { rrule: 'FREQ=DAILY;COUNT=50000' })).statusCode).toBe(400)
+  })
+
   it('creates a weekly series and materializes its occurrences (no duplicate master row)', async () => {
     const add = await call('POST', '/api/events', kevin, {
       title: 'Soccer',

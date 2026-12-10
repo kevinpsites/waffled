@@ -28,6 +28,7 @@ import { runJob, registerJob } from '../../platform/jobs'
 import { adminRoute, tenantRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { materializeMaster } from './expansion.service'
+import { rruleProblem } from './recurrence'
 import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
@@ -295,6 +296,16 @@ export async function syncIcsFeed(feed: FeedRow): Promise<IcsFeedSyncResult> {
     })
     if (!httpRes.ok) throw new Error(`feed returned HTTP ${httpRes.status}`)
     const events = parseIcs(await httpRes.text(), feed.household_timezone)
+    // A feed is untrusted input: a rule we wouldn't accept from a member (security M-01)
+    // is stored as its first occurrence only, and the feed says so.
+    let ignoredRules = 0
+    for (const ev of events) {
+      if (ev.rrule && rruleProblem(ev.rrule)) {
+        ev.rrule = null
+        ev.exdates = []
+        ignoredRules++
+      }
+    }
 
     const masterIds: string[] = []
     const seenUids: string[] = []
@@ -331,9 +342,12 @@ export async function syncIcsFeed(feed: FeedRow): Promise<IcsFeedSyncResult> {
     // occurrences appear immediately instead of waiting for the expansion tick.
     for (const id of masterIds) await materializeMaster(id)
 
+    const note = ignoredRules
+      ? `${ignoredRules === 1 ? "1 event's repeat rule was" : `${ignoredRules} events' repeat rules were`} ignored (too frequent or too long); showing the first occurrence only.`
+      : null
     await query(
-      `update ics_feeds set last_synced_at = now(), last_error = null where id = $1`,
-      [feed.id]
+      `update ics_feeds set last_synced_at = now(), last_error = $2 where id = $1`,
+      [feed.id, note]
     )
   } catch (err) {
     const message = err instanceof Error ? err.message : 'sync failed'
