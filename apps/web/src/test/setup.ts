@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { vi, beforeEach, afterEach } from 'vitest'
 import { resetReachability } from '../lib/api/reachability'
+import { resetToasts } from '../kiosk/components/Toast'
 
 class TestStorage implements Storage {
   private readonly values = new Map<string, string>()
@@ -47,7 +48,10 @@ Object.defineProperty(window, 'localStorage', {
 // data override globalThis.fetch themselves.
 // The reachability store is a module singleton with real timers: a spec whose fetch
 // rejects flips it and arms a probe that would fire inside a later, unrelated spec.
-afterEach(() => resetReachability())
+afterEach(() => {
+  resetReachability()
+  resetToasts()
+})
 beforeEach(() => {
   resetReachability()
   testLocalStorage.clear()

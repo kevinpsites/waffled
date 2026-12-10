@@ -10,6 +10,7 @@ import { mealCards, recipeCards, type Card, type MealCard, type RecipeCard } fro
 import { collectionContents, collectionIdsForRecipe, getCollection } from './collections'
 import { logCook, presentCook, ratingsFor, readCookInput } from './cook-log'
 import { householdWeekStartFor } from '../lists/lists.service'
+import { isIsoDate } from '../../platform/validate'
 
 export const NOT_LATELY_DAYS = 60
 const ROW_ITEMS = 20
@@ -63,7 +64,7 @@ function matches(c: Card, f: Filters): boolean {
 }
 
 export async function householdToday(householdId: string, override?: unknown): Promise<string> {
-  if (typeof override === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(override)) return override
+  if (typeof override === 'string' && isIsoDate(override)) return override
   return todayDate(await householdTz(householdId))
 }
 

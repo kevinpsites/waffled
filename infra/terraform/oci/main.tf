@@ -165,10 +165,10 @@ resource "oci_core_instance" "waffled" {
   metadata = {
     ssh_authorized_keys = var.ssh_public_key
     user_data = base64encode(templatefile("${path.module}/cloud-init.sh.tftpl", {
-      repo_url                = var.waffled_repo_url
-      ref                     = var.waffled_ref
-      waffled_version         = var.waffled_version
-      domain                  = var.domain
+      repo_url             = var.waffled_repo_url
+      ref                  = var.waffled_ref
+      waffled_version      = var.waffled_version
+      domain               = var.domain
       app_env_b64          = local.app_env_b64
       powersync_public_url = local.powersync_public_url
       powersync_site       = local.powersync_site

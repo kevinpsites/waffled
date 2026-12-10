@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, type Photo } from '../../lib/api'
 import { AlbumPicker } from './AlbumPicker'
 import { ConfirmDialog } from './ConfirmDialog'
+import { reportFailure } from './Toast'
 
 // Photo detail overlay — a back-pill topbar with "Set as screensaver / ✏️ Edit /
 // 🗑", the big photo stage on the left, and the Details / "Part of memory" AI
@@ -75,8 +76,9 @@ export function PhotoDetail({
       })
       onUpdated?.()
       setEditing(false)
-    } catch {
-      /* keep edit mode open on failure */
+    } catch (err) {
+      // Edit mode stays open so nothing typed is lost.
+      reportFailure(err, 'Couldn’t save the photo details — try again.')
     } finally {
       setSaving(false)
     }

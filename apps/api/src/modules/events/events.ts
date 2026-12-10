@@ -5,7 +5,7 @@
 // write-target calendar are routed there and pushed back (5.4, via calendar-sync).
 import createAPI, { type Request, type Response } from 'lambda-api'
 import type { PoolClient, QueryResultRow } from 'pg'
-import { getPool, query } from '../../platform/db'
+import { query, rollback, withTransaction } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { tenantRoute } from '../../platform/route-guards'
 import { resolveWriteTarget, resolveWriteTargetById, pushEventNow } from '../calendar/calendar-sync.service'
@@ -23,11 +23,9 @@ import {
 } from '../../platform/household-refs'
 import { registerEventCaptureTarget } from './events-capture'
 import { badRequest, httpError } from '../../platform/http-error'
+import { isIsoDate, isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // Origins whose events Waffled mirrors but does not own. An ICS feed is somebody
 // else's published calendar: there is no write-back channel, and the next poll
@@ -249,9 +247,7 @@ export async function createEvent(tenant: Tenant, input: CreateEventInput): Prom
         ? await resolveWriteTargetById(tenant.householdId, input.calendarId)
         : null
       : await resolveWriteTarget(tenant.householdId, primary)
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  const event = await withTransaction(async (client) => {
     const ins = await client.query<EventRow>(
       `insert into events
          (household_id, calendar_id, title, description, location, starts_at, ends_at, all_day, timezone,
@@ -288,22 +284,17 @@ export async function createEvent(tenant: Tenant, input: CreateEventInput): Prom
     )
     const event = ins.rows[0]
     await replaceParticipants(client, tenant.householdId, event.id, personIds)
-    await client.query('commit')
-    // A new recurring master expands into occurrences right away (don't wait for
-    // the rolling-window tick), so it appears on the calendar immediately.
-    if (event.rrule) await materializeMaster(event.id)
-    // A goal picked at create time is a strong human signal — teach the matcher.
-    if (event.goal_id) await recordMatch(tenant.householdId, event.title, event.goal_id, WEIGHT.human)
-    // Push outside the transaction; failures are recorded as push_failed (retried
-    // on the next sync) and never fail the create.
-    if (target) await pushEventNow(tenant.householdId, event.id)
     return event
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
+  // A new recurring master expands into occurrences right away (don't wait for
+  // the rolling-window tick), so it appears on the calendar immediately.
+  if (event.rrule) await materializeMaster(event.id)
+  // A goal picked at create time is a strong human signal — teach the matcher.
+  if (event.goal_id) await recordMatch(tenant.householdId, event.title, event.goal_id, WEIGHT.human)
+  // Push outside the transaction; failures are recorded as push_failed (retried
+  // on the next sync) and never fail the create.
+  if (target) await pushEventNow(tenant.householdId, event.id)
+  return event
 }
 
 // POST /api/events and the MCP add_event tool: validate the request, check every
@@ -474,9 +465,7 @@ export async function updateEvent(
     }
   }
 
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  let event = await withTransaction(async (client) => {
     const sets: string[] = []
     const values: unknown[] = []
     let i = 1
@@ -514,41 +503,36 @@ export async function updateEvent(
     }
 
     if (!event) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     if (personIds) await replaceParticipants(client, householdId, id, personIds)
-    await client.query('commit')
-    // Picking a goal on an event (here or via the suggestion link) is a strong
-    // human signal — teach the household matcher.
-    if ('goalId' in patch && event.goal_id) await recordMatch(householdId, event.title, event.goal_id, WEIGHT.human)
-    // If a goal (or step) link changed on a GOOGLE series instance (one of many
-    // events rows sharing an ical_uid), record it at the series level and fan it out
-    // to every current instance — so the link covers the whole series and a fresh
-    // instance streaming in later inherits it (calendar-sync's applySeriesMeta). A
-    // Waffled-native event (no ical_uid) keeps today's single-event behavior.
-    const ical = event.ical_uid as string | null | undefined
-    if (('goalId' in patch || 'goalStepId' in patch) && ical) {
-      await upsertSeriesMeta(householdId, ical, event.goal_id ?? null, event.goal_step_id ?? null)
-    }
-    // Mirror the edit to Google only when a Google-owned field changed — person/
-    // participants are Waffled-owned (Google has no such field), so don't push for them.
-    const touchedGoogle = GOOGLE_OWNED_FIELDS.some((f) => f in patch)
-    if (event.calendar_id && touchedGoogle) await pushEventNow(householdId, id)
-    else if (before && (await routeToNewOwner(householdId, before, event))) {
-      const routed = await query<EventRow>(`select * from events where id = $1`, [id])
-      event = routed.rows[0] ?? event
-    }
-    // Re-expand if this is (or just became / stopped being) a recurring master, so
-    // its occurrences reflect the edited rule/timing/fields.
-    if (event.rrule || 'rrule' in patch) await materializeMaster(id)
     return event
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
+  })
+  if (!event) return null
+  // Picking a goal on an event (here or via the suggestion link) is a strong
+  // human signal — teach the household matcher.
+  if ('goalId' in patch && event.goal_id) await recordMatch(householdId, event.title, event.goal_id, WEIGHT.human)
+  // If a goal (or step) link changed on a GOOGLE series instance (one of many
+  // events rows sharing an ical_uid), record it at the series level and fan it out
+  // to every current instance — so the link covers the whole series and a fresh
+  // instance streaming in later inherits it (calendar-sync's applySeriesMeta). A
+  // Waffled-native event (no ical_uid) keeps today's single-event behavior.
+  const ical = event.ical_uid as string | null | undefined
+  if (('goalId' in patch || 'goalStepId' in patch) && ical) {
+    await upsertSeriesMeta(householdId, ical, event.goal_id ?? null, event.goal_step_id ?? null)
   }
+  // Mirror the edit to Google only when a Google-owned field changed — person/
+  // participants are Waffled-owned (Google has no such field), so don't push for them.
+  const touchedGoogle = GOOGLE_OWNED_FIELDS.some((f) => f in patch)
+  if (event.calendar_id && touchedGoogle) await pushEventNow(householdId, id)
+  else if (before && (await routeToNewOwner(householdId, before, event))) {
+    const routed = await query<EventRow>(`select * from events where id = $1`, [id])
+    event = routed.rows[0] ?? event
+  }
+  // Re-expand if this is (or just became / stopped being) a recurring master, so
+  // its occurrences reflect the edited rule/timing/fields.
+  if (event.rrule || 'rrule' in patch) await materializeMaster(id)
+  return event
 }
 
 export async function softDeleteEvent(householdId: string, id: string): Promise<boolean> {
@@ -733,17 +717,14 @@ export async function splitSeries(
   occurrenceStart: string,
   patch: Record<string, unknown>
 ): Promise<EventRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  const created = await withTransaction(async (client) => {
     const cur = await client.query<EventRow & { calendar_id: string | null; timezone: string; rdate: Date[] | null; exdate: Date[] | null; recurrence_end_at: Date | null }>(
       `select * from events where id = $1 and household_id = $2 and deleted_at is null and rrule is not null for update`,
       [seriesId, householdId]
     )
     const m = cur.rows[0]
     if (!m) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     const capAt = new Date(new Date(occurrenceStart).getTime() - 1000)
     await client.query(`update events set recurrence_end_at = $1 where id = $2`, [capAt, seriesId])
@@ -803,16 +784,12 @@ export async function splitSeries(
         [created.id, seriesId]
       )
     }
-    await client.query('commit')
-    await materializeMaster(seriesId)
-    await materializeMaster(created.id)
     return created
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
+  if (!created) return null
+  await materializeMaster(seriesId)
+  await materializeMaster(created.id)
+  return created
 }
 
 /** scope=following on delete: just cap the series before the occurrence (drops it and
@@ -838,7 +815,7 @@ export async function updateEventFromInput(
   patch: Record<string, unknown>
 ): Promise<{ event: EventRow } | { ok: true }> {
   const notFound = (what = 'event') => httpError(404, `${what} not found`, 'NotFound')
-  if (!UUID_RE.test(id)) throw notFound()
+  if (!isUuid(id)) throw notFound()
   const ro = await readOnlyOrigin(tenant.householdId, id)
   if (ro) {
     throw httpError(409, 'This event comes from a subscribed calendar feed and can only be changed at the source.', 'ReadOnlyEvent', { origin: ro })
@@ -936,7 +913,7 @@ export function registerEventRoutes(api: Api): void {
   // Today's agenda (bucketed by household timezone).
   api.get('/api/events/today', tenantRoute(async (tenant, req: Request) => {
     const dateParam = typeof req.query?.date === 'string' ? req.query.date : ''
-    const date = DATE_RE.test(dateParam) ? dateParam : localToday()
+    const date = isIsoDate(dateParam) ? dateParam : localToday()
     const events = await todayEvents(tenant.householdId, date, tenant.personId ?? null)
     return { date, events: events.map(presentEvent) }
   }))
@@ -945,7 +922,7 @@ export function registerEventRoutes(api: Api): void {
   api.get('/api/events', tenantRoute(async (tenant, req: Request, res: Response) => {
     const from = typeof req.query?.from === 'string' ? req.query.from : ''
     const to = typeof req.query?.to === 'string' ? req.query.to : ''
-    if (!DATE_RE.test(from) || !DATE_RE.test(to)) {
+    if (!isIsoDate(from) || !isIsoDate(to)) {
       return res.status(400).json({ error: 'BadRequest', message: 'from and to (YYYY-MM-DD) are required' })
     }
     const events = await rangeEvents(tenant.householdId, from, to, tenant.personId ?? null)
@@ -955,7 +932,7 @@ export function registerEventRoutes(api: Api): void {
   // A single event with its full detail (rrule, calendar) — the detail screen.
   api.get('/api/events/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
     const event = await getEventById(tenant.householdId, id, tenant.personId ?? null)
     if (!event) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
     return { event: presentEvent(event) }
@@ -968,7 +945,7 @@ export function registerEventRoutes(api: Api): void {
 
   api.delete('/api/events/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
     const roDelete = await readOnlyOrigin(tenant.householdId, id)
     if (roDelete) {
       return res.status(409).json({

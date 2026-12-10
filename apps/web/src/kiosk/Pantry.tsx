@@ -5,6 +5,7 @@ import {
   type PantryItem, type PantryItemInput, type OffProduct, type ItemRecipe,
 } from '../lib/api'
 import { LocationField } from './components/LocationField'
+import { reportFailure } from './components/Toast'
 import { CookFromPantry } from './components/CookFromPantry'
 import { AllergenBadges, AllergenBadge, AllergenKey } from './components/Allergens'
 import '../styles/pantry.css'
@@ -110,7 +111,7 @@ export function Pantry() {
       byLoc[loc] = (byLoc[loc] ?? 0) + 1
     }
     return { all: live.length, use_soon: live.filter(isSoon).length, running_low: live.filter(isLow).length, aging: live.filter(isOld).length, byLoc }
-  }, [live, locations, lowThreshold, staleMonths]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, locations, lowThreshold, staleMonths]) // eslint-disable-line react-hooks/exhaustive-deps -- the isSoon/isLow/isOld closures read only the listed values
 
   // Apply the selected view, the search, then the sort.
   function applyView(list: PantryItem[]): PantryItem[] {
@@ -138,8 +139,8 @@ export function Pantry() {
     return c
   }
 
-  const shown = useMemo(() => sortItems(applyView(live)), [live, view, q, sort, locations, lowThreshold, staleMonths]) // eslint-disable-line react-hooks/exhaustive-deps
-  const shownUsed = useMemo(() => applyView(used), [used, view, q, locations]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => sortItems(applyView(live)), [live, view, q, sort, locations, lowThreshold, staleMonths]) // eslint-disable-line react-hooks/exhaustive-deps -- applyView/sortItems read only the listed values
+  const shownUsed = useMemo(() => applyView(used), [used, view, q, locations]) // eslint-disable-line react-hooks/exhaustive-deps -- applyView reads only the listed values
 
   const viewLabel = view === 'all' ? 'All items' : view === 'use_soon' ? 'Use soon' : view === 'running_low' ? 'Running low' : view === 'aging' ? 'Been a while' : view
   const soonInView = shown.filter(isSoon).length
@@ -319,6 +320,7 @@ function PantryDetail({ item, avoidAllergens, allergenPeople, onClose, onEdit, o
   const [photoBusy, setPhotoBusy] = useState(false)
   const [recipes, setRecipes] = useState<ItemRecipe[]>([])
   const fileRef = useRef<HTMLInputElement>(null)
+  // Optional "used in" list: on failure the section just stays empty.
   useEffect(() => { pantryApi.itemRecipes(item.id).then((d) => setRecipes(d.recipes)).catch(() => {}) }, [item.id])
   const flaggedList = flaggedAllergens(item, avoidAllergens, allergenPeople)
   const flagged = new Set(flaggedList)
@@ -340,7 +342,10 @@ function PantryDetail({ item, avoidAllergens, allergenPeople, onClose, onEdit, o
       setImg(up.url)
       await pantryApi.update(item.id, { imageUrl: up.url })
       onChanged()
-    } catch { /* ignore — keep old image */ } finally { setPhotoBusy(false) }
+    } catch (err) {
+      setImg(item.imageUrl)
+      reportFailure(err, 'Couldn’t update the photo — try again.')
+    } finally { setPhotoBusy(false) }
   }
 
   async function bump(delta: number) {

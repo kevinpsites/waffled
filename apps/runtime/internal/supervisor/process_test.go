@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kevinpsites/waffled/apps/runtime/internal/proc"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/services"
 )
 
@@ -178,30 +179,6 @@ func TestAnIntentionalStopIsNotRestarted(t *testing.T) {
 	}
 }
 
-func TestPidfileRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "svc.pid")
-	if err := writePidfile(path, 4242); err != nil {
-		t.Fatal(err)
-	}
-	pid, err := readPidfile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pid != 4242 {
-		t.Errorf("pid = %d, want 4242", pid)
-	}
-	if _, err := readPidfile(filepath.Join(dir, "absent.pid")); err == nil {
-		t.Error("a missing pidfile must be an error")
-	}
-	if err := os.WriteFile(path, []byte("not a number\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readPidfile(path); err == nil {
-		t.Error("a corrupt pidfile must be an error")
-	}
-}
-
 // Plan §3 asks for rotated per-service logs; a Mac mini that is never rebooted would
 // otherwise grow a PowerSync log without bound.
 func TestLogsRotateOnceTheyGetLarge(t *testing.T) {
@@ -269,30 +246,6 @@ func TestSmallLogsAreNotRotated(t *testing.T) {
 	}
 }
 
-// status reads pidfiles across process boundaries, so "is this pid alive" must be
-// answered without having spawned it.
-func TestProcessAliveByPid(t *testing.T) {
-	if !processAlive(os.Getpid()) {
-		t.Error("this process should be reported alive")
-	}
-	if processAlive(0) {
-		t.Error("pid 0 is not a service")
-	}
-	// A pid that has certainly exited.
-	cmd := shell("gone", "exit 0")
-	c := &child{spec: cmd}
-	_ = c
-	if processAlive(999999) {
-		t.Log("pid 999999 happens to exist on this machine; skipping the negative case")
-	}
-}
-
-func TestSignalPidRejectsAnUnknownProcess(t *testing.T) {
-	if err := signalPid(999998, syscall.SIGTERM); err == nil {
-		t.Skip("pid 999998 exists on this machine")
-	}
-}
-
 func waitFor(t *testing.T, limit time.Duration, cond func() bool, msg string) {
 	t.Helper()
 	deadline := time.Now().Add(limit)
@@ -356,7 +309,7 @@ func TestStopDuringACrashRestartLeavesNoChildBehind(t *testing.T) {
 		// A child that escaped the stop is published a moment after stop() returns.
 		time.Sleep(30 * time.Millisecond)
 		for _, pid := range recordedPids(t, pidLog) {
-			if processAlive(pid) {
+			if proc.Alive(pid) {
 				_ = syscall.Kill(pid, syscall.SIGKILL)
 				t.Fatalf("attempt %d: pid %d was still running after stop() reported success — "+
 					"a crash-restart spawned it in the window stop() had already passed", attempt, pid)

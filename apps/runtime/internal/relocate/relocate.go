@@ -19,12 +19,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/kevinpsites/waffled/apps/runtime/internal/atomicfile"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/datadir"
+	"github.com/kevinpsites/waffled/apps/runtime/internal/fsutil"
+	"github.com/kevinpsites/waffled/apps/runtime/internal/proc"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/rtstate"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/supervisor"
 )
@@ -80,7 +80,7 @@ type Plan struct {
 
 func (o *Options) fill() {
 	if o.Alive == nil {
-		o.Alive = processAlive
+		o.Alive = proc.Alive
 	}
 	if o.Avail == nil {
 		o.Avail = datadir.FreeBytes
@@ -107,7 +107,7 @@ func Inspect(o Options) (Plan, error) {
 		return Plan{}, err
 	}
 
-	size := dirSize(from)
+	size := fsutil.DirSize(from)
 	// The volume is asked about the nearest parent that exists: the destination itself
 	// usually does not yet, and statfs on a path that is not there answers nothing.
 	if avail, err := o.Avail(nearestExisting(to)); err == nil {
@@ -233,26 +233,11 @@ func forgetSocketDir(root string) error {
 }
 
 func supervisorPid(o Options) (int, bool) {
-	raw, err := os.ReadFile(o.Layout.PidPath(supervisor.SupervisorPidName))
+	pid, err := proc.ReadPidfile(o.Layout.PidPath(supervisor.SupervisorPidName))
 	if err != nil {
-		return 0, false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || pid <= 0 {
 		return 0, false
 	}
 	return pid, o.Alive(pid)
-}
-
-func processAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	return proc.Signal(syscall.Signal(0)) == nil
 }
 
 // nearestExisting walks up until it finds a directory that is really there, so a
@@ -268,20 +253,6 @@ func nearestExisting(path string) string {
 		}
 		path = parent
 	}
-}
-
-func dirSize(root string) int64 {
-	var total int64
-	filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
-		if info, err := d.Info(); err == nil {
-			total += info.Size()
-		}
-		return nil
-	})
-	return total
 }
 
 // copyGeneric is the portable copy: entries in order, modes preserved, symlinks recreated

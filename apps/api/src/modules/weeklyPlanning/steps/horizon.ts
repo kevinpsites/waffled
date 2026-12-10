@@ -13,6 +13,7 @@
 //      second visit is read back from the table that owns it.
 import { query } from '../../../platform/db'
 import { resolveSteps, STEPS } from '../weeklyPlanning'
+import { isUuid } from '../../../platform/validate'
 
 // THE TAG IS THE DESTINATION STEP, not 'horizon'.
 //
@@ -62,8 +63,6 @@ export interface HorizonView {
   parked: HorizonNote[]
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 interface NoteRow {
   id: string
   note: string
@@ -83,7 +82,7 @@ export async function getHorizon(householdId: string, sessionId: string | null):
     return hint && label ? [{ stepKey: s.key, label, hint, ...(s.key === PRIMARY_TAG ? { primary: true } : {}) }] : []
   })
 
-  if (!sessionId || !UUID_RE.test(sessionId)) return { tags, parked: [] }
+  if (!sessionId || !isUuid(sessionId)) return { tags, parked: [] }
 
   // Every OPEN note parked during this session, whichever bar wrote it (resolved and
   // dropped ones have been answered). Household-scoped as well as session-scoped — the

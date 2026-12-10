@@ -263,7 +263,7 @@ function GoalWho({ intent, persons, viewer, set, canManageGoals }: { intent: Ext
       const seed = seedGoalParticipants(intent.audience, viewer?.id ?? null, allIds, canManageGoals)
       if (seed.length) set({ ...intent, participantIds: seed })
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seed once per audience/viewer, not on every intent edit
   }, [intent.audience, viewer?.id, allIds.length, canManageGoals])
   // A non-manager (a kid) can only make a personal goal, so there's no picker to show —
   // just a lit, non-interactive "Assigned to you" chip (reusing the .cap-people chips).
@@ -581,7 +581,7 @@ export function CaptureBar() {
 
   useEffect(() => {
     let alive = true
-    api.lists().then((d) => alive && setLists(d.lists)).catch(() => {})
+    api.lists().then((d) => alive && setLists(d.lists)).catch(() => {}) // list names only sharpen parsing
     return () => { alive = false }
   }, [])
 
@@ -682,7 +682,7 @@ export function CaptureBar() {
       })
       .catch(() => { if (alive) setCandidates({ list: [], forDesc: desc, offline: true }) })
     return () => { alive = false }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mutateKey serializes the lookup
   }, [mutateKey])
 
   function open() {

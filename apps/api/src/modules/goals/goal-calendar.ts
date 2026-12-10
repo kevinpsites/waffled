@@ -7,7 +7,7 @@
 // That row is keyed on (event_id, occurrence_date, goal_id) so a sync re-run or a
 // double-confirm never double-counts. See ROADMAP "auto-from-calendar bridge".
 import createAPI, { type Request, type Response } from 'lambda-api'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction, rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { moduleRoutes } from '../../platform/route-guards'
 import { localNoonSql, logProgress } from './goals.service'
@@ -17,6 +17,7 @@ import { addIgnores, isIgnored, loadIgnores, loadIgnoresGrouped, removeIgnore, u
 import { loadMemory, loadMemoryGrouped, forgetMemory, clearMemory, memoryMatch, recordMatch, WEIGHT, AUTO_LINK_THRESHOLD } from './goal-match-memory'
 import { getAiConfig, completeJson } from '../../platform/llm'
 import { assertPersonsInHousehold } from '../../platform/household-refs'
+import { isIsoDate, isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -25,8 +26,6 @@ type Api = ReturnType<typeof createAPI>
 // turned off. Calendar events themselves stay (calendar is never gated).
 const { tenantRoute } = moduleRoutes('goals')
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const HOUR_UNITS = new Set(['hour', 'hours', 'hr', 'hrs', 'h'])
 const MIN_UNITS = new Set(['min', 'mins', 'minute', 'minutes'])
 
@@ -190,9 +189,7 @@ export async function confirmRecap(
   personIds: string[],
   note?: string | null
 ): Promise<'logged' | 'already_logged' | 'duplicate' | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  const claimed = await withTransaction(async (client) => {
     // The event must still exist, belong to the household, and be linked to a goal
     // that accepts calendar contributions.
     const { rows } = await client.query<{ goal_id: string; goal_type: string; goal_step_id: string | null }>(
@@ -203,8 +200,7 @@ export async function confirmRecap(
     )
     const link = rows[0]
     if (!link) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     const goalId = link.goal_id
     // Claim the (event, occurrence, goal) slot first. ON CONFLICT DO NOTHING +
@@ -218,8 +214,7 @@ export async function confirmRecap(
       [tenant.householdId, eventId, occurrenceDate, goalId, link.goal_step_id, tenant.personId]
     )
     if (claim.rowCount === 0) {
-      await client.query('rollback')
-      return 'duplicate'
+      return rollback('duplicate' as const)
     }
 
     // Checklist goals don't take an amount — confirming ticks the linked step.
@@ -246,36 +241,32 @@ export async function confirmRecap(
           )
         }
       }
-      await client.query('commit')
-      return 'logged'
+      return 'logged' as const
     }
+    return { goalId, claimId: claim.rows[0].id }
+  })
+  if (claimed === null || typeof claimed === 'string') return claimed
+  const { goalId, claimId } = claimed
 
-    await client.query('commit')
-    // Write progress OUTSIDE the claim transaction (logProgress opens its own
-    // connection). The claim row already guarantees idempotency.
-    // Backdated to the occurrence: you answer "did this happen?" days after the
-    // event, but the progress belongs on the event's own day — not on today.
-    const logIds = await logProgress(tenant, goalId, amount, personIds, note ?? null, {
-      source: 'auto_calendar',
-      refType: 'event',
-      refId: eventId,
-      at: occurrenceDate,
-    })
-    if (!logIds[0]) {
-      // Nothing was written: for a habit, backdating means the dedupe now compares
-      // against the event's own day, so a log already made by hand that day wins.
-      // The occurrence still resolves — asking again would only invite a double
-      // count — but say plainly that no new progress came of it.
-      return 'already_logged'
-    }
-    await query(`update event_goal_logs set goal_log_id = $1 where id = $2`, [logIds[0], claim.rows[0].id])
-    return 'logged'
-  } catch (err) {
-    await client.query('rollback').catch(() => {})
-    throw err
-  } finally {
-    client.release()
+  // Write progress OUTSIDE the claim transaction (logProgress opens its own
+  // connection). The claim row already guarantees idempotency.
+  // Backdated to the occurrence: you answer "did this happen?" days after the
+  // event, but the progress belongs on the event's own day — not on today.
+  const logIds = await logProgress(tenant, goalId, amount, personIds, note ?? null, {
+    source: 'auto_calendar',
+    refType: 'event',
+    refId: eventId,
+    at: occurrenceDate,
+  })
+  if (!logIds[0]) {
+    // Nothing was written: for a habit, backdating means the dedupe now compares
+    // against the event's own day, so a log already made by hand that day wins.
+    // The occurrence still resolves — asking again would only invite a double
+    // count — but say plainly that no new progress came of it.
+    return 'already_logged'
   }
+  await query(`update event_goal_logs set goal_log_id = $1 where id = $2`, [logIds[0], claimId])
+  return 'logged'
 }
 
 // Skip a recap occurrence — record it as resolved so the recap stops asking,
@@ -598,7 +589,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
   // The "did these happen?" queue (Today + goal detail). Optional ?goalId scopes
   // it to one goal.
   api.get('/api/goal-calendar/recap', tenantRoute(async (tenant, req: Request) => {
-    const goalId = typeof req.query?.goalId === 'string' && UUID_RE.test(req.query.goalId) ? req.query.goalId : null
+    const goalId = typeof req.query?.goalId === 'string' && isUuid(req.query.goalId) ? req.query.goalId : null
     return { items: await recapQueue(tenant.householdId, goalId) }
   }))
 
@@ -610,10 +601,10 @@ export function registerGoalCalendarRoutes(api: Api): void {
       personIds?: string[]
       note?: string | null
     }
-    if (!body.eventId || !UUID_RE.test(body.eventId)) {
+    if (!body.eventId || !isUuid(body.eventId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'eventId is required' })
     }
-    if (!body.occurrenceDate || !DATE_RE.test(body.occurrenceDate)) {
+    if (!body.occurrenceDate || !isIsoDate(body.occurrenceDate)) {
       return res.status(400).json({ error: 'BadRequest', message: 'occurrenceDate (YYYY-MM-DD) is required' })
     }
     const amount = Number(body.amount)
@@ -629,10 +620,10 @@ export function registerGoalCalendarRoutes(api: Api): void {
 
   api.post('/api/goal-calendar/recap/skip', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { eventId?: string; occurrenceDate?: string }
-    if (!body.eventId || !UUID_RE.test(body.eventId)) {
+    if (!body.eventId || !isUuid(body.eventId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'eventId is required' })
     }
-    if (!body.occurrenceDate || !DATE_RE.test(body.occurrenceDate)) {
+    if (!body.occurrenceDate || !isIsoDate(body.occurrenceDate)) {
       return res.status(400).json({ error: 'BadRequest', message: 'occurrenceDate (YYYY-MM-DD) is required' })
     }
     const ok = await skipRecap(tenant, body.eventId, body.occurrenceDate)
@@ -647,10 +638,10 @@ export function registerGoalCalendarRoutes(api: Api): void {
 
   api.post('/api/goal-calendar/suggestions/link', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { eventId?: string; goalId?: string }
-    if (!body.eventId || !UUID_RE.test(body.eventId)) {
+    if (!body.eventId || !isUuid(body.eventId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'eventId is required' })
     }
-    if (!body.goalId || !UUID_RE.test(body.goalId)) {
+    if (!body.goalId || !isUuid(body.goalId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'goalId is required' })
     }
     const result = await linkSuggestion(tenant, body.eventId, body.goalId)
@@ -662,7 +653,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
   api.post('/api/goal-calendar/suggest-one', tenantRoute(async (tenant, req: Request) => {
     const body = (req.body ?? {}) as { title?: string; participantIds?: string[] }
     const title = typeof body.title === 'string' ? body.title : ''
-    const personIds = Array.isArray(body.participantIds) ? body.participantIds.filter((p) => typeof p === 'string' && UUID_RE.test(p)) : []
+    const personIds = Array.isArray(body.participantIds) ? body.participantIds.filter((p) => typeof p === 'string' && isUuid(p)) : []
     if (!title.trim()) return { suggestion: null }
     return { suggestion: await suggestOne(tenant.householdId, title, personIds) }
   }))
@@ -674,7 +665,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
 
   api.post('/api/goal-calendar/memory/forget', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { goalId?: string; token?: string | null }
-    if (!body.goalId || !UUID_RE.test(body.goalId)) {
+    if (!body.goalId || !isUuid(body.goalId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'goalId is required' })
     }
     await forgetMemory(tenant.householdId, body.goalId, body.token ?? null)
@@ -688,7 +679,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
 
   api.post('/api/goal-calendar/suggestions/dismiss', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { eventId?: string }
-    if (!body.eventId || !UUID_RE.test(body.eventId)) {
+    if (!body.eventId || !isUuid(body.eventId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'eventId is required' })
     }
     const ok = await dismissSuggestion(tenant, body.eventId)
@@ -699,7 +690,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
   // "Never suggest events with these words for this goal."
   api.post('/api/goal-calendar/suggestions/ignore', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { goalId?: string; words?: unknown }
-    if (!body.goalId || !UUID_RE.test(body.goalId)) {
+    if (!body.goalId || !isUuid(body.goalId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'goalId is required' })
     }
     const words = usableIgnoreWords(body.words)
@@ -718,7 +709,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
 
   api.post('/api/goal-calendar/ignores/remove', tenantRoute(async (tenant, req: Request, res: Response) => {
     const body = (req.body ?? {}) as { goalId?: string; word?: unknown }
-    if (!body.goalId || !UUID_RE.test(body.goalId) || typeof body.word !== 'string' || !body.word.trim()) {
+    if (!body.goalId || !isUuid(body.goalId) || typeof body.word !== 'string' || !body.word.trim()) {
       return res.status(400).json({ error: 'BadRequest', message: 'goalId and word are required' })
     }
     await removeIgnore(tenant.householdId, body.goalId, body.word)

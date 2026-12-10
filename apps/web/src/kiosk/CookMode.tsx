@@ -394,7 +394,7 @@ function useLastNote(recipeId: string): RecipeCook | null {
     cookbookApi
       .cooks(recipeId)
       .then((cooks) => alive && setCook(cooks.find((c) => c.note?.trim()) ?? null))
-      .catch(() => {})
+      .catch(() => {}) // optional hint: no note is fine
     return () => {
       alive = false
     }
@@ -453,7 +453,7 @@ function CookSession({
     nav.wakeLock?.request('screen').then((s) => {
       if (cancelled) s.release()
       else wakeRef.current = s
-    }).catch(() => {})
+    }).catch(() => {}) // wake lock is a nicety; denied or unsupported is fine
     return () => {
       cancelled = true
       wakeRef.current?.release()

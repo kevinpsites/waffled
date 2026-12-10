@@ -24,6 +24,7 @@ import { materializeMaster } from '../calendar/expansion.service'
 import {
   rangeEvents, updateEvent, overrideOccurrence, softDeleteEvent, visibleTo, isReadOnlyOrigin, type EventRow,
 } from './events'
+import { isIsoDate } from '../../platform/validate'
 
 // How far ahead the resolver looks for "the soccer game" — 60 days covers "next
 // month's recital" while keeping the candidate list to what a person plausibly
@@ -36,7 +37,6 @@ const LOOKAHEAD_DAYS = 60
 const LOOKBACK_DAYS = 30
 const DAY_MS = 86_400_000
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/
 
 // ── Commit-time row lookup ─────────────────────────────────────────────────────
@@ -84,7 +84,7 @@ function rescheduledStart(row: TargetRow, args: Record<string, unknown>, tz: str
   if (!date && !time) {
     throw httpError(400, "Tell me when to move it to — e.g. 'move soccer to Thursday 4pm'.")
   }
-  if (date && (!DATE_RE.test(date) || Number.isNaN(Date.parse(date)))) {
+  if (date && (!isIsoDate(date) || Number.isNaN(Date.parse(date)))) {
     throw httpError(400, "That date didn't make sense — try something like 'Thursday' or 'July 20'.")
   }
   const tm = time ? TIME_RE.exec(time) : null

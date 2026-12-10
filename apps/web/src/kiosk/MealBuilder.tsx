@@ -129,7 +129,7 @@ export function MealBuilderBody({
         })
     }
     return createRef.current
-  }, [])
+  }, [startSaved])
 
   // Run a write, repaint from the response, and only then adopt the new URL — so the refetch the
   // id change triggers can't hand back a pre-write plate. `rollback` restores what the caller
@@ -159,7 +159,7 @@ export function MealBuilderBody({
         if (seq === seqRef.current) setBusy(false)
       }
     },
-    [ensureId, onIdChange, set, startSaved],
+    [ensureId, onIdChange, set],
   )
 
   // ── name ──────────────────────────────────────────────────────────────────
@@ -177,7 +177,7 @@ export function MealBuilderBody({
       )
     }, 600)
     return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce on the name; the save target is read at fire time
   }, [name])
 
   // ── plate mutations ───────────────────────────────────────────────────────

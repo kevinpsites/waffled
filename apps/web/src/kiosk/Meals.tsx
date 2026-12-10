@@ -25,32 +25,11 @@ import { MealsDayList, MealsMonthGrid, MealsWeekGrid, ymd } from './components/M
 import { entryKind, isCookingNight, NON_COOKING } from './components/planEntry'
 import { CHEVRON_DOWN, MenuItem, PopMenu, usePopover } from './components/PopMenu'
 import { useNarrow } from './useNarrow'
+import { addDays, DOW, dowFrom, firstDayOf, monthGridStart, startOfWeek } from './components/cal-utils'
 import '../styles/meals.css'
 import '../styles/cookbook.css'
 import '../styles/plan-grid.css'
 
-const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-// The weekday headings, read from whichever day the household starts its week on.
-function dowFrom(firstDay: number): string[] {
-  return Array.from({ length: 7 }, (_, i) => DOW[(firstDay + i) % 7])
-}
-// The day that starts the week containing `d`, cut on the household's own first day
-// (0 = Sunday, 1 = Monday). This isn't only cosmetic: the grocery list is keyed by the
-// household's week, so a block cut on the wrong day straddles two of them and a
-// rebuild covers only one of the two.
-function weekStart(d: Date, firstDay: number): Date {
-  const s = new Date(d)
-  s.setHours(0, 0, 0, 0)
-  s.setDate(s.getDate() - ((s.getDay() - firstDay + 7) % 7))
-  return s
-}
-function addDays(d: Date, n: number): Date {
-  const x = new Date(d)
-  x.setDate(x.getDate() + n)
-  return x
-}
-
-// First day of the month containing `d`.
 function monthStartOf(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), 1)
 }
@@ -212,11 +191,10 @@ function PlanMenuButton({
 
 export function Meals() {
   const navigate = useNavigate()
-  // Which day the household starts its week on. Sunday until the household resolves —
-  // that's what this screen always assumed, so a Sunday household never sees a shift
-  // and a Monday one settles into place as soon as the setting arrives.
+  // The grocery list is keyed by the household's week, so a block cut on the wrong
+  // day straddles two of them and a rebuild covers only one.
   const { household } = useHousehold()
-  const firstDay = household?.weekStart === 'monday' ? 1 : 0
+  const firstDay = firstDayOf(household)
   const narrow = useNarrow()
   const [view, setView] = useState<'week' | 'month'>('week')
   // One anchor date; the week view reads its week, the month view its month.
@@ -236,20 +214,17 @@ export function Meals() {
     const raw = sessionStorage.getItem('waffled.planUseUp')
     if (raw) {
       sessionStorage.removeItem('waffled.planUseUp')
-      try { const items = JSON.parse(raw); if (Array.isArray(items) && items.length) { setSeedUseUp(items); setPlanning(true) } } catch { /* ignore */ }
+      try { const items = JSON.parse(raw); if (Array.isArray(items) && items.length) { setSeedUseUp(items); setPlanning(true) } } catch { /* malformed seed: plan without it */ }
     }
   }, [])
 
-  const weekStartD = useMemo(() => weekStart(anchor, firstDay), [anchor, firstDay])
+  const weekStartD = useMemo(() => startOfWeek(anchor, firstDay), [anchor, firstDay])
   const monthStartD = useMemo(() => monthStartOf(anchor), [anchor])
-  // The month grid is a 6-week (42-day) block starting on the household's first day
-  // on/before the 1st.
-  const gridStartD = useMemo(() => {
-    const d = new Date(monthStartD)
-    d.setDate(1 - ((d.getDay() - firstDay + 7) % 7))
-    return d
-  }, [monthStartD, firstDay])
-  const dowLabels = useMemo(() => dowFrom(firstDay), [firstDay])
+  const gridStartD = useMemo(
+    () => monthGridStart(monthStartD.getFullYear(), monthStartD.getMonth(), firstDay),
+    [monthStartD, firstDay],
+  )
+  const dowLabels = useMemo(() => dowFrom(DOW, firstDay), [firstDay])
 
   const startStr = ymd(weekStartD)
   const fetchStart = view === 'month' ? ymd(gridStartD) : startStr
@@ -524,7 +499,7 @@ export function Meals() {
   const month = view === 'month'
   const title = month ? monthStartD.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : rangeLabel(days[0], days[6])
   const summary = month ? 'Dinners only' : weekSummary(days, bySlot, today)
-  const nowStart = month ? ymd(monthStartOf(new Date())) : ymd(weekStart(new Date(), firstDay))
+  const nowStart = month ? ymd(monthStartOf(new Date())) : ymd(startOfWeek(new Date(), firstDay))
   const offNow = (month ? ymd(monthStartD) : startStr) !== nowStart
   const rerollBlocker =
     pastDays >= 7

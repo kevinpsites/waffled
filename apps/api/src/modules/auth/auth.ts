@@ -7,7 +7,7 @@ import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from
 import jwt from 'jsonwebtoken'
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { config } from '../../platform/config'
-import { query, getPool } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { provisionHousehold, presentHousehold, presentPerson, requireTenant, requireAdmin } from '../households/households'
 import { loginMethods } from './oidc'
 import {
@@ -299,9 +299,7 @@ export function registerAuthRoutes(api: Api): void {
 export class LoginEmailConflictError extends Error {}
 
 export async function setPersonLogin(householdId: string, personId: string, email: string, password: string | null): Promise<void> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const hash = password ? hashPassword(password) : undefined
     const person = await client.query<{ account_id: string | null }>(
       `select account_id from persons
@@ -355,13 +353,7 @@ export async function setPersonLogin(householdId: string, personId: string, emai
         [householdId, personId, `password:${randomUUID()}`, email, accountId]
       )
     }
-    await client.query('commit')
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Remove sign-in for THIS membership only (not the human globally). Null this
@@ -370,9 +362,7 @@ export async function setPersonLogin(householdId: string, personId: string, emai
 // human who belongs to several households keeps their login everywhere else. The
 // person row itself stays (they become a no-login member of this household).
 async function removePersonLogin(personId: string): Promise<void> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const pr = await client.query<{ account_id: string | null }>(
       `select account_id from persons where id = $1`,
       [personId]
@@ -391,11 +381,5 @@ async function removePersonLogin(personId: string): Promise<void> {
         await client.query(`update accounts set deleted_at = now(), updated_at = now() where id = $1 and deleted_at is null`, [accountId])
       }
     }
-    await client.query('commit')
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }

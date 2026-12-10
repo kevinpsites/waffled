@@ -3,12 +3,11 @@
 // (not the JWT) is the authority for which household a caller belongs to.
 import type { QueryResultRow } from 'pg'
 import type { Request } from 'lambda-api'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { AuthError, type Principal, NoHouseholdError } from '../../platform/auth'
 import { config } from '../../platform/config'
 import { seedDefaultRecipe } from '../meals/seed-default-recipe'
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+import { isUuid } from '../../platform/validate'
 
 export interface Tenant {
   sub: string
@@ -63,7 +62,7 @@ export function inferProvider(sub: string): string {
 // sub → identity → person → household path (covers pre-P2 tokens, kiosk, device).
 export async function resolveTenant(principal: Principal): Promise<Tenant | null> {
   const claim = principal.claims?.[config.auth.householdClaim]
-  if (typeof claim === 'string' && claim && UUID_RE.test(principal.sub)) {
+  if (typeof claim === 'string' && claim && isUuid(principal.sub)) {
     const { rows } = await query<{ person_id: string; is_admin: boolean; member_type: string }>(
       `select p.id as person_id, p.is_admin, p.member_type
          from persons p
@@ -196,10 +195,7 @@ export interface ProvisionInput {
 export async function provisionHousehold(
   input: ProvisionInput
 ): Promise<{ household: HouseholdRow; person: PersonRow }> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
-
+  return withTransaction(async (client) => {
     // Brand-new household from the first-run wizard → arm the post-setup "Getting
     // started" onboarding (server-authoritative, in settings.onboarding so it's
     // shared across the admin's devices, not stuck in one browser's localStorage).
@@ -266,14 +262,8 @@ export async function provisionHousehold(
       )
     }
 
-    await client.query('commit')
     return { household, person }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Admin-gated additional-household creation (design §5.8, decision 4). Unlike
@@ -290,10 +280,7 @@ export async function createHouseholdForAccount(
     person: { name: string; avatarEmoji: string | null; colorHex: string | null }
   }
 ): Promise<{ household: HouseholdRow; person: PersonRow }> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
-
+  return withTransaction(async (client) => {
     const h = await client.query<HouseholdRow>(
       `insert into households (name, timezone) values ($1, $2) returning *`,
       [input.householdName, input.timezone]
@@ -317,14 +304,8 @@ export async function createHouseholdForAccount(
     // example, incl. a timer step). Atomic with household creation — same tx.
     await seedDefaultRecipe(client, household.id, person.id)
 
-    await client.query('commit')
     return { household, person }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // snake_case rows → clean camelCase API shapes.

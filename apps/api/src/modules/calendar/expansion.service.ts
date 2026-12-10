@@ -7,7 +7,7 @@
 //
 // Google-sourced recurrences are NOT handled here — Google sync expands them itself
 // into individual events rows. We only touch masters where events.rrule is not null.
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { log } from '../../platform/logger'
 import { runJob, registerJob } from '../../platform/jobs'
 import { expand, localDayKey, type MasterEvent, type OverrideRow } from './recurrence'
@@ -91,9 +91,7 @@ async function materializeOne(m: MasterRow, now: Date): Promise<number> {
   }
   const occ = expand(master, overrides, start, end)
 
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  await withTransaction(async (client) => {
     const keep: Date[] = []
     for (const o of occ) {
       await client.query(
@@ -133,13 +131,7 @@ async function materializeOne(m: MasterRow, now: Date): Promise<number> {
           and not (original_start = any($4::timestamptz[]))`,
       [m.id, start, end, keep],
     )
-    await client.query('commit')
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
   return occ.length
 }
 

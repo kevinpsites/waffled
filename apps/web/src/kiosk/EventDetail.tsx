@@ -101,7 +101,7 @@ export function EventDetail() {
     let alive = true
     setInsight(null)
     setRemindShown(false)
-    eventsApi.eventInsight(id).then((d) => alive && setInsight(d)).catch(() => {})
+    eventsApi.eventInsight(id).then((d) => alive && setInsight(d)).catch(() => {}) // optional insight panel
     return () => { alive = false }
   }, [id])
 
@@ -113,7 +113,7 @@ export function EventDetail() {
   useEffect(() => {
     if (!isMeal || !event?.originRefId) return
     let alive = true
-    mealsApi.entry(event.originRefId).then((r) => alive && setRecipeId(r.recipeId)).catch(() => {})
+    mealsApi.entry(event.originRefId).then((r) => alive && setRecipeId(r.recipeId)).catch(() => {}) // recipe link is optional
     return () => { alive = false }
   }, [isMeal, event?.originRefId])
 

@@ -37,13 +37,13 @@ import { getProofTtlDays, setProofTtlDays } from './chore-proof-cleanup.service'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { registerChoreCaptureTarget } from './chores-capture'
 import { mediaKeyBelongsToHousehold } from '../../platform/storage'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
 // Every route here is gated by the optional `chores` module (403 when off).
 const { tenantRoute, adminRoute, capRoute } = moduleRoutes('chores')
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CHORE_SCOPES = new Set<ChoreEditScope>(['this', 'following', 'all'])
 
 function editTarget(body: Record<string, unknown>, res: Response): { scope: ChoreEditScope; instanceId?: string } | null {
@@ -53,7 +53,7 @@ function editTarget(body: Record<string, unknown>, res: Response): { scope: Chor
     return null
   }
   const instanceId = typeof body.instanceId === 'string' ? body.instanceId : undefined
-  if (scope !== 'all' && (!instanceId || !UUID_RE.test(instanceId))) {
+  if (scope !== 'all' && (!instanceId || !isUuid(instanceId))) {
     res.status(400).json({ error: 'BadRequest', message: 'valid instanceId required for this scope' })
     return null
   }
@@ -91,7 +91,7 @@ export function registerChoreRoutes(api: Api): void {
 
   api.delete('/api/chore-proofs/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'proof not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'proof not found' })
     const ok = await deleteStoredProof(tenant.householdId, id)
     if (!ok) return res.status(404).json({ error: 'NotFound', message: 'proof not found' })
     return res.status(204).send('')
@@ -117,7 +117,7 @@ export function registerChoreRoutes(api: Api): void {
   // occurrences remain immutable history and keep their snapshotted display fields.
   api.delete('/api/chores/:id', capRoute('chore.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'chore not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'chore not found' })
     const body = (req.body ?? {}) as Record<string, unknown>
     const target = editTarget(body, res)
     if (!target) return
@@ -164,7 +164,7 @@ export function registerChoreRoutes(api: Api): void {
   // Complete / uncomplete an instance (any member can; e.g. a parent on the kiosk).
   api.post('/api/chore-instances/:id/complete', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     const body = (req.body ?? {}) as { storageKey?: unknown; contentType?: unknown }
     if (body.storageKey != null && (
       typeof body.storageKey !== 'string' ||
@@ -190,7 +190,7 @@ export function registerChoreRoutes(api: Api): void {
 
   api.post('/api/chore-instances/:id/uncomplete', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     const inst = await uncompleteInstance(tenant, id)
     if (!inst) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     return { instance: presentInstance(inst) }
@@ -200,9 +200,9 @@ export function registerChoreRoutes(api: Api): void {
   // someone already grabbed it.
   api.post('/api/chore-instances/:id/claim', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     const personId = ((req.body ?? {}) as { personId?: string }).personId?.trim() || tenant.personId
-    if (!UUID_RE.test(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
+    if (!isUuid(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
     await assertPersonInHousehold(tenant.householdId, personId)
     const inst = await claimInstance(tenant, id, personId)
     if (!inst) return res.status(409).json({ error: 'Conflict', message: 'already claimed or not found' })
@@ -213,14 +213,14 @@ export function registerChoreRoutes(api: Api): void {
   // (personId null/empty). Powers the board's drag-and-drop between columns.
   api.post('/api/chore-instances/:id/assign', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     const raw = ((req.body ?? {}) as { personId?: string | null }).personId
     let personId: string | null
     if (raw == null || (typeof raw === 'string' && raw.trim() === '')) {
       personId = null
     } else {
       personId = String(raw).trim()
-      if (!UUID_RE.test(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
+      if (!isUuid(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
       await assertPersonInHousehold(tenant.householdId, personId)
     }
     // Assigning a chore to ANOTHER person needs chore.manage. Releasing it to up-for-grabs
@@ -236,7 +236,7 @@ export function registerChoreRoutes(api: Api): void {
   // Parent approves a submitted (awaiting) chore → done + award stars (chore.approve).
   api.post('/api/chore-instances/:id/approve', capRoute('chore.approve', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     const inst = await approveInstance(tenant, id)
     if (!inst) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     return { instance: presentInstance(inst) }
@@ -245,7 +245,7 @@ export function registerChoreRoutes(api: Api): void {
   // Parent rejects a submitted chore → back to pending for a redo (chore.approve).
   api.post('/api/chore-instances/:id/reject', capRoute('chore.approve', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     const inst = await rejectInstance(tenant, id)
     if (!inst) return res.status(409).json({ error: 'Conflict', message: 'not awaiting approval' })
     return { instance: presentInstance(inst) }

@@ -41,14 +41,12 @@ import {
   personsInHousehold,
 } from './goals.service'
 import { registerGoalCaptureTarget } from './goals-capture'
+import { isIsoDate, isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
 // Every route here is gated by the optional `goals` module (403 when off).
 const { tenantRoute, capRoute } = moduleRoutes('goals')
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 // Shape checks shared by create + PATCH: reject malformed values that would otherwise
 // slip into numeric/date columns (a 500) or a habit period that breaks the progress
@@ -62,7 +60,7 @@ function goalShapeError(body: any, goalType?: string | null): string | null {
     if (!Number.isFinite(n)) return 'targetValue must be a number'
     if (goalType === 'count' && !Number.isInteger(n)) return 'a count goal target must be a whole number'
   }
-  if (body.deadline != null && body.deadline !== '' && !(typeof body.deadline === 'string' && DATE_RE.test(body.deadline))) {
+  if (body.deadline != null && body.deadline !== '' && !(typeof body.deadline === 'string' && isIsoDate(body.deadline))) {
     return 'deadline must be a YYYY-MM-DD date'
   }
   if (body.habitPeriod != null && body.habitPeriod !== '' && !HABIT_PERIODS.has(String(body.habitPeriod))) {
@@ -103,7 +101,7 @@ export function registerGoalRoutes(api: Api): void {
 
   api.patch('/api/goal-lists/:id', capRoute('goal.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     const body = (req.body ?? {}) as UpdateGoalListInput
     if (body.name !== undefined && !String(body.name).trim()) {
       return res.status(400).json({ error: 'BadRequest', message: 'name cannot be empty' })
@@ -123,7 +121,7 @@ export function registerGoalRoutes(api: Api): void {
 
   api.delete('/api/goal-lists/:id', capRoute('goal.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     const ok = await softDeleteGoalList(tenant.householdId, id)
     if (!ok) return res.status(404).json({ error: 'NotFound', message: 'list not found' })
     return res.status(204).send('')
@@ -177,12 +175,12 @@ export function registerGoalRoutes(api: Api): void {
 
   api.get('/api/goals', tenantRoute(async (tenant, req: Request) => {
     const listId = (req.query?.listId as string | undefined) || null
-    return { goals: await listGoals(tenant.householdId, listId && UUID_RE.test(listId) ? listId : null) }
+    return { goals: await listGoals(tenant.householdId, listId && isUuid(listId) ? listId : null) }
   }))
 
   api.get('/api/goals/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const goal = await goalDetail(tenant.householdId, id)
     if (!goal) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     return { goal }
@@ -192,7 +190,7 @@ export function registerGoalRoutes(api: Api): void {
   // Year/By-person/Year-ring). See goalActivity for the bucketing rules.
   api.get('/api/goals/:id/activity', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const activity = await goalActivity(tenant.householdId, id)
     if (!activity) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     return activity
@@ -203,9 +201,9 @@ export function registerGoalRoutes(api: Api): void {
   // notes where that person was the credited participant, so the box learns per-person.
   api.get('/api/goals/:id/note-suggestions', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const personIdRaw = req.query?.personId
-    const personId = typeof personIdRaw === 'string' && UUID_RE.test(personIdRaw) ? personIdRaw : null
+    const personId = typeof personIdRaw === 'string' && isUuid(personIdRaw) ? personIdRaw : null
     const suggestions = await goalNoteSuggestions(tenant.householdId, id, personId)
     if (suggestions == null) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     return { suggestions }
@@ -213,7 +211,7 @@ export function registerGoalRoutes(api: Api): void {
 
   api.patch('/api/goals/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const body = (req.body ?? {}) as {
       goalType?: string; trackingMode?: string; participantMode?: string; targetBasis?: string
       healthMetric?: unknown; healthDailyTarget?: unknown
@@ -276,12 +274,12 @@ export function registerGoalRoutes(api: Api): void {
 
   api.post('/api/goals/:id/log', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const body = (req.body ?? {}) as { amount?: unknown; hours?: unknown; minutes?: unknown; personId?: string; personIds?: string[]; note?: string; loggedOn?: unknown }
     // Optional backdate to catch up a missed day (e.g. keep a streak alive).
     let loggedOn: string | null = null
     if (body.loggedOn != null && body.loggedOn !== '') {
-      if (typeof body.loggedOn !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.loggedOn)) {
+      if (typeof body.loggedOn !== 'string' || !isIsoDate(body.loggedOn)) {
         return res.status(400).json({ error: 'BadRequest', message: 'loggedOn must be a YYYY-MM-DD date' })
       }
       loggedOn = body.loggedOn
@@ -316,12 +314,12 @@ export function registerGoalRoutes(api: Api): void {
   // self-scoped — you sync your own Health data — so no capability is needed.
   api.post('/api/goals/:id/health-sync', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const body = (req.body ?? {}) as { metric?: unknown; day?: unknown; value?: unknown }
     if (typeof body.metric !== 'string' || !HEALTH_METRICS.has(body.metric)) {
       return res.status(400).json({ error: 'BadRequest', message: 'invalid metric' })
     }
-    if (typeof body.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.day)) {
+    if (typeof body.day !== 'string' || !isIsoDate(body.day)) {
       return res.status(400).json({ error: 'BadRequest', message: 'day must be a YYYY-MM-DD date' })
     }
     const value = Number(body.value)
@@ -339,7 +337,7 @@ export function registerGoalRoutes(api: Api): void {
   api.patch('/api/goals/:id/steps/:stepId', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     const stepId = req.params.stepId ?? ''
-    if (!UUID_RE.test(id) || !UUID_RE.test(stepId)) return res.status(404).json({ error: 'NotFound', message: 'step not found' })
+    if (!isUuid(id) || !isUuid(stepId)) return res.status(404).json({ error: 'NotFound', message: 'step not found' })
     const done = Boolean((req.body ?? {}).done)
     const ok = await toggleGoalStep(tenant, id, stepId, done)
     if (!ok) return res.status(404).json({ error: 'NotFound', message: 'step not found' })
@@ -351,7 +349,7 @@ export function registerGoalRoutes(api: Api): void {
   api.patch('/api/goals/:id/logs/:logId', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     const logId = req.params.logId ?? ''
-    if (!UUID_RE.test(id) || !UUID_RE.test(logId)) return res.status(404).json({ error: 'NotFound', message: 'entry not found' })
+    if (!isUuid(id) || !isUuid(logId)) return res.status(404).json({ error: 'NotFound', message: 'entry not found' })
     const body = (req.body ?? {}) as { amount?: unknown; note?: unknown; loggedOn?: unknown; personIds?: unknown }
     const patch: { amount?: number; note?: string | null; loggedOn?: string; personIds?: string[] } = {}
     if (Array.isArray(body.personIds)) {
@@ -373,7 +371,7 @@ export function registerGoalRoutes(api: Api): void {
     }
     if (body.note !== undefined) patch.note = body.note == null ? null : String(body.note)
     if (body.loggedOn != null && body.loggedOn !== '') {
-      if (typeof body.loggedOn !== 'string' || !DATE_RE.test(body.loggedOn)) {
+      if (typeof body.loggedOn !== 'string' || !isIsoDate(body.loggedOn)) {
         return res.status(400).json({ error: 'BadRequest', message: 'loggedOn must be a YYYY-MM-DD date' })
       }
       patch.loggedOn = body.loggedOn
@@ -393,7 +391,7 @@ export function registerGoalRoutes(api: Api): void {
   api.delete('/api/goals/:id/logs/:logId', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     const logId = req.params.logId ?? ''
-    if (!UUID_RE.test(id) || !UUID_RE.test(logId)) return res.status(404).json({ error: 'NotFound', message: 'entry not found' })
+    if (!isUuid(id) || !isUuid(logId)) return res.status(404).json({ error: 'NotFound', message: 'entry not found' })
     if (!(await goalExists(tenant.householdId, id))) {
       return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     }
@@ -407,7 +405,7 @@ export function registerGoalRoutes(api: Api): void {
 
   api.delete('/api/goals/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     // Carve-out mirrors edit: deleting your own sole-participant goal is fine; any
     // shared/others'/family goal takes goal.manage. 404 a missing id before 403.
     if (!(await goalExists(tenant.householdId, id))) {

@@ -4,7 +4,10 @@
 // clock (new Date().getHours()), matching the rest of the app's assumption that
 // the kiosk runs in the household's zone.
 import type { AgendaEvent } from '../../lib/api'
+import { startOfWeek } from '../../lib/week'
 export { localDate } from '../../lib/powersync/events-local'
+// The week rule lives in lib/week (pure, no PowerSync) so lib/ code can share it.
+export { addDays, firstDayOf, startOfWeek, weekStartOf, type WeekStart } from '../../lib/week'
 
 export const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export const DOW_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -25,21 +28,6 @@ export function eventDetailPath(e: Pick<AgendaEvent, 'id' | 'seriesId' | 'occurr
 // Local YYYY-MM-DD for a Date (device zone) — for grid keys and "today".
 export function ymd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-export function addDays(d: Date, n: number): Date {
-  const r = new Date(d)
-  r.setDate(d.getDate() + n)
-  return r
-}
-
-// The day that starts the week containing `d`, cut on the household's own first day
-// (0 = Sunday, 1 = Monday). `firstDay` is required rather than defaulted: every caller
-// is a week boundary that has to agree with the others, and a silent default is how a
-// grid ends up cut one day off from the range that was fetched for it.
-export function startOfWeek(d: Date, firstDay: number): Date {
-  const back = (d.getDay() - firstDay + 7) % 7
-  return addDays(new Date(d.getFullYear(), d.getMonth(), d.getDate()), -back)
 }
 
 // The first day of the 6-week (42-day) month grid: the household's first day on or

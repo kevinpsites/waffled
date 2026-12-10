@@ -5,12 +5,12 @@ import { presentPerson, presentHousehold, type PersonRow, type HouseholdRow } fr
 import { tenantRoute, adminRoute } from '../../platform/route-guards'
 import { MODULES, MODULE_KEYS } from '../../platform/modules'
 import { cleanAllergens } from '../../platform/allergens'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
 const MEMBER_TYPES = new Set(['adult', 'teen', 'kid'])
 const WEEK_STARTS = new Set(['sunday', 'monday'])
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // camelCase API field → persons column. Anything not here can't be patched.
 const UPDATABLE: Record<string, string> = {
@@ -425,7 +425,7 @@ export function registerPersonRoutes(api: Api): void {
   // Read one member by id (any member may read; 404 if not in this household).
   api.get('/api/persons/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
     const person = await getPerson(tenant.householdId, id)
     if (!person) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
     return { person: presentPerson(person) }
@@ -434,7 +434,7 @@ export function registerPersonRoutes(api: Api): void {
   // Update a member (admins only).
   api.patch('/api/persons/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
 
     const patch = (req.body ?? {}) as Record<string, unknown>
     if (patch.memberType !== undefined && !MEMBER_TYPES.has(String(patch.memberType))) {
@@ -465,9 +465,9 @@ export function registerPersonRoutes(api: Api): void {
   // own). Body: { rewardId: string | null }. null clears it.
   api.post('/api/persons/:id/saving-toward', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
     const rewardId = (req.body as { rewardId?: unknown })?.rewardId ?? null
-    if (rewardId !== null && (typeof rewardId !== 'string' || !UUID_RE.test(rewardId))) {
+    if (rewardId !== null && (typeof rewardId !== 'string' || !isUuid(rewardId))) {
       return res.status(400).json({ error: 'BadRequest', message: 'rewardId must be a uuid or null' })
     }
     const person = await setSavingToward(tenant.householdId, id, rewardId as string | null)
@@ -478,7 +478,7 @@ export function registerPersonRoutes(api: Api): void {
   // Soft-delete a member (admins only; the owner is protected).
   api.delete('/api/persons/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
 
     const result = await softDeletePerson(tenant.householdId, id)
     if (result === 'is_owner') {

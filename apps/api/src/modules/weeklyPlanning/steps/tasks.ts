@@ -12,6 +12,7 @@ import { moduleEnabled } from '../../../platform/modules'
 import { listAttention, type AttentionItem } from '../../rhythms/rhythms'
 import { daysBetween, lateBy } from './looseEnds'
 import type { QueryResultRow } from 'pg'
+import { readHouseholdSettings } from '../../../platform/household-settings'
 
 export type Cadence = 'daily' | 'weekly' | 'once'
 
@@ -250,7 +251,7 @@ export async function getTasksBoard(householdId: string, weekStart: string): Pro
   // chore day rolls at household-local midnight, not UTC's.
   const tz = await householdTz(householdId)
   const today = todayDate(tz)
-  const [{ rows: personRows }, chores, pending, { rows: settingsRows }] = await Promise.all([
+  const [{ rows: personRows }, chores, pending, settings] = await Promise.all([
     query<QueryResultRow>(
       `select p.id, p.name, p.avatar_emoji, p.color_hex, p.member_type, p.is_admin
          from persons p
@@ -260,9 +261,9 @@ export async function getTasksBoard(householdId: string, weekStart: string): Pro
     ),
     choreRows(householdId),
     pendingInstanceIds(householdId),
-    query<{ settings: unknown }>(`select settings from households where id = $1`, [householdId]),
+    readHouseholdSettings(householdId),
   ])
-  const rhythms = moduleEnabled(settingsRows[0]?.settings ?? null, 'rhythms')
+  const rhythms = moduleEnabled(settings, 'rhythms')
     ? rhythmRows(await listAttention(householdId, dates[6]), today, tz)
     : []
 

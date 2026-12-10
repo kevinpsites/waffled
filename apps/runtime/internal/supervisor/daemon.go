@@ -9,6 +9,8 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/kevinpsites/waffled/apps/runtime/internal/proc"
 )
 
 // The daemonize decision, in one place.
@@ -31,10 +33,10 @@ import (
 // shuts it down in reverse order. This is the only place that supervises.
 func (s *Supervisor) RunForeground(ctx context.Context) error {
 	pidPath := s.runner.pidPath(SupervisorPidName)
-	if pid, err := readPidfile(pidPath); err == nil && processAlive(pid) && pid != os.Getpid() {
+	if pid, err := proc.ReadPidfile(pidPath); err == nil && proc.Alive(pid) && pid != os.Getpid() {
 		return fmt.Errorf("another waffled-runtime is already supervising %s (pid %d)", s.plan.Layout.Root, pid)
 	}
-	if err := writePidfile(pidPath, os.Getpid()); err != nil {
+	if err := proc.WritePidfile(pidPath, os.Getpid()); err != nil {
 		return fmt.Errorf("record the supervisor pid: %w", err)
 	}
 	defer os.Remove(pidPath)
@@ -72,7 +74,7 @@ func (s *Supervisor) RunForeground(ctx context.Context) error {
 // the stack to report healthy, so `waffled-runtime start` in a Terminal returns only
 // once the server is actually usable — or fails with the reason.
 func (s *Supervisor) StartDetached(ctx context.Context, extraArgs []string) (int, error) {
-	if pid, err := readPidfile(s.runner.pidPath(SupervisorPidName)); err == nil && processAlive(pid) {
+	if pid, err := proc.ReadPidfile(s.runner.pidPath(SupervisorPidName)); err == nil && proc.Alive(pid) {
 		return pid, fmt.Errorf("waffled-runtime is already running for %s (pid %d)", s.plan.Layout.Root, pid)
 	}
 
@@ -117,7 +119,7 @@ func (s *Supervisor) StartDetached(ctx context.Context, extraArgs []string) (int
 func (s *Supervisor) waitUntilHealthy(ctx context.Context, supervisorPid int, timeout time.Duration) error {
 	url := fmt.Sprintf("http://127.0.0.1:%d/healthz", s.plan.Ports.Public)
 	alive := func() error {
-		if processAlive(supervisorPid) {
+		if proc.Alive(supervisorPid) {
 			return nil
 		}
 		return fmt.Errorf("the supervisor exited during startup — see %s", s.plan.Layout.LogPath("runtime"))
@@ -130,8 +132,8 @@ func (s *Supervisor) waitUntilHealthy(ctx context.Context, supervisorPid int, ti
 // services are still up, so a half-dead stack can always be cleaned up.
 func (s *Supervisor) StopDetached(ctx context.Context, timeout time.Duration) error {
 	pidPath := s.runner.pidPath(SupervisorPidName)
-	pid, err := readPidfile(pidPath)
-	if err != nil || !processAlive(pid) {
+	pid, err := proc.ReadPidfile(pidPath)
+	if err != nil || !proc.Alive(pid) {
 		if err == nil {
 			_ = os.Remove(pidPath)
 		}
@@ -140,13 +142,13 @@ func (s *Supervisor) StopDetached(ctx context.Context, timeout time.Duration) er
 	}
 
 	s.log.Infof("stopping the supervisor (pid %d)", pid)
-	if err := signalPid(pid, syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
+	if err := proc.Signal(pid, syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return fmt.Errorf("signal the supervisor: %w", err)
 	}
 
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if !processAlive(pid) {
+		if !proc.Alive(pid) {
 			s.log.Infof("stopped")
 			return nil
 		}
@@ -158,7 +160,7 @@ func (s *Supervisor) StopDetached(ctx context.Context, timeout time.Duration) er
 	}
 
 	s.log.Warnf("the supervisor did not exit within %s; killing it and stopping services directly", timeout)
-	_ = signalPid(pid, syscall.SIGKILL)
+	_ = proc.Signal(pid, syscall.SIGKILL)
 	_ = os.Remove(pidPath)
 	return s.Stop(ctx)
 }

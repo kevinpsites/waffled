@@ -64,6 +64,7 @@ export function useConversions(): { conversions: Conversion[]; refetch: () => vo
   const refetch = useCallback(() => setNonce((n) => n + 1), [])
   useEffect(() => {
     let alive = true
+    // Background read: an unreachable server leaves the last list (or none) in place.
     conversionsApi.list().then((d) => alive && setConversions(d.conversions)).catch(() => {})
     return () => { alive = false }
   }, [nonce])

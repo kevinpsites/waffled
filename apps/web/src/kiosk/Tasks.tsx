@@ -6,6 +6,7 @@ import { RewardsPanel } from './components/RewardsPanel'
 import { ChoreApprovalsCard, ChoreProofModal } from './components/Approvals'
 import { choresApi, usePersons, useHousehold, can, useDayInstances, useAwaitingChores, useCurrencies, localToday, uploadImage, type ChoreInstance } from '../lib/api'
 import { rewardsEnabled } from '../lib/modules'
+import { reportFailure } from './components/Toast'
 
 // Shift a YYYY-MM-DD by N days (local), and describe a day relative to today.
 function shiftDate(d: string, days: number): string {
@@ -176,8 +177,12 @@ export function Tasks() {
   // claim + complete in one motion (stars go to the picked person).
   async function claimAndComplete(instanceId: string, personId: string) {
     setClaimId(null)
-    await choresApi.claimInstance(instanceId, personId).catch(() => {})
-    await choresApi.completeInstance(instanceId).catch(() => {})
+    try {
+      await choresApi.claimInstance(instanceId, personId)
+      await choresApi.completeInstance(instanceId)
+    } catch (err) {
+      reportFailure(err, 'Couldn’t mark that chore done — try again.')
+    }
     refetch()
   }
 
@@ -213,11 +218,11 @@ export function Tasks() {
     }
   }
   async function approve(instanceId: string) {
-    await choresApi.approveInstance(instanceId).catch(() => {})
+    await choresApi.approveInstance(instanceId).catch((err) => reportFailure(err, 'Couldn’t approve that chore — try again.'))
     refetch()
   }
   async function reject(instanceId: string) {
-    await choresApi.rejectInstance(instanceId).catch(() => {})
+    await choresApi.rejectInstance(instanceId).catch((err) => reportFailure(err, 'Couldn’t send that chore back — try again.'))
     refetch()
   }
 

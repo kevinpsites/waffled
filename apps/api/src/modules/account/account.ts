@@ -3,7 +3,7 @@
 // persons.ts / auth.ts; this module is the "my account" counterpart, always scoped
 // to the caller (tenant.personId + tenant.householdId).
 import createAPI, { type Request, type Response } from 'lambda-api'
-import { query, getPool } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { tenantRoute } from '../../platform/route-guards'
 import { hashPassword, verifyPassword } from '../auth/auth'
 import { updatePerson, getPerson, HEX_COLOR, resolveColorHex } from '../persons/persons'
@@ -181,23 +181,19 @@ export function registerAccountRoutes(api: Api): void {
       return res.status(400).json({ error: 'BadRequest', message: 'a valid email is required' })
     }
 
-    const client = await getPool().connect()
     try {
-      await client.query('begin')
-      await client.query(`update accounts set email = $1, updated_at = now() where id = $2`, [email, acct.accountId])
-      await client.query(`update identities set email = $1, updated_at = now() where account_id = $2 and deleted_at is null`, [
-        email,
-        acct.accountId,
-      ])
-      await client.query('commit')
+      await withTransaction(async (client) => {
+        await client.query(`update accounts set email = $1, updated_at = now() where id = $2`, [email, acct.accountId])
+        await client.query(`update identities set email = $1, updated_at = now() where account_id = $2 and deleted_at is null`, [
+          email,
+          acct.accountId,
+        ])
+      })
     } catch (err) {
-      await client.query('rollback')
       if ((err as { code?: string }).code === '23505') {
         return res.status(409).json({ error: 'Conflict', message: 'That email is already in use.' })
       }
       throw err
-    } finally {
-      client.release()
     }
     return { ok: true }
   }))

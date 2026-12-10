@@ -726,6 +726,7 @@ describe('goal input validation (hardening)', () => {
 
   it('rejects a malformed deadline and a bad milestone threshold', async () => {
     expect((await call('POST', '/api/goals', kevin, { ...base, goalType: 'total', targetValue: 10, deadline: 'someday' })).statusCode).toBe(400)
+    expect((await call('POST', '/api/goals', kevin, { ...base, goalType: 'total', targetValue: 10, deadline: '2026-02-31' })).statusCode).toBe(400)
     expect((await call('POST', '/api/goals', kevin, { ...base, goalType: 'total', targetValue: 10, milestones: [{ threshold: 'lots' }] })).statusCode).toBe(400)
   })
 

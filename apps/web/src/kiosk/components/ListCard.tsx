@@ -32,7 +32,7 @@ export function ListCard() {
   // Keep the remembered pick honest when the list it named has gone away.
   useEffect(() => {
     if (active && pick && active.id !== pick) choose(active.id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the resolved list changes
   }, [active?.id])
 
   function choose(id: string) {

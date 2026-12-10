@@ -37,7 +37,6 @@ import {
   planMonth,
   shuffleMonth,
   MEAL_TYPES,
-  DATE_RE,
   todayDate,
 } from './meals.service'
 import { parseRecipe } from './recipe-markdown'
@@ -77,13 +76,12 @@ import { pantryHitsForNames } from '../pantry/presence'
 import { addMealToGrocery, groceryToBuy, removeMealFromGrocery, householdWeekStart, householdWeekStartFor, parseWeekStartParam, presentListItem } from '../lists/lists.service'
 import { mediaKeyBelongsToHousehold } from '../../platform/storage'
 import { markRecipeCooked, recipeExtras } from '../cookbook/cookbook.service'
+import { isIsoDate, isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
 // Every route here is gated by the optional `meals` module (403 when off).
 const { tenantRoute, adminRoute } = moduleRoutes('meals')
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function registerMealRoutes(api: Api): void {
   api.post('/api/recipes', tenantRoute(async (tenant, req: Request, res: Response) => {
@@ -132,7 +130,7 @@ export function registerMealRoutes(api: Api): void {
 
   api.get('/api/recipes/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const recipe = await getRecipe(tenant.householdId, id)
     if (!recipe) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const ov = getOverrides(recipe)
@@ -175,7 +173,7 @@ export function registerMealRoutes(api: Api): void {
   // the native share sheet / clipboard / download.
   api.get('/api/recipes/:id/markdown', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const recipe = await getRecipe(tenant.householdId, id)
     if (!recipe) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const presented = presentRecipe(recipe)
@@ -190,7 +188,7 @@ export function registerMealRoutes(api: Api): void {
   // wholesale and detaches an imported recipe from its markdown source.
   api.patch('/api/recipes/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const body = (req.body ?? {}) as UpdateRecipeInput
     if (body.storageKey != null && !mediaKeyBelongsToHousehold(body.storageKey, tenant.householdId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'invalid uploaded image key' })
@@ -211,7 +209,7 @@ export function registerMealRoutes(api: Api): void {
   // Soft-delete a recipe (and its ingredients/steps).
   api.delete('/api/recipes/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const deleted = await softDeleteRecipe(tenant, id)
     if (!deleted) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     return res.status(204).send('')
@@ -332,7 +330,7 @@ export function registerMealRoutes(api: Api): void {
   // record must never make opening a recipe look broken.
   api.post('/api/recipes/:id/view', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const recorded = await recordRecipeView(tenant, id)
     if (!recorded) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     return res.status(204).send('')
@@ -342,7 +340,7 @@ export function registerMealRoutes(api: Api): void {
   // cooked_count + last_cooked_at (powers "recently cooked" sort + "cooked N×").
   api.post('/api/recipes/:id/cooked', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const result = await markRecipeCooked(tenant, id, req.body)
     if (!result) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     return result
@@ -351,7 +349,7 @@ export function registerMealRoutes(api: Api): void {
   // Add ingredients to a recipe (bulk).
   api.post('/api/recipes/:id/ingredients', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const recipe = await getRecipe(tenant.householdId, id)
     if (!recipe) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
 
@@ -377,7 +375,7 @@ export function registerMealRoutes(api: Api): void {
   api.delete('/api/meals/plan', tenantRoute(async (tenant, req: Request, res: Response) => {
     const date = typeof req.query?.date === 'string' ? req.query.date : ''
     const mealType = typeof req.query?.mealType === 'string' ? req.query.mealType : ''
-    if (!DATE_RE.test(date) || !MEAL_TYPES.has(mealType)) {
+    if (!isIsoDate(date) || !MEAL_TYPES.has(mealType)) {
       return res
         .status(400)
         .json({ error: 'BadRequest', message: 'date (YYYY-MM-DD) and mealType are required' })
@@ -408,8 +406,8 @@ export function registerMealRoutes(api: Api): void {
     const patch: Record<string, unknown> = {}
     if (typeof b.addToCalendar === 'boolean') patch.addToCalendar = b.addToCalendar
     if (typeof b.pushToGoogle === 'boolean') patch.pushToGoogle = b.pushToGoogle
-    if (b.calendarPersonId === null || (typeof b.calendarPersonId === 'string' && UUID_RE.test(b.calendarPersonId))) patch.calendarPersonId = b.calendarPersonId
-    if (b.participantIds === null || (Array.isArray(b.participantIds) && b.participantIds.every((p) => typeof p === 'string' && UUID_RE.test(p)))) patch.participantIds = b.participantIds
+    if (b.calendarPersonId === null || (typeof b.calendarPersonId === 'string' && isUuid(b.calendarPersonId))) patch.calendarPersonId = b.calendarPersonId
+    if (b.participantIds === null || (Array.isArray(b.participantIds) && b.participantIds.every((p) => typeof p === 'string' && isUuid(p)))) patch.participantIds = b.participantIds
     if (typeof patch.calendarPersonId === 'string') {
       await assertPersonInHousehold(tenant.householdId, patch.calendarPersonId)
     }
@@ -439,7 +437,7 @@ export function registerMealRoutes(api: Api): void {
   // the linked recipe when a meal event is tapped.
   api.get('/api/meals/entry/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'entry not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'entry not found' })
     const { rows } = await query<{ recipe_id: string | null; meal_id: string | null; title: string | null }>(
       `select recipe_id, meal_id, title from meal_plan_entries where household_id=$1 and id=$2 and deleted_at is null`,
       [tenant.householdId, id]
@@ -455,7 +453,7 @@ export function registerMealRoutes(api: Api): void {
   // The planned week (entries joined to recipes) — powers the kiosk meal card.
   api.get('/api/meals/week', tenantRoute(async (tenant, req: Request) => {
     const startParam = typeof req.query?.start === 'string' ? req.query.start : ''
-    const start = DATE_RE.test(startParam) ? startParam : todayDate()
+    const start = isIsoDate(startParam) ? startParam : todayDate()
     const daysParam = Number(req.query?.days)
     const days = Number.isFinite(daysParam) && daysParam > 0 ? daysParam : 7
     const entries = await weekEntries(tenant.householdId, start, days)
@@ -478,8 +476,8 @@ export function registerMealRoutes(api: Api): void {
       wantToTry?: unknown
       trySomethingNew?: unknown
     }
-    const start = typeof b.start === 'string' && DATE_RE.test(b.start) ? b.start : todayDate()
-    const dates = Array.isArray(b.dates) ? b.dates.filter((d): d is string => typeof d === 'string' && DATE_RE.test(d)) : undefined
+    const start = typeof b.start === 'string' && isIsoDate(b.start) ? b.start : todayDate()
+    const dates = Array.isArray(b.dates) ? b.dates.filter((d): d is string => typeof d === 'string' && isIsoDate(d)) : undefined
     const useUp = Array.isArray(b.useUp) ? b.useUp.filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, 12) : undefined
     const avoidTitles = Array.isArray(b.avoidTitles) ? b.avoidTitles.filter((s): s is string => typeof s === 'string').slice(0, 40) : undefined
     const wantToTry = Array.isArray(b.wantToTry) ? b.wantToTry.filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, 12) : undefined
@@ -533,10 +531,10 @@ export function registerMealRoutes(api: Api): void {
       weeknightMaxMin?: unknown
       leftovers?: unknown
     }
-    const start = typeof b.start === 'string' && DATE_RE.test(b.start) ? b.start : todayDate()
+    const start = typeof b.start === 'string' && isIsoDate(b.start) ? b.start : todayDate()
     const weekdays = Array.isArray(b.weekdays) ? b.weekdays.filter((n): n is number => typeof n === 'number' && n >= 0 && n <= 6) : undefined
-    const skipDates = Array.isArray(b.skipDates) ? b.skipDates.filter((d): d is string => typeof d === 'string' && DATE_RE.test(d)) : undefined
-    const dates = Array.isArray(b.dates) ? b.dates.filter((d): d is string => typeof d === 'string' && DATE_RE.test(d)) : undefined
+    const skipDates = Array.isArray(b.skipDates) ? b.skipDates.filter((d): d is string => typeof d === 'string' && isIsoDate(d)) : undefined
+    const dates = Array.isArray(b.dates) ? b.dates.filter((d): d is string => typeof d === 'string' && isIsoDate(d)) : undefined
     const useUp = Array.isArray(b.useUp) ? b.useUp.filter((s): s is string => typeof s === 'string' && !!s.trim()).slice(0, 12) : undefined
     const avoidTitles = Array.isArray(b.avoidTitles) ? b.avoidTitles.filter((s): s is string => typeof s === 'string').slice(0, 60) : undefined
     const weekdayThemes =
@@ -590,7 +588,7 @@ export function registerMealRoutes(api: Api): void {
   // household's plate is indistinguishable from a missing one.
   async function loadMeal(tenant: { householdId: string }, req: Request, res: Response) {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) {
+    if (!isUuid(id)) {
       res.status(404).json({ error: 'NotFound', message: 'meal not found' })
       return null
     }
@@ -683,7 +681,7 @@ export function registerMealRoutes(api: Api): void {
     const meal = await loadMeal(tenant, req, res)
     if (!meal) return
     const recipeId = req.params.recipeId ?? ''
-    if (!UUID_RE.test(recipeId)) return res.status(404).json({ error: 'NotFound', message: 'dish not found' })
+    if (!isUuid(recipeId)) return res.status(404).json({ error: 'NotFound', message: 'dish not found' })
     const b = (req.body ?? {}) as { role?: unknown; sortOrder?: unknown; cookPersonId?: unknown }
     const patch: { role?: string; sortOrder?: number; cookPersonId?: string | null } = {}
     if (typeof b.role === 'string') patch.role = b.role.trim().slice(0, 40)
@@ -750,7 +748,7 @@ export function registerMealRoutes(api: Api): void {
     const meal = await loadMeal(tenant, req, res)
     if (!meal) return
     const recipeId = req.params.recipeId ?? ''
-    if (!UUID_RE.test(recipeId)) return res.status(404).json({ error: 'NotFound', message: 'dish not found' })
+    if (!isUuid(recipeId)) return res.status(404).json({ error: 'NotFound', message: 'dish not found' })
     const removed = await removeMealRecipe(meal.id, recipeId)
     if (!removed) return res.status(404).json({ error: 'NotFound', message: 'dish not found' })
     return res.status(200).json({ meal: await presentMeal(tenant.householdId, meal) })

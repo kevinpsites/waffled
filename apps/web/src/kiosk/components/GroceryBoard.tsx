@@ -395,6 +395,7 @@ export function GroceryBoard({ onBack, initialWeek }: { onBack: () => void; init
     const hasAuto = board.items.some((i) => i.source === 'auto')
     if (!hasAuto && board.meals.length > 0) {
       rebuilt.current.add(board.weekStart)
+      // Automatic first fill; the board still works by hand if it fails.
       groceryApi.rebuildGrocery(board.weekStart).then(refetch).catch(() => {})
     }
   }, [board, refetch])

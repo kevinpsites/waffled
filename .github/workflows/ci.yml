@@ -4,8 +4,8 @@
 # their own package.json + package-lock.json (npm). So each job installs with
 # `npm ci` in its own app dir and caches on that app's lockfile.
 #
-# API tests stay on Node 20 to match the production API image. Web typechecking
-# and tests use Node 24, the minimum supported by the current browser toolchain.
+# Every Node job reads .nvmrc (Node 24), the same major the production API image
+# (node:24-alpine) and the release checks use.
 #
 # Jobs are independent so the fast ones (typecheck, web tests) fail fast without
 # waiting on the slow api job. The api integration/e2e tests use Testcontainers
@@ -30,6 +30,7 @@ on:
       - 'apps/web/**'
       - 'waffled'
       - 'tests/**'
+      - 'eslint.shared.mjs'
       - '.github/workflows/ci.yml'
   push:
     branches: [main]
@@ -38,6 +39,7 @@ on:
       - 'apps/web/**'
       - 'waffled'
       - 'tests/**'
+      - 'eslint.shared.mjs'
       - '.github/workflows/ci.yml'
 
 # Cancel superseded runs on the same ref (e.g. rapid pushes to a PR branch).
@@ -60,7 +62,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
 
       # Pure-Node fs check (no deps) — fails the PR if two migrations share an NNNN
       # prefix, so numbering can't silently collide across parallel branches.
@@ -94,7 +96,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
 
       - name: Audit API production dependencies
         working-directory: apps/api
@@ -115,7 +117,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: |
             apps/api/package-lock.json
@@ -137,6 +139,41 @@ jobs:
         working-directory: apps/web
         run: npm run typecheck        # tsc -b --noEmit
 
+  lint:
+    name: Lint (api + web, ratcheted)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            apps/api/package-lock.json
+            apps/web/package-lock.json
+
+      # Fails on new errors only; existing ones are listed in each app's
+      # eslint-suppressions.json (see eslint.shared.mjs). Warnings never fail.
+      - name: Install api deps
+        working-directory: apps/api
+        run: npm ci
+
+      - name: Lint api
+        working-directory: apps/api
+        run: npm run lint
+
+      - name: Install web deps
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Lint web
+        working-directory: apps/web
+        run: npm run lint
+
   web-tests:
     name: Web tests (vitest / jsdom)
     runs-on: ubuntu-latest
@@ -148,7 +185,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
 
@@ -171,8 +208,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          # PR #96 establishes Node 24 as the supported web toolchain.
-          node-version: '24'
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
 
@@ -204,7 +240,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/api/package-lock.json
 
@@ -237,7 +273,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: apps/api/package-lock.json
 

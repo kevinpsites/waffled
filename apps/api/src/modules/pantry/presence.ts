@@ -17,6 +17,7 @@
 import { query } from '../../platform/db'
 import { moduleEnabled } from '../../platform/modules'
 import { tokens, matches } from './match'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 // The pantry item covering an ingredient. `amount`/`unit` are free text ("2", "half",
 // "1", "bag") — they are for display, never for arithmetic.
@@ -32,8 +33,7 @@ export interface PantryOnHand {
 }
 
 export async function pantryModuleEnabled(householdId: string): Promise<boolean> {
-  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [householdId])
-  return moduleEnabled(rows[0]?.settings, 'pantry')
+  return moduleEnabled(await readHouseholdSettings(householdId), 'pantry')
 }
 
 // The raw on-hand read, with no module gate — for callers that have already checked.

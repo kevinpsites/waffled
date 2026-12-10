@@ -7,6 +7,7 @@
 import { query } from '../../platform/db'
 import type { Tenant } from '../households/households'
 import type { Candidate } from './candidate-match'
+import { isUuid } from '../../platform/validate'
 
 export type TargetKind = 'chore' | 'goal' | 'listItem' | 'event' | 'reward'
 export type MutateVerb = 'complete' | 'log' | 'reschedule' | 'reassign' | 'redeem' | 'delete'
@@ -63,7 +64,6 @@ export interface MutationResult {
 }
 
 const REGISTRY = new Map<TargetKind, CaptureTarget>()
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // Register (or overwrite) the resolver/applier for a target kind. Idempotent — a
 // re-register (e.g. re-imported routes in tests) simply replaces the entry.
@@ -112,7 +112,7 @@ export async function findPersonByName(householdId: string, name: string): Promi
 // The person a verb names: `personId` (an MCP agent passes ids) or a spoken `personName`.
 export async function personFromArgs(householdId: string, args: Record<string, unknown>): Promise<{ id: string; name: string } | null> {
   if (args.personId != null) {
-    if (typeof args.personId !== 'string' || !UUID_RE.test(args.personId)) return null
+    if (typeof args.personId !== 'string' || !isUuid(args.personId)) return null
     const { rows } = await query<{ id: string; name: string }>(
       `select id, name from persons where household_id = $1 and id = $2 and deleted_at is null`,
       [householdId, args.personId]

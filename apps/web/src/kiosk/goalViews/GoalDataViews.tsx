@@ -17,6 +17,7 @@ import { YearRing } from './YearRing'
 import { CollectionGrid } from './CollectionGrid'
 import { ConsistencyCalendar } from './ConsistencyCalendar'
 import type { DataViewProps } from './types'
+import { firstDayOf } from '../components/cal-utils'
 
 const VIEW_LABEL: Record<ViewKey, string> = {
   week: 'Week',
@@ -45,7 +46,7 @@ export function GoalDataViews({ goal }: { goal: GoalDetailT }) {
   // The week/month/consistency/year views bucket by calendar week, so they follow the
   // household's own first day rather than a fixed Sunday.
   const { household } = useHousehold()
-  const firstDay = household?.weekStart === 'monday' ? 1 : 0
+  const firstDay = firstDayOf(household)
   const [view, setView] = useState<ViewKey | null>(null)
   const [selectedDay, setSelectedDay] = useState<string | null>(null)
   const [selectedMonth, setSelectedMonth] = useState<{ year: number; month: number } | null>(null)
@@ -59,7 +60,7 @@ export function GoalDataViews({ goal }: { goal: GoalDetailT }) {
     setView(saved && offered.includes(saved) ? saved : defaultView(goal.goalType, timeframe))
     // Only re-derive the initial view when the goal identity or its offer list changes —
     // NOT on every `view` state update, or a user's tap would immediately be overwritten.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above: re-deriving on view would undo a tap
   }, [goal.id, goal.goalType, timeframe, offered.join('|')])
 
   const stats = useMemo(() => {

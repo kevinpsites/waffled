@@ -5,6 +5,7 @@ import { Icon } from '../icons'
 import { RecipeModal } from './RecipeModal'
 import { CookbookPicker } from '../Cookbook'
 import { applyPlanCard, pickCurrent, pickedCard, type PlannerPick } from './planCard'
+import { startOfWeek, weekStartOf, ymd, type WeekStart } from './cal-utils'
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const DOW1 = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
@@ -35,14 +36,12 @@ function friendlyAiError(msg: string): string {
   return 'Couldn’t draft the month — please try again.'
 }
 
-function isoWeekKey(date: string, firstDay: 'sunday' | 'monday' | null): string {
+function isoWeekKey(date: string, firstDay: WeekStart | null): string {
   // Group nights by the day that starts their week, for the review headers. Only a
   // heading — the rebuild boundaries come from weekStartsToRebuild below, which treats
   // an unknown household very differently. Here an unknown one just reads as Sunday,
   // the planner grid's own fallback, so the headers match the grid the user came from.
-  const d = new Date(`${date}T00:00:00`)
-  d.setDate(d.getDate() - ((d.getDay() - (firstDay === 'monday' ? 1 : 0) + 7) % 7))
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return ymd(startOfWeek(new Date(`${date}T00:00:00`), firstDay === 'monday' ? 1 : 0))
 }
 
 // The distinct household weeks a set of planned dates lands in, in date order.
@@ -60,17 +59,14 @@ function isoWeekKey(date: string, firstDay: 'sunday' | 'monday' | null): string 
 // into a single key, the server snaps that key to its own boundary, and the other week is
 // never built at all. So when we don't know, we cover both. The extra rebuild is idempotent
 // — far cheaper than a week of shopping that quietly never appears.
-export function weekStartsToRebuild(dates: string[], firstDay: 'sunday' | 'monday' | null): string[] {
+export function weekStartsToRebuild(dates: string[], firstDay: WeekStart | null): string[] {
   const weeks = new Set<string>()
-  const cuts: Array<'sunday' | 'monday'> = firstDay === null ? ['sunday', 'monday'] : [firstDay]
+  const cuts: WeekStart[] = firstDay === null ? ['sunday', 'monday'] : [firstDay]
   for (const date of dates) {
     for (const cut of cuts) {
       const d = new Date(`${date}T00:00:00`)
       if (Number.isNaN(d.getTime())) continue
-      const dow = d.getDay() // 0=Sun..6=Sat
-      // A monday household's Sunday closes the week that began six days earlier.
-      d.setDate(d.getDate() - (cut === 'monday' ? (dow === 0 ? 6 : dow - 1) : dow))
-      weeks.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)
+      weeks.add(ymd(startOfWeek(d, cut === 'monday' ? 1 : 0)))
     }
   }
   return [...weeks].sort()
@@ -90,9 +86,7 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
   const { household } = useHousehold()
   // null while the household is genuinely unknown — see weekStartsToRebuild. Guessing here
   // is what leaves a monday household with an unbuilt week.
-  const firstDayOfWeek: 'sunday' | 'monday' | null = household
-    ? household.weekStart === 'monday' ? 'monday' : 'sunday'
-    : null
+  const firstDayOfWeek = weekStartOf(household)
   const { recipes } = useRecipes()
 
   const [weekdays, setWeekdays] = useState<Set<number>>(() => new Set([1, 2, 3, 4, 5]))
@@ -317,8 +311,7 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
       const cleared: string[] = []
       for (const d of removed) {
         if (plannedDates.has(d)) {
-          await api.clearSlot(d, 'dinner').catch(() => {})
-          cleared.push(d)
+          await api.clearSlot(d, 'dinner').then(() => cleared.push(d), () => unsaved.push(d))
         }
       }
       // Rebuild every week this apply touched — one call per week, derived from the

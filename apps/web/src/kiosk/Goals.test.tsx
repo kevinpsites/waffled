@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { Goals } from './Goals'
+import { Toaster } from './components/Toast'
 
 const familyList = {
   id: 'l1',
@@ -187,6 +188,19 @@ describe('Goals home (goal-lists model)', () => {
     await waitFor(() => expect(patched).toHaveLength(1))
     expect(patched[0].url).toContain('/api/goals/g2')
     expect(patched[0].body).toMatchObject({ isFeatured: true })
+  })
+
+  it('says so when pinning a goal fails', async () => {
+    const person = { id: 'p1', name: 'Kevin', memberType: 'adult', isAdmin: true, capabilities: ['goal.manage'] }
+    mockApi({ lists: [familyList], goals: [featured, moreGoal], person })
+    const base = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url: string, init?: { method?: string }) =>
+      init?.method === 'PATCH' ? { ok: false, status: 500, json: async () => ({}) } : base(url, init as RequestInit),
+    ) as unknown as typeof fetch
+    render(<MemoryRouter initialEntries={['/goals']}><Goals /><Toaster /></MemoryRouter>)
+    const card = (await screen.findByText('Dinner together')).closest('.goal-card') as HTMLElement
+    fireEvent.click(within(card).getByRole('button', { name: /^Pin/i }))
+    expect(await screen.findByText(/Couldn’t pin that goal/)).toBeInTheDocument()
   })
 
   it('renders the orange each-tracks hero variant', async () => {

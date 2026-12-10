@@ -11,7 +11,7 @@
 // list. PRIVACY: `goal_lists.is_private` is enforced HERE — a private list is dropped from
 // the read for non-members and naming it in a write 404s, with no admin bypass.
 import type { PoolClient } from 'pg'
-import { query, getPool } from '../../../platform/db'
+import { query, withTransaction } from '../../../platform/db'
 import type { Tenant } from '../../households/households'
 import { listGoalLists, listGoals, periodStartSQL, visibleGoalLists } from '../../goals/goals.service'
 import { getSessionById } from '../weeklyPlanning'
@@ -350,9 +350,7 @@ export async function setGroupFocus(
     if (!rowCount) return { ok: false }
   }
 
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  await withTransaction(async (client) => {
     // Read the map first — the previous focus is the ONLY pin this write may drop.
     const focus = await readFocus(sessionId, client)
     const previous = focus[listId] ?? null
@@ -371,13 +369,7 @@ export async function setGroupFocus(
     }
     focus[listId] = goalId
     await writeFocus(client, sessionId, focus)
-    await client.query('commit')
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
   return { ok: true, view: await getGoalsStepView(tenant, sessionId, session.weekStart) }
 }
 

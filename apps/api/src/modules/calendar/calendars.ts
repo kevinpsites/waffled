@@ -15,7 +15,7 @@
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { randomBytes } from 'node:crypto'
 import type { QueryResultRow } from 'pg'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { adminRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { encryptSecret, encryptionAvailable } from '../../platform/crypto'
@@ -24,10 +24,10 @@ import { googleConfigured, type GoogleTokens, type GoogleUserinfo, type GoogleCa
 import { microsoftConfigured } from '../../integrations/microsoft'
 import { providerFor, type CalendarProviderAdapter, type CalendarProviderName } from './providers/provider'
 import { listIcsFeeds, presentIcsFeed } from './ics-feeds'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const STATE_TTL_MIN = 15
 
 interface AccountRow extends QueryResultRow {
@@ -74,12 +74,11 @@ async function storeConnection(opts: {
   calendars: GoogleCalendarListEntry[]
 }): Promise<void> {
   const { householdId, personId, provider, tokens, info, calendars } = opts
-  if (!tokens.refreshToken) {
+  const { refreshToken } = tokens
+  if (!refreshToken) {
     throw new Error(`${provider} did not return a refresh token (revoke access and reconnect)`)
   }
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const acc = await client.query<{ id: string }>(
       `insert into calendar_accounts
          (household_id, person_id, provider, google_sub, email, scope, refresh_token_encrypted)
@@ -93,7 +92,7 @@ async function storeConnection(opts: {
          last_sync_error_at = null,
          deleted_at = null
        returning id`,
-      [householdId, personId, provider, info.sub, info.email, tokens.scope, encryptSecret(tokens.refreshToken)]
+      [householdId, personId, provider, info.sub, info.email, tokens.scope, encryptSecret(refreshToken)]
     )
     const accountId = acc.rows[0].id
 
@@ -129,13 +128,7 @@ async function storeConnection(opts: {
         ]
       )
     }
-    await client.query('commit')
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 async function listAccounts(householdId: string): Promise<AccountRow[]> {
@@ -334,7 +327,7 @@ export function registerCalendarRoutes(api: Api): void {
   // Map a calendar to a person / toggle whether Waffled syncs it (admins).
   api.patch('/api/calendar/google/calendars/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'calendar not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'calendar not found' })
     const body = (req.body ?? {}) as { personId?: string | null; selected?: boolean; isWriteTarget?: boolean; visibility?: string }
 
     if ('visibility' in body && body.visibility !== 'family' && body.visibility !== 'personal') {
@@ -410,7 +403,7 @@ export function registerCalendarRoutes(api: Api): void {
   // refresh_token_encrypted is NOT NULL, so it's blanked rather than nulled.
   api.delete('/api/calendar/google/accounts/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'account not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'account not found' })
     const { rowCount } = await query(
       `update calendar_accounts
           set deleted_at = now(),
