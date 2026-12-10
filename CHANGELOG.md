@@ -32,14 +32,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Admins can no longer take over a member's own login.** Setting a member's email or
   password from the Family page now works only for logins your household created that belong
   to no other household, such as a child's. Anyone who signs in elsewhere keeps control of
-  their own login and changes it in their account settings. Changing a login also signs out
-  that person's existing sessions, and removing a login someone owns no longer deletes it.
+  their own login and changes it in their account settings. Changing a login also ends
+  that person's sessions, API keys and connected AI apps. Removing a login someone owns no
+  longer deletes it; invite them to bring them back. **On upgrade**, a login counts as your
+  household's only if it was given out from the Family page to someone who isn't an admin
+  and belongs to no other household. That includes adults: a non-admin adult whose login an
+  admin set up stays resettable by that household until they join another one or sign in
+  with single sign-on.
 - **Changing your email no longer lets you pick up someone else's invite.** Waffled can't
   send a confirmation email, so an address changed in account settings (or by an admin) is
   now treated as unconfirmed: it can't accept a household invite and isn't matched to a
   single sign-on login. You also can't change your email to an address that has a pending
   invite. Household invites now expire after 14 days; invites already pending get 14 days
-  from this update.
+  from this update. **On upgrade, every existing login is treated as confirmed**, including
+  any whose email was changed before this update; only changes from now on are held back.
 - **A profile tapped on a shared kiosk stays a kiosk session.** It no longer turns into a
   full sign-in after its first token refresh, and it can't switch households, create API
   keys, see or accept household invites, or approve an AI app connection. Revoking a kiosk,
