@@ -55,6 +55,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to no other household, such as a child's. Anyone who signs in elsewhere keeps control of
   their own login and changes it in their account settings. Changing a login also signs out
   that person's existing sessions.
+- **Changing your email no longer lets you pick up someone else's invite.** Waffled can't
+  send a confirmation email, so an address changed in account settings (or by an admin) is
+  now treated as unconfirmed: it can't accept a household invite and isn't matched to a
+  single sign-on login. You also can't change your email to an address that has a pending
+  invite. Household invites now expire after 14 days; invites already pending get 14 days
+  from this update.
 
 ## [0.17.2] - 2026-12-09
 

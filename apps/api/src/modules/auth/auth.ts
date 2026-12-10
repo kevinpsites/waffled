@@ -15,6 +15,7 @@ import {
   pickActiveHousehold,
   setLastHousehold,
   pendingInvitesForEmail,
+  hasPendingInvite,
 } from './accounts'
 import { HEX_COLOR } from '../persons/persons'
 
@@ -267,6 +268,9 @@ export function registerAuthRoutes(api: Api): void {
           message: 'This member owns their login. They can change their email or password in their own account settings.',
         })
       }
+      if (err instanceof LoginEmailInvitedError) {
+        return res.status(409).json({ error: 'Conflict', message: 'That email has a pending household invite. Use a different address.' })
+      }
       if (err instanceof LoginEmailConflictError || (err as { code?: string }).code === '23505') {
         return res.status(409).json({ error: 'Conflict', message: 'That email is already in use.' })
       }
@@ -303,6 +307,8 @@ export function registerAuthRoutes(api: Api): void {
 // password identities keep their old subject; we only refresh their email.
 //
 export class LoginEmailConflictError extends Error {}
+// Another household has a pending invite for the address.
+export class LoginEmailInvitedError extends Error {}
 // The account is not one this household created, or it belongs to another household too.
 export class LoginNotManagedError extends Error {}
 
@@ -350,11 +356,15 @@ export async function setPersonLogin(
     } else if (accountId) {
       // Rename/update the person's own account rather than orphaning it and
       // silently switching the membership to a newly-created global account.
+      // Nobody confirmed the new address, so it is unverified (security H-05).
+      if (await hasPendingInvite(email, client)) throw new LoginEmailInvitedError()
       await client.query(
-        `update accounts set email = $1, password_hash = coalesce($2, password_hash), updated_at = now() where id = $3 and deleted_at is null`,
+        `update accounts set email = $1, email_verified = false, password_hash = coalesce($2, password_hash), updated_at = now()
+          where id = $3 and deleted_at is null`,
         [email, hash ?? null, accountId]
       )
     } else {
+      if (await hasPendingInvite(email, client)) throw new LoginEmailInvitedError()
       const ins = await client.query<{ id: string }>(
         `insert into accounts (email, password_hash, last_household_id, managed_by_household_id) values ($1, $2, $3, $3) returning id`,
         [email, hash ?? null, householdId]

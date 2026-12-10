@@ -61,14 +61,27 @@ export async function setLastHousehold(accountId: string, householdId: string): 
 // Active account for an email (case-insensitive). Null when none exists.
 export async function findAccountByEmail(
   email: string
-): Promise<{ id: string; email: string; lastHouseholdId: string | null } | null> {
-  const { rows } = await query<{ id: string; email: string; last_household_id: string | null }>(
-    `select id, email, last_household_id from accounts
+): Promise<{ id: string; email: string; lastHouseholdId: string | null; emailVerified: boolean } | null> {
+  const { rows } = await query<{ id: string; email: string; last_household_id: string | null; email_verified: boolean }>(
+    `select id, email, last_household_id, email_verified from accounts
       where lower(email) = lower($1) and deleted_at is null limit 1`,
     [email]
   )
   const r = rows[0]
-  return r ? { id: r.id, email: r.email, lastHouseholdId: r.last_household_id } : null
+  return r ? { id: r.id, email: r.email, lastHouseholdId: r.last_household_id, emailVerified: r.email_verified } : null
+}
+
+// SQL predicate (alias hi) for an invite that can still be accepted.
+export const INVITE_PENDING = 'hi.accepted_at is null and hi.revoked_at is null and hi.expires_at > now()'
+
+// Whether any household holds a live invite for this email. Email changes to such an
+// address are refused, so a changed email can never be used to claim the invite.
+export async function hasPendingInvite(email: string, client: { query: typeof query } = { query }): Promise<boolean> {
+  const { rows } = await client.query(
+    `select 1 from household_invites hi where lower(hi.email) = lower($1) and ${INVITE_PENDING} limit 1`,
+    [email]
+  )
+  return rows.length > 0
 }
 
 // Return the id of an active SSO-only account for this email, creating one
@@ -105,8 +118,8 @@ export async function firstPendingInviteForEmail(
   email: string
 ): Promise<{ id: string; householdId: string; memberType: string; isAdmin: boolean } | null> {
   const { rows } = await query<{ id: string; household_id: string; member_type: string; is_admin: boolean }>(
-    `select id, household_id, member_type, is_admin from household_invites
-      where lower(email) = lower($1) and accepted_at is null and revoked_at is null
+    `select id, household_id, member_type, is_admin from household_invites hi
+      where lower(email) = lower($1) and ${INVITE_PENDING}
       order by created_at limit 1`,
     [email]
   )
@@ -167,7 +180,10 @@ export async function pendingInvitesForEmail(
   }>(
     `select hi.id, hi.household_id, h.name as household_name, hi.member_type, hi.is_admin
        from household_invites hi join households h on h.id = hi.household_id
-      where lower(hi.email) = lower($1) and hi.accepted_at is null and hi.revoked_at is null`,
+      where lower(hi.email) = lower($1) and ${INVITE_PENDING}
+        and not exists (
+          select 1 from accounts a where lower(a.email) = lower($1) and a.deleted_at is null and not a.email_verified
+        )`,
     [email]
   )
   return rows.map((r) => ({

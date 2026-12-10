@@ -199,4 +199,19 @@ describe('P2.5 OIDC match-by-account', () => {
     expect(cb.statusCode).toBe(403)
     expect(cb.body).toContain('Not invited')
   })
+
+  it("an account whose email was changed (unverified) is not linked to an SSO identity with that email (H-05)", async () => {
+    const { hashPassword } = await import('../src/modules/auth/auth')
+    await query(`insert into accounts (email, password_hash) values ('newman@usps.demo', $1)`, [hashPassword('newmanpass1')])
+    const acct = (await query(`select id from accounts where email = 'newman@usps.demo'`)).rows[0].id
+    await query(`insert into persons (household_id, name, member_type, account_id) values ($1,'Newman','adult',$2)`, [householdA, acct])
+    const s = json(await call('POST', '/api/auth/login', { body: { email: 'newman@usps.demo', password: 'newmanpass1' } }))
+    expect((await call('PUT', '/api/account/email', { token: s.accessToken, body: { email: 'boss@example.com', currentPassword: 'newmanpass1' } })).statusCode).toBe(200)
+
+    stubUser = { sub: 'idp-boss', email: 'boss@example.com', email_verified: true }
+    const cb = await ssoCallback()
+    expect(cb.statusCode).toBe(403)
+    const linked = await query(`select 1 from identities where provider = 'oidc' and lower(email) = 'boss@example.com'`)
+    expect(linked.rows).toHaveLength(0)
+  })
 })

@@ -276,6 +276,9 @@ export function registerOidcRoutes(api: Api): void {
         const account = await findAccountByEmail(email)
         let personId: string
         let householdId: string
+        if (account && !account.emailVerified) {
+          return failSignIn(req, res, redirectTo, 403, 'Sign-in blocked', `The Waffled account using ${email} has not confirmed that address. Sign in with its password instead.`, 'email_unverified')
+        }
         if (account) {
           const memberships = await listMemberships(account.id) // an account always has >=1
           const active = await pickActiveHousehold(account.id, memberships)

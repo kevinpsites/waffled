@@ -71,6 +71,14 @@ To bring in a new member who'll have their own login:
 This is also how email-only / SSO members get access — the invite gates who is
 allowed to sign in via OIDC.
 
+An invite **expires after 14 days**; invite the person again if it lapses. An invite
+can be accepted only by a login whose email hasn't been changed since it was set up.
+Waffled has no way to send a confirmation email, so a changed address is treated as
+unconfirmed and can't accept invites or sign in through SSO. Nobody can change their
+email to an address that has a pending invite. If someone changed their email and now
+needs to join another household, the server operator can add them with
+`./waffled admin add-member`.
+
 ## Multiple households
 
 An account can belong to **more than one household** and switch which one is active.
