@@ -6,6 +6,7 @@ import { runner } from 'node-pg-migrate'
 import { Client, type ClientConfig } from 'pg'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
+import { log } from './platform/logger'
 
 // Default location of the .sql migrations, relative to this module. This branch
 // only runs under tsx/vitest (real ESM, so import.meta.url is valid). The bundled
@@ -201,7 +202,7 @@ async function watchLockWaits(databaseUrl: string, lockTimeoutMs: number) {
   const tick = () => {
     if (stopped) return
     inFlight = sample()
-      .catch(() => {})
+      .catch((err) => log.warn('lock-wait sample failed', { err }))
       .finally(() => {
         if (!stopped) timer = setTimeout(tick, intervalMs)
       })
@@ -217,7 +218,7 @@ async function watchLockWaits(databaseUrl: string, lockTimeoutMs: number) {
       stopped = true
       clearTimeout(timer)
       await inFlight
-      if (connected) await client.end().catch(() => {})
+      if (connected) await client.end().catch((err) => log.warn('lock-wait watcher close failed', { err }))
     },
   }
 }

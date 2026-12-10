@@ -41,6 +41,7 @@ import {
   updatePoolSlot,
 } from './meal-pools'
 import { isIsoDate, isUuid } from '../../platform/validate'
+import { log } from '../../platform/logger'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -71,7 +72,7 @@ async function presentEntryById(householdId: string, entry: EntryRef) {
 // After picks change: the calendar event names the dishes, and a generated grocery list
 // for that week follows them (a week nobody built a list for stays untouched).
 async function afterPicksChanged(tenant: Tenant, entryId: string, date: string) {
-  await syncMealEventForEntry(tenant, entryId).catch((err) => console.error('meal event sync failed', err))
+  await syncMealEventForEntry(tenant, entryId).catch((err) => log.warn('meal event sync failed', { err }))
   await refreshGroceryFor(tenant, date)
 }
 
@@ -305,7 +306,7 @@ export function registerCookbookRoutes(api: Api): void {
       if ((await rerollPicks(tenant.householdId, r.meal_id)) > 0) {
         rerolled++
         dates.add(r.date)
-        await syncMealEventForEntry(tenant, r.id).catch((err) => console.error('meal event sync failed', err))
+        await syncMealEventForEntry(tenant, r.id).catch((err) => log.warn('meal event sync failed', { err }))
       }
     }
     const weeks = new Set<string>()

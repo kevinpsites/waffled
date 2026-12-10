@@ -10,6 +10,7 @@ import { assertPersonInHousehold } from '../../platform/household-refs'
 import { requireCapability } from '../../platform/permissions'
 import type { ChoreEditScope, ChoreRow, CreateChoreInput, PersonChoreSummary, TodayInstance } from './chores.types'
 import { isIsoDate, isUuid } from '../../platform/validate'
+import { log } from '../../platform/logger'
 
 // Rewards sub-toggle (settings.chores.rewards) — the spend half of the economy, default on.
 export async function getChoreRewardsEnabled(householdId: string): Promise<boolean> {
@@ -66,7 +67,7 @@ function deleteBlob(key: string | null | undefined): void {
   if (!key) return
   getBlobStore()
     .delete(key)
-    .catch(() => {})
+    .catch((err) => log.warn('chore proof blob delete failed', { key, err }))
 }
 
 // "Today" as a calendar day: household-local when a timezone is given, so chores don't roll

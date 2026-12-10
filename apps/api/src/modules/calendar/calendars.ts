@@ -25,6 +25,7 @@ import { microsoftConfigured } from '../../integrations/microsoft'
 import { providerFor, type CalendarProviderAdapter, type CalendarProviderName } from './providers/provider'
 import { listIcsFeeds, presentIcsFeed } from './ics-feeds'
 import { isUuid } from '../../platform/validate'
+import { log } from '../../platform/logger'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -290,7 +291,7 @@ function registerProviderConnect(api: Api, name: CalendarProviderName): void {
         calendars,
       })
     } catch (err) {
-      console.error('calendar callback failed', err)
+      log.error('calendar callback failed', { err })
       return htmlResult(res, 502, 'Connection failed', `Could not complete the ${label} connection. Please try again.`)
     }
 

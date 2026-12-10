@@ -288,7 +288,7 @@ export async function cleanupExpiredIngestPhotos(): Promise<{ deletedBlobs: numb
         await store.delete(r.storage_key)
         deletedBlobs++
       } catch (err) {
-        console.error('recipe ingest photo sweep: blob delete failed', r.storage_key, err)
+        log.warn('recipe ingest photo sweep: blob delete failed', { key: r.storage_key, err })
       }
     }
   }

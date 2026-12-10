@@ -72,7 +72,7 @@ export async function cleanupExpiredProofs(): Promise<{ deletedBlobs: number; ho
         await store.delete(r.proof_storage_key)
         deletedBlobs++
       } catch (err) {
-        console.error('chore proof sweep: blob delete failed', r.proof_storage_key, err)
+        log.warn('chore proof sweep: blob delete failed', { key: r.proof_storage_key, err })
       }
     }
   }

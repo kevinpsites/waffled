@@ -652,7 +652,7 @@ export async function warmProvider(householdId: string): Promise<void> {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model: m, prompt: '', keep_alive: '30m' }),
-  }).catch(() => {})
+  }).catch((err) => log.warn('ollama warm-up failed', { err }))
 }
 
 // ── Routes ───────────────────────────────────────────────────────────────────

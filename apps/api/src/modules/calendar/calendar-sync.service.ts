@@ -516,7 +516,7 @@ async function pushById(
     await storeWriteResult(ev.id, await adapter.insertEvent(accessToken, ev.google_calendar_id, body))
     return 'created'
   } catch (err) {
-    console.error('calendar push failed', eventId, err)
+    log.warn('calendar push failed', { eventId, err })
     await query(`update events set sync_state = 'push_failed' where id = $1`, [eventId])
     return 'failed'
   }
@@ -564,7 +564,7 @@ export async function syncAllHouseholds(): Promise<{ households: number }> {
       await pushPending(household_id)
       await syncHousehold(household_id)
     } catch (err) {
-      console.error('scheduled calendar sync failed for household', household_id, err)
+      log.error('scheduled calendar sync failed', { householdId: household_id, err })
     }
   }
   return { households: rows.length }
