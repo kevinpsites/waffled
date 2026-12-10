@@ -22,7 +22,7 @@ import {
   assertRhythmInHousehold,
 } from '../../platform/household-refs'
 import { registerEventCaptureTarget } from './events-capture'
-import { badRequest } from '../../platform/http-error'
+import { badRequest, httpError } from '../../platform/http-error'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -830,6 +830,63 @@ export async function capSeries(householdId: string, seriesId: string, occurrenc
   return true
 }
 
+// PATCH /api/events/:id and the MCP update_event tool. scope 'all' (default) edits the
+// master; 'this' overrides one occurrence; 'following' splits the series at occurrenceStart.
+export async function updateEventFromInput(
+  tenant: Tenant,
+  id: string,
+  patch: Record<string, unknown>
+): Promise<{ event: EventRow } | { ok: true }> {
+  const notFound = (what = 'event') => httpError(404, `${what} not found`, 'NotFound')
+  if (!UUID_RE.test(id)) throw notFound()
+  const ro = await readOnlyOrigin(tenant.householdId, id)
+  if (ro) {
+    throw httpError(409, 'This event comes from a subscribed calendar feed and can only be changed at the source.', 'ReadOnlyEvent', { origin: ro })
+  }
+  if (typeof patch.startsAt === 'string' && Number.isNaN(Date.parse(patch.startsAt))) throw badRequest('startsAt must be a valid timestamp')
+  if (typeof patch.rrule === 'string' && patch.rrule && !isValidRrule(patch.rrule)) {
+    throw badRequest('rrule is not a valid RFC5545 recurrence rule')
+  }
+  const scope = typeof patch.scope === 'string' ? patch.scope : 'all'
+  const occurrenceStart = typeof patch.occurrenceStart === 'string' ? patch.occurrenceStart : null
+  delete patch.scope
+  delete patch.occurrenceStart
+  const hasField = Object.keys(UPDATABLE).some((field) => field in patch) || 'participantIds' in patch
+  if (!hasField) throw badRequest('no updatable fields provided')
+  if (!['this', 'following', 'all'].includes(scope)) throw badRequest('scope must be this, following, or all')
+  if (occurrenceStart && Number.isNaN(Date.parse(occurrenceStart))) throw badRequest('occurrenceStart must be a valid timestamp')
+  if (scope === 'this') {
+    const unsupported = SERIES_ONLY_FIELDS.filter((field) => field in patch)
+    if (unsupported.length) {
+      throw httpError(400, 'scope=this cannot update fields that belong to the recurring series', 'UnsupportedOccurrenceFields', { fields: unsupported })
+    }
+  }
+  let existingGoalId: string | null | undefined
+  if (patch.goalStepId != null && patch.goalId === undefined) {
+    const current = await query<{ goal_id: string | null }>(
+      `select goal_id from events where household_id = $1 and id = $2 and deleted_at is null`,
+      [tenant.householdId, id]
+    )
+    existingGoalId = current.rows[0]?.goal_id
+  }
+  await assertEventReferences(tenant.householdId, patch, existingGoalId)
+  if (scope === 'this' || scope === 'following') {
+    if (!occurrenceStart) throw badRequest('occurrenceStart is required for this/following scope')
+    if (scope === 'this') {
+      if (!(await overrideOccurrence(tenant.householdId, id, occurrenceStart, patch))) throw notFound('recurring event')
+      return { ok: true }
+    }
+    const created = await splitSeries(tenant.householdId, id, occurrenceStart, patch)
+    if (!created) throw notFound('recurring event')
+    return { event: created }
+  }
+  const updatePatch = occurrenceStart ? await rebaseAllSeriesTiming(tenant.householdId, id, occurrenceStart, patch) : patch
+  if (!updatePatch) throw notFound('recurring event occurrence')
+  const event = await updateEvent(tenant.householdId, id, updatePatch)
+  if (!event) throw notFound()
+  return { event }
+}
+
 export function presentEvent(e: EventRow) {
   return {
     id: e.id,
@@ -904,79 +961,9 @@ export function registerEventRoutes(api: Api): void {
     return { event: presentEvent(event) }
   }))
 
-  api.patch('/api/events/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
-    const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
-    const patch = (req.body ?? {}) as Record<string, unknown>
-    const roPatch = await readOnlyOrigin(tenant.householdId, id)
-    if (roPatch) {
-      return res.status(409).json({
-        error: 'ReadOnlyEvent',
-        message: 'This event comes from a subscribed calendar feed and can only be changed at the source.',
-        origin: roPatch,
-      })
-    }
-    if (typeof patch.startsAt === 'string' && Number.isNaN(Date.parse(patch.startsAt))) {
-      return res.status(400).json({ error: 'BadRequest', message: 'startsAt must be a valid timestamp' })
-    }
-    if (typeof patch.rrule === 'string' && patch.rrule && !isValidRrule(patch.rrule)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'rrule is not a valid RFC5545 recurrence rule' })
-    }
-    // Recurrence edit scope: 'all' (default) edits the master; 'this' edits one
-    // occurrence (override); 'following' splits the series at occurrenceStart.
-    const scope = typeof patch.scope === 'string' ? patch.scope : 'all'
-    const occurrenceStart = typeof patch.occurrenceStart === 'string' ? patch.occurrenceStart : null
-    delete patch.scope
-    delete patch.occurrenceStart
-    const hasField = Object.keys(UPDATABLE).some((field) => field in patch) || 'participantIds' in patch
-    if (!hasField) {
-      return res.status(400).json({ error: 'BadRequest', message: 'no updatable fields provided' })
-    }
-    if (!['this', 'following', 'all'].includes(scope)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'scope must be this, following, or all' })
-    }
-    if (occurrenceStart && Number.isNaN(Date.parse(occurrenceStart))) {
-      return res.status(400).json({ error: 'BadRequest', message: 'occurrenceStart must be a valid timestamp' })
-    }
-    if (scope === 'this') {
-      const unsupported = SERIES_ONLY_FIELDS.filter((field) => field in patch)
-      if (unsupported.length) {
-        return res.status(400).json({
-          error: 'UnsupportedOccurrenceFields',
-          message: 'scope=this cannot update fields that belong to the recurring series',
-          fields: unsupported,
-        })
-      }
-    }
-    let existingGoalId: string | null | undefined
-    if (patch.goalStepId != null && patch.goalId === undefined) {
-      const current = await query<{ goal_id: string | null }>(
-        `select goal_id from events where household_id = $1 and id = $2 and deleted_at is null`,
-        [tenant.householdId, id]
-      )
-      existingGoalId = current.rows[0]?.goal_id
-    }
-    await assertEventReferences(tenant.householdId, patch, existingGoalId)
-    if (scope === 'this' || scope === 'following') {
-      if (!occurrenceStart || Number.isNaN(Date.parse(occurrenceStart))) {
-        return res.status(400).json({ error: 'BadRequest', message: 'occurrenceStart is required for this/following scope' })
-      }
-      if (scope === 'this') {
-        const ok = await overrideOccurrence(tenant.householdId, id, occurrenceStart, patch)
-        if (!ok) return res.status(404).json({ error: 'NotFound', message: 'recurring event not found' })
-        return { ok: true }
-      }
-      const created = await splitSeries(tenant.householdId, id, occurrenceStart, patch)
-      if (!created) return res.status(404).json({ error: 'NotFound', message: 'recurring event not found' })
-      return { event: presentEvent(created) }
-    }
-    const updatePatch = scope === 'all' && occurrenceStart
-      ? await rebaseAllSeriesTiming(tenant.householdId, id, occurrenceStart, patch)
-      : patch
-    if (!updatePatch) return res.status(404).json({ error: 'NotFound', message: 'recurring event occurrence not found' })
-    const event = await updateEvent(tenant.householdId, id, updatePatch)
-    if (!event) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
-    return { event: presentEvent(event) }
+  api.patch('/api/events/:id', tenantRoute(async (tenant, req: Request) => {
+    const result = await updateEventFromInput(tenant, req.params.id ?? '', { ...((req.body ?? {}) as Record<string, unknown>) })
+    return 'event' in result ? { event: presentEvent(result.event) } : result
   }))
 
   api.delete('/api/events/:id', tenantRoute(async (tenant, req: Request, res: Response) => {

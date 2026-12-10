@@ -337,7 +337,7 @@ api.finally((req: Request, res: Response) => {
 
 // Error handler — lambda-api treats a 4-arg middleware as the error sink.
 api.use(
-  (err: Error & { statusCode?: number }, req: Request, res: Response, _next: NextFunction) => {
+  (err: Error & { statusCode?: number; details?: Record<string, unknown> }, req: Request, res: Response, _next: NextFunction) => {
     const status = err.statusCode ?? 500
     // Every 401 from /mcp tells the client where to sign in (RFC 9728 §5.1).
     if (status === 401 && req.path === MCP_PATH) {
@@ -346,7 +346,7 @@ api.use(
     if (status >= 500) {
       log.error('unhandled', { err, requestId: (req as Request & { requestId?: string }).requestId })
     }
-    res.status(status).json({ error: err.name || 'Error', message: err.message })
+    res.status(status).json({ ...(status < 500 ? err.details : undefined), error: err.name || 'Error', message: err.message })
   }
 )
 

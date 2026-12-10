@@ -1,10 +1,14 @@
 // A 4xx a service can throw from any entry point (a route, the capture bar, an MCP tool).
 // The app error handler answers it as { error: name, message } with its statusCode, so a
-// route that moved its validation into a service keeps the exact same response.
-export function httpError(statusCode: number, message: string, name?: string): Error & { statusCode: number } {
-  const err = new Error(message) as Error & { statusCode: number }
+// route that moved its validation into a service keeps the exact same response; `details`
+// are extra fields that response carries (e.g. the series-only fields a patch named).
+export type HttpError = Error & { statusCode: number; details?: Record<string, unknown> }
+
+export function httpError(statusCode: number, message: string, name?: string, details?: Record<string, unknown>): HttpError {
+  const err = new Error(message) as HttpError
   err.statusCode = statusCode
   if (name) err.name = name
+  if (details) err.details = details
   return err
 }
 

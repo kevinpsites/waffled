@@ -48,7 +48,7 @@ interface RedemptionRow extends QueryResultRow {
   created_at: string
 }
 
-function presentReward(r: RewardRow) {
+export function presentReward(r: RewardRow) {
   return { id: r.id, title: r.title, emoji: r.emoji, cost: r.cost, currency: r.currency, category: r.category, sortOrder: r.sort_order, requiresApproval: r.requires_approval }
 }
 

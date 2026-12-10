@@ -1,10 +1,10 @@
-import { createRecipeFromInput, listRecipes, planMealSlot, presentEntry, presentRecipe, weekEntries } from '../../meals/meals.service'
+import { createRecipeFromInput, getOverrides, getRecipe, listIngredients, listRecipes, listSteps, planMealSlot, presentEntry, presentIngredient, presentRecipe, weekEntries } from '../../meals/meals.service'
 import { countSavedMeals, createMealFromInput, getMeal, listMeals, presentMeal, scheduleMeal } from '../../meals/meal-builder.service'
 import type { IngredientInput, StepInput } from '../../meals/meals.types'
 import { householdWeekStart, householdWeekStartFor } from '../../lists/lists.service'
 import { rankCandidates } from '../../capture/candidate-match'
 import { defineTool, ToolInputError } from '../registry'
-import { capped, DATE_SCHEMA, ID_SCHEMA, isUuid, optBool, optDate, optEnum, optNumber, optString, optUuid, reqString, truncNote } from '../args'
+import { capped, DATE_SCHEMA, ID_SCHEMA, isUuid, optBool, optDate, optEnum, optNumber, optString, optUuid, reqString, reqUuid, truncNote } from '../args'
 import { DATA_NOTE, DESTRUCTIVE, READ, WRITE } from './shared'
 
 const DEFAULT_RECIPES = 10
@@ -289,7 +289,7 @@ defineTool({
 defineTool({
   name: 'search_recipes',
   description:
-    "Search the household's recipe library by words in the title, tags, cuisine or protein, best matches first; leave out query to list the library A–Z. librarySize is how many recipes there are in all. A recipe id works with plan_meal, create_meal and add_recipe_to_grocery_list. For combinations of recipes, use search_meals." +
+    "Search the household's recipe library by words in the title, tags, cuisine or protein, best matches first; leave out query to list the library A–Z. librarySize is how many recipes there are in all. A recipe id works with get_recipe (ingredients and steps), plan_meal, create_meal and add_recipe_to_grocery_list. For combinations of recipes, use search_meals." +
     DATA_NOTE,
   scope: 'meals:read',
   module: 'meals',
@@ -322,5 +322,50 @@ defineTool({
     )
     const head = q ? `${c.total} of ${librarySize} recipe(s) match "${q}"` : `${librarySize} recipe(s) in the library`
     return { data: { query: q ?? '', librarySize, ...c }, summary: `${head}${truncNote(c)}.` }
+  },
+})
+
+defineTool({
+  name: 'get_recipe',
+  description:
+    "One recipe in full: its ingredients (with amounts and the household's substitutions) and its steps (with the household's notes), as the recipe page shows them. recipeId comes from search_recipes, get_meal_plan or search_meals." +
+    DATA_NOTE,
+  scope: 'meals:read',
+  module: 'meals',
+  annotations: { title: 'Get a recipe', ...READ },
+  inputSchema: {
+    type: 'object',
+    properties: { recipeId: { ...ID_SCHEMA, description: 'A recipe id from search_recipes, get_meal_plan or search_meals' } },
+    required: ['recipeId'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const recipeId = reqUuid(args, 'recipeId')
+    const row = await getRecipe(tenant.householdId, recipeId)
+    if (!row) throw new ToolInputError('recipe not found')
+    const ov = getOverrides(row)
+    const [ingredients, steps] = await Promise.all([listIngredients(tenant.householdId, recipeId), listSteps(tenant.householdId, recipeId)])
+    const r = presentRecipe(row)
+    const recipe = {
+      id: r.id,
+      title: r.title,
+      description: r.description,
+      servings: r.servings,
+      prepTimeMinutes: r.prepTimeMinutes,
+      cookTimeMinutes: r.cookTimeMinutes,
+      cuisine: r.cuisine,
+      tags: r.tags,
+      notes: r.notes,
+      userNotes: r.userNotes,
+      ingredients: ingredients.map((i) => {
+        const p = presentIngredient(i)
+        return { name: p.name, amount: p.amount, unit: p.unit, prepNote: p.prepNote, display: p.display, section: p.section, sub: ov.subs?.[i.name.trim().toLowerCase()] ?? null }
+      }),
+      steps: steps.map((s) => ({ stepNumber: s.stepNumber, instruction: s.instruction, note: ov.stepNotes?.[String(s.stepNumber)] ?? null })),
+    }
+    return {
+      data: { recipe },
+      summary: `${r.title}: ${recipe.ingredients.length} ingredient(s), ${recipe.steps.length} step(s)${r.servings ? `, serves ${r.servings}` : ''}.`,
+    }
   },
 })

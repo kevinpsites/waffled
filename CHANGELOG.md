@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **AI agents can create and edit lists, edit events, approve chores and read recipes.** A
+  connected agent (Claude or any MCP client) can now start a new list (`create_list`), rename
+  a list or change its emoji (`update_list`), and edit any list item: rename it, change its
+  quantity, section, store, priority or assignee, or put a checked-off item back
+  (`update_list_item`). It can also edit a calendar event or a whole repeating series: title,
+  times, place, notes, people or repeat (`update_event`). A parent's agent can approve a chore
+  a kid submitted, which pays the stars (`approve_chore`). And an agent can now read the
+  reward catalog with costs (`list_rewards`) and a full recipe with its ingredients and steps
+  (`get_recipe`). Each tool follows the same rules and permissions as the app.
+
 ### Changed
 
 ### Fixed

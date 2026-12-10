@@ -68,6 +68,12 @@ export async function createList(tenant: Tenant, input: CreateListInput): Promis
   return rows[0]
 }
 
+// POST /api/lists and the MCP create_list tool.
+export async function createListFromInput(tenant: Tenant, body: Partial<CreateListInput>): Promise<ListRow> {
+  if (typeof body.name !== 'string' || !body.name.trim()) throw badRequest('name is required')
+  return createList(tenant, { ...body, name: body.name.trim() })
+}
+
 export async function updateList(
   householdId: string,
   id: string,
@@ -93,6 +99,23 @@ export async function updateList(
     vals
   )
   return rows[0] ?? null
+}
+
+// PATCH /api/lists/:id and the MCP update_list tool: rename and/or change the emoji.
+export async function updateListFromInput(
+  householdId: string,
+  id: string,
+  body: { name?: unknown; emoji?: string | null }
+): Promise<ListRow> {
+  const notFound = () => httpError(404, 'list not found', 'NotFound')
+  if (!UUID_RE.test(id)) throw notFound()
+  if (typeof body.name === 'string' && !body.name.trim()) throw badRequest('name cannot be empty')
+  const patch: { name?: string; emoji?: string | null } = {}
+  if (typeof body.name === 'string') patch.name = body.name.trim()
+  if ('emoji' in body) patch.emoji = body.emoji ?? null
+  const list = await updateList(householdId, id, patch)
+  if (!list) throw notFound()
+  return list
 }
 
 // Deleting a list takes its items with it — a shopping/packing list is throwaway,
@@ -427,6 +450,23 @@ export async function patchItem(
     vals
   )
   return rows[0] ?? null
+}
+
+const PATCHABLE_ITEM_FIELDS = ['checked', 'assignedTo', 'quantity', 'category', 'store', 'priority', 'name']
+
+// PATCH /api/list-items/:id and the MCP update_list_item tool: validate, then patch.
+export async function patchItemFromInput(tenant: Tenant, id: string, body: PatchItemInput): Promise<ListItemRow> {
+  const notFound = () => httpError(404, 'item not found', 'NotFound')
+  if (!UUID_RE.test(id)) throw notFound()
+  if (!PATCHABLE_ITEM_FIELDS.some((k) => k in body)) throw badRequest('no patchable fields provided')
+  if ('checked' in body && typeof body.checked !== 'boolean') throw badRequest('checked must be a boolean')
+  if ('priority' in body && !isValidPriority(body.priority)) {
+    throw badRequest('priority must be an integer from 1 (not urgent) to 5 (urgent)')
+  }
+  if (body.assignedTo != null) await assertPersonInHousehold(tenant.householdId, body.assignedTo)
+  const item = await patchItem(tenant, id, body)
+  if (!item) throw notFound()
+  return item
 }
 
 async function listItemById(householdId: string, id: string): Promise<ListItemRow | null> {
