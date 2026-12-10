@@ -5,7 +5,7 @@
 import createAPI, { type Request, type Response } from 'lambda-api'
 import type { QueryResultRow } from 'pg'
 import { query, rollback, withTransaction } from '../../platform/db'
-import { requireTenant, requireAdmin, type Tenant } from '../households/households'
+import type { Tenant } from '../households/households'
 import { tenantRoute, adminRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { requireCapability } from '../../platform/permissions'
@@ -288,14 +288,11 @@ export function registerCurrencyRoutes(api: Api): void {
   }))
 
   // ── Conversions / tiers ─────────────────────────────────────────────────────
-  api.get('/api/conversions', async (req: Request) => {
-    const tenant = await requireTenant(req)
+  api.get('/api/conversions', tenantRoute(async (tenant) => {
     return { conversions: (await listConversions(tenant.householdId)).map(presentConversion) }
-  })
+  }))
 
-  api.post('/api/conversions', async (req: Request, res: Response) => {
-    const tenant = await requireTenant(req)
-    requireAdmin(tenant)
+  api.post('/api/conversions', adminRoute(async (tenant, req: Request, res: Response) => {
     const b = (req.body ?? {}) as Partial<CreateConversionInput>
     if (!b.fromCurrency || !b.toCurrency || b.fromCurrency === b.toCurrency) {
       return res.status(400).json({ error: 'BadRequest', message: 'from and to must be two different currencies' })
@@ -305,20 +302,17 @@ export function registerCurrencyRoutes(api: Api): void {
     }
     const conv = await createConversion(tenant, { fromCurrency: b.fromCurrency, toCurrency: b.toCurrency, fromAmount: Number(b.fromAmount), toAmount: Number(b.toAmount) })
     return res.status(201).json({ conversion: presentConversion(conv) })
-  })
+  }))
 
-  api.delete('/api/conversions/:id', async (req: Request, res: Response) => {
-    const tenant = await requireTenant(req)
-    requireAdmin(tenant)
+  api.delete('/api/conversions/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
     if (!(await deleteConversion(tenant.householdId, id))) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
     return res.status(204).send('')
-  })
+  }))
 
   // Apply a conversion — anyone can trade their own balance (per decision).
-  api.post('/api/conversions/:id/apply', async (req: Request, res: Response) => {
-    const tenant = await requireTenant(req)
+  api.post('/api/conversions/:id/apply', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
     const body = (req.body ?? {}) as { personId?: string; times?: number }
@@ -331,5 +325,5 @@ export function registerCurrencyRoutes(api: Api): void {
       return res.status(result.error === 'conversion not found' ? 404 : 409).json({ error: 'Conflict', message: result.error })
     }
     return res.status(200).json(result)
-  })
+  }))
 }

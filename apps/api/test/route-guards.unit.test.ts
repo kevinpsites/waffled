@@ -12,7 +12,7 @@ vi.mock('../src/platform/permissions', () => ({
   requireCapability: vi.fn(),
 }))
 
-import { tenantRoute, adminRoute, capRoute } from '../src/platform/route-guards'
+import { tenantRoute, adminRoute, capRoute, guarded, admin, cap } from '../src/platform/route-guards'
 import { requireTenant, requireAdmin } from '../src/modules/households/households'
 import { requireCapability } from '../src/platform/permissions'
 
@@ -88,6 +88,34 @@ describe('capRoute', () => {
     vi.mocked(requireCapability).mockRejectedValue(new FakeAuthError('nope', 403))
     const handler = vi.fn()
     await expect(capRoute('reward.manage', handler)(req(), res)).rejects.toMatchObject({ statusCode: 403 })
+    expect(handler).not.toHaveBeenCalled()
+  })
+})
+
+describe('guarded', () => {
+  it('runs its guards in order, stashes householdId, then calls the handler', async () => {
+    vi.mocked(requireTenant).mockResolvedValue(TENANT)
+    const calls: string[] = []
+    vi.mocked(requireAdmin).mockImplementation(() => void calls.push('admin'))
+    vi.mocked(requireCapability).mockImplementation(async () => void calls.push('cap'))
+    const first = vi.fn(async () => void calls.push('first'))
+    const handler = vi.fn(async () => 'ran')
+    const r = req()
+    expect(await guarded(first, admin, cap('reward.manage'))(handler)(r, res)).toBe('ran')
+    expect(calls).toEqual(['first', 'admin', 'cap'])
+    expect(first).toHaveBeenCalledWith(TENANT)
+    expect(requireCapability).toHaveBeenCalledWith(TENANT, 'reward.manage')
+    expect(r.tenantHouseholdId).toBe('h1')
+  })
+
+  it('stops at the first failing guard', async () => {
+    vi.mocked(requireTenant).mockResolvedValue({ ...TENANT, isAdmin: false })
+    vi.mocked(requireAdmin).mockImplementation(() => {
+      throw new FakeAuthError('Admin privileges required', 403)
+    })
+    const handler = vi.fn()
+    await expect(guarded(admin, cap('reward.manage'))(handler)(req(), res)).rejects.toMatchObject({ statusCode: 403 })
+    expect(requireCapability).not.toHaveBeenCalled()
     expect(handler).not.toHaveBeenCalled()
   })
 })
