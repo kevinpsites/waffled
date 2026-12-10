@@ -172,7 +172,15 @@ plan B when a workplace won't approve calendar OAuth access.
   next refresh, and come back if the feed publishes them again. Removing a feed
   removes its imported events too.
 - Each feed shows its **last-synced time** and any fetch/parse **error** in the
-  Calendars panel; one broken feed never blocks the others.
+  Calendars panel (admins only); one broken feed never blocks the others.
+- **Feeds must be on the public internet.** Waffled won't fetch a feed (or follow a
+  redirect) to a private, loopback or link-local address such as `192.168.x.x`,
+  `localhost` or `169.254.169.254`, and a feed larger than 5 MB is refused. This stops
+  the feed form being used to probe the server's own network.
+- **Feed links are only shown to admins.** A published calendar link is a secret for
+  whoever's calendar it is, so other members see the feed's name but not its URL.
+- A repeat rule that fires more than once an hour, or more than 1,000 times, is
+  ignored: the event shows once, and the feed's error line says so.
 
 ## Settings
 - **Settings → Calendars** — connect Google or Outlook, add calendar feeds, set

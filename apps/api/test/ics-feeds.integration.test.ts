@@ -155,9 +155,25 @@ const floodIcs = vcal([[
   'END:VEVENT',
 ]])
 
+let stubHits: string[] = []
+
 function startStub(): Promise<number> {
   return new Promise((resolve) => {
     stub = createServer((req, res) => {
+      stubHits.push(req.url ?? '')
+      if (req.url === '/to-localhost') {
+        res.statusCode = 302
+        res.setHeader('location', `http://localhost:${stubPort}/school.ics`)
+        return res.end()
+      }
+      if (req.url === '/big.ics') {
+        res.setHeader('content-type', 'text/calendar')
+        return res.end('X'.repeat(6 * 1024 * 1024))
+      }
+      if (req.url === '/garbage.ics') {
+        res.setHeader('content-type', 'text/html')
+        return res.end('<html>internal admin console</html>')
+      }
       if (req.url === '/school.ics') {
         res.setHeader('content-type', 'text/calendar')
         return res.end(schoolIcs)
@@ -195,6 +211,9 @@ beforeAll(async () => {
   delete process.env.AUTH0_DOMAIN
   app = (await import('../src/app')).default
   closePool = (await import('../src/platform/db')).closePool
+  // The stub listens on loopback, which the real guard refuses; the SSRF tests below
+  // put the guard back.
+  ;(await import('../src/modules/calendar/ics-feeds')).setFeedAddressCheckForTest(() => true)
 
   const setup = await call('POST', '/api/auth/setup', undefined, {
     household: { name: 'Sites', timezone: TZ },
@@ -442,6 +461,57 @@ describe('ICS calendar feeds', () => {
     expect(flood.lastSyncedAt).not.toBeNull()
     expect(flood.lastError).toMatch(/1 event's repeat rule was ignored/)
     await call('DELETE', `/api/calendar/feeds/${floodId}`, kevin)
+  })
+
+  describe('fetching is guarded (security M-14)', () => {
+    const { setFeedAddressCheckForTest } = { setFeedAddressCheckForTest: async (f: ((host: string, address: string) => boolean) | null) =>
+      (await import('../src/modules/calendar/ics-feeds')).setFeedAddressCheckForTest(f) }
+    afterAll(async () => setFeedAddressCheckForTest(() => true))
+
+    const syncFeed = async (path: string) => {
+      const add = await call('POST', '/api/calendar/feeds', kevin, { url: `http://127.0.0.1:${stubPort}${path}`, name: `guard ${path}` })
+      const id = JSON.parse(add.body).feed.id as string
+      await call('POST', `/api/calendar/feeds/${id}/sync`, kevin)
+      const feeds = JSON.parse((await call('GET', '/api/calendar/feeds', kevin)).body).feeds as Array<{ id: string; lastError: string | null }>
+      const lastError = feeds.find((f) => f.id === id)!.lastError
+      await call('DELETE', `/api/calendar/feeds/${id}`, kevin)
+      return lastError
+    }
+
+    it('refuses a feed on a private address without connecting to it', async () => {
+      await setFeedAddressCheckForTest(null)
+      stubHits = []
+      expect(await syncFeed('/school.ics')).toMatch(/isn't allowed/)
+      expect(stubHits).toEqual([])
+    })
+
+    it('re-checks the address on every redirect', async () => {
+      await setFeedAddressCheckForTest((host) => host === '127.0.0.1')
+      stubHits = []
+      expect(await syncFeed('/to-localhost')).toMatch(/isn't allowed/)
+      expect(stubHits).toEqual(['/to-localhost'])
+    })
+
+    it('caps the response size', async () => {
+      await setFeedAddressCheckForTest(() => true)
+      expect(await syncFeed('/big.ics')).toMatch(/too large/)
+    })
+
+    it('reports a generic error instead of the parser or network message', async () => {
+      await setFeedAddressCheckForTest(() => true)
+      expect(await syncFeed('/garbage.ics')).toBe("The feed isn't a valid calendar file.")
+    })
+  })
+
+  it('shows feed URLs and errors to admins only', async () => {
+    const asWally = JSON.parse((await call('GET', '/api/calendar/feeds', wally)).body).feeds as Array<{ url: string | null; lastError: string | null; name: string | null }>
+    expect(asWally.length).toBeGreaterThan(0)
+    for (const f of asWally) {
+      expect(f.url).toBeNull()
+      expect(f.lastError).toBeNull()
+    }
+    const asKevin = JSON.parse((await call('GET', '/api/calendar/feeds', kevin)).body).feeds as Array<{ url: string | null }>
+    expect(asKevin.every((f) => typeof f.url === 'string')).toBe(true)
   })
 
   it('feeds appear in the /api/calendar/google/status payload', async () => {

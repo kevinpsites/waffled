@@ -175,8 +175,10 @@ nothing to maintain there.
 **Symptom:** a subscribed feed shows a ⚠ error, or its events never appear.
 
 **Diagnose:** each feed row in **Settings → Calendars → Calendar feeds** shows its
-last-synced time and the last error verbatim (an HTTP status from the publisher, or a
-parse failure). One bad feed never blocks the others.
+last-synced time and the last error: the HTTP status from the publisher, "isn't a valid
+calendar file", "too large", "couldn't reach the feed", or "that address isn't allowed"
+when the link points at a private or local network (feeds must be publicly reachable).
+One bad feed never blocks the others.
 
 **Fix:** check the URL still resolves and is *published* (many calendar apps expire or
 rotate a published link). Press the row's **↻** to retry immediately rather than waiting
