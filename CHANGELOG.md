@@ -19,6 +19,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+### Security
+
+- **A repeat rule can no longer take the server down.** Events (and chores and rhythms)
+  refuse rules that repeat every second or minute, or that set `COUNT` above 1,000 or an
+  `INTERVAL` outside 1–1,000. Expanding a series now stops at a fixed limit instead of
+  working out every slot first. A subscribed calendar feed with such a rule shows that
+  event once and says so in the feed's error line, instead of crashing every sync.
+- **"SSO only" now really turns passwords off.** With password login disabled, signing in
+  with a password, changing your password and an admin setting a member's password are all
+  refused. `AUTH_FORCE_PASSWORD=1` on the server stays the operator's way back in.
+- **Changing your password or email signs you out everywhere else.** Every other session
+  for your login ends; the device you changed it on stays signed in. A refresh token can
+  also no longer be spent twice by two requests racing.
+- **Only admins can create API keys, and new keys expire.** A key now lasts 90 days unless
+  you pick a date when creating it. **Existing keys are untouched**: keys made before this
+  update, including any made by non-admin members, keep working until revoked or expired —
+  review Settings → API Keys if that matters to you.
+- **Calendar feeds can no longer reach your private network.** Waffled won't fetch a feed,
+  or follow a redirect, to a private, loopback or link-local address, refuses feeds over
+  5 MB, and reports a plain error instead of the network or parser message. A feed on your
+  LAN (for example a self-hosted Nextcloud calendar) can no longer be subscribed to. Feed
+  links and errors are now shown to admins only, since a published link is a secret.
+- **Rate limits can't be skipped with a trailing slash**, and now also cover Waffled Bite
+  pairing and sign-in and the password and email changes in My Account
+  (`RATE_LIMIT_BITE_PAIR_MAX`, `RATE_LIMIT_BITE_TOKEN_MAX`,
+  `RATE_LIMIT_ACCOUNT_CREDENTIAL_MAX`).
+- **Server errors no longer reveal internals.** A 500 now says only that something went
+  wrong, with a request id to look up in the server log, and a bad sign-in token is just
+  "Invalid token".
+- **The web app sends standard security headers**: `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy`, `X-Frame-Options: DENY` and a `Permissions-Policy`, on Docker and on
+  the Mac app.
+- **Secrets and backups are owner-only on disk.** `./waffled` keeps `infra/compose/.env` at
+  mode 600, backup dumps are written 600, and uploads to AWS S3 use server-side encryption
+  (`BACKUP_S3_SSE` to change or turn off).
+- **Docs and home site dependencies updated** to clear the critical and high npm advisories.
+
 ## [0.18.1] - 2026-12-10
 
 ### Added
