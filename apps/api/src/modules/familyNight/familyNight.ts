@@ -7,6 +7,7 @@ import { createEvent, softDeleteEvent } from '../events/events'
 import { zonedToUtc } from '../capture/tz'
 import type { Tenant } from '../households/households'
 import { isIsoDate } from '../../platform/validate'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 export interface FamilyNightPart {
   id: string // stable slug (matches family_night_assignments.part_id)
@@ -86,11 +87,7 @@ export interface FamilyNightView {
 // Read the resolved config, filling defaults. Sanitizes stored parts so a bad write
 // can't strip required fields.
 export async function getConfig(householdId: string): Promise<FamilyNightConfig> {
-  const { rows } = await query<{ settings: { familyNight?: Partial<FamilyNightConfig> } | null }>(
-    `select settings from households where id = $1`,
-    [householdId]
-  )
-  const c = rows[0]?.settings?.familyNight ?? {}
+  const c = ((await readHouseholdSettings(householdId)).familyNight as Partial<FamilyNightConfig> | undefined) ?? {}
   const parts = Array.isArray(c.parts) && c.parts.length ? c.parts.map(cleanPart) : DEFAULT_PARTS
   return {
     parts,

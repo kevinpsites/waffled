@@ -12,6 +12,7 @@ import { lookupBarcode } from './off'
 import { cookableRecipes, recipesUsingItem, pantryMatchesForRecipe, type ConsumeMode } from './cook'
 import { ALLERGEN_KEYS } from '../../platform/allergens'
 import { isIsoDate, isUuid } from '../../platform/validate'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 type Api = ReturnType<typeof createAPI>
 const DEFAULT_LOCATIONS = ['Freezer', 'Fridge', 'Pantry']
@@ -138,8 +139,7 @@ async function insertItem(householdId: string, b: Record<string, unknown>): Prom
 
 // Module gate: 403 unless the household has the pantry module enabled.
 async function requirePantry(tenant: Tenant): Promise<unknown> {
-  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [tenant.householdId])
-  const settings = rows[0]?.settings
+  const settings = await readHouseholdSettings(tenant.householdId)
   if (!moduleEnabled(settings, 'pantry')) throw new AuthError('Pantry module is not enabled', 403)
   return settings
 }
@@ -475,8 +475,8 @@ export function registerPantryRoutes(api: Api): void {
     // No row updated → someone else added the same name in the moment between the
     // check above and this write. Their list is the answer.
     if (!rows[0]) {
-      const latest = await query<{ settings: unknown }>(`select settings from households where id = $1`, [tenant.householdId])
-      return res.status(200).json({ locations: readLocations(latest.rows[0]?.settings), added: false })
+      const latest = await readHouseholdSettings(tenant.householdId)
+      return res.status(200).json({ locations: readLocations(latest), added: false })
     }
     return res.status(201).json({ locations: readLocations(rows[0].settings), added: true })
   }))

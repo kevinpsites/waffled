@@ -24,6 +24,7 @@ import {
   verifyPassword,
 } from '../auth/auth'
 import { requireTenant, requireAdmin, resolveTenant, presentPerson, type PersonRow } from '../households/households'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -107,11 +108,7 @@ async function resolveHouseholdId(req: Request): Promise<string> {
 }
 
 async function readDisplay(householdId: string): Promise<DisplaySettings> {
-  const { rows } = await query<{ settings: { display?: Partial<DisplaySettings> } | null }>(
-    `select settings from households where id = $1`,
-    [householdId]
-  )
-  const stored = rows[0]?.settings?.display ?? {}
+  const stored = ((await readHouseholdSettings(householdId)).display as Partial<DisplaySettings> | undefined) ?? {}
   // Only our own keys — anything else in there belongs to another owner.
   const d = Object.fromEntries(
     Object.keys(DISPLAY_DEFAULTS)

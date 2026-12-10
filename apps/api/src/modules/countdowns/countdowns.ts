@@ -9,6 +9,7 @@ import { tenantRoute } from '../../platform/route-guards'
 import { moduleEnabled } from '../../platform/modules'
 import type { Tenant } from '../households/households'
 import { isIsoDate, isUuid } from '../../platform/validate'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -59,11 +60,7 @@ async function readSleeps(householdId: string): Promise<boolean> {
 // source opts in on the household's module setting rather than a route guard — same
 // shape as the pantry's cross-module reads.
 async function readRhythmsEnabled(householdId: string): Promise<boolean> {
-  const { rows } = await query<{ settings: unknown }>(
-    `select settings from households where id = $1`,
-    [householdId]
-  )
-  return moduleEnabled(rows[0]?.settings, 'rhythms')
+  return moduleEnabled(await readHouseholdSettings(householdId), 'rhythms')
 }
 
 // How far ahead a birthday is allowed to surface on the list (days). Past this it's just

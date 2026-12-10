@@ -30,6 +30,7 @@ import { groceryBoard, rebuildGroceryFromWeek } from '../../lists/lists.service'
 import type { PlanCard } from '../../meals/meals.types'
 import { copyMeal, getMeal } from '../../meals/meal-builder.service'
 import { isIsoDate, isUuid } from '../../../platform/validate'
+import { readHouseholdSettings } from '../../../platform/household-settings'
 
 // The step plans DINNERS; a step asking about twenty-one slots would be a spreadsheet.
 const MEAL_TYPE = 'dinner'
@@ -132,8 +133,7 @@ export interface FilledNight {
 }
 
 const moduleOn = async (householdId: string, key: 'lists' | 'chores'): Promise<boolean> => {
-  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [householdId])
-  return moduleEnabled(rows[0]?.settings, key)
+  return moduleEnabled(await readHouseholdSettings(householdId), key)
 }
 const listsOn = (householdId: string) => moduleOn(householdId, 'lists')
 const choresOn = (householdId: string) => moduleOn(householdId, 'chores')

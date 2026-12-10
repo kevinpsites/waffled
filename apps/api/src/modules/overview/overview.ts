@@ -10,6 +10,7 @@ import { listCurrencies, getDefaultCurrencyKey, presentCurrency } from '../curre
 import { focusForPerson } from '../weeklyPlanning/steps/kids'
 import { moduleEnabled } from '../../platform/modules'
 import { isUuid } from '../../platform/validate'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -227,8 +228,7 @@ export async function personOverview(householdId: string, personId: string) {
   // "This week's one thing", read from the session record rather than copied, so the
   // profile and the Kids step can never disagree. Null when the module is off, no session
   // covers today, or nobody answered for this person.
-  const settings = await query<{ settings: unknown }>(`select settings from households where id = $1`, [householdId])
-    .then((r) => r.rows[0]?.settings)
+  const settings = await readHouseholdSettings(householdId)
   const planningFocus = moduleEnabled(settings, 'weeklyPlanning')
     ? await focusForPerson(householdId, personId)
     : null

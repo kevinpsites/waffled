@@ -8,6 +8,7 @@ import { query } from '../../platform/db'
 import { moduleEnabled, type ModuleKey } from '../../platform/modules'
 import { householdWeekStart, snapToWeekStart, parseWeekStartParam, type FirstDayOfWeek } from '../lists/lists.service'
 import type { Tenant } from '../households/households'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 // THE definition of the session: order, titles, acts and the single question each step
 // asks. Server-owned on purpose — a client-side copy would drift the moment one platform
@@ -64,11 +65,7 @@ const DEFAULT_CONFIG: WeeklyPlanningConfig = {
 const clampDow = (n: number) => ((Math.trunc(n) % 7) + 7) % 7
 
 export async function getConfig(householdId: string): Promise<WeeklyPlanningConfig> {
-  const { rows } = await query<{ settings: { weeklyPlanning?: Partial<WeeklyPlanningConfig> } | null }>(
-    `select settings from households where id = $1`,
-    [householdId]
-  )
-  const c = rows[0]?.settings?.weeklyPlanning ?? {}
+  const c = ((await readHouseholdSettings(householdId)).weeklyPlanning as Partial<WeeklyPlanningConfig> | undefined) ?? {}
   const steps: Record<string, boolean> = {}
   if (c.steps && typeof c.steps === 'object') {
     for (const [k, v] of Object.entries(c.steps)) if (isStepKey(k) && typeof v === 'boolean') steps[k] = v
@@ -228,7 +225,7 @@ export async function getSessionById(householdId: string, id: string): Promise<S
 export async function resolveSteps(householdId: string, sessionId: string | null): Promise<SessionStep[]> {
   const [config, settingsRow, decisions, parked] = await Promise.all([
     getConfig(householdId),
-    query<{ settings: unknown }>(`select settings from households where id = $1`, [householdId]).then((r) => r.rows[0]?.settings),
+    readHouseholdSettings(householdId),
     sessionId
       ? query<{ step_key: string; status: string; data: Record<string, unknown>; decided_at: Date }>(
           `select step_key, status, data, decided_at from planning_session_steps where session_id = $1`,

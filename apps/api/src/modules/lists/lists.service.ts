@@ -16,6 +16,7 @@ import { badRequest, httpError } from '../../platform/http-error'
 import { moduleEnabled } from '../../platform/modules'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { isIsoDate, isUuid } from '../../platform/validate'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 export async function getOrCreateGroceryList(tenant: Tenant): Promise<ListRow> {
   const found = await query<ListRow>(
@@ -907,8 +908,7 @@ export async function householdWeekStartFor(householdId: string, iso: string): P
 // items (the same rows groceryBoard lists, counted without building it or creating a list).
 // Null with the Lists module off, so callers hide their grocery button.
 export async function groceryToBuy(tenant: Tenant, iso: string): Promise<{ weekStart: string; toBuy: number } | null> {
-  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [tenant.householdId])
-  if (!moduleEnabled(rows[0]?.settings, 'lists')) return null
+  if (!moduleEnabled(await readHouseholdSettings(tenant.householdId), 'lists')) return null
   const weekStart = await householdWeekStartFor(tenant.householdId, iso)
   const { rows: count } = await query<{ n: number }>(
     `select count(*)::int as n from list_items li

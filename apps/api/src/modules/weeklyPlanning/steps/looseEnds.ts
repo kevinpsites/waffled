@@ -14,6 +14,7 @@ import { completeInstance, ProofRequiredError } from '../../chores/chores.servic
 import { setItemChecked, softDeleteItem } from '../../lists/lists.service'
 import { listAttention, completeRhythm, skipPeriod } from '../../rhythms/rhythms'
 import { isUuid } from '../../../platform/validate'
+import { readHouseholdSettings } from '../../../platform/household-settings'
 
 // ─── The shape the step reads ───────────────────────────────────────────────
 
@@ -118,11 +119,6 @@ const withOwners = (items: SourceEnd[], people: Map<string, LooseEndOwner>): Loo
 // A defensive ceiling per source: the step is a deck with a see-all escape hatch, so
 // twenty items is by design.
 const PER_SOURCE_LIMIT = 200
-
-async function householdSettings(householdId: string): Promise<unknown> {
-  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [householdId])
-  return rows[0]?.settings
-}
 
 const enabled = (settings: unknown, key: ModuleKey) => moduleEnabled(settings, key)
 
@@ -730,7 +726,7 @@ const SOURCE_LABELS: [ModuleKey, string][] = [
 
 export async function getLooseEnds(householdId: string, weekStart: string, sessionId?: string | null): Promise<LooseEndsView> {
   const [settings, today, currentWeek, destinations] = await Promise.all([
-    householdSettings(householdId),
+    readHouseholdSettings(householdId),
     todayLocal(householdId),
     earliestWeekStart(householdId),
     availableDestinations(householdId),
@@ -820,7 +816,7 @@ export async function resolveLooseEnd(tenant: Tenant, input: ResolveInput): Prom
   // `moduleRoutes('weeklyPlanning')` says only that planning is on, so without this a
   // session could write into a disabled module.
   const owner = OWNER[kind]
-  if (owner && !enabled(await householdSettings(tenant.householdId), owner)) {
+  if (owner && !enabled(await readHouseholdSettings(tenant.householdId), owner)) {
     return { ok: false, status: 403, error: 'Forbidden', message: `The ${owner} module is not enabled` }
   }
 
