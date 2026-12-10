@@ -43,8 +43,9 @@ person signs in elsewhere, or set up their own account, the login is theirs. You
 "This member owns their login" and they change their email or password in their own
 account settings instead. Changing a login you manage signs that person out everywhere.
 Removing a login they own takes them out of your household's sign-in but leaves their
-login in place for them. To bring them back, send a member (not admin) **invite** to that
-email: when it's their only invite, signing in accepts it. If their email was changed
+login in place for them. To bring them back, send an **invite** to that email. Signing in
+with SSO accepts it; signing in with a password accepts it only if it's their one invite
+and a member (not admin) invite. If their email was changed
 since it was set up, an invite can't help; the server operator adds them with
 `./waffled admin add-member`.
 

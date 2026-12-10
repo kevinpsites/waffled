@@ -208,6 +208,14 @@ describe('P2.5 OIDC match-by-account', () => {
     expect(json(await call('GET', '/api/household', { token: session.accessToken })).household.name).toBe('A')
   })
 
+  it('SSO for an account with no household accepts an admin invite, as it does for a new account', async () => {
+    await query(`insert into accounts (email) values ('stranded-admin@example.com')`)
+    expect((await call('POST', '/api/households/invites', { token: adminToken, body: { email: 'stranded-admin@example.com', isAdmin: true } })).statusCode).toBe(201)
+    stubUser = { sub: 'idp-stranded-admin', email: 'stranded-admin@example.com', email_verified: true }
+    const session = await ssoLogin()
+    expect(json(await call('GET', '/api/household', { token: session.accessToken })).person.isAdmin).toBe(true)
+  })
+
   it("an admin-given email-only login is verified by the person's first SSO sign-in (H-05)", async () => {
     const pid = json(await call('POST', '/api/persons', { token: adminToken, body: { name: 'Mickey', memberType: 'adult' } })).person.id
     expect((await call('PUT', `/api/persons/${pid}/login`, { token: adminToken, body: { email: 'mickey@example.com' } })).statusCode).toBe(200)

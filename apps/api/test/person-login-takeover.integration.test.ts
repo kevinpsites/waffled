@@ -200,12 +200,16 @@ describe('H-01 admin-set member login', () => {
 
     await strand('bob@sacamano.demo')
     expect((await call('POST', '/api/households/invites', jerryToken, { email: 'bob@sacamano.demo', isAdmin: true })).statusCode).toBe(201)
-    expect((await login('bob@sacamano.demo', 'strandedpass1')).statusCode).toBe(403)
+    const bob = await login('bob@sacamano.demo', 'strandedpass1')
+    expect(bob.statusCode).toBe(403)
+    expect(json(bob).message).toMatch(/admin invite/i)
 
     await strand('joe@davola.demo')
     expect((await call('POST', '/api/households/invites', jerryToken, { email: 'joe@davola.demo' })).statusCode).toBe(201)
     expect((await call('POST', '/api/households/invites', kramerToken, { email: 'joe@davola.demo' })).statusCode).toBe(201)
-    expect((await login('joe@davola.demo', 'strandedpass1')).statusCode).toBe(403)
+    const joe = await login('joe@davola.demo', 'strandedpass1')
+    expect(joe.statusCode).toBe(403)
+    expect(json(joe).message).toMatch(/2 invites/)
     expect((await query(`select count(*)::int n from household_invites where lower(email) = 'joe@davola.demo' and accepted_at is not null`)).rows[0].n).toBe(0)
   })
 

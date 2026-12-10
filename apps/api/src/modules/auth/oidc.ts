@@ -280,12 +280,12 @@ export function registerOidcRoutes(api: Api): void {
         let personId: string
         let householdId: string
         if (account) {
-          const memberships = await membershipsOrClaimInvite(account)
+          const { memberships, waiting } = await membershipsOrClaimInvite(account, 'sso')
           if (!ssoCanVerify(account, memberships)) {
             return failSignIn(req, res, redirectTo, 403, 'Sign-in blocked', `The Waffled account using ${email} has not confirmed that address. Sign in with its password instead.`, 'email_unverified')
           }
           if (!memberships.length) {
-            return failSignIn(req, res, redirectTo, 403, 'Not a member', noHouseholdMessage(account.emailVerified), 'no_household')
+            return failSignIn(req, res, redirectTo, 403, 'Not a member', noHouseholdMessage(account.emailVerified, waiting), 'no_household')
           }
           const active = await pickActiveHousehold(account.id, memberships)
           const m = memberships.find((x) => x.householdId === active)!

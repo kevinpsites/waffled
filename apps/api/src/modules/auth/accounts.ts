@@ -154,21 +154,33 @@ export async function linkPersonAccount(personId: string, accountId: string): Pr
 }
 
 // An account with no household (its last login was removed) gets back in only by an
-// invite. Signing in accepts it only when the choice is obvious and harmless: a verified
-// email with exactly one live invite, and not an admin one.
-export async function membershipsOrClaimInvite(account: { id: string; email: string; emailVerified: boolean }): Promise<Membership[]> {
+// invite to its verified email. SSO has just proven the email, so it takes the earliest
+// invite, as a brand-new SSO account does. A password sign-in accepts one only when the
+// choice is obvious and harmless: exactly one live invite, and not an admin one.
+export async function membershipsOrClaimInvite(
+  account: { id: string; email: string; emailVerified: boolean },
+  via: 'password' | 'sso'
+): Promise<{ memberships: Membership[]; waiting: Array<{ isAdmin: boolean }> }> {
   const memberships = await listMemberships(account.id)
-  if (memberships.length || !account.emailVerified) return memberships
+  if (memberships.length || !account.emailVerified) return { memberships, waiting: [] }
   const invites = await pendingInvitesForEmail(account.email)
-  if (invites.length !== 1 || invites[0].isAdmin) return memberships
-  await createMembershipFromInvite(account.id, account.email, invites[0])
-  return listMemberships(account.id)
+  const pick = via === 'sso' ? invites[0] : invites.length === 1 && !invites[0].isAdmin ? invites[0] : undefined
+  if (!pick) return { memberships, waiting: invites }
+  await createMembershipFromInvite(account.id, account.email, pick)
+  return { memberships: await listMemberships(account.id), waiting: [] }
 }
 
-export function noHouseholdMessage(emailVerified: boolean): string {
-  return emailVerified
-    ? "This login isn't part of any household. Ask a household admin to invite you as a member."
-    : "This login isn't part of any household, and its email has not been confirmed, so it can't join one by invite. Ask your server operator to add it with ./waffled admin add-member."
+export function noHouseholdMessage(emailVerified: boolean, waiting: Array<{ isAdmin: boolean }>): string {
+  if (!emailVerified) {
+    return "This login isn't part of any household, and its email has not been confirmed, so it can't join one by invite. Ask your server operator to add it with ./waffled admin add-member."
+  }
+  if (waiting.length > 1) {
+    return `This login isn't part of any household and has ${waiting.length} invites waiting. Signing in can accept only one: ask the households to cancel all but one.`
+  }
+  if (waiting.length === 1) {
+    return "This login isn't part of any household. Signing in can't accept an admin invite: ask the household to send a member invite instead, then make you an admin."
+  }
+  return "This login isn't part of any household. Ask a household admin to invite you as a member."
 }
 
 // Earliest pending (un-accepted, un-revoked) invite for an email, or null.
