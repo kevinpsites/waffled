@@ -14,6 +14,7 @@ let app: any
 let closePool: () => Promise<void>
 let householdId = ''
 let kidId = ''
+let ownerPersonId = ''
 
 function mint(sub: string): string {
   return jwt.sign({}, SECRET, { algorithm: 'HS256', subject: sub, issuer: 'waffled-local', audience: 'waffled-api', expiresIn: '1h' })
@@ -37,6 +38,7 @@ const admin = mint('dev|admin')
 const kid = mint('dev|kid')
 
 beforeAll(async () => {
+  process.env.RATE_LIMIT_ACCOUNT_CREDENTIAL_MAX = '1000' // this file changes credentials far more than a person would
   pg = await new PostgreSqlContainer('postgres:16').start()
   const url = pg.getConnectionUri()
   await runMigrations(url)
@@ -56,6 +58,7 @@ beforeAll(async () => {
   const setupBody = JSON.parse(setup.body)
   householdId = setupBody.household.id
   const adminPersonId = setupBody.person.id
+  ownerPersonId = adminPersonId
   const accountRow = await query<{ id: string }>(
     `select id from accounts where lower(email) = lower('kevin@example.com') and deleted_at is null`
   )
@@ -196,6 +199,24 @@ describe('account API', () => {
 // Security M-09: a credential change ends every other session. The caller keeps theirs
 // through the fresh pair the response carries. Runs after the tests above, so the
 // login is kevin2@example.com / brandnew1.
+describe('credential changes from a shared kiosk', () => {
+  it('are refused, so a tablet is never handed a full account session', async () => {
+    const { query } = await import('../src/platform/db')
+    await query(
+      `insert into identities (household_id, person_id, provider, auth0_user_id, email_verified, is_primary)
+       values ($1, $2, 'kiosk', $3, false, false) on conflict (auth0_user_id) do nothing`,
+      [householdId, ownerPersonId, `kiosk:${ownerPersonId}`]
+    )
+    const kiosk = mint(`kiosk:${ownerPersonId}`)
+    expect((await call('GET', '/api/account', kiosk)).statusCode).toBe(200)
+    const pw = await call('PUT', '/api/account/password', kiosk, { currentPassword: 'secret123', newPassword: 'kiosk-took-it' })
+    expect(pw.statusCode).toBe(403)
+    expect(pw.body).not.toContain('refreshToken')
+    const em = await call('PUT', '/api/account/email', kiosk, { email: 'kiosk@example.com', currentPassword: 'secret123' })
+    expect(em.statusCode).toBe(403)
+  })
+})
+
 describe('credential changes revoke sessions', () => {
   const login = async (email: string, password: string) => {
     const r = await call('POST', '/api/auth/login', undefined, { email, password })

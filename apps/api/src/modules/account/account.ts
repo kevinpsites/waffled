@@ -9,7 +9,7 @@ import { hashPassword, verifyPassword, revokeAccountRefreshTokens, issueAccountS
 import { hasPendingInvite } from '../auth/accounts'
 import { passwordLoginAllowed, PASSWORD_LOGIN_OFF_MESSAGE } from '../auth/oidc'
 import { updatePerson, getPerson, HEX_COLOR, resolveColorHex } from '../persons/persons'
-import type { Tenant } from '../households/households'
+import { requireAccountSession, type Tenant } from '../households/households'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -139,6 +139,7 @@ export function registerAccountRoutes(api: Api): void {
   // Change the caller's own password. Requires the current password to check out.
   // OIDC-only accounts (no password_hash) have nothing to change here.
   api.put('/api/account/password', tenantRoute(async (tenant, req: Request, res: Response) => {
+    requireAccountSession(tenant) // the reply carries a fresh account session
     const body = (req.body ?? {}) as { currentPassword?: string; newPassword?: string }
     const currentPassword = body.currentPassword ?? ''
     const newPassword = body.newPassword ?? ''
@@ -169,6 +170,7 @@ export function registerAccountRoutes(api: Api): void {
   // There is no outbound mail to confirm the new address, so a changed email is marked
   // unverified: it can't claim invites or be matched to an SSO identity (security H-05).
   api.put('/api/account/email', tenantRoute(async (tenant, req: Request, res: Response) => {
+    requireAccountSession(tenant) // the reply carries a fresh account session
     const body = (req.body ?? {}) as { email?: string; currentPassword?: string }
     const email = body.email?.trim() ?? ''
     const currentPassword = body.currentPassword ?? ''
