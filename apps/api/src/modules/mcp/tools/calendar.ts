@@ -1,7 +1,7 @@
-import { createEventFromInput, rangeEvents, isReadOnlyOrigin, type EventRow } from '../../events/events'
+import { createEventFromInput, getEventById, rangeEvents, isReadOnlyOrigin, updateEventFromInput, type EventRow } from '../../events/events'
 import { zonedToUtc } from '../../capture/tz'
 import { defineTool, ToolInputError } from '../registry'
-import { capped, clip, DATE_SCHEMA, ID_SCHEMA, isIsoDate, isUuid, optBool, optString, optUuid, reqString, truncNote } from '../args'
+import { capped, clip, DATE_SCHEMA, ID_SCHEMA, isIsoDate, isUuid, optBool, optString, optUuid, reqString, reqUuid, truncNote } from '../args'
 import { DATA_NOTE, READ, WRITE } from './shared'
 
 const MAX_SPAN_DAYS = 62
@@ -28,7 +28,7 @@ export function presentEventForAgent(e: EventRow) {
 defineTool({
   name: 'list_events',
   description:
-    'Calendar events between two dates (inclusive, household-local, at most 62 days). Each item has an id usable with reschedule_event / delete_event; a recurring event lists each occurrence with its own id.' +
+    'Calendar events between two dates (inclusive, household-local, at most 62 days). Each item has an id usable with reschedule_event / delete_event; a recurring event lists each occurrence with its own id. seriesId (the event itself, or the whole series) works with update_event.' +
     DATA_NOTE,
   scope: 'calendar:read',
   annotations: { title: 'List calendar events', ...READ },
@@ -51,6 +51,13 @@ defineTool({
 })
 
 const DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/
+
+function readParticipantIds(args: Record<string, unknown>): string[] | undefined {
+  const v = args.participantIds
+  if (v == null) return undefined
+  if (!Array.isArray(v) || !v.every(isUuid)) throw new ToolInputError('participantIds must be a list of member ids')
+  return v
+}
 
 // All-day events are written the way the calendar editor writes them: household-local noon,
 // with an exclusive end the day after the last day (event-when.ts). A timed value without
@@ -101,10 +108,7 @@ defineTool({
     if (endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
       throw new ToolInputError(allDay ? 'endsAt must not be before startsAt' : 'endsAt must be after startsAt')
     }
-    const participantIds = args.participantIds
-    if (participantIds != null && (!Array.isArray(participantIds) || !participantIds.every(isUuid))) {
-      throw new ToolInputError('participantIds must be a list of member ids')
-    }
+    const participantIds = readParticipantIds(args)
     const event = await createEventFromInput(tenant, {
       title: reqString(args, 'title', 200),
       startsAt,
@@ -117,5 +121,67 @@ defineTool({
       rrule: optString(args, 'rrule', 300) ?? null,
     })
     return { data: { event: presentEventForAgent(event) }, summary: `Added "${event.title}".`, createdId: event.id }
+  },
+})
+
+// Fields a null clears.
+const CLEARABLE_EVENT_FIELDS = ['location', 'description', 'personId', 'rrule'] as const
+
+defineTool({
+  name: 'update_event',
+  description:
+    'Edit a calendar event: pass eventId (the seriesId from list_events) and only the fields to change; the rest stay as they are. ' +
+    'For a recurring event this edits the whole series, but not its times: move a single occurrence with reschedule_event. ' +
+    "startsAt/endsAt (one-off events only) are YYYY-MM-DDTHH:MM in the household's timezone (or include an offset), or just dates for an all-day event, endsAt being the last day; the other half and the duration are not adjusted for you. " +
+    'null clears location, description, personId or rrule (rrule null stops it repeating). participantIds replaces everyone involved. Events from a subscribed calendar feed cannot be edited.' +
+    DATA_NOTE,
+  scope: 'calendar:write',
+  annotations: { title: 'Edit an event', ...WRITE },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      eventId: { ...ID_SCHEMA, description: 'The seriesId from list_events' },
+      title: { type: 'string' },
+      startsAt: { type: 'string' },
+      endsAt: { type: 'string' },
+      allDay: { type: 'boolean' },
+      location: { type: ['string', 'null'] },
+      description: { type: ['string', 'null'] },
+      personId: { ...ID_SCHEMA, type: ['string', 'null'], description: 'Whose event (from list_family); null for the whole family' },
+      participantIds: { type: 'array', items: ID_SCHEMA, description: 'Everyone involved; replaces the current set' },
+      rrule: { type: ['string', 'null'], description: 'RFC 5545 RRULE; null stops it repeating' },
+    },
+    required: ['eventId'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args, ctx) => {
+    const eventId = reqUuid(args, 'eventId')
+    const startsRaw = optString(args, 'startsAt', 40)
+    const endsRaw = optString(args, 'endsAt', 40)
+    // Visibility first: someone else's personal event reads as not found, as in list_events.
+    const current = await getEventById(tenant.householdId, eventId, tenant.personId)
+    if (!current) throw new ToolInputError('event not found')
+    // A series' times live on its first occurrence; a new start would drop every one before it.
+    if (current.rrule && (startsRaw || endsRaw || args.allDay != null)) {
+      throw new ToolInputError("a repeating event's times can't be changed here; move one occurrence with reschedule_event, or change the series in the app")
+    }
+    const allDay = optBool(args, 'allDay') ?? current.all_day
+    const fields: Record<string, unknown> = {
+      title: args.title === undefined ? undefined : reqString(args, 'title', 200),
+      startsAt: startsRaw ? eventInstant(startsRaw, allDay, ctx.timezone, 'startsAt') : undefined,
+      endsAt: endsRaw ? eventInstant(endsRaw, allDay, ctx.timezone, 'endsAt') : undefined,
+      allDay: optBool(args, 'allDay'),
+      location: optString(args, 'location', 300),
+      description: optString(args, 'description', 2000),
+      personId: optUuid(args, 'personId'),
+      participantIds: readParticipantIds(args),
+      rrule: optString(args, 'rrule', 300),
+    }
+    for (const key of CLEARABLE_EVENT_FIELDS) if (args[key] === null) fields[key] = null
+    const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined))
+    if (!Object.keys(patch).length) throw new ToolInputError('pass at least one field to change')
+    const result = await updateEventFromInput(tenant, eventId, patch)
+    const event = (await getEventById(tenant.householdId, eventId, tenant.personId)) ?? ('event' in result ? result.event : current)
+    return { data: { event: presentEventForAgent(event) }, summary: `Updated "${event.title}".` }
   },
 })

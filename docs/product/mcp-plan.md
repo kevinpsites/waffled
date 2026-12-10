@@ -118,9 +118,11 @@ Lists are capped (`{ items, total, truncated }`, and the summary says when it cu
 | `get_meal_plan(week?)` | `meals:read` | meals | `weekEntries` on the household week |
 | `list_goals(personId?)` | `goals:read` | goals | `listGoals` + `visibleGoalLists`, `goalDisplay` |
 | `get_reward_balances` | `rewards:read` | rewards | `balancesSummary` |
+| `list_rewards` | `rewards:read` | rewards | `listRewards` (`GET /api/rewards`): cost, currency, needs-approval |
 | `list_family` | `family:read` | — | `listPersons` (no account emails) |
 | `search_recipes(query?, limit?)` | `meals:read` | meals | `listRecipes` ranked by `rankCandidates`, or A–Z with no query; `librarySize` is the whole library |
 | `search_meals(query?, limit?)` | `meals:read` | meals | `listMeals` (saved meals; name or any dish's title); `librarySize` from `countSavedMeals` |
+| `get_recipe(recipeId)` | `meals:read` | meals | `getRecipe` + `listIngredients` + `listSteps` with the household's subs and step notes, as `GET /api/recipes/:id` |
 | `whats_new(since)` | `family:read` + each section's own | per section | §6 tier A |
 
 `get_today`'s sections are events (`calendar:read`), chores (`chores:read`, chores on),
@@ -161,8 +163,13 @@ both call, so validation, capability checks and side effects cannot drift:
 | `create_recipe` | `meals:write` | meals | `createRecipeFromInput` (`POST /api/recipes`): title, ingredients, steps, times, tags. No URL import — the agent reads the page and passes the recipe |
 | `create_meal(name, recipeIds)` | `meals:write` | meals | `createMealFromInput` (`POST /api/meals`); every recipe id checked before the meal exists; saved to the library unless `save: false` |
 | `add_recipe_to_grocery_list(recipeId \| mealId, week?)` | `lists:write` | lists | `addRecipeToGrocery` / `addMealToGrocery`; also needs `meals:read` and the meals module, since it reads recipes; skips pantry staples |
+| `create_list(name, emoji?)` | `lists:write` | lists | `createListFromInput` (`POST /api/lists`) |
+| `update_list(listId)` | `lists:write` | lists | `updateListFromInput` (`PATCH /api/lists/:id`): name and/or emoji, `null` clears the emoji |
+| `update_list_item(itemId)` | `lists:write` | lists | `patchItemFromInput` (`PATCH /api/list-items/:id`); only the fields passed change, `null` clears quantity / section / store / assignee, `checked: false` un-checks |
+| `update_event(eventId)` | `calendar:write` | — | `updateEventFromInput` (`PATCH /api/events/:id`, scope `all`): the event or whole series by `seriesId` (a series' times are refused: they would drop earlier occurrences; `reschedule_event` moves one); refused for a feed event or one the caller can't see; `null` clears location / description / person / repeat |
+| `approve_chore(id)` | `chores:write` | chores | `approveInstance` (`POST /api/chore-instances/:id/approve`), `chore.approve`; only an `awaiting` chore, so an agent can't skip a kid's submission |
 
-`add_event` reads a time without an offset as household-local. Events still have three
+`add_event` and `update_event` read a time without an offset as household-local. Events still have three
 write paths; the tool uses the REST one. `create_meal` takes a flat `recipeIds` array (no
 per-dish roles) so the audit row records every recipe it used.
 
@@ -171,6 +178,14 @@ and answers. `platform/llm.ts` is not involved.
 
 **Out of scope for v1:** Weekly Planning (an interactive ritual; product call still open,
 see `api-key-scopes-plan.md` §4), settings, auth, invites, admin, photos upload.
+
+**Not yet tools (from the December 2026 audit).** Deletes and bulk changes wait for a
+product call: delete a list, clear a list's completed items, delete a chore / goal / recipe /
+reward / whole event series, unplan a meal slot, bulk-edit list items. Next candidates, ranked:
+`create_goal` / `update_goal` (the route's validation must move into a service first),
+`reject_chore` and `uncomplete_chore`, list templates (list, apply, save as), pantry
+(`list_pantry`, `add_pantry_item`, `consume_pantry_item`), `update_recipe`, reward catalog
+and redemption approval (`reward.manage` / `reward.approve`), goal checklist steps, countdowns.
 
 ---
 
