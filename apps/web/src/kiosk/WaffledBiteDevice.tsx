@@ -210,7 +210,7 @@ export function WaffledBiteDevice() {
   const { persons } = usePersons()
   const { household } = useHousehold()
   const person = persons.find((p) => p.id === id)
-  const { device, loading, refetch } = useWaffledBiteDevice(id ?? null)
+  const { device, loading, error, refetch } = useWaffledBiteDevice(id ?? null)
   const [pairing, setPairing] = useState(false)
   const [customQuietM, setCustomQuietM] = useState(5)
   const [customTimerM, setCustomTimerM] = useState(10)
@@ -248,6 +248,15 @@ export function WaffledBiteDevice() {
   // to true; blanking the whole page on each one was a distracting flash. Once we
   // have a device, keep rendering it (slightly stale) until the refetch resolves.
   if ((loading && !device) || !person) return <div className="muted" style={{ padding: 30 }}>Loading…</div>
+
+  if (!device && error) {
+    return (
+      <div className="muted" style={{ padding: 30 }}>
+        Couldn't load {person.name}'s Waffled-Bite — try reloading or signing in again.{' '}
+        <button type="button" className="btn btn-ghost" onClick={refetch}>Try again</button>
+      </div>
+    )
+  }
 
   if (!device) {
     return (
