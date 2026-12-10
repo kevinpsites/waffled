@@ -120,6 +120,31 @@ describe('H-04 kiosk profile sessions', () => {
     expect((await refresh(s.refreshToken)).statusCode).toBe(401)
   })
 
+  it('cannot list or accept invites for the person\'s account', async () => {
+    const inv = (await query(
+      `insert into household_invites (household_id, email, member_type, is_admin) values ($1, 'jerry@seinfeld.demo', 'adult', true) returning id`,
+      [(await query(`insert into households (name, timezone) values ('Pendant','America/New_York') returning id`)).rows[0].id]
+    )).rows[0].id
+    const s = await claim()
+    expect((await call('GET', '/api/auth/invites', s.accessToken)).statusCode).toBe(403)
+    expect((await call('POST', `/api/auth/invites/${inv}/accept`, s.accessToken)).statusCode).toBe(403)
+    await query(`update household_invites set revoked_at = now() where id = $1`, [inv])
+  })
+
+  it('setting a PIN ends profile sessions claimed without it', async () => {
+    const s = await claim()
+    expect((await call('PUT', `/api/persons/${jerryId}/pin`, admin, { pin: '4242' })).statusCode).toBe(200)
+    expect((await refresh(s.refreshToken)).statusCode).toBe(401)
+    expect((await call('DELETE', `/api/persons/${jerryId}/pin`, admin)).statusCode).toBe(200)
+  })
+
+  it('hiding a profile from the kiosk ends its kiosk sessions', async () => {
+    const s = await claim()
+    expect((await call('PATCH', `/api/persons/${jerryId}`, admin, { showOnKiosk: false })).statusCode).toBe(200)
+    expect((await refresh(s.refreshToken)).statusCode).toBe(401)
+    expect((await call('PATCH', `/api/persons/${jerryId}`, admin, { showOnKiosk: true })).statusCode).toBe(200)
+  })
+
   it('revoking the kiosk device revokes its profile sessions', async () => {
     const s = await claim()
     const rotated = json(await refresh(s.refreshToken))

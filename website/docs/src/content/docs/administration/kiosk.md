@@ -35,6 +35,8 @@ per-person session** — everything that person does is attributed to them (see
 A profile session stays tied to the tablet. It acts only in that tablet's household, and
 it can't switch to another household, create API keys or connect an AI app, even for an
 adult whose login can do those things elsewhere. Do those from your own phone or computer.
+Setting a new PIN on a person, or hiding them from the kiosk, signs out any kiosk where
+their profile is open.
 
 ### Per-person PIN
 

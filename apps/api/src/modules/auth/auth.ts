@@ -167,6 +167,7 @@ export function registerAuthRoutes(api: Api): void {
     // Mint an account-scoped token landing on the last-active household.
     const accountId = account.id
     const memberships = await listMemberships(accountId)
+    if (!memberships.length) return res.status(403).json({ error: 'Forbidden', message: "This login isn't part of any household. Ask a household admin to invite you." })
     const active = await pickActiveHousehold(accountId, memberships)
     await setLastHousehold(accountId, active)
     const activePersonId = memberships.find((m) => m.householdId === active)!.personId
@@ -192,7 +193,7 @@ export function registerAuthRoutes(api: Api): void {
     if (r.subject.startsWith('kiosk:')) {
       const live = await query(
         `select 1 from kiosk_devices d join persons p on p.household_id = d.household_id and p.deleted_at is null
-          where d.id = $1 and d.revoked_at is null and p.id = $2`,
+          where d.id = $1 and d.revoked_at is null and p.id = $2 and p.show_on_kiosk`,
         [r.deviceId, r.personId]
       )
       if (!r.deviceId || !live.rows.length) {
@@ -421,11 +422,14 @@ export async function setPersonLogin(
 // person row itself stays (they become a no-login member of this household).
 async function removePersonLogin(personId: string): Promise<void> {
   return withTransaction(async (client) => {
-    const pr = await client.query<{ account_id: string | null }>(
-      `select account_id from persons where id = $1`,
+    const pr = await client.query<{ account_id: string | null; managed: boolean }>(
+      `select p.account_id, coalesce(a.managed_by_household_id = p.household_id, false) as managed
+         from persons p left join accounts a on a.id = p.account_id
+        where p.id = $1`,
       [personId]
     )
     const accountId = pr.rows[0]?.account_id ?? null
+    const managed = pr.rows[0]?.managed ?? false
     await client.query(`update persons set account_id = null where id = $1`, [personId])
     await client.query(`update identities set deleted_at = now() where person_id = $1 and deleted_at is null`, [personId])
     await client.query(`update refresh_tokens set revoked_at = now() where person_id = $1 and revoked_at is null`, [personId])
@@ -435,7 +439,9 @@ async function removePersonLogin(personId: string): Promise<void> {
         `select 1 from persons where account_id = $1 and id <> $2 and deleted_at is null limit 1`,
         [accountId, personId]
       )
-      if (!others.rows.length) {
+      // A login the person owns is unlinked here but never deleted: deleting it would
+      // free the email for this household to re-create under its control (H-01).
+      if (!others.rows.length && managed) {
         await client.query(`update accounts set deleted_at = now(), updated_at = now() where id = $1 and deleted_at is null`, [accountId])
       }
     }

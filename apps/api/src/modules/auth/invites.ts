@@ -6,7 +6,7 @@
 // without their explicit OK.
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { query } from '../../platform/db'
-import { requireTenant, requireAdmin } from '../households/households'
+import { requireTenant, requireAdmin, requireAccountSession } from '../households/households'
 import { pendingInvitesForEmail, createMembershipFromInvite, INVITE_PENDING } from './accounts'
 
 type Api = ReturnType<typeof createAPI>
@@ -123,6 +123,7 @@ export function registerInviteRoutes(api: Api): void {
   // ── Account: see + accept invites addressed to the caller's account email ───
   api.get('/api/auth/invites', async (req: Request) => {
     const tenant = await requireTenant(req)
+    requireAccountSession(tenant)
     const account = await accountForTenant(tenant.personId)
     if (!account) return { invites: [] }
     return { invites: await pendingInvitesForEmail(account.email) }
@@ -130,6 +131,7 @@ export function registerInviteRoutes(api: Api): void {
 
   api.post('/api/auth/invites/:id/accept', async (req: Request, res: Response) => {
     const tenant = await requireTenant(req)
+    requireAccountSession(tenant)
     const account = await accountForTenant(tenant.personId)
     if (!account) return res.status(403).json({ error: 'Forbidden', message: 'This session has no account.' })
 

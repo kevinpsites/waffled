@@ -356,6 +356,8 @@ export function registerKioskRoutes(api: Api): void {
       `update persons set pin_hash = $2, pin_failed_count = 0, pin_locked_until = null where id = $1 and household_id = $3`,
       [personId, hashPassword(pin), tenant.householdId]
     )
+    // Profile sessions claimed before this PIN existed (or under the old one) end now.
+    await query(`update refresh_tokens set revoked_at = now() where subject = $1 and revoked_at is null`, [`kiosk:${personId}`])
     return { ok: true }
   })
 

@@ -146,4 +146,33 @@ describe('H-01 admin-set member login', () => {
 
     expect((await call('PUT', `/api/persons/${newman}/login`, jerryToken, { email: 'newman@usps.demo', password: 'jerry-owns-you1' })).statusCode).toBe(403)
   })
+
+  it("can't get around the check by removing the login and setting it again", async () => {
+    const { hashPassword } = await import('../src/modules/auth/auth')
+    const acct = (await query(
+      `insert into accounts (email, password_hash) values ('puddy@saab.demo', $1) returning id`,
+      [hashPassword('puddypass1')]
+    )).rows[0].id
+    const puddy = (await query(
+      `insert into persons (household_id, name, member_type, account_id) values ($1,'Puddy','adult',$2) returning id`,
+      [jerryHousehold, acct]
+    )).rows[0].id
+    expect((await call('DELETE', `/api/persons/${puddy}/login`, jerryToken)).statusCode).toBe(200)
+    // The human's account survives (it isn't the household's to delete), now in no household.
+    const after = await login('puddy@saab.demo', 'puddypass1')
+    expect(after.statusCode).toBe(403)
+    expect(json(after).message).toMatch(/any household/)
+    const r = await call('PUT', `/api/persons/${puddy}/login`, jerryToken, { email: 'puddy@saab.demo', password: 'jerry-owns-you1' })
+    expect(r.statusCode).toBe(409)
+    expect((await login('puddy@saab.demo', 'jerry-owns-you1')).statusCode).toBe(401)
+  })
+
+  it('a managed login a real person has linked SSO to is no longer the household\'s', async () => {
+    const tim = await addPerson('Tim', 'teen')
+    expect((await call('PUT', `/api/persons/${tim}/login`, jerryToken, { email: 'tim@whatley.demo', password: 'timpass123' })).statusCode).toBe(200)
+    const acct = (await query(`select account_id from persons where id = $1`, [tim])).rows[0].account_id
+    const { linkIdentity } = await import('../src/modules/households/households')
+    await linkIdentity({ householdId: jerryHousehold, personId: tim, provider: 'oidc', subject: 'oidc:tim', email: 'tim@whatley.demo', emailVerified: true, accountId: acct })
+    expect((await call('PUT', `/api/persons/${tim}/login`, jerryToken, { email: 'tim@whatley.demo', password: 'jerry-owns-you1' })).statusCode).toBe(403)
+  })
 })

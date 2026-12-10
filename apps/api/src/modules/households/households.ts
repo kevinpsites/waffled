@@ -173,6 +173,10 @@ export async function linkIdentity(input: {
      values ($1, $2, $3, $4, $5, $6, false, $7)`,
     [input.householdId, input.personId, input.provider, input.subject, input.email, input.emailVerified, input.accountId]
   )
+  // A person signing in with their own SSO identity owns the login from here on.
+  if (input.accountId && input.provider !== 'password') {
+    await query(`update accounts set managed_by_household_id = null where id = $1`, [input.accountId])
+  }
 }
 
 export async function getContext(

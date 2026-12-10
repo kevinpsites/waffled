@@ -4,8 +4,9 @@
 -- which household created the account; null means the human owns it themselves.
 alter table accounts add column if not exists managed_by_household_id uuid references households(id);
 
--- Backfill: an account whose only membership is a non-admin, non-owner person with no
--- SSO identity is treated as created by that household.
+-- Backfill: an account is treated as created by a household when its only membership
+-- is a non-admin, non-owner person there, it has no SSO identity, and its password
+-- identity was issued in that household (as admin-set logins are).
 update accounts a
    set managed_by_household_id = p.household_id
   from persons p
@@ -21,6 +22,10 @@ update accounts a
    )
    and not exists (
      select 1 from identities i where i.account_id = a.id and i.provider <> 'password' and i.deleted_at is null
+   )
+   and exists (
+     select 1 from identities i
+      where i.person_id = p.id and i.household_id = p.household_id and i.provider = 'password' and i.deleted_at is null
    );
 
 -- Down Migration

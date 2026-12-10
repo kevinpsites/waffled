@@ -39,6 +39,8 @@ created here that hasn't joined any other household (a child's, for example). On
 person signs in elsewhere, or set up their own account, the login is theirs. You'll see
 "This member owns their login" and they change their email or password in their own
 account settings instead. Changing a login you manage signs that person out everywhere.
+Removing a login they own takes them out of your household's sign-in but leaves their
+login in place for them.
 
 The **owner login is protected** — it's the first account created by the setup
 wizard and can't be removed the way an ordinary login can. Removing anyone's login
