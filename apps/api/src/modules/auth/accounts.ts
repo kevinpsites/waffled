@@ -113,6 +113,17 @@ export async function linkPersonAccount(personId: string, accountId: string): Pr
   await query(`update persons set account_id = $1 where id = $2 and account_id is null`, [accountId, personId])
 }
 
+// An account with no household (its last login was removed) gets back in only by an
+// invite: claim the earliest live one for its email, if that email is verified.
+export async function membershipsOrClaimInvite(account: { id: string; email: string; emailVerified: boolean }): Promise<Membership[]> {
+  const memberships = await listMemberships(account.id)
+  if (memberships.length || !account.emailVerified) return memberships
+  const invite = await firstPendingInviteForEmail(account.email)
+  if (!invite) return memberships
+  await createMembershipFromInvite(account.id, account.email, invite)
+  return listMemberships(account.id)
+}
+
 // Earliest pending (un-accepted, un-revoked) invite for an email, or null.
 export async function firstPendingInviteForEmail(
   email: string

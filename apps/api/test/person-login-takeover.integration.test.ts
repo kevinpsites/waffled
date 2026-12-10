@@ -165,6 +165,12 @@ describe('H-01 admin-set member login', () => {
     const r = await call('PUT', `/api/persons/${puddy}/login`, jerryToken, { email: 'puddy@saab.demo', password: 'jerry-owns-you1' })
     expect(r.statusCode).toBe(409)
     expect((await login('puddy@saab.demo', 'jerry-owns-you1')).statusCode).toBe(401)
+
+    // The way back in is an invite: signing in with no household claims it.
+    expect((await call('POST', '/api/households/invites', jerryToken, { email: 'puddy@saab.demo' })).statusCode).toBe(201)
+    const back = await login('puddy@saab.demo', 'puddypass1')
+    expect(back.statusCode).toBe(200)
+    expect(json(back).memberships.map((m: { householdId: string }) => m.householdId)).toEqual([jerryHousehold])
   })
 
   it('a managed login a real person has linked SSO to is no longer the household\'s', async () => {

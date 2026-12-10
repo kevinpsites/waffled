@@ -12,6 +12,7 @@ import { provisionHousehold, presentHousehold, presentPerson, requireTenant, req
 import { loginMethods } from './oidc'
 import {
   listMemberships,
+  membershipsOrClaimInvite,
   pickActiveHousehold,
   setLastHousehold,
   pendingInvitesForEmail,
@@ -155,8 +156,8 @@ export function registerAuthRoutes(api: Api): void {
     if (!email || !password) return res.status(400).json({ error: 'BadRequest', message: 'email and password are required' })
     // Authenticate the *account* (the global human login, keyed by lower(email)).
     // The credentials table is gone — accounts.password_hash is the password mirror.
-    const { rows } = await query<{ id: string; password_hash: string | null }>(
-      `select id, password_hash from accounts where lower(email) = lower($1) and deleted_at is null limit 1`,
+    const { rows } = await query<{ id: string; email: string; password_hash: string | null; email_verified: boolean }>(
+      `select id, email, password_hash, email_verified from accounts where lower(email) = lower($1) and deleted_at is null limit 1`,
       [email]
     )
     const account = rows[0]
@@ -166,7 +167,7 @@ export function registerAuthRoutes(api: Api): void {
     }
     // Mint an account-scoped token landing on the last-active household.
     const accountId = account.id
-    const memberships = await listMemberships(accountId)
+    const memberships = await membershipsOrClaimInvite({ id: accountId, email: account.email, emailVerified: account.email_verified })
     if (!memberships.length) return res.status(403).json({ error: 'Forbidden', message: "This login isn't part of any household. Ask a household admin to invite you." })
     const active = await pickActiveHousehold(accountId, memberships)
     await setLastHousehold(accountId, active)
@@ -290,7 +291,7 @@ export function registerAuthRoutes(api: Api): void {
         return res.status(409).json({ error: 'Conflict', message: 'That email has a pending household invite. Use a different address.' })
       }
       if (err instanceof LoginEmailConflictError || (err as { code?: string }).code === '23505') {
-        return res.status(409).json({ error: 'Conflict', message: 'That email is already in use.' })
+        return res.status(409).json({ error: 'Conflict', message: 'That email already has its own login. Invite them to the household instead.' })
       }
       throw err
     }

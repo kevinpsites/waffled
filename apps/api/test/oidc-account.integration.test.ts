@@ -200,6 +200,14 @@ describe('P2.5 OIDC match-by-account', () => {
     expect(cb.body).toContain('Not invited')
   })
 
+  it('an account left with no household signs in through SSO by claiming its pending invite', async () => {
+    await query(`insert into accounts (email) values ('stranded@example.com')`)
+    expect((await call('POST', '/api/households/invites', { token: adminToken, body: { email: 'stranded@example.com' } })).statusCode).toBe(201)
+    stubUser = { sub: 'idp-stranded', email: 'stranded@example.com', email_verified: true }
+    const session = await ssoLogin()
+    expect(json(await call('GET', '/api/household', { token: session.accessToken })).household.name).toBe('A')
+  })
+
   it("an account whose email was changed (unverified) is not linked to an SSO identity with that email (H-05)", async () => {
     const { hashPassword } = await import('../src/modules/auth/auth')
     await query(`insert into accounts (email, password_hash) values ('newman@usps.demo', $1)`, [hashPassword('newmanpass1')])

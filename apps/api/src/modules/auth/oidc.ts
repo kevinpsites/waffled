@@ -19,6 +19,7 @@ import { mintAccess, issueRefresh } from './auth'
 import { requireTenant, requireInstallationOwner, findTenantBySub, findPersonByEmail, linkIdentity } from '../households/households'
 import {
   listMemberships,
+  membershipsOrClaimInvite,
   pickActiveHousehold,
   setLastHousehold,
   pendingInvitesForEmail,
@@ -280,7 +281,7 @@ export function registerOidcRoutes(api: Api): void {
           return failSignIn(req, res, redirectTo, 403, 'Sign-in blocked', `The Waffled account using ${email} has not confirmed that address. Sign in with its password instead.`, 'email_unverified')
         }
         if (account) {
-          const memberships = await listMemberships(account.id)
+          const memberships = await membershipsOrClaimInvite(account)
           if (!memberships.length) {
             return failSignIn(req, res, redirectTo, 403, 'Not a member', "This login isn't part of any household. Ask a household admin to invite you.", 'no_household')
           }
