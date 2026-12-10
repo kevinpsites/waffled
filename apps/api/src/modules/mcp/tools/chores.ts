@@ -1,4 +1,4 @@
-import { createChoreFromInput, ensureTodayInstances, updateChoreFromInput, listTodayInstances, presentChore, requestedDate, todayDate } from '../../chores/chores.service'
+import { createChoreFromInput, ensureTodayInstances, getChore, getOccurrence, updateChoreFromInput, listTodayInstances, presentChore, requestedDate, todayDate } from '../../chores/chores.service'
 import { isValidRrule } from '../../calendar/recurrence'
 import type { TodayInstance } from '../../chores/chores.types'
 import { defineTool, ToolInputError } from '../registry'
@@ -123,6 +123,14 @@ defineTool({
   },
 })
 
+// The service applies dueOn only to a one-off, so refuse it where it would be a silent no-op.
+async function assertDueOnApplies(householdId: string, choreId: string, scope: string | undefined, rrule: unknown): Promise<void> {
+  if (scope === 'this') throw new ToolInputError('dueOn cannot move one occurrence; it sets the day of a one-off chore')
+  if (rrule === null) return
+  const recurring = typeof rrule === 'string' || (await getChore(householdId, choreId))?.rrule != null
+  if (recurring) throw new ToolInputError('dueOn only applies to a one-off chore; pass rrule: null to make it one')
+}
+
 // Fields a null clears: personId (up for grabs), emoji, dueTime, rrule (becomes a one-off).
 const CLEARABLE = ['personId', 'emoji', 'dueTime', 'rrule'] as const
 
@@ -130,7 +138,7 @@ defineTool({
   name: 'update_chore',
   description:
     "Edit an existing chore: pass choreId (the choreId from list_chores) and only the fields to change; the rest stay as they are. " +
-    'Pass null to clear personId (up for grabs), emoji, dueTime or rrule (turns a recurring chore into a one-off on dueOn, default today). ' +
+    'Pass null to clear personId (up for grabs), emoji, dueTime or rrule (turns a recurring chore into a one-off on dueOn, default today). dueOn applies to one-off chores only. ' +
     "By default the edit applies to the whole chore; for a recurring one, scope 'this' (one day) or 'following' (that day on) needs instanceId, the id from list_chores. " +
     "Needs a parent's permission." +
     DATA_NOTE,
@@ -169,8 +177,16 @@ defineTool({
     const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined))
     if (!Object.keys(patch).length) throw new ToolInputError('pass at least one field to change')
     const scope = optEnum(args, 'scope', EDIT_SCOPES)
-    const chore = await updateChoreFromInput(tenant, choreId, { ...patch, scope, instanceId: optUuid(args, 'instanceId') })
-    const what = scope === 'this' ? 'one day of' : scope === 'following' ? 'the rest of' : ''
-    return { data: { chore: presentChore(chore) }, summary: `Updated ${what ? `${what} ` : ''}chore "${chore.title}".` }
+    const instanceId = optUuid(args, 'instanceId')
+    // An instanceId with no scope would otherwise edit the whole series.
+    if (instanceId && !scope) throw new ToolInputError("with instanceId, pass scope: 'this' (that day), 'following' (that day on) or 'all'")
+    if (patch.dueOn !== undefined) await assertDueOnApplies(tenant.householdId, choreId, scope, patch.rrule)
+    const chore = await updateChoreFromInput(tenant, choreId, { ...patch, scope, instanceId })
+    if (scope === 'this' && instanceId) {
+      const occurrence = await getOccurrence(tenant.householdId, choreId, instanceId)
+      return { data: { chore: presentChore(chore), occurrence }, summary: `Updated one day of chore "${occurrence?.title ?? chore.title}".` }
+    }
+    const what = scope === 'following' ? 'the rest of ' : ''
+    return { data: { chore: presentChore(chore) }, summary: `Updated ${what}chore "${chore.title}".` }
   },
 })

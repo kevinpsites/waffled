@@ -696,6 +696,26 @@ export async function updateChore(
   }
 }
 
+export async function getChore(householdId: string, id: string): Promise<ChoreRow | null> {
+  const { rows } = await query<ChoreRow>(
+    `select * from chores where household_id = $1 and id = $2 and deleted_at is null`,
+    [householdId, id]
+  )
+  return rows[0] ?? null
+}
+
+// One occurrence's own (snapshotted) fields, as a scope 'this' edit leaves them.
+export async function getOccurrence(householdId: string, choreId: string, instanceId: string) {
+  const { rows } = await query<{ id: string; title: string; emoji: string | null; personId: string | null; dueOn: string; dueTime: string | null; rewardAmount: number | null }>(
+    `select id, title_snapshot as title, emoji_snapshot as emoji, person_id as "personId",
+            to_char(due_on, 'YYYY-MM-DD') as "dueOn", due_time_snapshot as "dueTime", reward_amount as "rewardAmount"
+       from chore_instances
+      where household_id = $1 and chore_id = $2 and id = $3 and deleted_at is null`,
+    [householdId, choreId, instanceId]
+  )
+  return rows[0] ?? null
+}
+
 const CHORE_EDIT_SCOPES: readonly ChoreEditScope[] = ['this', 'following', 'all']
 
 // A real day, not just the shape: JS rolls 2026-02-31 into March, and Postgres rejects it.

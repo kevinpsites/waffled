@@ -237,6 +237,8 @@ describe('update_chore', () => {
     const occ = listed.structuredContent.items.find((i: { choreId: string }) => i.choreId === choreId)
     const res = await h.tool(bearer(kevin), 'update_chore', { choreId, scope: 'this', instanceId: occ.id, title: 'Make the bed (fresh sheets)' })
     expect(res.isError, JSON.stringify(res.content)).toBeFalsy()
+    expect(res.structuredContent.occurrence).toMatchObject({ id: occ.id, title: 'Make the bed (fresh sheets)' })
+    expect(res.content[0].text).toMatch(/fresh sheets/)
     expect((await choreRow(choreId)).title).toBe('Make the bed')
     const after = await h.tool(bearer(kevin), 'list_chores', { personId: wally.id })
     expect(after.structuredContent.items.find((i: { id: string }) => i.id === occ.id).title).toBe('Make the bed (fresh sheets)')
@@ -261,6 +263,30 @@ describe('update_chore', () => {
     const gone = await h.tool(bearer(kevin), 'update_chore', { choreId: '11111111-2222-4333-8444-555555555555', title: 'x' })
     expect(gone.isError).toBe(true)
     expect(gone.content[0].text).toMatch(/not found/i)
+  })
+
+  it('refuses edits it cannot apply as asked, instead of reporting a silent no-op', async () => {
+    const made = await h.tool(bearer(kevin), 'create_chore', { title: 'Take out trash', personId: wally.id, rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' })
+    const choreId = made.structuredContent.chore.id
+    const instanceId = (await h.sql<{ id: string }>(`select id from chore_instances where chore_id = $1 limit 1`, [choreId]))[0]?.id
+      ?? '11111111-2222-4333-8444-555555555555'
+    const refused = [
+      { choreId, dueOn: tomorrow },
+      { choreId, scope: 'this', instanceId, title: 'Trash (late)', dueOn: tomorrow },
+      { choreId, instanceId, personId: kelly.id },
+    ]
+    for (const args of refused) {
+      const res = await h.tool(bearer(kevin), 'update_chore', args)
+      expect(res.isError, JSON.stringify(args)).toBe(true)
+    }
+    expect(await choreRow(choreId)).toMatchObject({ title: 'Take out trash', person_id: wally.id })
+
+    // Turning it into a one-off in the same call is what dueOn is for.
+    const ok = await h.tool(bearer(kevin), 'update_chore', { choreId, rrule: null, dueOn: tomorrow })
+    expect(ok.isError, JSON.stringify(ok.content)).toBeFalsy()
+    const [inst] = await h.sql<{ due_on: string }>(
+      `select to_char(due_on, 'YYYY-MM-DD') as due_on from chore_instances where chore_id = $1 and deleted_at is null and status = 'pending'`, [choreId])
+    expect(inst.due_on).toBe(tomorrow)
   })
 
   it('validates its arguments', async () => {
