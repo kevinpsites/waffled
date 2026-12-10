@@ -11,6 +11,10 @@ options:
   developmentLanguage: en
   createIntermediateGroups: true
   generateEmptyDirectories: true
+  # The shared scheme is committed, so pin the values XcodeGen 2.47 changed defaults
+  # for (with buildArchitectures on the scheme below). Otherwise each XcodeGen version
+  # rewrites the scheme and `./waffled release` refuses the dirty tree.
+  xcodeVersion: "14.3"
 
 settings:
   base:
@@ -134,6 +138,7 @@ targets:
       testTargets:
         - WaffledTests
       gatherCoverageData: true
+      buildArchitectures: useTargetSettings   # see options.xcodeVersion
 
   WaffledTests:
     type: bundle.unit-test
