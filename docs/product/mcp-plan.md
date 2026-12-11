@@ -225,6 +225,34 @@ unreachable to keys over REST (`UNSCOPED_YET`).
 through `unplanMealSlot`, which `DELETE /api/meals/plan` now calls too, so the calendar event
 and prep reminder go with it either way.
 
+**Lists, pantry, meals, countdowns, family night** (the §8 batch B). Every tool runs the
+service its route runs; where the logic lived in a route it moved into a function both call
+(`pantry.ts`'s item service, `countdowns.ts`'s create / update / delete,
+`cookbook/planned-nights.ts` for reroll, picks and mark cooked). Any member may use them, as
+in the app.
+
+| Tool | Scope (+ also needs) | Module | Service (route) |
+|---|---|---|---|
+| `delete_list` | `lists:write` | lists | `softDeleteList`; refuses the grocery list; destructive |
+| `clear_checked_items` | `lists:write` | lists | `clearCompletedItems` (custom lists only) |
+| `clear_grocery_checks(week?)`, `rebuild_grocery_list(week?)` | `lists:write` (rebuild + `meals:read`) | lists | `clearGroceryChecks`, `rebuildGroceryFromWeek` |
+| `remove_recipe_from_grocery_list(recipeId \| mealId, week?)` | `lists:write` + `meals:read` | lists | `removeRecipeFromGrocery` / `removeMealFromGrocery` |
+| `list_list_templates(templateId?)`, `apply_list_template`, `save_list_as_template`, `unmark_list_template` | `lists:read` / `lists:write` | lists | `listTemplates`, `applyTemplate`, `convertToTemplate`, `convertToList` |
+| `list_pantry_staples`, `add_pantry_staple`, `remove_pantry_staple` | `lists:read` / `lists:write` | lists | the `/api/pantry-staples` functions |
+| `bulk_update_list_items(itemIds ≤ 100)` | `lists:write` | lists | `bulkPatchItems`; the assignee checked against the household |
+| `list_pantry`, `add_pantry_item`, `update_pantry_item`, `delete_pantry_item`, `use_pantry_items` | `pantry:read` / `pantry:write` | pantry | `listPantryItems`, `createPantryItem`, `updatePantryItem`, `deletePantryItem` (destructive), `consumePantryItems` |
+| `what_can_i_cook` | `pantry:read` + `meals:read` | pantry | `cookableRecipes` |
+| `update_recipe`, `delete_recipe` | `meals:write` | meals | `updateRecipe` (ingredients / steps replace the list), `softDeleteRecipe` (destructive) |
+| `update_meal`, `delete_meal` | `meals:write` | meals | `updateMeal`, `softDeleteMeal` (destructive) |
+| `log_cook(recipeId)`, `mark_meal_cooked(entryId)` | `meals:write` | meals | `markRecipeCooked`, `markEntryCooked` (idempotent per dish) |
+| `list_collections(collectionId?)`, `create_collection`, `update_collection`, `delete_collection` | `meals:read` / `meals:write` | meals | `collections.ts`; ids checked before a create; delete is destructive |
+| `suggest_meal_plan(range)` | `meals:read` | meals | `shuffleWeek` / `shuffleMonth`; writes nothing and never calls the household's AI provider (the agent is the model); apply with `plan_meal` |
+| `reroll_meal(entryId \| start)`, `set_meal_pick` | `meals:write` | meals | `rerollEntry` / `rerollRange`, `setEntryPick`; `get_meal_plan` entries carry their `picks` |
+| `list_countdowns`, `add_countdown`, `update_countdown`, `delete_countdown` | `calendar:read` / `calendar:write` | — | `listCountdowns` and the countdown service (a core calendar feature); only standalone countdowns are editable; delete is destructive |
+| `get_family_night`, `plan_family_night` | `familyNight:read` / `familyNight:write` (+ `calendar:write` for `addToCalendar`) | familyNight | `getView`, `upsertOccurrence`, `createOccurrenceEvent` (a household-local time through `zonedToUtc`) |
+
+`familyNight:*` is MCP-only like `rhythms:*`, so `/api/family-night` stays unreachable to keys.
+
 **Natural-language questions need no LLM on our side** — the agent reads with the tools
 and answers. `platform/llm.ts` is not involved.
 
@@ -531,10 +559,11 @@ below the tables). Gates: *tenant* = any member, *admin*, or a capability.
 | Create / rename a list | tenant | `create_list`, `update_list` |
 | Add / edit / check / remove an item | tenant | `add_list_item`, `update_list_item`, `complete_list_item`, `delete_list_item` |
 | Add a recipe's or meal's ingredients to grocery | tenant | `add_recipe_to_grocery_list` |
-| Delete a list; clear checked items; clear grocery checks; rebuild grocery from the plan | tenant | gap |
-| Remove a recipe's or meal's ingredients from grocery | tenant | gap |
-| Templates (list, apply, save as, unmark); pantry staples; bulk-edit items; stores | tenant | gap (apply template first) |
-| Pantry: see, add, edit, delete, consume, what can I cook | tenant | gap |
+| Delete a list; clear checked items; clear grocery checks; rebuild grocery from the plan | tenant | `delete_list`, `clear_checked_items`, `clear_grocery_checks`, `rebuild_grocery_list` |
+| Remove a recipe's or meal's ingredients from grocery | tenant | `remove_recipe_from_grocery_list` |
+| Templates (list, apply, save as, unmark); pantry staples; bulk-edit items | tenant | `list_list_templates`, `apply_list_template`, `save_list_as_template`, `unmark_list_template`, `list_pantry_staples`, `add_pantry_staple`, `remove_pantry_staple`, `bulk_update_list_items` |
+| Previously used store names | tenant | gap (low; `update_list_item` takes any store) |
+| Pantry: see, add, edit, delete, consume, what can I cook | tenant | `list_pantry`, `add_pantry_item`, `update_pantry_item`, `delete_pantry_item`, `use_pantry_items`, `what_can_i_cook` |
 | Pantry barcode / photo scan, locations and config | tenant | out (camera, settings) |
 
 ### Meals and recipes
@@ -544,10 +573,11 @@ below the tables). Gates: *tenant* = any member, *admin*, or a capability.
 | See the plan | tenant | `get_meal_plan` |
 | Plan a slot (recipe, saved meal, free text) | tenant | `plan_meal` |
 | **Clear a slot** | tenant | `unplan_meal` |
-| Auto-plan a week or month; reroll; change pool picks; mark an entry cooked | tenant | gap |
+| Auto-plan a week or month (library shuffle, applied with `plan_meal`); reroll; change pool picks; mark an entry cooked | tenant | `suggest_meal_plan`, `reroll_meal`, `set_meal_pick`, `mark_meal_cooked` |
 | Search / read recipes, saved meals | tenant | `search_recipes`, `get_recipe`, `search_meals` |
 | Create a recipe / a saved meal | tenant | `create_recipe`, `create_meal` |
-| Edit / delete a recipe; edit / delete a saved meal; log a cook; collections; pairings | tenant | gap |
+| Edit / delete a recipe; edit / delete a saved meal; log a cook; collections | tenant | `update_recipe`, `delete_recipe`, `update_meal`, `delete_meal`, `log_cook`, `list_collections`, `create_collection`, `update_collection`, `delete_collection` |
+| Pairings; edit or delete a logged cook | tenant | gap (low) |
 | Meal builder fine edits (dishes, pool slots, order) | tenant | gap (low) |
 | Recipe import (markdown, voice, photo), view pings, cookbook row prefs | tenant | out (the agent is the parser; binary; UI state) |
 | Meal calendar settings | admin | out |
@@ -578,7 +608,7 @@ below the tables). Gates: *tenant* = any member, *admin*, or a capability.
 | 1 Loose ends · read, route, settle (done / drop), park, fix a note | tenant | `get_planning_step`, `route_loose_end`, `resolve_loose_end`, `park_planning_note`, `update_planning_note` |
 | 2 Calendar · read the week, add events | tenant | `get_planning_step`, event tools |
 | 3 Horizon · read, park against a tag | tenant | `get_planning_step`, `park_planning_note` |
-| 4 Family night · read | tenant | `get_planning_step`; planning the occurrence is a gap (family night has no scope yet) |
+| 4 Family night · read, plan the night | tenant | `get_planning_step`, `plan_family_night` |
 | 5 Connection · read, free slots for a pairing, link an event | tenant | `get_planning_step` (`people`), `add_event`, `link_connection_event` |
 | 6 Goals · read, focus, week target | tenant | `get_planning_step`, `set_goal_focus`, `set_goal_week_target` |
 | 7 Meals · read, fill empty dinners, undo, shopping trip | tenant / `chore.manage` for someone else's trip | `get_planning_step`, `fill_empty_dinners`, `undo_filled_dinners`, `set_shopping_trip` |
@@ -591,8 +621,8 @@ below the tables). Gates: *tenant* = any member, *admin*, or a capability.
 
 | Action | Gate | Tool |
 |---|---|---|
-| Countdowns: see, add, edit, delete | tenant | gap |
-| Family night: see, plan an occurrence | tenant | gap |
+| Countdowns: see, add, edit, delete | tenant | `list_countdowns`, `add_countdown`, `update_countdown`, `delete_countdown` |
+| Family night: see, plan an occurrence | tenant | `get_family_night`, `plan_family_night` |
 | Family night config and schedule | admin | out |
 | Photos: see, edit caption, delete | tenant | gap (low) |
 | Photo upload | tenant | out (binary) |

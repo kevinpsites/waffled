@@ -52,7 +52,7 @@ Claude opens a Waffled page in your browser:
    more than one household, pick the one Claude should use.
 3. **Choose what it may do.** Reading is switched on and changing things is switched off
    until you turn it on — for example, leave **Add, move and cancel calendar events** off
-   if you only want Claude to read your calendar. Rhythms and weekly planning appear only
+   if you only want Claude to read your calendar. Rhythms, weekly planning and family night appear only
    when a tool for them exists; their switches work for AI connections only.
 
 Approve, and the browser returns to Claude, which can now use Waffled.
@@ -78,7 +78,18 @@ the calendar switch). With **Weekly Planning** on, Claude can run the planning s
 you, step by step in the same order as the kiosk: sort last week's loose ends, read the week,
 set each goal list's focus, fill the empty dinners and set the shopping trip, answer each
 kid's week, and save it. A step that changes another part of Waffled (goals, meals, chores)
-also needs that part's switch. The full list is in the
+also needs that part's switch.
+
+Claude can also look after the rest of lists, meals and the pantry: delete a list (never the
+grocery list), clear checked items, start the grocery list over or rebuild it from the meal
+plan, take a recipe back off it, use templates and pantry staples, and edit several items at
+once. With the **Pantry** switch it can see, add, edit, use up and remove pantry items and
+say what you can cook. It can edit and delete recipes, saved meals and collections, log a
+cook or mark a planned night cooked, draft a week or month of dinners from your own recipes
+(nothing is planned until you say so), and reroll a saved meal's side dishes. Countdowns use
+the calendar switches. With **Family night** on it can see the next family night and plan it
+(adding it to the calendar also needs the calendar switch). Deleting a list, recipe, meal or
+collection is marked as destructive, so Claude should check with you first. The full list is in the
 [feature matrix](/reference/features/#modules--extensibility).
 
 It can never do more than you can: a tool is hidden when its module is off for the

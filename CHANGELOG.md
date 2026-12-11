@@ -22,6 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the shopping trip, each kid's week, and saving the week. Two new connection permissions,
   Rhythms and Weekly planning, appear on the consent screen; a step that changes goals, meals
   or chores also needs that permission. Claude can also clear a planned meal now.
+- **Claude can look after lists, the pantry, recipes, countdowns and family night.** Through
+  the MCP server it can now delete a list, clear checked items, start the grocery list over
+  or rebuild it from the meal plan, take a recipe's ingredients back off it, use list
+  templates and pantry staples, and edit several items at once. It can see, add, edit, use
+  up and remove pantry items and say what you can cook from them; edit and delete recipes,
+  saved meals and collections; log a cook or mark a planned night cooked; draft a week or
+  month of dinners from your own recipes; reroll or swap a saved meal's side dishes; manage
+  countdowns; and plan the next family night. Family night is a new permission on the
+  consent screen; deleting a list, recipe, meal or collection is marked as destructive so
+  Claude asks first.
 
 ### Changed
 
