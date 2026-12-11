@@ -488,17 +488,43 @@ export async function visibleGoalLists(tenant: Tenant) {
   return lists.filter((l) => !l.isPrivate || l.members.some((m) => m.personId === tenant.personId))
 }
 
+// The private-list rule as a predicate on a goal's list id, for queries that read goals
+// themselves (goal-calendar) and so can't go through listVisibleGoals.
+export async function goalListPredicate(tenant: Tenant): Promise<(goalListId: string | null) => boolean> {
+  const visible = new Set((await visibleGoalLists(tenant)).map((l) => l.id))
+  return (goalListId) => goalListId == null || visible.has(goalListId)
+}
+
 // The only per-person goal read: listGoals minus goals in private lists the caller isn't in.
 export async function listVisibleGoals(tenant: Tenant, opts: { listId?: string | null } = {}) {
-  const [lists, goals] = await Promise.all([visibleGoalLists(tenant), listGoals(tenant.householdId, opts.listId)])
-  const visible = new Set(lists.map((l) => l.id))
-  return goals.filter((g) => g.goalListId == null || visible.has(g.goalListId))
+  const [canSee, goals] = await Promise.all([goalListPredicate(tenant), listGoals(tenant.householdId, opts.listId)])
+  return goals.filter((g) => canSee(g.goalListId))
+}
+
+// Ids of goals (active or not) that sit in a private list the caller isn't in.
+export async function hiddenGoalIds(tenant: Tenant): Promise<Set<string>> {
+  const canSee = await goalListPredicate(tenant)
+  const { rows } = await query<{ id: string; goal_list_id: string }>(
+    `select id, goal_list_id from goals where household_id = $1 and goal_list_id is not null`,
+    [tenant.householdId]
+  )
+  return new Set(rows.filter((r) => !canSee(r.goal_list_id)).map((r) => r.id))
 }
 
 // Single-goal form of the same rule, for writes that name a goal id.
 export async function goalListVisibleTo(tenant: Tenant, goalListId: string | null): Promise<boolean> {
   if (goalListId == null) return true
   return (await visibleGoalLists(tenant)).some((l) => l.id === goalListId)
+}
+
+// The per-goal gate: false for a missing goal or one in a private list the caller isn't in,
+// so every route naming a goal id can 404 both alike.
+export async function goalVisibleTo(tenant: Tenant, goalId: string): Promise<boolean> {
+  const { rows } = await query<{ goal_list_id: string | null }>(
+    `select goal_list_id from goals where household_id = $1 and id = $2 and deleted_at is null`,
+    [tenant.householdId, goalId]
+  )
+  return rows.length > 0 && (await goalListVisibleTo(tenant, rows[0].goal_list_id))
 }
 
 type GoalAxisFields = Pick<

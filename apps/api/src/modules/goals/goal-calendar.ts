@@ -10,8 +10,8 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import { query, withTransaction, rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { moduleRoutes } from '../../platform/route-guards'
-import { localNoonSql, logProgress } from './goals.service'
-import { updateEvent } from '../events/events'
+import { goalListPredicate, goalVisibleTo, hiddenGoalIds, localNoonSql, logProgress } from './goals.service'
+import { updateEvent, visibleTo } from '../events/events'
 import { ignoreWordsOf, keywordMatch, type MatchGoal } from './goal-match'
 import { addIgnores, isIgnored, loadIgnores, loadIgnoresGrouped, removeIgnore, usableIgnoreWords } from './goal-suggestion-ignores'
 import { loadMemory, loadMemoryGrouped, forgetMemory, clearMemory, memoryMatch, recordMatch, WEIGHT, AUTO_LINK_THRESHOLD } from './goal-match-memory'
@@ -47,6 +47,7 @@ interface RecapRow {
   all_day: boolean
   occurrence_date: string
   goal_id: string
+  goal_list_id: string | null
   goal_title: string
   goal_emoji: string | null
   goal_type: string
@@ -89,12 +90,13 @@ function defaultPersonIds(row: RecapRow): string[] {
 // (event_id, occurrence_date, goal_id) — a recurring series uses the MASTER id as
 // event_id and the occurrence's local date, so each weekly instance recaps once and
 // confirm/skip work unchanged. Optionally scoped to one goal.
-export async function recapQueue(householdId: string, goalId?: string | null) {
+export async function recapQueue(tenant: Tenant, goalId?: string | null) {
+  const canSee = await goalListPredicate(tenant)
   const { rows } = await query<RecapRow>(
     `select * from (
        select e.id as event_id, e.title, e.starts_at, e.ends_at, e.all_day,
               (e.starts_at at time zone h.timezone)::date::text as occurrence_date,
-              g.id as goal_id, g.title as goal_title, g.emoji as goal_emoji,
+              g.id as goal_id, g.goal_list_id, g.title as goal_title, g.emoji as goal_emoji,
               g.goal_type, g.unit, g.tracking_mode,
               e.goal_step_id, gs.label as step_label,
               coalesce((select array_agg(ep.person_id::text)
@@ -115,6 +117,7 @@ export async function recapQueue(householdId: string, goalId?: string | null) {
           and e.deleted_at is null
           and e.goal_id is not null
           and e.rrule is null
+          ${visibleTo('e', '$3')}
           and coalesce(e.ends_at, e.starts_at) <= now()
           and (e.status is null or e.status not in ${SKIP_STATUSES})
           and egl.id is null
@@ -125,7 +128,7 @@ export async function recapQueue(householdId: string, goalId?: string | null) {
        union all
        select m.id as event_id, coalesce(o.title, m.title) as title, o.starts_at, o.ends_at, o.all_day,
               (o.starts_at at time zone h.timezone)::date::text as occurrence_date,
-              g.id as goal_id, g.title as goal_title, g.emoji as goal_emoji,
+              g.id as goal_id, g.goal_list_id, g.title as goal_title, g.emoji as goal_emoji,
               g.goal_type, g.unit, g.tracking_mode,
               m.goal_step_id, gs.label as step_label,
               coalesce((select array_agg(ep.person_id::text)
@@ -145,6 +148,7 @@ export async function recapQueue(householdId: string, goalId?: string | null) {
           and egl.occurrence_date = (o.starts_at at time zone h.timezone)::date
         where o.household_id = $1
           and o.deleted_at is null
+          ${visibleTo('o', '$3')}
           and coalesce(o.ends_at, o.starts_at) <= now()
           and egl.id is null
           and (g.goal_type <> 'checklist' or (gs.id is not null and gs.done_at is null))
@@ -152,9 +156,9 @@ export async function recapQueue(householdId: string, goalId?: string | null) {
      ) q
      order by ended_at desc
      limit 50`,
-    [householdId, goalId ?? null]
+    [tenant.householdId, goalId ?? null, tenant.personId ?? null]
   )
-  return rows.map((r) => ({
+  return rows.filter((r) => canSee(r.goal_list_id)).map((r) => ({
     eventId: r.event_id,
     occurrenceDate: r.occurrence_date,
     title: r.title,
@@ -192,14 +196,15 @@ export async function confirmRecap(
   const claimed = await withTransaction(async (client) => {
     // The event must still exist, belong to the household, and be linked to a goal
     // that accepts calendar contributions.
-    const { rows } = await client.query<{ goal_id: string; goal_type: string; goal_step_id: string | null }>(
-      `select e.goal_id, g.goal_type, e.goal_step_id from events e
+    const { rows } = await client.query<{ goal_id: string; goal_type: string; goal_step_id: string | null; goal_list_id: string | null }>(
+      `select e.goal_id, g.goal_type, e.goal_step_id, g.goal_list_id from events e
          join goals g on g.id = e.goal_id and g.deleted_at is null and g.auto_from_calendar
-        where e.id = $1 and e.household_id = $2 and e.deleted_at is null and e.goal_id is not null`,
-      [eventId, tenant.householdId]
+        where e.id = $1 and e.household_id = $2 and e.deleted_at is null and e.goal_id is not null
+          ${visibleTo('e', '$3')}`,
+      [eventId, tenant.householdId, tenant.personId ?? null]
     )
     const link = rows[0]
-    if (!link) {
+    if (!link || !(await goalListPredicate(tenant))(link.goal_list_id)) {
       return rollback(null)
     }
     const goalId = link.goal_id
@@ -273,11 +278,12 @@ export async function confirmRecap(
 // without writing any progress. Idempotent on the same unique key.
 export async function skipRecap(tenant: Tenant, eventId: string, occurrenceDate: string): Promise<boolean> {
   const { rows } = await query<{ goal_id: string }>(
-    `select goal_id from events where id = $1 and household_id = $2 and deleted_at is null and goal_id is not null`,
-    [eventId, tenant.householdId]
+    `select e.goal_id from events e
+      where e.id = $1 and e.household_id = $2 and e.deleted_at is null and e.goal_id is not null ${visibleTo('e', '$3')}`,
+    [eventId, tenant.householdId, tenant.personId ?? null]
   )
   const goalId = rows[0]?.goal_id
-  if (!goalId) return false
+  if (!goalId || !(await goalVisibleTo(tenant, goalId))) return false
   await query(
     `insert into event_goal_logs (household_id, event_id, occurrence_date, goal_id, status, created_by)
      values ($1,$2,$3,$4,'skipped',$5)
@@ -305,6 +311,7 @@ interface SuggestEventRow {
 }
 interface SuggestGoalRow {
   id: string
+  goal_list_id: string | null
   title: string
   emoji: string | null
   goal_type: string
@@ -334,7 +341,8 @@ function eligibleGoals(eventPeople: string[], goals: SuggestGoalRow[]): SuggestG
   })
 }
 
-export async function suggestionQueue(householdId: string): Promise<Suggestion[]> {
+export async function suggestionQueue(tenant: Tenant): Promise<Suggestion[]> {
+  const householdId = tenant.householdId
   // Candidate single events: untagged, not a planned meal, in a window around now,
   // not cancelled, not already dismissed.
   const { rows: singles } = await query<SuggestEventRow>(
@@ -347,13 +355,14 @@ export async function suggestionQueue(householdId: string): Promise<Suggestion[]
         and e.deleted_at is null
         and e.goal_id is null
         and e.rrule is null
+        ${visibleTo('e', '$2')}
         and (e.origin is null or e.origin not in ${WAFFLED_REMINDER_ORIGINS})
         and (e.status is null or e.status not in ${SKIP_STATUSES})
         and e.starts_at between now() - interval '7 days' and now() + interval '14 days'
         and not exists (select 1 from event_suggestion_dismissals d where d.event_id = e.id)
       order by e.starts_at desc
       limit 40`,
-    [householdId]
+    [householdId, tenant.personId ?? null]
   )
   // Candidate recurring series: untagged masters represented by their nearest
   // in-window occurrence (one suggestion per series; linking sets the master goal,
@@ -369,18 +378,19 @@ export async function suggestionQueue(householdId: string): Promise<Suggestion[]
             and (m.origin is null or m.origin not in ${WAFFLED_REMINDER_ORIGINS})
             and (m.status is null or m.status not in ${SKIP_STATUSES})
       where o.household_id = $1
+        ${visibleTo('o', '$2')}
         and o.deleted_at is null
         and o.starts_at between now() - interval '7 days' and now() + interval '14 days'
         and not exists (select 1 from event_suggestion_dismissals d where d.event_id = m.id)
       order by m.id, o.starts_at
       limit 40`,
-    [householdId]
+    [householdId, tenant.personId ?? null]
   )
   const events = [...singles, ...recurring]
   if (events.length === 0) return []
 
-  const { rows: goals } = await query<SuggestGoalRow>(
-    `select g.id, g.title, g.emoji, g.goal_type,
+  const { rows: allGoals } = await query<SuggestGoalRow>(
+    `select g.id, g.goal_list_id, g.title, g.emoji, g.goal_type,
             coalesce((select array_agg(gp.person_id::text)
                         from goal_participants gp
                        where gp.goal_id = g.id and gp.deleted_at is null), '{}') as person_ids
@@ -389,6 +399,8 @@ export async function suggestionQueue(householdId: string): Promise<Suggestion[]
         and g.goal_type in ('total','count','habit')`,
     [householdId]
   )
+  const canSee = await goalListPredicate(tenant)
+  const goals = allGoals.filter((g) => canSee(g.goal_list_id))
   if (goals.length === 0) return []
   const goalById = new Map(goals.map((g) => [g.id, g]))
 
@@ -502,13 +514,15 @@ async function llmMatch(
 // memory → keyword → LLM, read-only (no memory writes, no seen-marker — it's a
 // preview; the real signal is recorded when the event is actually saved/linked).
 export async function suggestOne(
-  householdId: string,
+  tenant: Tenant,
   title: string,
   participantIds: string[]
 ): Promise<{ goalId: string; goalTitle: string; goalEmoji: string | null; via: 'memory' | 'keyword' | 'llm'; auto: boolean } | null> {
   if (!title.trim()) return null
-  const { rows: goals } = await query<SuggestGoalRow>(
-    `select g.id, g.title, g.emoji, g.goal_type,
+  const householdId = tenant.householdId
+  const canSee = await goalListPredicate(tenant)
+  const { rows: allGoals } = await query<SuggestGoalRow>(
+    `select g.id, g.goal_list_id, g.title, g.emoji, g.goal_type,
             coalesce((select array_agg(gp.person_id::text) from goal_participants gp
                        where gp.goal_id = g.id and gp.deleted_at is null), '{}') as person_ids
        from goals g
@@ -516,6 +530,7 @@ export async function suggestOne(
         and g.goal_type in ('total','count','habit')`,
     [householdId]
   )
+  const goals = allGoals.filter((g) => canSee(g.goal_list_id))
   const ignores = await loadIgnores(householdId)
   const eligible = eligibleGoals(participantIds, goals).filter((g) => !isIgnored(title, g.id, ignores))
   if (eligible.length === 0) return null
@@ -559,11 +574,11 @@ export async function linkSuggestion(tenant: Tenant, eventId: string, goalId: st
        from events e
        join goals g on g.id = $3
       where e.id = $1 and e.household_id = $2 and e.deleted_at is null
-        and e.goal_id is null and g.household_id = $2 and g.deleted_at is null`,
-    [eventId, tenant.householdId, goalId]
+        and e.goal_id is null and g.household_id = $2 and g.deleted_at is null ${visibleTo('e', '$4')}`,
+    [eventId, tenant.householdId, goalId, tenant.personId ?? null]
   )
   const row = rows[0]
-  if (!row || !row.auto) return 'invalid'
+  if (!row || !row.auto || !(await goalVisibleTo(tenant, goalId))) return 'invalid'
   const gp = new Set(row.goal_people)
   if (row.person_ids.length && !row.person_ids.every((id) => gp.has(id))) return 'invalid'
   // updateEvent records the human match signal (goalId in patch) — no double count.
@@ -573,8 +588,8 @@ export async function linkSuggestion(tenant: Tenant, eventId: string, goalId: st
 
 export async function dismissSuggestion(tenant: Tenant, eventId: string): Promise<boolean> {
   const { rows } = await query<{ id: string }>(
-    `select id from events where id = $1 and household_id = $2 and deleted_at is null`,
-    [eventId, tenant.householdId]
+    `select e.id from events e where e.id = $1 and e.household_id = $2 and e.deleted_at is null ${visibleTo('e', '$3')}`,
+    [eventId, tenant.householdId, tenant.personId ?? null]
   )
   if (!rows[0]) return false
   await query(
@@ -590,7 +605,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
   // it to one goal.
   api.get('/api/goal-calendar/recap', tenantRoute(async (tenant, req: Request) => {
     const goalId = typeof req.query?.goalId === 'string' && isUuid(req.query.goalId) ? req.query.goalId : null
-    return { items: await recapQueue(tenant.householdId, goalId) }
+    return { items: await recapQueue(tenant, goalId) }
   }))
 
   api.post('/api/goal-calendar/recap/confirm', tenantRoute(async (tenant, req: Request, res: Response) => {
@@ -633,7 +648,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
 
   // Smart suggestions: untagged events that might count toward a goal.
   api.get('/api/goal-calendar/suggestions', tenantRoute(async (tenant) => {
-    return { items: await suggestionQueue(tenant.householdId) }
+    return { items: await suggestionQueue(tenant) }
   }))
 
   api.post('/api/goal-calendar/suggestions/link', tenantRoute(async (tenant, req: Request, res: Response) => {
@@ -655,12 +670,13 @@ export function registerGoalCalendarRoutes(api: Api): void {
     const title = typeof body.title === 'string' ? body.title : ''
     const personIds = Array.isArray(body.participantIds) ? body.participantIds.filter((p) => typeof p === 'string' && isUuid(p)) : []
     if (!title.trim()) return { suggestion: null }
-    return { suggestion: await suggestOne(tenant.householdId, title, personIds) }
+    return { suggestion: await suggestOne(tenant, title, personIds) }
   }))
 
   // Settings → Smart matching: view + forget the household's learned matches.
   api.get('/api/goal-calendar/memory', tenantRoute(async (tenant) => {
-    return { groups: await loadMemoryGrouped(tenant.householdId) }
+    const hidden = await hiddenGoalIds(tenant)
+    return { groups: (await loadMemoryGrouped(tenant.householdId)).filter((g) => !hidden.has(g.goalId)) }
   }))
 
   api.post('/api/goal-calendar/memory/forget', tenantRoute(async (tenant, req: Request, res: Response) => {
@@ -697,14 +713,14 @@ export function registerGoalCalendarRoutes(api: Api): void {
     if (words.length === 0) {
       return res.status(400).json({ error: 'BadRequest', message: 'words must include at least one matchable word' })
     }
-    const goal = await query(`select 1 from goals where id = $1 and household_id = $2 and deleted_at is null`, [body.goalId, tenant.householdId])
-    if (!goal.rowCount) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!(await goalVisibleTo(tenant, body.goalId))) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     await addIgnores(tenant.householdId, body.goalId, words, tenant.personId)
     return res.status(200).json({ ok: true })
   }))
 
   api.get('/api/goal-calendar/ignores', tenantRoute(async (tenant) => {
-    return { groups: await loadIgnoresGrouped(tenant.householdId) }
+    const hidden = await hiddenGoalIds(tenant)
+    return { groups: (await loadIgnoresGrouped(tenant.householdId)).filter((g) => !hidden.has(g.goalId)) }
   }))
 
   api.post('/api/goal-calendar/ignores/remove', tenantRoute(async (tenant, req: Request, res: Response) => {

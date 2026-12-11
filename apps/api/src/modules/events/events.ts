@@ -359,6 +359,15 @@ const OCC_SELECT = `
 export const visibleTo = (alias: string, p: string) =>
   `and (${alias}.visibility = 'family' or ${alias}.owner_person_id = ${p})`
 
+// Writes go through the same gate as reads: someone else's personal event 404s.
+export async function eventVisibleTo(tenant: Tenant, id: string): Promise<boolean> {
+  const { rowCount } = await query(
+    `select 1 from events e where e.household_id = $1 and e.id = $2 and e.deleted_at is null ${visibleTo('e', '$3')}`,
+    [tenant.householdId, id, tenant.personId ?? null]
+  )
+  return !!rowCount
+}
+
 export async function todayEvents(householdId: string, date: string, viewerPersonId: string | null): Promise<EventRow[]> {
   const { rows } = await query<EventRow>(
     `${SINGLE_SELECT} ${visibleTo('e', '$3')} and (e.starts_at at time zone h.timezone)::date = $2::date
@@ -816,7 +825,7 @@ export async function updateEventFromInput(
   patch: Record<string, unknown>
 ): Promise<{ event: EventRow } | { ok: true }> {
   const notFound = (what = 'event') => httpError(404, `${what} not found`, 'NotFound')
-  if (!isUuid(id)) throw notFound()
+  if (!isUuid(id) || !(await eventVisibleTo(tenant, id))) throw notFound()
   const ro = await readOnlyOrigin(tenant.householdId, id)
   if (ro) {
     throw httpError(409, 'This event comes from a subscribed calendar feed and can only be changed at the source.', 'ReadOnlyEvent', { origin: ro })
@@ -945,7 +954,7 @@ export function registerEventRoutes(api: Api): void {
 
   api.delete('/api/events/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
+    if (!isUuid(id) || !(await eventVisibleTo(tenant, id))) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
     const roDelete = await readOnlyOrigin(tenant.householdId, id)
     if (roDelete) {
       return res.status(409).json({

@@ -46,6 +46,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Private goals and personal events stay private everywhere.** A goal in a private goal
+  list you aren't in no longer opens, takes logs or edits, or shows up on a person's
+  profile, the family overview, or the "did this happen?" calendar recap and suggestions.
+  Someone else's personal calendar event can't be renamed, deleted, linked or dismissed
+  through the API, and its title is no longer sent to the AI matcher on your behalf.
+
 - **A repeat rule can no longer take the server down.** Events (and chores and rhythms)
   refuse rules that repeat every second or minute (including `BYMINUTE`/`BYSECOND` lists
   that fire more than 4 times an hour), or that set `COUNT` above 1,000 or an
