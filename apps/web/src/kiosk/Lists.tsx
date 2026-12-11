@@ -4,6 +4,7 @@ import { Icon } from './icons'
 import { ListsModal } from './components/ListsModal'
 import { ListItemModal } from './components/ListItemModal'
 import { PriorityFlag } from './components/priority'
+import { PersonAv } from './components/Avatar'
 import { GroceryBoard } from './components/GroceryBoard'
 import { ShareListModal } from './components/ShareListModal'
 import type { ShareListItem } from './components/share-list'
@@ -35,29 +36,6 @@ function summaryLine(items: ListItem[]): string {
   const done = items.length - active
   const head = `${active} item${active === 1 ? '' : 's'}`
   return done > 0 ? `${head} · ${done} done` : head
-}
-
-// Person avatar (color-tinted bubble + emoji), matching the handoff `av()`.
-function Avatar({
-  emoji,
-  color,
-  onClick,
-}: {
-  emoji: string | null
-  color: string | null
-  onClick?: (e: React.MouseEvent) => void
-}) {
-  return (
-    <div
-      className="av sm lav"
-      style={{ background: `${color ?? '#A6A29B'}22` }}
-      onClick={onClick}
-      role={onClick ? 'button' : undefined}
-      aria-label={onClick ? 'Assign' : undefined}
-    >
-      {emoji ?? '🙂'}
-    </div>
-  )
 }
 
 function ItemRow({
@@ -152,7 +130,7 @@ function ItemRow({
       {item.quantity ? <span className="lqty">{item.quantity}</span> : null}
       <div className="litem-assign" style={{ position: 'relative' }}>
         {a ? (
-          <Avatar emoji={a.avatarEmoji} color={a.colorHex} onClick={() => setMenuOpen((v) => !v)} />
+          <PersonAv person={{ avatarEmoji: a.avatarEmoji, colorHex: a.colorHex }} className="av sm lav" onClick={() => setMenuOpen((v) => !v)} label="Assign" />
         ) : (
           <button
             type="button"

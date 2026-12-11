@@ -14,7 +14,6 @@ struct ServerUpdateModal: View {
     @State private var copied = false
 
     private static let dismissKey = "waffled.update.dismissed"
-    private static let upgradeGuideURL = "https://docs.waffled.app/operations/upgrading/"
 
     var body: some View {
         ZStack {
@@ -64,12 +63,14 @@ struct ServerUpdateModal: View {
             commandBlock.padding(.horizontal, 20).padding(.top, 18)
 
             HStack(spacing: 10) {
-                Button { openURL(URL(string: latest.url)!) } label: {
-                    Text("View changelog").font(.system(size: 15, weight: .bold)).foregroundStyle(WF.ink2)
-                        .frame(maxWidth: .infinity).padding(.vertical, 13)
-                        .background(WF.panel).clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
-                }.buttonStyle(.plain)
-                Button { openURL(URL(string: Self.upgradeGuideURL)!) } label: {
+                if let changelog = ExternalLink.web(latest.url) {
+                    Button { openURL(changelog) } label: {
+                        Text("View changelog").font(.system(size: 15, weight: .bold)).foregroundStyle(WF.ink2)
+                            .frame(maxWidth: .infinity).padding(.vertical, 13)
+                            .background(WF.panel).clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
+                    }.buttonStyle(.plain)
+                }
+                Button { openURL(ExternalLink.upgradeGuide) } label: {
                     Text("How to upgrade").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).padding(.vertical, 13)
                         .background(WF.primary).clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
