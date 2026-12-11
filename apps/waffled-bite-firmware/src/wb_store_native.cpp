@@ -25,14 +25,16 @@ static void loadDoc(JsonDocument &doc)
   deserializeJson(doc, buf.str()); // parse failure leaves doc empty/unchanged enough for our purposes
 }
 
-static void saveDoc(JsonDocument &doc)
+static bool saveDoc(JsonDocument &doc)
 {
   std::ofstream out(WB_STORE_PATH, std::ios::trunc);
   if (!out.is_open())
-    return;
+    return false;
   std::string serialized;
   serializeJson(doc, serialized);
   out << serialized;
+  out.flush();
+  return out.good();
 }
 
 std::string wb_store_get(const char *key)
@@ -45,18 +47,18 @@ std::string wb_store_get(const char *key)
   return "";
 }
 
-void wb_store_set(const char *key, const std::string &value)
+bool wb_store_set(const char *key, const std::string &value)
 {
   JsonDocument doc;
   loadDoc(doc);
   doc[key] = value;
-  saveDoc(doc);
+  return saveDoc(doc);
 }
 
-void wb_store_clear(const char *key)
+bool wb_store_clear(const char *key)
 {
   JsonDocument doc;
   loadDoc(doc);
   doc.remove(key);
-  saveDoc(doc);
+  return saveDoc(doc);
 }

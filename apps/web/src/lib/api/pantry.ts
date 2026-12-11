@@ -169,6 +169,8 @@ export interface PantryState {
   locationIcons: Record<string, string>
   staleMonths: number
   loading: boolean
+  // 403 from the module guard: the household has Pantry turned off.
+  disabled: boolean
   error: boolean
   refetch: () => void
 }
@@ -184,18 +186,25 @@ export function usePantry(): PantryState {
   const [staleMonths, setStaleMonths] = useState(6)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
+  const [disabled, setDisabled] = useState(false)
   const [nonce, setNonce] = useState(0)
   useEffect(() => {
     let alive = true
     pantryApi
       .list()
-      .then((d) => alive && (setItems(d.items), setLocations(d.locations), setShowOnToday(d.showOnToday), setAvoidAllergens(d.avoidAllergens ?? []), setAllergenPeople(d.allergenPeople ?? {}), setLowThreshold(d.lowThreshold ?? 1), setLocationIcons(d.locationIcons ?? {}), setStaleMonths(d.staleMonths ?? 6), setLoading(false), setError(false)))
-      .catch(() => alive && (setError(true), setLoading(false)))
+      .then((d) => alive && (setItems(d.items), setLocations(d.locations), setShowOnToday(d.showOnToday), setAvoidAllergens(d.avoidAllergens ?? []), setAllergenPeople(d.allergenPeople ?? {}), setLowThreshold(d.lowThreshold ?? 1), setLocationIcons(d.locationIcons ?? {}), setStaleMonths(d.staleMonths ?? 6), setLoading(false), setError(false), setDisabled(false)))
+      .catch((err: { status?: number }) => {
+        if (!alive) return
+        const off = err?.status === 403
+        setDisabled(off)
+        setError(!off)
+        setLoading(false)
+      })
     return () => {
       alive = false
     }
   }, [nonce])
-  return { items, locations, showOnToday, avoidAllergens, allergenPeople, lowThreshold, locationIcons, staleMonths, loading, error, refetch: () => setNonce((n) => n + 1) }
+  return { items, locations, showOnToday, avoidAllergens, allergenPeople, lowThreshold, locationIcons, staleMonths, loading, disabled, error, refetch: () => setNonce((n) => n + 1) }
 }
 
 // Months an item has been on hand (from its added_on date), and a short age label.

@@ -12,8 +12,8 @@
 #include "wb_tone.h"
 
 // Prepares the audio path. Safe to call once at boot; leaves the amp OFF and
-// the output silent.
-void wb_audio_init();
+// the output silent. false when the path could not be set up: no sound plays.
+bool wb_audio_init();
 
 // Starts (or switches to) `sound` at `volume` (0-100), fading in. Calling this
 // while something is already playing crossfades by way of a short fade-out.

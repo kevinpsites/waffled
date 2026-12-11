@@ -15,7 +15,7 @@ import {
   updateGoalList,
   softDeleteGoalList,
   createGoal,
-  listGoals,
+  listVisibleGoals,
   goalDetail,
   goalActivity,
   goalNoteSuggestions,
@@ -175,7 +175,7 @@ export function registerGoalRoutes(api: Api): void {
 
   api.get('/api/goals', tenantRoute(async (tenant, req: Request) => {
     const listId = (req.query?.listId as string | undefined) || null
-    return { goals: await listGoals(tenant.householdId, listId && isUuid(listId) ? listId : null) }
+    return { goals: await listVisibleGoals(tenant, { listId: listId && isUuid(listId) ? listId : null }) }
   }))
 
   api.get('/api/goals/:id', tenantRoute(async (tenant, req: Request, res: Response) => {

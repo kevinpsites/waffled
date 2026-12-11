@@ -19,6 +19,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The goals list hides goals in private lists you aren't in.** The goals list the apps
+  load now leaves out goals in a private goal list you aren't a member of, the same rule the
+  AI assistant, the capture bar and weekly planning already followed.
+- **Rescheduling Family Night no longer leaves a stray calendar event.** If the old Family
+  Night event couldn't be removed, Waffled used to add the new one anyway and lose track of
+  the old one. It now stops and reports the error, so nothing is left behind.
+- **Pantry and the Waffled-Bite page show load errors as errors.** A failed Pantry load used
+  to look like "Pantry isn't enabled", and a failed device load like "No Waffled-Bite paired
+  yet". Both now say they couldn't load, with a Try again button; failed Pantry quantity,
+  used-up and remove actions show an error instead of failing silently.
+- **Confirmations use Waffled's own dialog.** Removing a calendar feed, disconnecting a
+  calendar account and unpairing a Waffled-Bite now ask in the app's own dialog instead of the
+  browser's plain confirm box.
+- **Switches work from the keyboard.** The on/off switches in Settings, the new-goal form,
+  the family member editor, the Waffled-Bite page and the AI-app consent screen are now one
+  shared control you can focus with Tab and flip with Space or Enter, and screen readers
+  announce whether it is on.
+- **Waffled-Bite reports a pairing it couldn't save.** If the device can't write its pairing,
+  server address or Wi-Fi details to storage, it now logs a warning instead of silently
+  forgetting them at the next restart, and it reports an audio task that fails to start.
+- **The Mac runtime's `doctor` says when it can't check the backup schedule.** It used to
+  report "no nightly backup is scheduled" when it simply couldn't read the schedule.
+- **`./waffled` keeps `.env` values intact.** Setting a value that contains `&`, `\` or `/`
+  (a password or URL, say) used to corrupt that line of `.env`; it is now written as-is.
+
 ## [0.18.1] - 2026-12-10
 
 ### Added

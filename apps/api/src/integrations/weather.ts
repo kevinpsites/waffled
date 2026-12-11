@@ -6,6 +6,7 @@
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { query } from '../platform/db'
 import { tenantRoute } from '../platform/route-guards'
+import { log } from '../platform/logger'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -108,7 +109,7 @@ export function registerWeatherRoutes(api: Api): void {
       forecastCache.set(cacheKey, { data, expiresAt: now + FORECAST_TTL_MS })
       return data
     } catch (err) {
-      console.error('weather fetch failed', err)
+      log.warn('weather fetch failed', { err })
       if (hit) return hit.data // serve stale on a transient error
       return res.status(200).json({ configured: false })
     }

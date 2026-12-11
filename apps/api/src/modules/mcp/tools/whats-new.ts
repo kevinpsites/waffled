@@ -2,13 +2,13 @@
 // tier A). Derived from existing timestamps (created_at / updated_at / deleted_at,
 // completed_at, checked_at), so it reports current state: an edit shows as "updated" without
 // what changed, and a hard delete is invisible. Each section reuses its module's read rule:
-// visibleTo for personal events, goalsVisibleTo for private goal lists, soft deletes.
+// visibleTo for personal events, listVisibleGoals for private goal lists, soft deletes.
 import { visibleTo } from '../../events/events'
 import { goalDisplay } from '../../goals/goals.service'
 import { query } from '../../../platform/db'
 import { defineTool, sectionOn, ToolInputError, type ToolContext } from '../registry'
 import { clip } from '../args'
-import { goalsVisibleTo } from './goals'
+import { listVisibleGoals } from '../../goals/goals.service'
 import { DATA_NOTE, READ } from './shared'
 import type { Tenant } from '../../households/households'
 
@@ -212,7 +212,7 @@ const SECTIONS: Section[] = [
     scope: 'goals:read',
     module: 'goals',
     read: async (tenant, since, until, limit) => {
-      const goals = new Map((await goalsVisibleTo(tenant)).map((g) => [g.id, g]))
+      const goals = new Map((await listVisibleGoals(tenant)).map((g) => [g.id, g]))
       if (!goals.size) return []
       const { rows } = await query<{ id: string; goal_id: string; amount: number; at: string; by: string | null; by_name: string | null }>(
         `select gl.id, gl.goal_id, gl.amount::float as amount, ${us('gl.created_at')} as at,

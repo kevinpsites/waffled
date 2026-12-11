@@ -342,7 +342,7 @@ export async function upsertOccurrence(tenant: Tenant, input: UpsertOccurrenceIn
 // replacing any linked event so day/time edits take effect.
 export async function scheduleEvent(tenant: Tenant): Promise<string> {
   const config = await getConfig(tenant.householdId)
-  if (config.eventId) await softDeleteEvent(tenant.householdId, config.eventId).catch(() => {})
+  if (config.eventId) await softDeleteEvent(tenant.householdId, config.eventId)
   const today = await householdToday(tenant.householdId)
   const date = nextFamilyNightDate(today, config.dayOfWeek)
   const DAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][config.dayOfWeek]
@@ -437,6 +437,6 @@ export function readOccurrenceEventDetails(raw: unknown): OccurrenceEventDetails
 
 export async function unscheduleEvent(tenant: Tenant): Promise<void> {
   const config = await getConfig(tenant.householdId)
-  if (config.eventId) await softDeleteEvent(tenant.householdId, config.eventId).catch(() => {})
+  if (config.eventId) await softDeleteEvent(tenant.householdId, config.eventId)
   await setConfig(tenant.householdId, { eventId: null })
 }

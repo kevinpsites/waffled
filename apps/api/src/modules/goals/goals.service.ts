@@ -488,6 +488,19 @@ export async function visibleGoalLists(tenant: Tenant) {
   return lists.filter((l) => !l.isPrivate || l.members.some((m) => m.personId === tenant.personId))
 }
 
+// The only per-person goal read: listGoals minus goals in private lists the caller isn't in.
+export async function listVisibleGoals(tenant: Tenant, opts: { listId?: string | null } = {}) {
+  const [lists, goals] = await Promise.all([visibleGoalLists(tenant), listGoals(tenant.householdId, opts.listId)])
+  const visible = new Set(lists.map((l) => l.id))
+  return goals.filter((g) => g.goalListId == null || visible.has(g.goalListId))
+}
+
+// Single-goal form of the same rule, for writes that name a goal id.
+export async function goalListVisibleTo(tenant: Tenant, goalListId: string | null): Promise<boolean> {
+  if (goalListId == null) return true
+  return (await visibleGoalLists(tenant)).some((l) => l.id === goalListId)
+}
+
 type GoalAxisFields = Pick<
   ReturnType<typeof mapGoal>,
   'goalType' | 'periodDone' | 'stepDone' | 'stepTotal' | 'totalProgress' | 'target' | 'habitTargetPerPeriod' | 'habitPeriod'

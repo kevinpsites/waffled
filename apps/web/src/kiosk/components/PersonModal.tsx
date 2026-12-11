@@ -3,6 +3,7 @@ import { personsApi, kioskApi, ALLERGEN_KEYS, ALLERGEN_LABELS, type SettingsMemb
 import type { ApiSendError } from '../../lib/api/client'
 import { SettingCard } from './SettingCard'
 import { ColorPicker, COLOR_SWATCHES } from './ColorPicker'
+import { Toggle } from './Toggle'
 
 const SWATCHES = COLOR_SWATCHES
 const MEMBER_TYPES = [
@@ -10,14 +11,6 @@ const MEMBER_TYPES = [
   { key: 'teen', label: 'Teen' },
   { key: 'kid', label: 'Kid' },
 ]
-
-function Toggle({ on, onClick }: { on: boolean; onClick: () => void }) {
-  return (
-    <div onClick={onClick} role="switch" aria-checked={on} style={{ width: 44, height: 26, borderRadius: 999, flex: 'none', cursor: 'pointer', background: on ? 'var(--person-3)' : 'var(--hair)', position: 'relative', transition: 'background .15s' }}>
-      <div style={{ position: 'absolute', top: 3, left: on ? 21 : 3, width: 20, height: 20, borderRadius: 999, background: 'var(--on-accent)', transition: 'left .15s' }} />
-    </div>
-  )
-}
 
 // Add or edit a family member.
 export function PersonModal({ person, onClose, onSaved }: { person: SettingsMember | null; onClose: () => void; onSaved: () => void }) {
@@ -248,14 +241,14 @@ export function PersonModal({ person, onClose, onSaved }: { person: SettingsMemb
                 <div style={{ fontWeight: 700, fontSize: 14 }}>Admin (full management)</div>
                 <div className="tiny muted" style={{ fontWeight: 600 }}>Can add people, edit settings</div>
               </div>
-              <Toggle on={form.isAdmin} onClick={() => toggleField('isAdmin')} />
+              <Toggle on={form.isAdmin} onChange={() => toggleField('isAdmin')} label="Admin (full management)" />
             </div>
             <div className="set-row" style={{ padding: '12px 0', borderTop: '1px solid var(--hair-2)', display: 'flex', alignItems: 'center', gap: 12 }}>
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>Show on Kiosk</div>
                 <div className="tiny muted" style={{ fontWeight: 600 }}>Appears on the family display</div>
               </div>
-              <Toggle on={form.showOnKiosk} onClick={() => toggleField('showOnKiosk')} />
+              <Toggle on={form.showOnKiosk} onChange={() => toggleField('showOnKiosk')} label="Show on Kiosk" />
             </div>
           </SettingCard>
 

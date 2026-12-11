@@ -85,4 +85,13 @@ describe('client reachability tagging', () => {
 
     expect(isUnansweredError(err)).toBe(true)
   })
+
+  it('carries the HTTP status on the error so callers can branch on it', async () => {
+    globalThis.fetch = vi.fn(async () => res(404, 'application/json', { error: 'NotFound' })) as unknown as typeof fetch
+
+    const err = await apiGet('/api/pantry').catch((e: unknown) => e)
+
+    expect((err as { status?: number }).status).toBe(404)
+    expect((err as Error).message).toBe('/api/pantry -> 404')
+  })
 })

@@ -679,5 +679,3 @@ select.sel {
 }
 .appr-check { color: var(--primary); font-weight: 800; }
 
-/* The .toggle pill is normally a <span>; reset it when used as a real button. */
-button.toggle { border: 0; padding: 0; cursor: pointer; -webkit-appearance: none; appearance: none; }

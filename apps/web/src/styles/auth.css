@@ -173,12 +173,6 @@
   font-weight: 600;
   color: var(--ink);
 }
-.oauth-scope button.toggle {
-  border: 0;
-  padding: 0;
-  cursor: pointer;
-  appearance: none;
-}
 .oauth-note {
   margin-top: 12px;
   color: var(--ink-3);

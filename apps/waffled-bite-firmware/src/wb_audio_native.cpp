@@ -78,11 +78,11 @@ void fill(void *, Uint8 *stream, int len)
 
 } // namespace
 
-void wb_audio_init()
+bool wb_audio_init()
 {
-  if (s_dev) return;
+  if (s_dev) return true;
   wb_audio_seq_init(&s_seq);
-  if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return;
+  if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return false;
 
   SDL_AudioSpec want;
   SDL_zero(want);
@@ -95,6 +95,7 @@ void wb_audio_init()
   SDL_AudioSpec got;
   s_dev = SDL_OpenAudioDevice(NULL, 0, &want, &got, 0);
   if (s_dev) SDL_PauseAudioDevice(s_dev, 0);
+  return s_dev != 0;
 }
 
 void wb_audio_play(WbSound sound, int volume)

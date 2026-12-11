@@ -19,7 +19,7 @@ import {
   type MutateCommand,
 } from '../capture/capture-resolvers'
 import { conceptKeywords } from './goal-match'
-import { listGoals, logProgress, goalLogAmount, visibleGoalLists } from './goals.service'
+import { listVisibleGoals, logProgress, goalLogAmount, goalListVisibleTo } from './goals.service'
 
 // A short progress/target line for the pick-one preview.
 function goalSubtitle(g: { totalProgress: number; target: number | null; unit: string | null; goalType: string }): string {
@@ -44,11 +44,8 @@ const goalTarget: CaptureTarget = {
   supportedVerbs: ['log'],
 
   async resolveCandidates(ctx: ResolveCtx, req: ResolveRequest): Promise<Candidate[]> {
-    const [goals, lists] = await Promise.all([listGoals(ctx.householdId), visibleGoalLists(ctx.tenant)])
-    const visible = new Set(lists.map((l) => l.id))
     // Checklist goals have no numeric progress — they can't be /log'd, so never offer them.
-    // Nor a goal in a private list the speaker isn't in.
-    let rows = goals.filter((g) => g.goalType !== 'checklist' && (g.goalListId == null || visible.has(g.goalListId)))
+    let rows = (await listVisibleGoals(ctx.tenant)).filter((g) => g.goalType !== 'checklist')
     // "my …" → keep the speaker's own goals (participant) and unassigned family goals;
     // drop goals that belong to someone else.
     if (impliesMine(req.target.description)) {
@@ -72,17 +69,13 @@ const goalTarget: CaptureTarget = {
 
   async applyMutation(ctx: ResolveCtx, cmd: MutateCommand): Promise<{ message: string }> {
     if (cmd.verb !== 'log') throw httpError(400, "Can't do that to a goal")
-    const [{ rows }, lists] = await Promise.all([
-      query<{ title: string; goal_type: string; unit: string | null; goal_list_id: string | null }>(
-        `select title, goal_type, unit, goal_list_id from goals where household_id=$1 and id=$2 and deleted_at is null`,
-        [ctx.householdId, cmd.targetId]
-      ),
-      visibleGoalLists(ctx.tenant),
-    ])
+    const { rows } = await query<{ title: string; goal_type: string; unit: string | null; goal_list_id: string | null }>(
+      `select title, goal_type, unit, goal_list_id from goals where household_id=$1 and id=$2 and deleted_at is null`,
+      [ctx.householdId, cmd.targetId]
+    )
     const goal = rows[0]
-    // A goal in a private list the caller isn't in is not theirs to see — same rule as
-    // resolveCandidates, since a commit can name any id.
-    if (!goal || (goal.goal_list_id != null && !lists.some((l) => l.id === goal.goal_list_id))) {
+    // A commit can name any id, so re-check visibility here.
+    if (!goal || !(await goalListVisibleTo(ctx.tenant, goal.goal_list_id))) {
       throw httpError(404, 'goal not found')
     }
     const args = cmd.args ?? {}

@@ -54,7 +54,7 @@ type SortKey = 'expiring' | 'az' | 'recent' | 'oldest'
 // sort, Open Food Facts nutrition/allergens, and avoid-allergen warnings. Gated
 // behind the optional `pantry` module (nav hidden when off; direct nav redirects).
 export function Pantry() {
-  const { items, locations, avoidAllergens, allergenPeople, lowThreshold, locationIcons, staleMonths, loading, error, refetch } = usePantry()
+  const { items, locations, avoidAllergens, allergenPeople, lowThreshold, locationIcons, staleMonths, loading, disabled, error, refetch } = usePantry()
   // The effective warning set: household avoid-list ∪ allergens any member has.
   const effectiveAvoid = useMemo(() => Array.from(new Set([...avoidAllergens, ...Object.keys(allergenPeople)])), [avoidAllergens, allergenPeople])
   const avoidSet = useMemo(() => new Set(effectiveAvoid), [effectiveAvoid])
@@ -73,26 +73,26 @@ export function Pantry() {
     const next = Number.isFinite(n) ? n + delta : delta > 0 ? 1 : 0
     if (next <= 0) return markUsedUp(it)
     setBusy(it.id)
-    try { await pantryApi.update(it.id, { amount: String(next) }); refetch() } finally { setBusy(null) }
+    try { await pantryApi.update(it.id, { amount: String(next) }); refetch() } catch (err) { reportFailure(err, "Couldn't update that item — try again.") } finally { setBusy(null) }
   }
   async function saveAmt() {
     const e = editAmt
     setEditAmt(null)
     if (!e) return
     setBusy(e.id)
-    try { await pantryApi.update(e.id, { amount: e.amount.trim(), unit: e.unit.trim() }); refetch() } finally { setBusy(null) }
+    try { await pantryApi.update(e.id, { amount: e.amount.trim(), unit: e.unit.trim() }); refetch() } catch (err) { reportFailure(err, "Couldn't update that item — try again.") } finally { setBusy(null) }
   }
   async function markUsedUp(it: PantryItem) {
     setBusy(it.id)
-    try { await pantryApi.update(it.id, { usedUp: true }); refetch() } finally { setBusy(null) }
+    try { await pantryApi.update(it.id, { usedUp: true }); refetch() } catch (err) { reportFailure(err, "Couldn't update that item — try again.") } finally { setBusy(null) }
   }
   async function toShoppingList(it: PantryItem) {
     setBusy(it.id)
-    try { await groceryApi.addGroceryItem(it.name); await pantryApi.remove(it.id); refetch() } finally { setBusy(null) }
+    try { await groceryApi.addGroceryItem(it.name); await pantryApi.remove(it.id); refetch() } catch (err) { reportFailure(err, "Couldn't update that item — try again.") } finally { setBusy(null) }
   }
   async function removeItem(it: PantryItem) {
     setBusy(it.id)
-    try { await pantryApi.remove(it.id); refetch() } finally { setBusy(null) }
+    try { await pantryApi.remove(it.id); refetch() } catch (err) { reportFailure(err, "Couldn't update that item — try again.") } finally { setBusy(null) }
   }
 
   const isSoon = (i: PantryItem) => { const d = daysUntil(i.expiresOn); return d != null && d <= 3 }
@@ -146,7 +146,15 @@ export function Pantry() {
   const soonInView = shown.filter(isSoon).length
 
   if (loading) return <div className="muted" style={{ padding: 30 }}>Loading…</div>
-  if (error) return <div className="muted" style={{ padding: 30 }}>Pantry isn't enabled for this household — turn it on in Settings → Modules.</div>
+  if (disabled) return <div className="muted" style={{ padding: 30 }}>Pantry isn't enabled for this household — turn it on in Settings → Modules.</div>
+  if (error) {
+    return (
+      <div className="muted" style={{ padding: 30 }}>
+        Couldn't load the pantry — try reloading or signing in again.{' '}
+        <button type="button" className="btn btn-ghost" onClick={refetch}>Try again</button>
+      </div>
+    )
+  }
 
   const NAV: { key: string; label: string; icon: string; count: number }[] = [
     { key: 'all', label: 'All items', icon: '🗂️', count: counts.all },
@@ -354,7 +362,7 @@ function PantryDetail({ item, avoidAllergens, allergenPeople, onClose, onEdit, o
     if (next <= 0) return
     setBusy(true)
     setAmt(String(next))
-    try { await pantryApi.update(item.id, { amount: String(next) }); onChanged() } finally { setBusy(false) }
+    try { await pantryApi.update(item.id, { amount: String(next) }); onChanged() } catch (err) { setAmt(amt); reportFailure(err, "Couldn't update that item — try again.") } finally { setBusy(false) }
   }
 
   const nutriRows: [string, string][] = []

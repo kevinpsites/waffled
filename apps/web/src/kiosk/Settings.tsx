@@ -12,6 +12,7 @@ import { PersonModal } from './components/PersonModal'
 import { ColorPicker, COLOR_SWATCHES } from './components/ColorPicker'
 import { SettingCard } from './components/SettingCard'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { Toggle } from './components/Toggle'
 import { ConnectedAppsPanel } from './components/ConnectedAppsPanel'
 import { Screensaver, screensaverPhotos } from './components/Screensaver'
 import { reportFailure } from './components/Toast'
@@ -1481,6 +1482,7 @@ export function CalendarFeedsCard({ feeds, onChanged }: { feeds: IcsFeed[]; onCh
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [syncingId, setSyncingId] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<IcsFeed | null>(null)
   const canAdd = /^(https?|webcal):\/\/.+\../i.test(url.trim())
 
   async function add() {
@@ -1527,9 +1529,13 @@ export function CalendarFeedsCard({ feeds, onChanged }: { feeds: IcsFeed[]; onCh
   }
 
   async function remove(f: IcsFeed) {
-    if (!window.confirm('Remove this calendar feed? Its imported events are removed too.')) return
-    await calendarsApi.removeFeed(f.id)
-    onChanged()
+    try {
+      await calendarsApi.removeFeed(f.id)
+      onChanged()
+    } catch (err) {
+      reportFailure(err, 'Couldn’t remove that feed — try again.')
+    }
+    setRemoving(null)
   }
 
   return (
@@ -1597,7 +1603,7 @@ export function CalendarFeedsCard({ feeds, onChanged }: { feeds: IcsFeed[]; onCh
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => remove(f)}
+            onClick={() => setRemoving(f)}
             title="Remove this feed"
             aria-label={`Remove feed ${f.name ?? feedHost(f.url)}`}
           >
@@ -1620,6 +1626,16 @@ export function CalendarFeedsCard({ feeds, onChanged }: { feeds: IcsFeed[]; onCh
         </button>
       </div>
       {err && <div className="tiny" style={{ fontWeight: 700, color: 'var(--primary)', marginTop: 8 }}>{err}</div>}
+      {removing && (
+        <ConfirmDialog
+          title="Remove this calendar feed?"
+          message="Its imported events are removed too."
+          confirmLabel="Remove"
+          danger
+          onConfirm={() => remove(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </SettingCard>
   )
 }
@@ -1636,6 +1652,7 @@ function CalendarsPanel() {
   const [syncedOnly, setSyncedOnly] = useState(false)
   const [hideReadOnly, setHideReadOnly] = useState(true)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [disconnecting, setDisconnecting] = useState<string | null>(null)
 
   function load() {
     calendarsApi
@@ -1703,9 +1720,13 @@ function CalendarsPanel() {
     load()
   }
   async function disconnect(accountId: string) {
-    if (!window.confirm('Disconnect this Google account? Its calendars stop syncing (already-imported events stay).')) return
-    await calendarsApi.disconnectAccount(accountId)
-    load()
+    try {
+      await calendarsApi.disconnectAccount(accountId)
+      load()
+    } catch (err) {
+      reportFailure(err, 'Couldn’t disconnect that account — try again.')
+    }
+    setDisconnecting(null)
   }
   async function setAll(cals: CalendarLink[], selected: boolean) {
     const toChange = cals.filter((c) => c.selected !== selected)
@@ -1891,7 +1912,7 @@ function CalendarsPanel() {
                       Reconnect
                     </button>
                   )}
-                  <button type="button" className="btn btn-ghost" onClick={(e) => { e.stopPropagation(); disconnect(acct.id) }}>
+                  <button type="button" className="btn btn-ghost" onClick={(e) => { e.stopPropagation(); setDisconnecting(acct.id) }}>
                     Disconnect
                   </button>
                   <span className={`cal-chev ${open ? 'open' : ''}`}>›</span>
@@ -1937,6 +1958,16 @@ function CalendarsPanel() {
 
       {/* ICS subscriptions sit below the OAuth accounts — a third calendar source. */}
       <CalendarFeedsCard feeds={status.feeds ?? []} onChanged={load} />
+      {disconnecting && (
+        <ConfirmDialog
+          title="Disconnect this Google account?"
+          message="Its calendars stop syncing (already-imported events stay)."
+          confirmLabel="Disconnect"
+          danger
+          onConfirm={() => disconnect(disconnecting)}
+          onClose={() => setDisconnecting(null)}
+        />
+      )}
     </div>
   )
 }
@@ -1972,11 +2003,8 @@ function CountdownsSettings() {
         Count down to trips, birthdays, and anything you flag on the calendar. Add one from the Today “Countdowns” card, or tick “Show a countdown” when editing an event.
       </div>
 
-      <label
-        style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', fontWeight: 600 }}
-        onClick={(e) => { e.preventDefault(); toggle(!on) }}
-      >
-        <span className={`toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label="Count in sleeps instead of days" />
+      <label style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', fontWeight: 600 }}>
+        <Toggle on={on} onChange={toggle} label="Count in sleeps instead of days" />
         <span>Count in “sleeps” instead of “days” (kid-friendly)</span>
       </label>
 
@@ -3429,14 +3457,7 @@ function AppearancePanel() {
 
       <SettingCard style={{ marginTop: 4 }}>
         <SettingRow icon="🌗" title="Match system" sub="Follow your device's light/dark setting automatically.">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={matchSystem}
-            aria-label="Match system appearance"
-            className={`toggle ${matchSystem ? 'on' : ''}`}
-            onClick={() => setPref(matchSystem ? resolved : 'system')}
-          />
+          <Toggle on={matchSystem} onChange={(v) => setPref(v ? 'system' : resolved)} label="Match system appearance" />
         </SettingRow>
       </SettingCard>
 

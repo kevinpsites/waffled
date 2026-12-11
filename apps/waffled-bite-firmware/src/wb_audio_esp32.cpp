@@ -188,9 +188,9 @@ void audioTask(void *)
 
 } // namespace
 
-void wb_audio_init()
+bool wb_audio_init()
 {
-  if (s_task) return;
+  if (s_task) return true;
 
   gpio_config_t io = {};
   io.pin_bit_mask = 1ULL << (int)WB_AUDIO_CTRL;
@@ -203,7 +203,7 @@ void wb_audio_init()
 
   i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
   chan.auto_clear = true; // underruns emit silence, not the last buffer again
-  if (i2s_new_channel(&chan, &s_tx, NULL) != ESP_OK) return;
+  if (i2s_new_channel(&chan, &s_tx, NULL) != ESP_OK) return false;
 
   // Filled field by field rather than through I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG:
   // those macros use designated initializers, a GNU extension in C++ whose
@@ -233,11 +233,18 @@ void wb_audio_init()
   cfg.gpio_cfg.invert_flags.bclk_inv = false;
   cfg.gpio_cfg.invert_flags.ws_inv = false;
 
-  if (i2s_channel_init_std_mode(s_tx, &cfg) != ESP_OK) return;
+  if (i2s_channel_init_std_mode(s_tx, &cfg) != ESP_OK) return false;
 
   // Core 1: core 0 carries the esp-hosted/SDIO WiFi work, and an audio task
   // that misses its deadline underruns audibly.
-  xTaskCreatePinnedToCore(audioTask, "wb_audio", 4096, NULL, 5, &s_task, 1);
+  if (xTaskCreatePinnedToCore(audioTask, "wb_audio", 4096, NULL, 5, &s_task, 1) != pdPASS)
+  {
+    s_task = NULL;
+    i2s_del_channel(s_tx);
+    s_tx = NULL;
+    return false;
+  }
+  return true;
 }
 
 void wb_audio_play(WbSound sound, int volume)

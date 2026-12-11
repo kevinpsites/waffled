@@ -13,3 +13,10 @@ export function httpError(statusCode: number, message: string, name?: string, de
 }
 
 export const badRequest = (message: string) => httpError(400, message, 'BadRequest')
+
+// The 4xx a thrown error carries, or null when it isn't one: anything else is ours (a 500),
+// and its message must not be relayed as a client error.
+export function clientErrorStatus(err: unknown): number | null {
+  const status = (err as { statusCode?: unknown } | null | undefined)?.statusCode
+  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status < 500 ? status : null
+}
