@@ -50,6 +50,13 @@ afterAll(async () => {
 })
 
 describe('M-04: a private goal is hidden on every per-goal route', () => {
+  it("the goal-list sidebar leaves out a private list the viewer isn't in", async () => {
+    const kidLists = json(await h.call('GET', '/api/goal-lists', kid.token)).lists as Array<{ id: string }>
+    expect(kidLists.map((l) => l.id)).not.toContain(privateListId)
+    const ownerLists = json(await h.call('GET', '/api/goal-lists', kevin)).lists as Array<{ id: string }>
+    expect(ownerLists.map((l) => l.id)).toContain(privateListId)
+  })
+
   it('GET /api/goals/:id, /activity and /note-suggestions 404 for a non-member', async () => {
     expect((await h.call('GET', `/api/goals/${privateGoalId}`, kid.token)).statusCode).toBe(404)
     expect((await h.call('GET', `/api/goals/${privateGoalId}/activity`, kid.token)).statusCode).toBe(404)

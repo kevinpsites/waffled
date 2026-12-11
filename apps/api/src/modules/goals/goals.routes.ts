@@ -10,7 +10,7 @@ import {
 } from '../../platform/household-refs'
 import type { CreateGoalListInput, UpdateGoalListInput, CreateGoalInput } from './goals.types'
 import {
-  listGoalLists,
+  visibleGoalLists,
   createGoalList,
   updateGoalList,
   softDeleteGoalList,
@@ -88,7 +88,7 @@ function goalShapeError(body: any, goalType?: string | null): string | null {
 export function registerGoalRoutes(api: Api): void {
   // goal lists (sidebar)
   api.get('/api/goal-lists', tenantRoute(async (tenant) => ({
-    lists: await listGoalLists(tenant.householdId),
+    lists: await visibleGoalLists(tenant),
   })))
 
   api.post('/api/goal-lists', tenantRoute(async (tenant, req: Request, res: Response) => {
