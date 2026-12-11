@@ -600,12 +600,16 @@ describe('ICS calendar feeds', () => {
       [feedId]
     )
     const eventId = ev[0].id
+    // The feed is Wally's personal one by now (see the PATCH test above), so it's his to
+    // try to edit; anyone else gets a 404 before the read-only check.
+    const wally = mint('dev|wally')
+    expect((await call('PATCH', `/api/events/${eventId}`, kevin, { title: 'Renamed by hand' })).statusCode).toBe(404)
 
-    const patch = await call('PATCH', `/api/events/${eventId}`, kevin, { title: 'Renamed by hand' })
+    const patch = await call('PATCH', `/api/events/${eventId}`, wally, { title: 'Renamed by hand' })
     expect(patch.statusCode).toBe(409)
     expect(JSON.parse(patch.body).error).toBe('ReadOnlyEvent')
 
-    const del = await call('DELETE', `/api/events/${eventId}`, kevin)
+    const del = await call('DELETE', `/api/events/${eventId}`, wally)
     expect(del.statusCode).toBe(409)
     expect(JSON.parse(del.body).error).toBe('ReadOnlyEvent')
 
