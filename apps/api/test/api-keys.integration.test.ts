@@ -1,6 +1,6 @@
 // Per-user API keys: management CRUD (session-authed) + the x-api-key auth path and
 // its central scope gate, against a real Postgres (Testcontainers).
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from './helpers/pg'
 import jwt from 'jsonwebtoken'
 import { runMigrations } from '../src/migrate'
@@ -101,7 +101,7 @@ describe('api-keys management (session)', () => {
 })
 
 // Security M-11: a key is durable access that outlives the session, so only an admin
-// mints one, and a key expires unless the creator picks a date.
+// mints one, and a key expires unless the creator picks a date or explicitly opts into never.
 describe('who may mint a key, and for how long', () => {
   const kid = mint('dev|keys-kid')
   const adult = mint('dev|keys-adult')
@@ -143,6 +143,54 @@ describe('who may mint a key, and for how long', () => {
     const forever = await call('POST', '/api/api-keys', kevin, { name: 'forever', scopes: ['lists:read'], expiresAt: '9999-12-31T00:00:00Z' })
     expect(forever.statusCode).toBe(400)
     expect(JSON.parse(forever.body).message).toMatch(/365 days/)
+  })
+
+  it('mints a never-expiring key only on an explicit neverExpires: true', async () => {
+    const res = await call('POST', '/api/api-keys', kevin, { name: 'Janet', scopes: ['lists:read'], neverExpires: true })
+    expect(res.statusCode).toBe(201)
+    const body = JSON.parse(res.body)
+    expect(body.apiKey.expiresAt).toBeNull()
+    const listed = JSON.parse((await call('GET', '/api/api-keys', kevin)).body).keys.find((k: { id: string }) => k.id === body.apiKey.id)
+    expect(listed.expiresAt).toBeNull()
+
+    const notNever = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'not-never', scopes: ['lists:read'], neverExpires: false })).body).apiKey
+    expect(notNever.expiresAt).not.toBeNull()
+  })
+
+  it('refuses neverExpires alongside a date, or as anything but a boolean', async () => {
+    const both = await call('POST', '/api/api-keys', kevin, {
+      name: 'both', scopes: ['lists:read'], neverExpires: true, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    })
+    expect(both.statusCode).toBe(400)
+    expect(JSON.parse(both.body).message).toMatch(/neverExpires/)
+    expect((await call('POST', '/api/api-keys', kevin, { name: 'str', scopes: ['lists:read'], neverExpires: 'yes' })).statusCode).toBe(400)
+  })
+
+  it('still refuses a non-admin who asks for a never-expiring key', async () => {
+    expect((await call('POST', '/api/api-keys', adult, { name: 'Kelly forever', scopes: ['lists:read'], neverExpires: true })).statusCode).toBe(403)
+    expect((await call('POST', '/api/api-keys', kid, { name: 'kid forever', scopes: ['lists:read'], neverExpires: true })).statusCode).toBe(403)
+  })
+
+  it('a never-expiring key keeps authenticating far in the future, until revoked', async () => {
+    const created = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'forever-agent', scopes: ['lists:read'], neverExpires: true })).body)
+    // Only Date is faked: the expiry predicate runs on the Postgres clock, so this pins
+    // that nothing on the Node side derives an expiry for a null expires_at.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2046-06-01T00:00:00Z'))
+      expect((await keyCall('GET', '/api/lists', created.key)).statusCode).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
+    const { query } = await import('../src/platform/db')
+    const { rows } = await query<{ ok: boolean }>(
+      `select (expires_at is null or expires_at > timestamptz '2046-06-01') as ok from api_keys where id = $1`,
+      [created.apiKey.id]
+    )
+    expect(rows[0].ok).toBe(true)
+
+    expect((await call('DELETE', `/api/api-keys/${created.apiKey.id}`, kevin)).statusCode).toBe(204)
+    expect((await keyCall('GET', '/api/lists', created.key)).statusCode).toBe(401)
   })
 
   it('leaves keys minted before the change (no expiry) working', async () => {

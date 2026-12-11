@@ -358,7 +358,7 @@ function ApiKeysPanel() {
                 <div className="tiny muted apikey-meta">
                   {k.lastUsedAt ? `Last used ${new Date(k.lastUsedAt).toLocaleDateString()}` : 'Never used'}
                   {' · '}Created {new Date(k.createdAt).toLocaleDateString()}
-                  {k.expiresAt ? ` · Expires ${new Date(k.expiresAt).toLocaleDateString()}` : ''}
+                  {k.expiresAt ? ` · Expires ${new Date(k.expiresAt).toLocaleDateString()}` : ' · Never expires'}
                 </div>
               </div>
               <button type="button" className="btn btn-ghost apikey-revoke" onClick={() => setRevoking(k)}>Revoke</button>
@@ -403,6 +403,7 @@ function NewApiKeyModal({ catalog, onClose, onCreated }: {
   const [name, setName] = useState('')
   const [levels, setLevels] = useState<Record<string, ScopeLevel>>({})
   const [expiresAt, setExpiresAt] = useState('')
+  const [neverExpires, setNeverExpires] = useState(false)
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -421,7 +422,9 @@ function NewApiKeyModal({ catalog, onClose, onCreated }: {
     setSaving(true)
     setErr(null)
     try {
-      const res = await apiKeysApi.create({ name: name.trim(), scopes, expiresAt: expiresAt || null })
+      const res = await apiKeysApi.create(neverExpires
+        ? { name: name.trim(), scopes, neverExpires: true }
+        : { name: name.trim(), scopes, expiresAt: expiresAt || null })
       onCreated(res.apiKey.name, res.key)
     } catch {
       setErr('Could not create the key — please try again.')
@@ -457,9 +460,22 @@ function NewApiKeyModal({ catalog, onClose, onCreated }: {
           })}
         </div>
         <label className="pantry-field" style={{ marginTop: 12 }}><span>Expires</span>
-          <input type="date" value={expiresAt} min={isoDay(2)} max={isoDay(364)} onChange={(e) => setExpiresAt(e.target.value)} />
+          <input type="date" value={neverExpires ? '' : expiresAt} min={isoDay(2)} max={isoDay(364)} disabled={neverExpires} onChange={(e) => setExpiresAt(e.target.value)} />
         </label>
-        <div className="tiny muted" style={{ fontWeight: 600, marginTop: 4 }}>Leave blank and the key expires in 90 days. Up to a year.</div>
+        <div className="apikey-never">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={neverExpires}
+            aria-label="Never expires"
+            className={`toggle ${neverExpires ? 'on' : ''}`}
+            onClick={() => setNeverExpires((v) => !v)}
+          />
+          <span>Never expires</span>
+        </div>
+        {neverExpires
+          ? <div className="tiny apikey-never-warn">⚠ Anyone with this key keeps access until you revoke it.</div>
+          : <div className="tiny muted" style={{ fontWeight: 600, marginTop: 4 }}>Leave blank and the key expires in 90 days. Up to a year.</div>}
         {err && <div className="pantry-err">{err}</div>}
         <div className="pantry-modal-actions">
           <span style={{ flex: 1 }} />
