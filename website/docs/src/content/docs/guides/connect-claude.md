@@ -72,6 +72,14 @@ remove a list item; edit an event or a whole repeating series, or move or cancel
 occurrence; clear a planned meal; log goal progress; and redeem a reward. It can also ask **what's new since** a time — handy for an
 agent that checks in on its own every few hours.
 
+Claude can also do the parent jobs, when you are allowed to: delete a chore (or one day of
+it), undo a completion, and send a submitted chore back to redo; add, edit, archive and
+restore rewards, approve or deny a redemption, and award stars on the spot; set what someone
+is saving toward and trade one currency for another. For goals it can create, edit and
+delete a goal, tick a checklist step, fix or remove a logged entry, manage goal lists, and
+answer the "did these happen?" recap for events linked to a goal. A kid's connection can
+still change their own goals and spend their own balance, as in the app.
+
 With **Rhythms** on, Claude can see what is due or still to book, and add, edit, pause,
 complete, skip or book a rhythm (booking puts a real event on the calendar, so it also needs
 the calendar switch). With **Weekly Planning** on, Claude can run the planning session with

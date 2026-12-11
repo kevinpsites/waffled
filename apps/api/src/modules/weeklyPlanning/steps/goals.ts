@@ -14,6 +14,8 @@ import type { PoolClient } from 'pg'
 import { query, withTransaction } from '../../../platform/db'
 import type { Tenant } from '../../households/households'
 import { listGoalLists, listGoals, periodStartSQL, visibleGoalLists } from '../../goals/goals.service'
+import { assertCanManageGoal } from '../../goals/goals-writes'
+import { httpError } from '../../../platform/http-error'
 import { getSessionById } from '../weeklyPlanning'
 
 const STEP_KEY = 'goals'
@@ -321,7 +323,8 @@ export async function getGoalsStepView(
 
 export type SetFocusResult = { ok: true; view: GoalsStepView } | { ok: false }
 
-// Answer one group; `goalId` null is the real answer "nothing this week".
+// Answer one group; `goalId` null is the real answer "nothing this week". Pinning or
+// un-pinning a goal that isn't the caller's alone needs goal.manage, as editing it does.
 //
 // ONE FOCUS PER LIST, WITHOUT TRAMPLING PINS: `is_featured` is also the goals screen's
 // not-one-per-list "Pinned" tier, so this un-features exactly ONE goal — whichever THIS
@@ -348,12 +351,25 @@ export async function setGroupFocus(
     )
     // Validated BEFORE anything is cleared, so another list's goal can't cost this one its focus.
     if (!rowCount) return { ok: false }
+    await assertCanManageGoal(tenant, goalId)
+  }
+
+  // Un-pinning the previous pick is a write to that goal too. Checked before the transaction
+  // (the check takes its own pool connection); the transaction refuses if the pick changed since.
+  const checked = (await readFocus(sessionId))[listId] ?? null
+  if (checked && checked !== goalId) {
+    const { rowCount } = await query(
+      `select 1 from goals where household_id = $1 and id = $2 and goal_list_id = $3 and deleted_at is null`,
+      [tenant.householdId, checked, listId]
+    )
+    if (rowCount) await assertCanManageGoal(tenant, checked)
   }
 
   await withTransaction(async (client) => {
     // Read the map first — the previous focus is the ONLY pin this write may drop.
     const focus = await readFocus(sessionId, client)
     const previous = focus[listId] ?? null
+    if (previous !== checked) throw httpError(409, 'the focus changed while saving; try again', 'Conflict')
     if (previous && previous !== goalId) {
       await client.query(
         `update goals set is_featured = false
@@ -376,6 +392,7 @@ export async function setGroupFocus(
 // Set, or with null clear, one goal's target for the session's own week. Refused (one 404 for
 // all of it) when the session isn't this household's, the goal is on a list the caller can't
 // see, or the goal isn't a running count or total.
+// A goal that isn't the caller's alone also needs goal.manage (a 403), as editing it does.
 export async function setWeekTarget(
   tenant: Tenant,
   sessionId: string,
@@ -395,6 +412,7 @@ export async function setWeekTarget(
   if (!goal || !WEEK_TARGETABLE.has(goal.goal_type) || !lists.some((l) => l.id === goal.goal_list_id)) {
     return { ok: false }
   }
+  await assertCanManageGoal(tenant, goalId)
   if (target === null) {
     await query(
       `delete from planning_goal_week_targets where household_id = $1 and goal_id = $2 and week_start = $3::date`,

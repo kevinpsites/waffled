@@ -407,7 +407,8 @@ describe('tool registry guard', () => {
   // set_shopping_trip removes the trip chore when dueOn is null.
   const DESTRUCTIVE_TOOLS = [
     'delete_event', 'delete_list_item', 'plan_meal', 'redeem_reward', 'unplan_meal', 'delete_rhythm',
-    'discard_planning_session', 'undo_filled_dinners', 'set_shopping_trip',
+    'discard_planning_session', 'undo_filled_dinners', 'set_shopping_trip', 'delete_chore', 'archive_reward',
+    'delete_goal', 'delete_goal_log', 'delete_goal_list',
   ]
 
   it('annotations match the scope: reads are read-only, writes are not, only the listed writes are destructive', async () => {
@@ -435,7 +436,7 @@ describe('tool registry guard', () => {
   // Pinned so a tool can't appear or vanish unnoticed; docs/product/mcp-plan.md lists them all.
   it('registers the expected number of tools', async () => {
     const { toolRegistry } = await import('../src/modules/mcp/registry')
-    expect(toolRegistry().filter((t) => !t.name.startsWith('test_')).length).toBe(69)
+    expect(toolRegistry().filter((t) => !t.name.startsWith('test_')).length).toBe(97)
   })
 
   it('tool names are unique', async () => {

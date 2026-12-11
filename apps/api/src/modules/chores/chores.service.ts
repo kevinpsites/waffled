@@ -7,7 +7,7 @@ import { getDefaultCurrencyKey } from '../currencies/currencies'
 import { getBlobStore, mediaUrl } from '../../platform/storage'
 import { badRequest, httpError } from '../../platform/http-error'
 import { assertPersonInHousehold } from '../../platform/household-refs'
-import { requireCapability } from '../../platform/permissions'
+import { assertNotSelfDealing, requireCapability } from '../../platform/permissions'
 import type { ChoreEditScope, ChoreRow, CreateChoreInput, PersonChoreSummary, TodayInstance } from './chores.types'
 import { isIsoDate, isUuid } from '../../platform/validate'
 import { log } from '../../platform/logger'
@@ -866,6 +866,7 @@ export async function approveInstance(tenant: Tenant, id: string, opts: { onlyAw
       throw httpError(409, `this chore is ${inst.status}, not awaiting approval`, 'Conflict')
     }
     if (inst.status === 'done') return inst
+    assertNotSelfDealing(tenant, inst.person_id ?? inst.completed_by ?? '', 'approve a chore for')
     const upd = await client.query<ChoreInstanceRow>(
       `update chore_instances set status='done', completed_at=coalesce(completed_at, now()) where id=$1 returning *`,
       [id]
@@ -892,6 +893,20 @@ export async function rejectInstance(tenant: Tenant, id: string): Promise<ChoreI
   )
   if (rows[0]) deleteBlob(prev.rows[0]?.proof_storage_key)
   return rows[0] ?? null
+}
+
+// Undo for a member: only the chore's own person (or, up for grabs, who completed it), or chore.approve. Checked
+// before uncompleteInstance's transaction, since the capability read takes its own connection.
+export async function uncompleteInstanceAs(tenant: Tenant, id: string): Promise<ChoreInstanceRow | null> {
+  const { rows } = await query<{ person_id: string | null; completed_by: string | null }>(
+    `select person_id, completed_by from chore_instances where household_id=$1 and id=$2 and deleted_at is null`,
+    [tenant.householdId, id]
+  )
+  if (!rows[0]) return null
+  // An up-for-grabs chore has no person; whoever completed it owns the undo.
+  const owner = rows[0].person_id ?? rows[0].completed_by
+  if (owner !== tenant.personId) await requireCapability(tenant, 'chore.approve')
+  return uncompleteInstance(tenant, id)
 }
 
 // Revert to pending; if stars were awarded, write a reversing ledger entry.

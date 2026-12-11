@@ -22,15 +22,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the shopping trip, each kid's week, and saving the week. Two new connection permissions,
   Rhythms and Weekly planning, appear on the consent screen; a step that changes goals, meals
   or chores also needs that permission. Claude can also clear a planned meal now.
+- **Claude can do the parent jobs too.** Through the MCP server, Claude can now delete a
+  chore, undo a completion and send a submitted chore back; add, edit, archive and restore
+  rewards, approve or deny redemptions, award stars, set what someone is saving toward and
+  apply a currency conversion; and create, edit and delete goals and goal lists, tick a
+  checklist step, fix or remove a logged entry, and answer the goal-calendar recap. Each one
+  needs the same permission it needs in the app.
 
 ### Changed
 
+- **Tighter rules for undo, saving-toward and self-approval.** Undoing a completed chore is
+  now for the chore's own person or a parent (anyone with approve rights). A kid or teen can
+  set what they are saving toward, but not a sibling's; adults can set anyone's. A kid or
+  teen can no longer approve their own redemption or chore, or award themselves stars, even
+  when granted that permission. The rules are the same in the apps and through Claude.
 - **Stored chore photos scroll smoothly on iPhone.** The "Stored photos" sheet of chore proof photos now keeps
   decoded photos in memory, so scrolling the grid or opening a photo no longer downloads and
   decodes it again.
 
 ### Fixed
 
+- **Spending the same balance twice at once can't overspend.** Two approvals, an approval
+  and a currency trade, or two instant redemptions arriving together are now handled one at
+  a time, so two spends can't both use the same stars.
+- **Only a parent can pin someone else's goal in weekly planning.** Setting a goal list's
+  focus or a goal's week target now needs permission to manage goals unless the goal is
+  yours alone, in the app and through Claude, the same rule as editing the goal.
 - **iPhone goal cards read properly in dark mode.** The "Log" button on the green and orange
   goal cards kept its white fill but its label turned pale in dark mode, making it hard to
   read; it now stays dark green or orange. The goal cards, the progress chart and the

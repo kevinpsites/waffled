@@ -10,7 +10,7 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import { query, withTransaction, rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { moduleRoutes } from '../../platform/route-guards'
-import { localNoonSql, logProgress } from './goals.service'
+import { MAX_GOAL_AMOUNT, localNoonSql, logProgress } from './goals.service'
 import { updateEvent } from '../events/events'
 import { ignoreWordsOf, keywordMatch, type MatchGoal } from './goal-match'
 import { addIgnores, isIgnored, loadIgnores, loadIgnoresGrouped, removeIgnore, usableIgnoreWords } from './goal-suggestion-ignores'
@@ -608,8 +608,8 @@ export function registerGoalCalendarRoutes(api: Api): void {
       return res.status(400).json({ error: 'BadRequest', message: 'occurrenceDate (YYYY-MM-DD) is required' })
     }
     const amount = Number(body.amount)
-    if (!Number.isFinite(amount) || amount === 0) {
-      return res.status(400).json({ error: 'BadRequest', message: 'amount must be a non-zero number' })
+    if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > MAX_GOAL_AMOUNT) {
+      return res.status(400).json({ error: 'BadRequest', message: `amount must be a non-zero number up to ${MAX_GOAL_AMOUNT}` })
     }
     const personIds = Array.isArray(body.personIds) ? body.personIds.filter((p) => typeof p === 'string') : []
     await assertPersonsInHousehold(tenant.householdId, personIds)

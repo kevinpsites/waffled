@@ -16,6 +16,7 @@ let readKey = ''
 let groceryListId = ''
 let recipeId = ''
 let rhythmId = ''
+let goalId = ''
 let sessionId = ''
 const secrets: Record<string, string> = {}
 
@@ -35,7 +36,9 @@ beforeAll(async () => {
   const recipe = await h.call('POST', '/api/recipes', kevin, { title: 'Chicken Tacos' })
   expect(recipe.statusCode).toBe(201)
   recipeId = json(recipe).recipe.id
-  expect((await h.call('POST', '/api/goals', kevin, { title: 'Reading minutes', goalType: 'total', unit: 'minutes', targetValue: 600, trackingMode: 'shared_total' })).statusCode).toBe(201)
+  const goal = await h.call('POST', '/api/goals', kevin, { title: 'Reading minutes', goalType: 'total', unit: 'minutes', targetValue: 600, trackingMode: 'shared_total' })
+  expect(goal.statusCode).toBe(201)
+  goalId = json(goal).goal.id
   expect((await h.call('POST', '/api/rewards', kevin, { title: 'Ice cream night', cost: 5, requiresApproval: false })).statusCode).toBe(201)
   expect((await h.call('POST', `/api/persons/${wally.id}/award`, kevin, { amount: 10 })).statusCode).toBe(201)
 
@@ -133,6 +136,11 @@ function readArgs(today: string): Record<string, Record<string, unknown>> {
     list_rhythm_attention: { to: addDays(today, 7) },
     get_weekly_plan: {},
     get_planning_step: { step: 'recap', sessionId },
+    get_goal: { goalId },
+    list_goal_lists: {},
+    list_goal_recap: {},
+    list_redemptions: {},
+    list_conversions: {},
   }
 }
 

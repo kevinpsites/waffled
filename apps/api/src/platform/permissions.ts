@@ -86,6 +86,25 @@ export async function assertSelfOrCapability(
   await requireCapability(tenant, cap)
 }
 
+// The role model's "adult": an adult member. Teens and kids are both "kids" for the rules below.
+export function isAdultMember(tenant: Tenant): boolean {
+  return tenant.memberType === 'adult'
+}
+
+// Acting for yourself, or as an adult, is allowed; a kid or teen acting for someone else
+// needs `cap` (e.g. setting a sibling's "saving toward" needs reward.manage).
+export async function assertSelfAdultOrCapability(tenant: Tenant, targetPersonId: string, cap: Capability): Promise<void> {
+  if (targetPersonId === tenant.personId || isAdultMember(tenant)) return
+  await requireCapability(tenant, cap)
+}
+
+// A kid or teen never approves or awards to themselves, even when granted the capability.
+export function assertNotSelfDealing(tenant: Tenant, targetPersonId: string, what: string): void {
+  if (targetPersonId === tenant.personId && !isAdultMember(tenant)) {
+    throw new AuthError(`You do not have permission to ${what} yourself`, 403)
+  }
+}
+
 // Route guard: admins pass immediately; everyone else is checked against the household's stored
 // matrix for their member_type. Throws 403 on a miss.
 export async function requireCapability(tenant: Tenant, cap: Capability): Promise<void> {
