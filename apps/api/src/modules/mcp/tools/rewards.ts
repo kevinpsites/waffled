@@ -18,7 +18,7 @@ import { applyConversion, getDefaultCurrencyKey, listConversions, listCurrencies
 import { setSavingToward } from '../../persons/persons'
 import type { Tenant } from '../../households/households'
 import { assertPersonInHousehold } from '../../../platform/household-refs'
-import { assertSelfOrCapability, requireCapability } from '../../../platform/permissions'
+import { assertSelfAdultOrCapability, assertSelfOrCapability, requireCapability } from '../../../platform/permissions'
 import { defineTool, ToolInputError } from '../registry'
 import { capped, ID_SCHEMA, optBool, optEnum, optNumber, optString, optUuid, reqString, reqUuid, truncNote } from '../args'
 import { DATA_NOTE, DESTRUCTIVE, READ, WRITE } from './shared'
@@ -303,7 +303,7 @@ defineTool({
 defineTool({
   name: 'set_saving_toward',
   description:
-    'Pin the reward a member is saving toward (shown with their progress), or rewardId null to clear it. personId defaults to the signed-in member.' + DATA_NOTE,
+    "Pin the reward a member is saving toward (shown with their progress), or rewardId null to clear it. personId defaults to the signed-in member; setting someone else's needs an adult or a parent's permission." + DATA_NOTE,
   scope: 'rewards:write',
   module: 'rewards',
   annotations: { title: 'Set saving toward', ...WRITE },
@@ -320,6 +320,7 @@ defineTool({
     if (args.rewardId === undefined) throw new ToolInputError('rewardId is required (null clears it)')
     const rewardId = args.rewardId === null ? null : reqUuid(args, 'rewardId')
     const personId = optUuid(args, 'personId') ?? tenant.personId
+    await assertSelfAdultOrCapability(tenant, personId, 'reward.manage')
     const person = await setSavingToward(tenant.householdId, personId, rewardId)
     if (!person) throw new ToolInputError('member or reward not found')
     return { data: { ok: true, personId, rewardId }, summary: rewardId ? `${person.name} is now saving toward that reward.` : `Cleared what ${person.name} is saving toward.` }

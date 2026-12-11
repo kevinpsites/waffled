@@ -11,7 +11,7 @@ import { registerRewardCaptureTarget } from './rewards-capture'
 import { lockBalance } from './balance-lock'
 import { listCurrencies, getDefaultCurrencyKey, presentCurrency } from '../currencies/currencies'
 import { assertPersonInHousehold } from '../../platform/household-refs'
-import { requireCapability, assertSelfOrCapability } from '../../platform/permissions'
+import { requireCapability, assertSelfOrCapability, assertNotSelfDealing } from '../../platform/permissions'
 import { isUuid } from '../../platform/validate'
 import { badRequest, httpError } from '../../platform/http-error'
 
@@ -208,6 +208,7 @@ export async function awardSpot(
   amount: number,
   note?: string | null
 ): Promise<{ id: string }> {
+  assertNotSelfDealing(tenant, personId, 'award stars to')
   const cur = currency?.trim() || (await getDefaultCurrencyKey(tenant.householdId))
   const { rows } = await query<{ id: string }>(
     `insert into ledger_entries (household_id, person_id, currency, amount, reason, ref_type, ref_id, note, created_by)
@@ -331,6 +332,7 @@ export async function decideRedemption(tenant: Tenant, id: string, approve: bool
     const red = cur.rows[0]
     if (!red) { return rollback(null) }
     if (red.status !== 'pending') { return rollback({ error: 'already decided' }) }
+    if (approve) assertNotSelfDealing(tenant, red.person_id, 'approve a redemption for')
 
     if (!approve) {
       const upd = await client.query<RedemptionRow>(

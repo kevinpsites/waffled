@@ -1,4 +1,4 @@
-import { approveInstance, rejectInstance, softDeleteChore, uncompleteInstance, createChoreFromInput, ensureTodayInstances, getChore, getOccurrence, updateChoreFromInput, listTodayInstances, presentChore, presentInstance, requestedDate, todayDate } from '../../chores/chores.service'
+import { approveInstance, rejectInstance, softDeleteChore, uncompleteInstanceAs, createChoreFromInput, ensureTodayInstances, getChore, getOccurrence, updateChoreFromInput, listTodayInstances, presentChore, presentInstance, requestedDate, todayDate } from '../../chores/chores.service'
 import { isValidRrule } from '../../calendar/recurrence'
 import type { TodayInstance } from '../../chores/chores.types'
 import { requireCapability } from '../../../platform/permissions'
@@ -251,7 +251,7 @@ defineTool({
 defineTool({
   name: 'undo_chore',
   description:
-    "Undo a chore's completion: id is the chore's id from list_chores (status done or awaiting). It goes back to pending, and any stars it paid are taken back." +
+    "Undo a chore's completion: id is the chore's id from list_chores (status done or awaiting). It goes back to pending, and any stars it paid are taken back. Undoing someone else's chore needs a parent's permission." +
     DATA_NOTE,
   scope: 'chores:write',
   module: 'chores',
@@ -263,7 +263,7 @@ defineTool({
     additionalProperties: false,
   },
   run: async (tenant, args) => {
-    const inst = await uncompleteInstance(tenant, reqUuid(args, 'id'))
+    const inst = await uncompleteInstanceAs(tenant, reqUuid(args, 'id'))
     if (!inst) throw new ToolInputError('chore not found')
     return { data: { chore: { ...presentInstance(inst), title: inst.title_snapshot } }, summary: `Reopened "${inst.title_snapshot}".` }
   },

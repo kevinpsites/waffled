@@ -688,3 +688,101 @@ describe('confirm_goal_recap on an item already resolved', () => {
     expect((await h.tool(bearer(kevin), 'get_goal', { goalId })).structuredContent.goal.totalProgress).toBe(1)
   })
 })
+
+describe("Kevin's permission rules (REST and MCP alike)", () => {
+  const grant = (role: string, caps: Record<string, boolean>) =>
+    h.sql(
+      `update households set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{permissions}', coalesce(settings->'permissions', '{}'::jsonb) || jsonb_build_object($2::text, $3::jsonb)) where id = $1`,
+      [h.householdId, role, JSON.stringify(caps)]
+    )
+  let teen = { id: '', token: '' }
+  let kid2 = { id: '', token: '' }
+  beforeAll(async () => {
+    teen = await h.addMember('Tara', 'teen')
+    kid2 = await h.addMember('Kit', 'kid')
+  })
+
+  describe('saving toward: yourself, or an adult / reward.manage for someone else', () => {
+    it('a kid sets their own; another kid or a teen cannot set it for them', async () => {
+      const rewardId = await makeReward({ title: 'Scooter', cost: 50 })
+      ok(await h.tool(bearer(kid2.token), 'set_saving_toward', { rewardId }))
+      expect((await h.call('POST', `/api/persons/${kid2.id}/saving-toward`, kid2.token, { rewardId: null })).statusCode).toBe(200)
+      refused(await h.tool(bearer(wally.token), 'set_saving_toward', { personId: kid2.id, rewardId }), DENIED)
+      refused(await h.tool(bearer(teen.token), 'set_saving_toward', { personId: kid2.id, rewardId }), DENIED)
+      expect((await h.call('POST', `/api/persons/${kid2.id}/saving-toward`, wally.token, { rewardId })).statusCode).toBe(403)
+      expect((await h.call('POST', `/api/persons/${kid2.id}/saving-toward`, teen.token, { rewardId })).statusCode).toBe(403)
+    })
+
+    it("an adult can set a kid's, and so can a kid granted reward.manage", async () => {
+      const rewardId = await makeReward({ title: 'Kite', cost: 15 })
+      ok(await h.tool(bearer(kelly.token), 'set_saving_toward', { personId: kid2.id, rewardId }))
+      expect((await h.call('POST', `/api/persons/${kid2.id}/saving-toward`, kevin, { rewardId })).statusCode).toBe(200)
+      await grant('kid', { 'reward.manage': true })
+      try {
+        ok(await h.tool(bearer(wally.token), 'set_saving_toward', { personId: kid2.id, rewardId }))
+      } finally {
+        await grant('kid', { 'reward.manage': false })
+      }
+    })
+  })
+
+  describe("undo a chore: its own person, or chore.approve", () => {
+    async function doneChoreFor(person: { id: string; token: string }, title: string): Promise<string> {
+      const { instanceId } = await makeChore({ title, personId: person.id, rewardAmount: 2 })
+      ok(await h.tool(bearer(person.token), 'complete_chore', { id: instanceId }))
+      return instanceId
+    }
+
+    it("a kid undoes their own chore, but not a sibling's", async () => {
+      const mine = await doneChoreFor(kid2, 'Kit feeds the dog')
+      ok(await h.tool(bearer(kid2.token), 'undo_chore', { id: mine }))
+      const theirs = await doneChoreFor(kid2, 'Kit sets the table')
+      refused(await h.tool(bearer(wally.token), 'undo_chore', { id: theirs }), DENIED)
+      expect((await h.call('POST', `/api/chore-instances/${theirs}/uncomplete`, wally.token)).statusCode).toBe(403)
+      expect((await h.call('POST', `/api/chore-instances/${mine}/uncomplete`, kid2.token)).statusCode).toBe(200)
+    })
+
+    it('a parent (chore.approve) undoes anyone\'s; an unknown id is still not found', async () => {
+      const inst = await doneChoreFor(kid2, 'Kit folds laundry')
+      ok(await h.tool(bearer(kelly.token), 'undo_chore', { id: inst }))
+      const inst2 = await doneChoreFor(kid2, 'Kit waters plants')
+      expect((await h.call('POST', `/api/chore-instances/${inst2}/uncomplete`, kevin)).statusCode).toBe(200)
+      refused(await h.tool(bearer(wally.token), 'undo_chore', { id: UNKNOWN }), NOT_FOUND)
+    })
+  })
+
+  describe('no self-dealing for kids and teens, even with the capability', () => {
+    it("a teen granted reward.approve can't approve their own redemption, but can a sibling's", async () => {
+      await grant('teen', { 'reward.approve': true })
+      try {
+        const rewardId = await makeReward({ title: 'Concert', cost: 5, requiresApproval: true })
+        ok(await h.tool(bearer(kevin), 'award_balance', { personId: teen.id, amount: 10 }))
+        ok(await h.tool(bearer(kevin), 'award_balance', { personId: kid2.id, amount: 10 }))
+        ok(await h.tool(bearer(teen.token), 'redeem_reward', { id: rewardId }))
+        ok(await h.tool(bearer(kid2.token), 'redeem_reward', { id: rewardId }))
+        const pending = (await h.tool(bearer(kevin), 'list_redemptions', { status: 'pending' })).structuredContent.items.filter((r: { rewardId: string }) => r.rewardId === rewardId)
+        const own = pending.find((r: { person: { id: string } }) => r.person.id === teen.id)
+        const sibling = pending.find((r: { person: { id: string } }) => r.person.id === kid2.id)
+        refused(await h.tool(bearer(teen.token), 'approve_redemption', { redemptionId: own.id }), DENIED)
+        expect((await h.call('POST', `/api/redemptions/${own.id}/approve`, teen.token)).statusCode).toBe(403)
+        ok(await h.tool(bearer(teen.token), 'approve_redemption', { redemptionId: sibling.id }))
+        ok(await h.tool(bearer(kevin), 'approve_redemption', { redemptionId: own.id }))
+      } finally {
+        await grant('teen', { 'reward.approve': false })
+      }
+    })
+
+    it("a kid granted reward.grant can't award themselves; an adult can", async () => {
+      await grant('kid', { 'reward.grant': true })
+      try {
+        refused(await h.tool(bearer(wally.token), 'award_balance', { personId: wally.id, amount: 5 }), DENIED)
+        expect((await h.call('POST', `/api/persons/${wally.id}/award`, wally.token, { amount: 5 })).statusCode).toBe(403)
+        ok(await h.tool(bearer(wally.token), 'award_balance', { personId: kid2.id, amount: 1 }))
+        ok(await h.tool(bearer(kelly.token), 'award_balance', { personId: kelly.id, amount: 1 }))
+        expect((await h.call('POST', `/api/persons/${h.ownerId}/award`, kevin, { amount: 1 })).statusCode).toBe(201)
+      } finally {
+        await grant('kid', { 'reward.grant': false })
+      }
+    })
+  })
+})

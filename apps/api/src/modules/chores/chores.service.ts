@@ -894,6 +894,18 @@ export async function rejectInstance(tenant: Tenant, id: string): Promise<ChoreI
   return rows[0] ?? null
 }
 
+// Undo for a member: only the chore's own person, or someone with chore.approve. Checked
+// before uncompleteInstance's transaction, since the capability read takes its own connection.
+export async function uncompleteInstanceAs(tenant: Tenant, id: string): Promise<ChoreInstanceRow | null> {
+  const { rows } = await query<{ person_id: string | null }>(
+    `select person_id from chore_instances where household_id=$1 and id=$2 and deleted_at is null`,
+    [tenant.householdId, id]
+  )
+  if (!rows[0]) return null
+  if (rows[0].person_id !== tenant.personId) await requireCapability(tenant, 'chore.approve')
+  return uncompleteInstance(tenant, id)
+}
+
 // Revert to pending; if stars were awarded, write a reversing ledger entry.
 export async function uncompleteInstance(tenant: Tenant, id: string): Promise<ChoreInstanceRow | null> {
   return withTransaction(async (client) => {
