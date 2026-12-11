@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read; it now stays dark green or orange. The goal cards, the progress chart and the
   "Tonight" dinner card on Today also deepen to match the dark theme instead of staying
   light-mode bright.
+- **A bad update link can't crash the iPhone app.** If the server's "update available" notice
+  or the App Store check returns a missing or malformed link, the app now hides that button
+  instead of crashing, and it only opens web links from them.
 - **The goals list hides goals in private lists you aren't in.** The goals list the apps
   load now leaves out goals in a private goal list you aren't a member of, the same rule the
   AI assistant, the capture bar and weekly planning already followed.

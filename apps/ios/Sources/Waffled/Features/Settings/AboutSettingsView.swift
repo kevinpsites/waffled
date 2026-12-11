@@ -56,8 +56,8 @@ struct AboutSettingsView: View {
                     Text("Waffled").font(WF.serif(22)).foregroundStyle(WF.ink)
                     Text("Version \(Self.version) (\(Self.build))")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink3)
-                    if let appStore {
-                        Button { openURL(URL(string: appStore.storeURL)!) } label: {
+                    if let appStore, let storeURL = ExternalLink.web(appStore.storeURL) {
+                        Button { openURL(storeURL) } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 12))
                                 Text("Update to \(appStore.version) on the App Store")
@@ -262,12 +262,14 @@ struct AboutSettingsView: View {
                 .font(.system(size: 12)).foregroundStyle(WF.ink3)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Button { openURL(URL(string: latest.url)!) } label: {
-                    Text("Changelog").font(.system(size: 12.5, weight: .bold)).foregroundStyle(WF.ink2)
-                        .padding(.horizontal, 13).padding(.vertical, 7)
-                        .overlay(Capsule().strokeBorder(WF.hair, lineWidth: 1))
-                }.buttonStyle(.plain)
-                Button { openURL(URL(string: "https://docs.waffled.app/operations/upgrading/")!) } label: {
+                if let changelog = ExternalLink.web(latest.url) {
+                    Button { openURL(changelog) } label: {
+                        Text("Changelog").font(.system(size: 12.5, weight: .bold)).foregroundStyle(WF.ink2)
+                            .padding(.horizontal, 13).padding(.vertical, 7)
+                            .overlay(Capsule().strokeBorder(WF.hair, lineWidth: 1))
+                    }.buttonStyle(.plain)
+                }
+                Button { openURL(ExternalLink.upgradeGuide) } label: {
                     Text("How to upgrade").font(.system(size: 12.5, weight: .bold)).foregroundStyle(.white)
                         .padding(.horizontal, 13).padding(.vertical, 7).background(WF.primary).clipShape(Capsule())
                 }.buttonStyle(.plain)
