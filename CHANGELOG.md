@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **iPhone goal cards read properly in dark mode.** The "Log" button on the green and orange
+  goal cards kept its white fill but its label turned pale in dark mode, making it hard to
+  read; it now stays dark green or orange. The goal cards, the progress chart and the
+  "Tonight" dinner card on Today also deepen to match the dark theme instead of staying
+  light-mode bright.
 - **The goals list hides goals in private lists you aren't in.** The goals list the apps
   load now leaves out goals in a private goal list you aren't a member of, the same rule the
   AI assistant, the capture bar and weekly planning already followed.

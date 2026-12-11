@@ -327,8 +327,8 @@ struct TodayView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     LinearGradient(colors: meal.eatingOut
-                                       ? [Color(hex: 0xD9E7F6), Color(hex: 0xBCD0E9)]
-                                       : [Color(hex: 0xF6D9C6), Color(hex: 0xE9B596)],
+                                       ? [Color(light: 0xD9E7F6, dark: 0x22303F), Color(light: 0xBCD0E9, dark: 0x2C3E55)]
+                                       : [Color(light: 0xF6D9C6, dark: 0x3A2A20), Color(light: 0xE9B596, dark: 0x54392A)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                         .frame(width: 104)
                         .overlay(Text(meal.emoji).font(.system(size: 36)))
