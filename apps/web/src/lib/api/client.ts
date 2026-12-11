@@ -307,7 +307,7 @@ export async function deviceFetch(path: string, init: RequestInit): Promise<Resp
 
 export async function apiGet<T>(path: string): Promise<T> {
   const res = await authFetch(path, {})
-  if (!res.ok) throw tagIfGateway(new Error(`${path} -> ${res.status}`), res)
+  if (!res.ok) throw tagIfGateway(Object.assign(new Error(`${path} -> ${res.status}`), { status: res.status }), res)
   return res.json() as Promise<T>
 }
 

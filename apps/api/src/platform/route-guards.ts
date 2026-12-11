@@ -22,34 +22,33 @@ function attach(req: Request, tenant: Tenant): void {
   ;(req as Request & { tenantHouseholdId?: string }).tenantHouseholdId = tenant.householdId
 }
 
-// Any signed-in member of a household. (~85 routes.)
-export function tenantRoute(handler: TenantHandler) {
-  return async (req: Request, res: Response) => {
+// One check run against the resolved tenant; throws an AuthError to refuse.
+export type Guard = (tenant: Tenant) => void | Promise<void>
+
+export const admin: Guard = (tenant) => requireAdmin(tenant)
+export const cap = (c: Capability): Guard => (tenant) => requireCapability(tenant, c)
+export const moduleOn = (key: ModuleKey): Guard => (tenant) => requireModule(tenant, key)
+
+// Resolve the tenant, run the guards in order, then the handler:
+//   guarded(moduleOn('meals'), cap('meal.manage'))(handler)
+export function guarded(...guards: Guard[]) {
+  return (handler: TenantHandler) => async (req: Request, res: Response) => {
     const tenant = await requireTenant(req)
     attach(req, tenant)
+    for (const guard of guards) await guard(tenant)
     return handler(tenant, req, res)
   }
 }
+
+// Any signed-in member of a household. (~85 routes.)
+export const tenantRoute = guarded()
 
 // Admin-only mutations. (~30 routes.)
-export function adminRoute(handler: TenantHandler) {
-  return async (req: Request, res: Response) => {
-    const tenant = await requireTenant(req)
-    attach(req, tenant)
-    requireAdmin(tenant)
-    return handler(tenant, req, res)
-  }
-}
+export const adminRoute = guarded(admin)
 
-// Gated by a specific capability (admin always passes). Curried so the capability is bound
-// at registration: `capRoute('chore.manage', (tenant) => …)`.
-export function capRoute(cap: Capability, handler: TenantHandler) {
-  return async (req: Request, res: Response) => {
-    const tenant = await requireTenant(req)
-    attach(req, tenant)
-    await requireCapability(tenant, cap)
-    return handler(tenant, req, res)
-  }
+// Gated by a specific capability (admin always passes): `capRoute('chore.manage', (tenant) => …)`.
+export function capRoute(c: Capability, handler: TenantHandler) {
+  return guarded(cap(c))(handler)
 }
 
 // 403 unless the household has the given optional module enabled. Checked BEFORE
@@ -58,66 +57,28 @@ export async function requireModule(tenant: Tenant, key: ModuleKey): Promise<voi
   if (!moduleEnabled(await getHouseholdSettings(tenant), key)) throw new AuthError(`The ${key} module is not enabled`, 403)
 }
 
-// Module-bound guards: the same wrappers, but each first asserts an optional module is
-// enabled. A whole route file gates itself by swapping its guard import for one call:
+// A whole route file gates itself on a module by swapping its guard import for one call:
 //   const { tenantRoute, adminRoute, capRoute } = moduleRoutes('meals')
 export function moduleRoutes(key: ModuleKey) {
-  return {
-    tenantRoute(handler: TenantHandler) {
-      return async (req: Request, res: Response) => {
-        const tenant = await requireTenant(req)
-        attach(req, tenant)
-        await requireModule(tenant, key)
-        return handler(tenant, req, res)
-      }
-    },
-    adminRoute(handler: TenantHandler) {
-      return async (req: Request, res: Response) => {
-        const tenant = await requireTenant(req)
-        attach(req, tenant)
-        await requireModule(tenant, key)
-        requireAdmin(tenant)
-        return handler(tenant, req, res)
-      }
-    },
-    capRoute(cap: Capability, handler: TenantHandler) {
-      return async (req: Request, res: Response) => {
-        const tenant = await requireTenant(req)
-        attach(req, tenant)
-        await requireModule(tenant, key)
-        await requireCapability(tenant, cap)
-        return handler(tenant, req, res)
-      }
-    },
-  }
+  return scopedRoutes(moduleOn(key))
 }
 
 // Rewards isn't a module of its own — it's the spend half of the chores economy, so its
 // routes require chores enabled AND the sub-flag on.
-async function requireRewards(tenant: Tenant): Promise<void> {
+const rewardsOn: Guard = async (tenant) => {
   const settings = await getHouseholdSettings(tenant)
   if (!moduleEnabled(settings, 'chores')) throw new AuthError('The chores module is not enabled', 403)
   if (!rewardsEnabled(settings)) throw new AuthError('Rewards are turned off', 403)
 }
 
 export function rewardsRoutes() {
+  return scopedRoutes(rewardsOn)
+}
+
+function scopedRoutes(scope: Guard) {
   return {
-    tenantRoute(handler: TenantHandler) {
-      return async (req: Request, res: Response) => {
-        const tenant = await requireTenant(req)
-        attach(req, tenant)
-        await requireRewards(tenant)
-        return handler(tenant, req, res)
-      }
-    },
-    capRoute(cap: Capability, handler: TenantHandler) {
-      return async (req: Request, res: Response) => {
-        const tenant = await requireTenant(req)
-        attach(req, tenant)
-        await requireRewards(tenant)
-        await requireCapability(tenant, cap)
-        return handler(tenant, req, res)
-      }
-    },
+    tenantRoute: guarded(scope),
+    adminRoute: guarded(scope, admin),
+    capRoute: (c: Capability, handler: TenantHandler) => guarded(scope, cap(c))(handler),
   }
 }

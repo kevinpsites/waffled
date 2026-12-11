@@ -8,6 +8,7 @@ import { query, withTransaction } from '../../platform/db'
 import { resolveWriteTarget, pushEventNow } from '../calendar/calendar-sync.service'
 import { softDeleteEvent } from '../events/events'
 import type { Tenant } from '../households/households'
+import { log } from '../../platform/logger'
 
 const MEAL_LABEL: Record<string, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snack' }
 const DEFAULT_TIMES: Record<string, string> = { breakfast: '08:00', lunch: '12:00', dinner: '18:00', snack: '15:00' }
@@ -211,7 +212,7 @@ export async function syncMealEventForEntry(tenant: Tenant, entryId: string): Pr
   })
   // Push outside the transaction; a failure is recorded as push_failed and
   // retried on the next sync — never fails the meal-plan write.
-  if (calendarId) await pushEventNow(tenant.householdId, eventId).catch(() => {})
+  if (calendarId) await pushEventNow(tenant.householdId, eventId).catch((err) => log.warn('meal event push failed', { eventId, err }))
 }
 
 // Drop the companion event for a meal (soft-delete + mirror the Google delete).
@@ -305,7 +306,7 @@ export async function syncPrepReminderForEntry(tenant: Tenant, entryId: string):
     }
     return eventId
   })
-  if (calendarId) await pushEventNow(tenant.householdId, eventId).catch(() => {})
+  if (calendarId) await pushEventNow(tenant.householdId, eventId).catch((err) => log.warn('meal event push failed', { eventId, err }))
 }
 
 // Drop the thaw/prep reminder for a meal (soft-delete + mirror the Google delete).

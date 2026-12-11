@@ -31,6 +31,7 @@ import type { PlanCard } from '../../meals/meals.types'
 import { copyMeal, getMeal } from '../../meals/meal-builder.service'
 import { isIsoDate, isUuid } from '../../../platform/validate'
 import { readHouseholdSettings } from '../../../platform/household-settings'
+import { log } from '../../../platform/logger'
 
 // The step plans DINNERS; a step asking about twenty-one slots would be a spreadsheet.
 const MEAL_TYPE = 'dinner'
@@ -273,7 +274,7 @@ async function groceryLine(tenant: Tenant, weekStart: string): Promise<{ items: 
 // Rebuild keeps existing checks and is scoped to this week.
 async function rebuildGroceries(tenant: Tenant, weekStart: string): Promise<void> {
   if (!(await listsOn(tenant.householdId))) return
-  await rebuildGroceryFromWeek(tenant, weekStart).catch((err) => console.error('planning meals grocery rebuild failed', err))
+  await rebuildGroceryFromWeek(tenant, weekStart).catch((err) => log.warn('planning meals grocery rebuild failed', { err }))
 }
 
 // Suggestions for exactly these nights, mirroring plan-week's fallback: the household's LLM
@@ -287,7 +288,7 @@ async function suggestFor(tenant: Tenant, weekStart: string, dates: string[]): P
       const out = await planWeek(tenant, input)
       if (out.suggestions.length) return out.suggestions
     } catch (err) {
-      console.error('planning meals planWeek failed, shuffling instead', err)
+      log.error('planning meals planWeek failed, shuffling instead', { err })
     }
   }
   return (await shuffleWeek(tenant, input)).suggestions
@@ -370,8 +371,8 @@ async function writeNight(
 ): Promise<FilledNight> {
   const entry = await upsertEntry(planId, tenant, { date, mealType: MEAL_TYPE, ...dish, cookPersonId: null })
   // The same mirroring POST /api/meals/plan does, or the night goes missing from the calendar.
-  await syncMealEventForEntry(tenant, entry.id).catch((err) => console.error('meal event sync failed', err))
-  await syncPrepReminderForEntry(tenant, entry.id).catch((err) => console.error('prep reminder sync failed', err))
+  await syncMealEventForEntry(tenant, entry.id).catch((err) => log.warn('meal event sync failed', { err }))
+  await syncPrepReminderForEntry(tenant, entry.id).catch((err) => log.warn('prep reminder sync failed', { err }))
   return { date: entry.date, entryId: entry.id, recipeId: entry.recipe_id, mealId: entry.meal_id, title: entry.title }
 }
 
@@ -408,8 +409,8 @@ export async function undoFilledDinners(tenant: Tenant, weekStart: string, claim
       continue
     }
     // Drop the mirror event and thaw reminder BEFORE clearing the slot, as DELETE does.
-    await removeMealEventForEntry(tenant.householdId, row.id).catch((err) => console.error('meal event remove failed', err))
-    await removePrepReminderForEntry(tenant.householdId, row.id).catch((err) => console.error('prep reminder remove failed', err))
+    await removeMealEventForEntry(tenant.householdId, row.id).catch((err) => log.warn('meal event remove failed', { err }))
+    await removePrepReminderForEntry(tenant.householdId, row.id).catch((err) => log.warn('prep reminder remove failed', { err }))
     if (await clearEntry(tenant, claim.date, MEAL_TYPE)) cleared.push(claim.date)
   }
 

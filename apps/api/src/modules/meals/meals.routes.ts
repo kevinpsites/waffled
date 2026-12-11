@@ -77,6 +77,7 @@ import { addMealToGrocery, groceryToBuy, removeMealFromGrocery, householdWeekSta
 import { mediaKeyBelongsToHousehold } from '../../platform/storage'
 import { markRecipeCooked, recipeExtras } from '../cookbook/cookbook.service'
 import { isIsoDate, isUuid } from '../../platform/validate'
+import { log } from '../../platform/logger'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -386,8 +387,8 @@ export function registerMealRoutes(api: Api): void {
       [tenant.householdId, date, mealType]
     )
     if (existing.rows[0]) {
-      await removeMealEventForEntry(tenant.householdId, existing.rows[0].id).catch((err) => console.error('meal event remove failed', err))
-      await removePrepReminderForEntry(tenant.householdId, existing.rows[0].id).catch((err) => console.error('prep reminder remove failed', err))
+      await removeMealEventForEntry(tenant.householdId, existing.rows[0].id).catch((err) => log.warn('meal event remove failed', { err }))
+      await removePrepReminderForEntry(tenant.householdId, existing.rows[0].id).catch((err) => log.warn('prep reminder remove failed', { err }))
     }
     const cleared = await clearEntry(tenant, date, mealType)
     if (!cleared) return res.status(404).json({ error: 'NotFound', message: 'nothing planned in that slot' })
@@ -429,7 +430,7 @@ export function registerMealRoutes(api: Api): void {
     }
     const settings = await setMealSettings(tenant.householdId, patch)
     // Apply the new settings to meals already on the plan.
-    await resyncMealEvents(tenant).catch((err) => console.error('meal event resync failed', err))
+    await resyncMealEvents(tenant).catch((err) => log.warn('meal event resync failed', { err }))
     return res.status(200).json({ settings })
   }))
 

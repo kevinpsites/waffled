@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router'
 import { oauthApi, type ConsentError, type ConsentInfo } from '../lib/api'
 import { AuthShell } from './AuthGate'
+import { Toggle } from './components/Toggle'
 import '../styles/auth.css'
 
 type State =
@@ -137,7 +138,7 @@ export function OAuthAuthorize({ onLeave = leaveForUrl }: { onLeave?: (url: stri
           return (
             <div key={s.scope} className="oauth-scope">
               <span className="oauth-scope-t">{s.description}</span>
-              <button type="button" role="switch" aria-checked={on} aria-label={s.description} className={`toggle ${on ? 'on' : ''}`} onClick={() => toggle(s.scope)} />
+              <Toggle on={on} onChange={() => toggle(s.scope)} label={s.description} />
             </div>
           )
         })}

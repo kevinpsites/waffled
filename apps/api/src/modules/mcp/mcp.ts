@@ -12,6 +12,7 @@ import { baseUrl } from '../auth/oidc'
 import { mcpToolCallRetryAfter } from '../../platform/rate-limit'
 import { denialFor, findTool, isWriteTool, toolRegistry, ToolInputError, type CallerScopes, type ToolContext } from './registry'
 import { auditTargets, recordAudit, type AuditOutcome } from './audit'
+import { clientErrorStatus } from '../../platform/http-error'
 import './tools'
 
 type Api = ReturnType<typeof createAPI>
@@ -82,10 +83,8 @@ async function toolContext(req: Request, householdId: string): Promise<ToolConte
 
 // A 4xx thrown by a service (AuthError, httpError, InvalidReferenceError, …) is the
 // caller's to fix, so it becomes an isError result; anything else is ours.
-function clientErrorStatus(err: unknown): number | null {
-  if (err instanceof ToolInputError) return 400
-  const status = (err as { statusCode?: unknown } | null)?.statusCode
-  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status < 500 ? status : null
+function toolErrorStatus(err: unknown): number | null {
+  return err instanceof ToolInputError ? 400 : clientErrorStatus(err)
 }
 
 export function registerMcpRoutes(api: Api): void {
@@ -203,7 +202,7 @@ export function registerMcpRoutes(api: Api): void {
             structuredContent: out.data,
           })
         } catch (err) {
-          const status = clientErrorStatus(err)
+          const status = toolErrorStatus(err)
           if (status !== null) {
             const message = (err as Error).message
             await audit(status === 403 ? 'denied' : 'error', message)

@@ -24,6 +24,7 @@ import type {
   PlanMonthInput,
 } from './meals.types'
 import { isIsoDate, isUuid } from '../../platform/validate'
+import { log } from '../../platform/logger'
 
 // Build a verbatim "display" line for an ingredient the user entered as structured
 // parts (so recipe detail + grocery still have the original-style string to fall
@@ -812,8 +813,8 @@ export async function planMealSlot(tenant: Tenant, body: PlanSlotBody): Promise<
     detail: body.detail === undefined ? undefined : body.detail?.trim().slice(0, 200) || null,
   })
   // Never fail the plan write if the calendar sync hiccups.
-  await syncMealEventForEntry(tenant, entry.id).catch((err) => console.error('meal event sync failed', err))
-  await syncPrepReminderForEntry(tenant, entry.id).catch((err) => console.error('prep reminder sync failed', err))
+  await syncMealEventForEntry(tenant, entry.id).catch((err) => log.warn('meal event sync failed', { err }))
+  await syncPrepReminderForEntry(tenant, entry.id).catch((err) => log.warn('prep reminder sync failed', { err }))
   return entry
 }
 

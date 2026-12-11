@@ -270,11 +270,11 @@ func TestAnExplicitKeepOutranksTheSchedule(t *testing.T) {
 // nightly job will actually do.
 func TestStatusReportsTheRetentionInForce(t *testing.T) {
 	s := backupSupervisor(t)
-	if _, _, keep := s.scheduleFacts(); keep != backup.DefaultKeepDumps {
+	if _, _, keep, _ := s.scheduleFacts(); keep != backup.DefaultKeepDumps {
 		t.Errorf("with no schedule, keep = %d, want the default %d", keep, backup.DefaultKeepDumps)
 	}
 	installSchedule(t, s.plan.Layout.Root, 30)
-	if _, _, keep := s.scheduleFacts(); keep != 30 {
+	if _, _, keep, _ := s.scheduleFacts(); keep != 30 {
 		t.Errorf("keep = %d, want the schedule's 30", keep)
 	}
 }

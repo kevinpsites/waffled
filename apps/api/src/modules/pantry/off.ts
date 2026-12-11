@@ -8,6 +8,7 @@
 // network error we fall back to whatever stale row we have. OFF's read limit is
 // 15 req/min/IP, so the shared cache matters on a single-IP self-host box.
 import { query } from '../../platform/db'
+import { log } from '../../platform/logger'
 
 export const PRODUCT_TTL_DAYS = 90 // older than this → refetch before serving
 export const PRODUCT_SWR_DAYS = 30 // older than this (but < TTL) → serve + refresh in background
@@ -230,7 +231,7 @@ export async function lookupBarcode(rawBarcode: string): Promise<ProductView | n
   if (cached && ageDays(cached.fetched_at) < PRODUCT_TTL_DAYS) {
     // Fresh enough to serve. If it's in the SWR window, refresh in the background
     // (the container is long-lived, so the write lands; we don't await it).
-    if (ageDays(cached.fetched_at) >= PRODUCT_SWR_DAYS) void fetchAndStore(barcode).catch(() => {})
+    if (ageDays(cached.fetched_at) >= PRODUCT_SWR_DAYS) void fetchAndStore(barcode).catch((err) => log.warn('product refresh failed', { barcode, err }))
     return cached.status === 'not_found' ? null : presentRow(cached)
   }
 

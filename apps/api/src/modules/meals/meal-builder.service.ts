@@ -20,6 +20,7 @@ import { isIsoDate } from '../../platform/validate'
 import { syncMealEventForEntry, syncPrepReminderForEntry } from './meal-events'
 import { copyPoolSlots, listPoolSlots, nextSlotOrder, poolOf, poolRecipeIds } from '../cookbook/meal-pools'
 import { mealCookStats } from '../cookbook/cards'
+import { log } from '../../platform/logger'
 
 export interface MealRow extends QueryResultRow {
   id: string
@@ -492,7 +493,7 @@ export async function scheduleMeal(
     title: scheduled.name,
     cookPersonId,
   })
-  await syncMealEventForEntry(tenant, entry.id).catch((err) => console.error('meal event sync failed', err))
-  await syncPrepReminderForEntry(tenant, entry.id).catch((err) => console.error('prep reminder sync failed', err))
+  await syncMealEventForEntry(tenant, entry.id).catch((err) => log.warn('meal event sync failed', { err }))
+  await syncPrepReminderForEntry(tenant, entry.id).catch((err) => log.warn('prep reminder sync failed', { err }))
   return { entry, scheduled }
 }

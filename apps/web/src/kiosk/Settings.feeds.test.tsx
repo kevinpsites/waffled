@@ -74,3 +74,28 @@ describe('Calendar feeds — private needs a person', () => {
     expect(patched[0]).toMatchObject({ personId: null, visibility: 'family' })
   })
 })
+
+describe('Calendar feeds — removing', () => {
+  it('asks with the in-app dialog, not window.confirm, and only deletes on confirm', async () => {
+    const nativeConfirm = vi.spyOn(window, 'confirm')
+    const calls: string[] = []
+    const base = globalThis.fetch
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') calls.push(String(url))
+      return (base as unknown as (u: string, i?: RequestInit) => Promise<unknown>)(url, init)
+    }) as unknown as typeof fetch
+    const onChanged = vi.fn()
+    render(<CalendarFeedsCard feeds={[feed() as never]} onChanged={onChanged} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove feed School calendar' }))
+    expect(nativeConfirm).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    expect(calls).toEqual([])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove feed School calendar' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(calls).toEqual([expect.stringContaining('/api/calendar/feeds/f1')]))
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+    nativeConfirm.mockRestore()
+  })
+})

@@ -8,6 +8,7 @@ import { log } from './platform/logger'
 import { version } from './platform/version'
 import { recordHttpRequest } from './platform/telemetry'
 import { sensitiveRouteRateLimit } from './platform/rate-limit'
+import { clientErrorStatus } from './platform/http-error'
 import { registerHealthRoutes } from './modules/health/health'
 import { registerUpdateRoutes } from './modules/updates/updates'
 import {
@@ -340,7 +341,9 @@ api.finally((req: Request, res: Response) => {
 // Error handler — lambda-api treats a 4-arg middleware as the error sink.
 api.use(
   (err: Error & { statusCode?: number; details?: Record<string, unknown> }, req: Request, res: Response, _next: NextFunction) => {
-    const status = err.statusCode ?? 500
+    const clientStatus = clientErrorStatus(err)
+    const { statusCode } = err
+    const status = clientStatus ?? (statusCode && Number.isInteger(statusCode) && statusCode >= 500 && statusCode < 600 ? statusCode : 500)
     // Every 401 from /mcp tells the client where to sign in (RFC 9728 §5.1).
     if (status === 401 && req.path === MCP_PATH) {
       res.header('WWW-Authenticate', wwwAuthenticate(req, !!req.auth?.value))
@@ -353,7 +356,7 @@ api.use(
       res.status(status).json({ error: 'InternalError', message: 'Something went wrong on the server.', requestId })
       return
     }
-    res.status(status).json({ ...err.details, error: err.name || 'Error', message: err.message })
+    res.status(status).json({ ...(clientStatus != null ? err.details : undefined), error: err.name || 'Error', message: err.message })
   }
 )
 

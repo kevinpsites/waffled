@@ -31,6 +31,7 @@ import {
   firstPendingInviteForEmail,
   createMembershipFromInvite,
 } from './accounts'
+import { log } from '../../platform/logger'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -207,7 +208,7 @@ export function registerOidcRoutes(api: Api): void {
     try {
       disco = await discover(cfg.issuerUrl!)
     } catch (err) {
-      console.error('oidc start: discovery failed', err)
+      log.error('oidc start: discovery failed', { err })
       return res.status(502).json({ error: 'BadGateway', message: 'Could not reach the identity provider.' })
     }
     const state = base64url(randomBytes(24))
@@ -327,7 +328,7 @@ export function registerOidcRoutes(api: Api): void {
       const dest = appCallbackUrl(req, redirectTo, handoff)
       res.redirect(dest)
     } catch (err) {
-      console.error('oidc callback failed', err)
+      log.error('oidc callback failed', { err })
       return failSignIn(req, res, redirectTo, 502, 'Sign-in failed', 'Could not complete sign-in. Please try again.', 'sign_in_failed')
     }
   })

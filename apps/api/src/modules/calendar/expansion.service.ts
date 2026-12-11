@@ -172,7 +172,7 @@ export async function materializeAll(now = new Date()): Promise<{ masters: numbe
     try {
       await materializeOne(m, now)
     } catch (err) {
-      console.error('recurrence expansion failed for event', m.id, err)
+      log.error('recurrence expansion failed', { eventId: m.id, err })
     }
   }
   return { masters: rows.length }
