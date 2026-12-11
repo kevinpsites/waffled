@@ -172,7 +172,7 @@ interface ConversionRow extends QueryResultRow {
   to_color: string | null
 }
 
-function presentConversion(c: ConversionRow) {
+export function presentConversion(c: ConversionRow) {
   return {
     id: c.id,
     fromCurrency: c.from_currency,

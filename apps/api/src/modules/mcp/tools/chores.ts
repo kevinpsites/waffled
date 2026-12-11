@@ -1,10 +1,10 @@
-import { approveInstance, createChoreFromInput, ensureTodayInstances, getChore, getOccurrence, updateChoreFromInput, listTodayInstances, presentChore, presentInstance, requestedDate, todayDate } from '../../chores/chores.service'
+import { approveInstance, rejectInstance, softDeleteChore, uncompleteInstance, createChoreFromInput, ensureTodayInstances, getChore, getOccurrence, updateChoreFromInput, listTodayInstances, presentChore, presentInstance, requestedDate, todayDate } from '../../chores/chores.service'
 import { isValidRrule } from '../../calendar/recurrence'
 import type { TodayInstance } from '../../chores/chores.types'
 import { requireCapability } from '../../../platform/permissions'
 import { defineTool, ToolInputError } from '../registry'
 import { capped, DATE_SCHEMA, ID_SCHEMA, optBool, optDate, optEnum, optNumber, optString, optUuid, reqString, reqUuid, truncNote } from '../args'
-import { DATA_NOTE, READ, WRITE } from './shared'
+import { DATA_NOTE, DESTRUCTIVE, READ, WRITE } from './shared'
 
 const STATUSES = ['pending', 'awaiting', 'done'] as const
 const EDIT_SCOPES = ['all', 'this', 'following'] as const
@@ -213,5 +213,81 @@ defineTool({
     if (!inst) throw new ToolInputError('chore not found')
     const paid = inst.awarded && inst.reward_amount ? ` and ${inst.reward_amount} ${inst.reward_currency ?? 'stars'} paid` : ''
     return { data: { chore: { ...presentInstance(inst), title: inst.title_snapshot } }, summary: `Approved "${inst.title_snapshot}"${paid}.` }
+  },
+})
+
+defineTool({
+  name: 'delete_chore',
+  description:
+    "Delete a chore: choreId is the choreId from list_chores. By default the whole chore goes; for a recurring one, scope 'this' (one day) or 'following' (that day on) needs instanceId, the id from list_chores. Done and approved days stay in the history. Needs a parent's permission." +
+    DATA_NOTE,
+  scope: 'chores:write',
+  module: 'chores',
+  annotations: { title: 'Delete a chore', ...DESTRUCTIVE },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      choreId: { ...ID_SCHEMA, description: 'The chore: choreId from list_chores' },
+      scope: { type: 'string', enum: [...EDIT_SCOPES], description: "Recurring chores: 'all' (default), 'this' occurrence, or 'following' from it" },
+      instanceId: { ...ID_SCHEMA, description: "The occurrence (id from list_chores); required for scope 'this' or 'following'" },
+    },
+    required: ['choreId'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const choreId = reqUuid(args, 'choreId')
+    const scope = optEnum(args, 'scope', EDIT_SCOPES)
+    const instanceId = optUuid(args, 'instanceId')
+    if (instanceId && !scope) throw new ToolInputError("with instanceId, pass scope: 'this' (that day), 'following' (that day on) or 'all'")
+    if (scope && scope !== 'all' && !instanceId) throw new ToolInputError(`scope '${scope}' needs instanceId, the occurrence id from list_chores`)
+    await requireCapability(tenant, 'chore.manage')
+    const title = (await getChore(tenant.householdId, choreId))?.title
+    if (!(await softDeleteChore(tenant.householdId, choreId, scope ?? 'all', instanceId))) throw new ToolInputError('chore not found')
+    const what = scope === 'this' ? 'one day of ' : scope === 'following' ? 'the rest of ' : ''
+    return { data: { ok: true, choreId, scope: scope ?? 'all' }, summary: `Deleted ${what}chore "${title ?? choreId}".` }
+  },
+})
+
+defineTool({
+  name: 'undo_chore',
+  description:
+    "Undo a chore's completion: id is the chore's id from list_chores (status done or awaiting). It goes back to pending, and any stars it paid are taken back." +
+    DATA_NOTE,
+  scope: 'chores:write',
+  module: 'chores',
+  annotations: { title: 'Undo a chore completion', ...WRITE },
+  inputSchema: {
+    type: 'object',
+    properties: { id: { ...ID_SCHEMA, description: 'A chore id from list_chores' } },
+    required: ['id'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const inst = await uncompleteInstance(tenant, reqUuid(args, 'id'))
+    if (!inst) throw new ToolInputError('chore not found')
+    return { data: { chore: { ...presentInstance(inst), title: inst.title_snapshot } }, summary: `Reopened "${inst.title_snapshot}".` }
+  },
+})
+
+defineTool({
+  name: 'reject_chore',
+  description:
+    "Send back a chore a kid submitted for a parent's OK (status 'awaiting' in list_chores): it goes back to pending so they can redo it, with no stars paid. Needs a parent's permission." +
+    DATA_NOTE,
+  scope: 'chores:write',
+  module: 'chores',
+  annotations: { title: 'Send back a chore', ...WRITE },
+  inputSchema: {
+    type: 'object',
+    properties: { id: { ...ID_SCHEMA, description: "A chore id from list_chores (status 'awaiting')" } },
+    required: ['id'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const id = reqUuid(args, 'id')
+    await requireCapability(tenant, 'chore.approve')
+    const inst = await rejectInstance(tenant, id)
+    if (!inst) throw new ToolInputError('chore not found, or not awaiting approval')
+    return { data: { chore: { ...presentInstance(inst), title: inst.title_snapshot } }, summary: `Sent back "${inst.title_snapshot}" to redo.` }
   },
 })
