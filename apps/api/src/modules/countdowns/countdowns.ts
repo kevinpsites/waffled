@@ -10,6 +10,7 @@ import { moduleEnabled } from '../../platform/modules'
 import type { Tenant } from '../households/households'
 import { isIsoDate, isUuid } from '../../platform/validate'
 import { readHouseholdSettings } from '../../platform/household-settings'
+import { badRequest } from '../../platform/http-error'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -48,7 +49,7 @@ async function householdToday(householdId: string): Promise<string> {
   return rows[0]?.today ?? new Date().toISOString().slice(0, 10)
 }
 
-async function readSleeps(householdId: string): Promise<boolean> {
+export async function readSleeps(householdId: string): Promise<boolean> {
   const { rows } = await query<{ sleeps: string | null }>(
     `select settings->'countdowns'->>'sleeps' as sleeps from households where id = $1`,
     [householdId]
@@ -79,7 +80,7 @@ async function readBirthdayHorizonDays(householdId: string): Promise<number> {
 }
 
 // Everything to count down to, soonest first.
-async function listCountdowns(householdId: string, viewerPersonId: string | null): Promise<Countdown[]> {
+export async function listCountdowns(householdId: string, viewerPersonId: string | null): Promise<Countdown[]> {
   const today = await householdToday(householdId)
   const horizonDays = await readBirthdayHorizonDays(householdId)
   const out: Countdown[] = []
@@ -144,6 +145,53 @@ async function listCountdowns(householdId: string, viewerPersonId: string | null
   return out
 }
 
+// ---- standalone countdowns: shared by the routes below and the MCP countdown tools ----
+
+const cleanEmoji = (v: unknown) => (v != null && String(v).trim() ? String(v).trim().slice(0, 8) : null)
+const cleanColor = (v: unknown) => (v != null && String(v).trim() ? String(v).trim().slice(0, 16) : null)
+
+// Any member may add one (collaborative). Returns the new id.
+export async function createCountdown(tenant: Tenant, b: Record<string, unknown>): Promise<string> {
+  const title = typeof b.title === 'string' ? b.title.trim() : ''
+  const date = typeof b.date === 'string' ? b.date.trim() : ''
+  if (!title) throw badRequest('title is required')
+  if (!isIsoDate(date)) throw badRequest('date must be YYYY-MM-DD')
+  const { rows } = await query<{ id: string }>(
+    `insert into countdowns (household_id, title, date, emoji, color, created_by)
+       values ($1, $2, $3, $4, $5, $6) returning id`,
+    [tenant.householdId, title, date, typeof b.emoji === 'string' ? cleanEmoji(b.emoji) : null, typeof b.color === 'string' ? cleanColor(b.color) : null, tenant.personId ?? null]
+  )
+  return rows[0].id
+}
+
+// false when the countdown isn't this household's.
+export async function updateCountdown(householdId: string, id: string, b: Record<string, unknown>): Promise<boolean> {
+  const cols: string[] = []
+  const vals: unknown[] = []
+  let i = 1
+  const set = (c: string, v: unknown) => { cols.push(`${c} = $${i++}`); vals.push(v) }
+  if (typeof b.title === 'string') { if (!b.title.trim()) throw badRequest('title cannot be empty'); set('title', b.title.trim()) }
+  if ('date' in b) { if (!isIsoDate(String(b.date))) throw badRequest('date must be YYYY-MM-DD'); set('date', String(b.date)) }
+  if ('emoji' in b) set('emoji', cleanEmoji(b.emoji))
+  if ('color' in b) set('color', cleanColor(b.color))
+  if (!cols.length) throw badRequest('no updatable fields provided')
+  cols.push('updated_at = now()')
+  vals.push(householdId, id)
+  const { rowCount } = await query(
+    `update countdowns set ${cols.join(', ')} where household_id = $${i++} and id = $${i} and deleted_at is null`,
+    vals
+  )
+  return !!rowCount
+}
+
+export async function deleteCountdown(householdId: string, id: string): Promise<boolean> {
+  const { rowCount } = await query(
+    `update countdowns set deleted_at = now() where household_id = $1 and id = $2 and deleted_at is null`,
+    [householdId, id]
+  )
+  return !!rowCount
+}
+
 export function registerCountdownRoutes(api: Api): void {
   // Merged list (standalone + flagged events + birthdays) + display prefs.
   api.get('/api/countdowns', tenantRoute(async (tenant: Tenant) => {
@@ -157,42 +205,16 @@ export function registerCountdownRoutes(api: Api): void {
 
   // Create a standalone countdown (any member — collaborative).
   api.post('/api/countdowns', tenantRoute(async (tenant: Tenant, req: Request, res: Response) => {
-    const b = (req.body ?? {}) as Record<string, unknown>
-    const title = typeof b.title === 'string' ? b.title.trim() : ''
-    const date = typeof b.date === 'string' ? b.date.trim() : ''
-    if (!title) return res.status(400).json({ error: 'BadRequest', message: 'title is required' })
-    if (!isIsoDate(date)) return res.status(400).json({ error: 'BadRequest', message: 'date must be YYYY-MM-DD' })
-    const emoji = typeof b.emoji === 'string' && b.emoji.trim() ? b.emoji.trim().slice(0, 8) : null
-    const color = typeof b.color === 'string' && b.color.trim() ? b.color.trim().slice(0, 16) : null
-    const { rows } = await query<{ id: string }>(
-      `insert into countdowns (household_id, title, date, emoji, color, created_by)
-         values ($1, $2, $3, $4, $5, $6) returning id`,
-      [tenant.householdId, title, date, emoji, color, tenant.personId ?? null]
-    )
-    return res.status(201).json({ id: rows[0].id })
+    return res.status(201).json({ id: await createCountdown(tenant, (req.body ?? {}) as Record<string, unknown>) })
   }))
 
   // Edit a standalone countdown.
   api.patch('/api/countdowns/:id', tenantRoute(async (tenant: Tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'countdown not found' })
-    const b = (req.body ?? {}) as Record<string, unknown>
-    const cols: string[] = []
-    const vals: unknown[] = []
-    let i = 1
-    const set = (c: string, v: unknown) => { cols.push(`${c} = $${i++}`); vals.push(v) }
-    if (typeof b.title === 'string') { if (!b.title.trim()) return res.status(400).json({ error: 'BadRequest', message: 'title cannot be empty' }); set('title', b.title.trim()) }
-    if ('date' in b) { if (!isIsoDate(String(b.date))) return res.status(400).json({ error: 'BadRequest', message: 'date must be YYYY-MM-DD' }); set('date', String(b.date)) }
-    if ('emoji' in b) set('emoji', b.emoji != null && String(b.emoji).trim() ? String(b.emoji).trim().slice(0, 8) : null)
-    if ('color' in b) set('color', b.color != null && String(b.color).trim() ? String(b.color).trim().slice(0, 16) : null)
-    if (!cols.length) return res.status(400).json({ error: 'BadRequest', message: 'no updatable fields provided' })
-    cols.push('updated_at = now()')
-    vals.push(tenant.householdId, id)
-    const { rowCount } = await query(
-      `update countdowns set ${cols.join(', ')} where household_id = $${i++} and id = $${i} and deleted_at is null`,
-      vals
-    )
-    if (!rowCount) return res.status(404).json({ error: 'NotFound', message: 'countdown not found' })
+    if (!(await updateCountdown(tenant.householdId, id, (req.body ?? {}) as Record<string, unknown>))) {
+      return res.status(404).json({ error: 'NotFound', message: 'countdown not found' })
+    }
     return { ok: true }
   }))
 
@@ -200,11 +222,7 @@ export function registerCountdownRoutes(api: Api): void {
   api.delete('/api/countdowns/:id', tenantRoute(async (tenant: Tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'countdown not found' })
-    const { rowCount } = await query(
-      `update countdowns set deleted_at = now() where household_id = $1 and id = $2 and deleted_at is null`,
-      [tenant.householdId, id]
-    )
-    if (!rowCount) return res.status(404).json({ error: 'NotFound', message: 'countdown not found' })
+    if (!(await deleteCountdown(tenant.householdId, id))) return res.status(404).json({ error: 'NotFound', message: 'countdown not found' })
     return res.status(204).send('')
   }))
 

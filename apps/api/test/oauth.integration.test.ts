@@ -148,8 +148,8 @@ describe('discovery', () => {
     const { toolRegistry } = await import('../src/modules/mcp/registry')
     const used = [...new Set(toolRegistry().map((t) => t.scope))].sort()
     expect(doc.scopes_supported).toEqual(used)
-    // pantry has no tool, so a connector is never offered it.
-    expect(doc.scopes_supported).not.toContain('pantry:read')
+    // photos has no tool, so a connector is never offered it.
+    expect(doc.scopes_supported).not.toContain('photos:read')
   })
 
   it('serves authorization-server metadata (RFC 8414) with S256 and public clients', async () => {
@@ -346,7 +346,7 @@ describe('authorize', () => {
       [{ code_challenge: '' }, 'invalid_request'],
       [{ code_challenge_method: 'plain' }, 'invalid_request'],
       [{ resource: 'https://other.example/mcp' }, 'invalid_target'],
-      [{ scope: 'pantry:read' }, 'invalid_scope'],
+      [{ scope: 'photos:read' }, 'invalid_scope'],
       [{ scope: 'nonsense' }, 'invalid_scope'],
     ]
     for (const [extra, error] of cases) {
@@ -645,7 +645,7 @@ describe('connected apps', () => {
       householdId: h.householdId,
       householdName: 'Sites',
     })
-    expect(json(list).scopeDescriptions['calendar:read']).toBe('See the family calendar')
+    expect(json(list).scopeDescriptions['calendar:read']).toBe('See the family calendar and countdowns')
     expect(grant.createdAt).toEqual(expect.any(String))
     expect(grant.lastUsedAt).toEqual(expect.any(String))
 
