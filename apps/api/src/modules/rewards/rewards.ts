@@ -12,6 +12,7 @@ import { listCurrencies, getDefaultCurrencyKey, presentCurrency } from '../curre
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { requireCapability, assertSelfOrCapability } from '../../platform/permissions'
 import { isUuid } from '../../platform/validate'
+import { badRequest, httpError } from '../../platform/http-error'
 
 type Api = ReturnType<typeof createAPI>
 // Rewards is the spend half of the chores economy: these routes require the chores
@@ -52,7 +53,7 @@ export function presentReward(r: RewardRow) {
   return { id: r.id, title: r.title, emoji: r.emoji, cost: r.cost, currency: r.currency, category: r.category, sortOrder: r.sort_order, requiresApproval: r.requires_approval }
 }
 
-function presentRedemption(r: RedemptionRow & { person_name?: string | null; avatar_emoji?: string | null; color_hex?: string | null }) {
+export function presentRedemption(r: RedemptionRow & { person_name?: string | null; avatar_emoji?: string | null; color_hex?: string | null }) {
   return {
     id: r.id,
     rewardId: r.reward_id,
@@ -76,6 +77,96 @@ export async function listRewards(householdId: string): Promise<RewardRow[]> {
     [householdId]
   )
   return rows
+}
+
+export interface RewardInput { title?: unknown; emoji?: unknown; cost?: unknown; currency?: unknown; category?: unknown; requiresApproval?: unknown }
+
+const rewardNotFound = () => httpError(404, 'reward not found', 'NotFound')
+
+// Create a catalog reward (the caller checks reward.manage). A reward with no explicit
+// requiresApproval inherits the household default.
+export async function createReward(tenant: Tenant, body: RewardInput): Promise<RewardRow> {
+  const title = typeof body.title === 'string' ? body.title.trim() : ''
+  if (!title) throw badRequest('title is required')
+  const currency = (typeof body.currency === 'string' && body.currency.trim()) || (await getDefaultCurrencyKey(tenant.householdId))
+  const category = (typeof body.category === 'string' && body.category.trim()) || null
+  const requiresApproval = typeof body.requiresApproval === 'boolean'
+    ? body.requiresApproval
+    : await getRewardsRequireApproval(tenant.householdId)
+  const cost = typeof body.cost === 'number' ? body.cost : 0
+  const { rows } = await query<RewardRow>(
+    `insert into rewards (household_id, title, emoji, cost, currency, category, requires_approval)
+     values ($1,$2,$3,$4,$5,$6,$7) returning *`,
+    [tenant.householdId, title, body.emoji ?? null, Math.max(0, Math.round(cost)), currency, category, requiresApproval]
+  )
+  return rows[0]
+}
+
+// Edit a reward; only the fields present change.
+export async function updateReward(householdId: string, id: string, body: RewardInput): Promise<RewardRow> {
+  const sets: string[] = []
+  const vals: unknown[] = []
+  let i = 1
+  if (typeof body.title === 'string') {
+    if (!body.title.trim()) throw badRequest('title cannot be empty')
+    sets.push(`title = $${i++}`); vals.push(body.title.trim())
+  }
+  if ('emoji' in body) { sets.push(`emoji = $${i++}`); vals.push(body.emoji ?? null) }
+  if (typeof body.cost === 'number') { sets.push(`cost = $${i++}`); vals.push(Math.max(0, Math.round(body.cost))) }
+  if (typeof body.currency === 'string' && body.currency.trim()) { sets.push(`currency = $${i++}`); vals.push(body.currency.trim()) }
+  if ('category' in body) { sets.push(`category = $${i++}`); vals.push((typeof body.category === 'string' && body.category.trim()) || null) }
+  if (typeof body.requiresApproval === 'boolean') { sets.push(`requires_approval = $${i++}`); vals.push(body.requiresApproval) }
+  if (sets.length === 0) throw badRequest('no updatable fields')
+  vals.push(householdId, id)
+  const { rows } = await query<RewardRow>(
+    `update rewards set ${sets.join(', ')} where household_id = $${i++} and id = $${i} and deleted_at is null returning *`,
+    vals
+  )
+  if (!rows[0]) throw rewardNotFound()
+  return rows[0]
+}
+
+// Archiving is a soft delete: redemption history and ledger rows snapshot title and cost,
+// so they are untouched and the reward can be restored.
+export async function archiveReward(householdId: string, id: string): Promise<boolean> {
+  const { rowCount } = await query(
+    `update rewards set deleted_at=now() where household_id=$1 and id=$2 and deleted_at is null`,
+    [householdId, id]
+  )
+  return !!rowCount
+}
+
+export async function listArchivedRewards(householdId: string): Promise<RewardRow[]> {
+  const { rows } = await query<RewardRow>(
+    `select * from rewards where household_id=$1 and deleted_at is not null order by deleted_at desc`,
+    [householdId]
+  )
+  return rows
+}
+
+export async function restoreReward(householdId: string, id: string): Promise<RewardRow | null> {
+  const { rows } = await query<RewardRow>(
+    `update rewards set deleted_at=null where household_id=$1 and id=$2 and deleted_at is not null returning *`,
+    [householdId, id]
+  )
+  return rows[0] ?? null
+}
+
+// The newest 100 redemptions, optionally of one status, with who they're for.
+export async function listRedemptions(householdId: string, status?: string | null) {
+  const params: unknown[] = [householdId]
+  let where = `r.household_id=$1 and r.deleted_at is null`
+  if (status) { params.push(status); where += ` and r.status=$${params.length}` }
+  const { rows } = await query<RedemptionRow & { person_name: string | null; avatar_emoji: string | null; color_hex: string | null }>(
+    // The persons join carries the household predicate so a row that somehow
+    // holds a foreign person_id resolves to nulls, never a stranger's profile.
+    `select r.*, p.name as person_name, p.avatar_emoji, p.color_hex
+       from reward_redemptions r
+       left join persons p on p.id = r.person_id and p.household_id = r.household_id
+      where ${where} order by r.created_at desc limit 100`,
+    params
+  )
+  return rows.map(presentRedemption)
 }
 
 // Household default applied to *new* rewards (households.settings.rewards.requireApproval).
@@ -269,58 +360,21 @@ export function registerRewardRoutes(api: Api): void {
   }))
 
   api.post('/api/rewards', capRoute('reward.manage', async (tenant, req: Request, res: Response) => {
-    const body = (req.body ?? {}) as { title?: string; emoji?: string; cost?: number; currency?: string; category?: string | null; requiresApproval?: boolean }
-    const title = body.title?.trim()
-    if (!title) return res.status(400).json({ error: 'BadRequest', message: 'title is required' })
-    const currency = body.currency?.trim() || (await getDefaultCurrencyKey(tenant.householdId))
-    const category = body.category?.trim() || null
-    // Inherit the household default unless the create form set it explicitly.
-    const requiresApproval = typeof body.requiresApproval === 'boolean'
-      ? body.requiresApproval
-      : await getRewardsRequireApproval(tenant.householdId)
-    const { rows } = await query<RewardRow>(
-      `insert into rewards (household_id, title, emoji, cost, currency, category, requires_approval)
-       values ($1,$2,$3,$4,$5,$6,$7) returning *`,
-      [tenant.householdId, title, body.emoji ?? null, Math.max(0, Math.round(body.cost ?? 0)), currency, category, requiresApproval]
-    )
-    return res.status(201).json({ reward: presentReward(rows[0]) })
+    const reward = await createReward(tenant, (req.body ?? {}) as RewardInput)
+    return res.status(201).json({ reward: presentReward(reward) })
   }))
 
   // Edit a reward (title / emoji / cost / currency / requiresApproval).
   api.patch('/api/rewards/:id', capRoute('reward.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
-    const body = (req.body ?? {}) as { title?: string; emoji?: string | null; cost?: number; currency?: string; category?: string | null; requiresApproval?: boolean }
-    const sets: string[] = []
-    const vals: unknown[] = []
-    let i = 1
-    if (typeof body.title === 'string') {
-      if (!body.title.trim()) return res.status(400).json({ error: 'BadRequest', message: 'title cannot be empty' })
-      sets.push(`title = $${i++}`); vals.push(body.title.trim())
-    }
-    if ('emoji' in body) { sets.push(`emoji = $${i++}`); vals.push(body.emoji ?? null) }
-    if (typeof body.cost === 'number') { sets.push(`cost = $${i++}`); vals.push(Math.max(0, Math.round(body.cost))) }
-    if (typeof body.currency === 'string' && body.currency.trim()) { sets.push(`currency = $${i++}`); vals.push(body.currency.trim()) }
-    if ('category' in body) { sets.push(`category = $${i++}`); vals.push(body.category?.trim() || null) }
-    if (typeof body.requiresApproval === 'boolean') { sets.push(`requires_approval = $${i++}`); vals.push(body.requiresApproval) }
-    if (sets.length === 0) return res.status(400).json({ error: 'BadRequest', message: 'no updatable fields' })
-    vals.push(tenant.householdId, id)
-    const { rows } = await query<RewardRow>(
-      `update rewards set ${sets.join(', ')} where household_id = $${i++} and id = $${i} and deleted_at is null returning *`,
-      vals
-    )
-    if (!rows[0]) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
-    return { reward: presentReward(rows[0]) }
+    return { reward: presentReward(await updateReward(tenant.householdId, id, (req.body ?? {}) as RewardInput)) }
   }))
 
   api.delete('/api/rewards/:id', capRoute('reward.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
-    const { rowCount } = await query(
-      `update rewards set deleted_at=now() where household_id=$1 and id=$2 and deleted_at is null`,
-      [tenant.householdId, id]
-    )
-    if (!rowCount) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
+    if (!(await archiveReward(tenant.householdId, id))) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
     return res.status(204).send('')
   }))
 
@@ -328,23 +382,16 @@ export function registerRewardRoutes(api: Api): void {
   // section. Deleting is a soft archive, so redemption history + ledger entries
   // (which snapshot title/cost) are untouched and a reward can be restored.
   api.get('/api/rewards/archived', capRoute('reward.manage', async (tenant) => {
-    const { rows } = await query<RewardRow>(
-      `select * from rewards where household_id=$1 and deleted_at is not null order by deleted_at desc`,
-      [tenant.householdId]
-    )
-    return { rewards: rows.map(presentReward) }
+    return { rewards: (await listArchivedRewards(tenant.householdId)).map(presentReward) }
   }))
 
   // Restore an archived reward to the catalog (admin).
   api.post('/api/rewards/:id/restore', capRoute('reward.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
-    const { rows } = await query<RewardRow>(
-      `update rewards set deleted_at=null where household_id=$1 and id=$2 and deleted_at is not null returning *`,
-      [tenant.householdId, id]
-    )
-    if (!rows[0]) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
-    return { reward: presentReward(rows[0]) }
+    const reward = await restoreReward(tenant.householdId, id)
+    if (!reward) return res.status(404).json({ error: 'NotFound', message: 'reward not found' })
+    return { reward: presentReward(reward) }
   }))
 
   // Balances + history
@@ -374,19 +421,7 @@ export function registerRewardRoutes(api: Api): void {
   // Redemptions
   api.get('/api/redemptions', tenantRoute(async (tenant, req: Request) => {
     const status = (req.query?.status as string | undefined)?.trim()
-    const params: unknown[] = [tenant.householdId]
-    let where = `r.household_id=$1 and r.deleted_at is null`
-    if (status) { params.push(status); where += ` and r.status=$${params.length}` }
-    const { rows } = await query<RedemptionRow & { person_name: string | null; avatar_emoji: string | null; color_hex: string | null }>(
-      // The persons join carries the household predicate so a row that somehow
-      // holds a foreign person_id resolves to nulls, never a stranger's profile.
-      `select r.*, p.name as person_name, p.avatar_emoji, p.color_hex
-         from reward_redemptions r
-         left join persons p on p.id = r.person_id and p.household_id = r.household_id
-        where ${where} order by r.created_at desc limit 100`,
-      params
-    )
-    return { redemptions: rows.map(presentRedemption) }
+    return { redemptions: await listRedemptions(tenant.householdId, status) }
   }))
 
   api.post('/api/rewards/:id/redeem', tenantRoute(async (tenant, req: Request, res: Response) => {
