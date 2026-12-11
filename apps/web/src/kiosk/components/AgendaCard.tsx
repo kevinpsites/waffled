@@ -6,6 +6,7 @@ import { isPastEvent } from './AgendaView'
 import { RhythmMark } from './RhythmMark'
 import { useEventsToday, usePersons, type AgendaEvent } from '../../lib/api'
 import { evVars, useEventColor } from '../../lib/event-color'
+import { NO_PERSON_COLOR, PersonAv } from './Avatar'
 
 function formatTime(e: AgendaEvent): string {
   if (e.allDay) return 'all day'
@@ -14,7 +15,7 @@ function formatTime(e: AgendaEvent): string {
 }
 
 function AgendaRow({ event, past = false, color: colorProp, onClick }: { event: AgendaEvent; past?: boolean; color?: string; onClick: () => void }) {
-  const color = colorProp ?? event.personColor ?? '#A6A29B'
+  const color = colorProp ?? event.personColor ?? NO_PERSON_COLOR
   return (
     <div
       className={`agenda-row${past ? ' past' : ''}`}
@@ -44,7 +45,7 @@ function AgendaRow({ event, past = false, color: colorProp, onClick }: { event: 
 // When the day is light (≤3 events), show roomier square-ish cards instead of
 // tight rows so the calendar doesn't look sparse.
 function AgendaBigCard({ event, past = false, color: colorProp, onClick }: { event: AgendaEvent; past?: boolean; color?: string; onClick: () => void }) {
-  const color = colorProp ?? event.personColor ?? '#A6A29B'
+  const color = colorProp ?? event.personColor ?? NO_PERSON_COLOR
   return (
     <div className={`agenda-bigcard${past ? ' past' : ''}`} onClick={onClick} role="button" tabIndex={0} style={{ borderTop: `3px solid ${color}`, ...evVars(color) }}>
       <div className="ab-time ev-ink">{formatTime(event)}</div>
@@ -69,13 +70,7 @@ function Avatars({ event }: { event: AgendaEvent }) {
   return (
     <div style={{ display: 'flex' }}>
       {people.slice(0, 3).map((a, idx) => (
-        <div
-          key={a.id}
-          className="av sm"
-          style={{ background: `${a.colorHex ?? '#A6A29B'}22`, marginLeft: idx ? -8 : 0 }}
-        >
-          {a.avatarEmoji ?? '🙂'}
-        </div>
+        <PersonAv key={a.id} person={a} style={{ marginLeft: idx ? -8 : 0 }} />
       ))}
     </div>
   )
@@ -84,7 +79,7 @@ function Avatars({ event }: { event: AgendaEvent }) {
 export function AgendaCard() {
   const { events, loading, error, refetch } = useEventsToday()
   const { persons = [] } = usePersons()
-  const colorOf = useEventColor('#A6A29B')
+  const colorOf = useEventColor(NO_PERSON_COLOR)
   const [selected, setSelected] = useState<AgendaEvent | null>(null)
   // Today's events can be filtered to one person (owner or participant). null = all.
   const [filterId, setFilterId] = useState<string | null>(null)
@@ -121,7 +116,7 @@ export function AgendaCard() {
                     key={p.id}
                     label={p.name}
                     emoji={p.avatarEmoji ?? '🙂'}
-                    color={p.colorHex ?? '#A6A29B'}
+                    color={p.colorHex ?? NO_PERSON_COLOR}
                     on={filterId === p.id}
                     onClick={() => { setFilterId(p.id); setMenuOpen(false) }}
                   />
@@ -166,7 +161,7 @@ function FilterOption({ label, emoji, color, on, onClick }: { label: string; emo
       }}
     >
       {emoji ? (
-        <span className="av sm" style={{ background: `${color ?? '#A6A29B'}22` }}>{emoji}</span>
+        <PersonAv person={{ avatarEmoji: emoji, colorHex: color }} as="span" />
       ) : (
         <span style={{ width: 26, textAlign: 'center' }}>👥</span>
       )}

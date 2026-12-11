@@ -7,6 +7,7 @@ import { ChoreApprovalsCard, ChoreProofModal } from './components/Approvals'
 import { choresApi, usePersons, useHousehold, can, useDayInstances, useAwaitingChores, useCurrencies, localToday, uploadImage, type ChoreInstance } from '../lib/api'
 import { rewardsEnabled } from '../lib/modules'
 import { reportFailure } from './components/Toast'
+import { avTint } from './components/Avatar'
 
 // Shift a YYYY-MM-DD by N days (local), and describe a day relative to today.
 function shiftDate(d: string, days: number): string {
@@ -296,7 +297,7 @@ export function Tasks() {
                     </>
                   ) : (
                     <>
-                      <span className="chore-ava" style={{ background: `${g.color ?? '#A6A29B'}22` }}>{g.emoji ?? '🙂'}</span>
+                      <span className="chore-ava" style={{ background: avTint(g.color) }}>{g.emoji ?? '🙂'}</span>
                       {g.name}
                     </>
                   )}

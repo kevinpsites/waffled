@@ -11,6 +11,7 @@ import {
 import { EventModal } from '../../components/EventModal'
 import type { PlanningStepModule, StepBodyProps } from '../registry'
 import '../../../styles/planning-connection.css'
+import { avTint } from '../../components/Avatar'
 
 // Step 5 · Connection — "Who gets time with whom?"
 //
@@ -113,7 +114,7 @@ const composeFrom = (slot: PlanningConnectionSlot, participantIds: string[]): Co
 // A person's face. Identity, not a control — the same tint the Tasks step's `.wpt-face` paints.
 function Face({ person }: { person: Person }) {
   return (
-    <span className="wpn-face" style={{ background: `${person.colorHex ?? '#A6A29B'}22` }} aria-hidden>
+    <span className="wpn-face" style={{ background: avTint(person.colorHex) }} aria-hidden>
       {person.avatarEmoji ?? '🙂'}
     </span>
   )
@@ -444,7 +445,7 @@ function MakePairing({
                 key={p.id}
                 type="button"
                 className={`wpn-face wpn-pick${on ? ' on' : ''}`}
-                style={{ background: `${p.colorHex ?? '#A6A29B'}22`, borderColor: on ? (p.colorHex ?? undefined) : undefined }}
+                style={{ background: avTint(p.colorHex), borderColor: on ? (p.colorHex ?? undefined) : undefined }}
                 aria-pressed={on}
                 aria-label={on ? `${p.name} — take out of the pairing` : `${p.name} — add to the pairing`}
                 disabled={busy}

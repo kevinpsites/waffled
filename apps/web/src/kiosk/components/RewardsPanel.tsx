@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { rewardsApi, useRewardsHub, useHousehold, usePersonOverview, can, type Reward, type Currency } from '../../lib/api'
 import { SpotAwardModal } from './SpotAwardModal'
+import { PersonAv } from './Avatar'
 import '../../styles/shop.css'
 
 // The five reward-shop categories (backend stores the key; the shop renders the
@@ -18,14 +19,7 @@ function catOf(key: string | null | undefined) {
   return (key && CAT_BY_KEY.get(key)) || null
 }
 const DEFAULT_GRAD = 'linear-gradient(135deg,#EEDAF7,#CFA9E8)'
-
-function Avatar({ emoji, color, name, size = 30 }: { emoji: string | null; color: string | null; name: string | null; size?: number }) {
-  return (
-    <span className="shop-av" style={{ width: size, height: size, fontSize: size * 0.55, background: color ? `${color}22` : 'var(--panel)' }} title={name ?? ''}>
-      {emoji ?? '🙂'}
-    </span>
-  )
-}
+const SHOP_AV = { width: 30, height: 30, fontSize: 30 * 0.55 }
 
 // The "spend" side of the economy, redesigned as a kid-facing Reward Shop: a
 // per-kid wallet hero + a filterable tile catalog they redeem against. Currencies
@@ -147,7 +141,7 @@ export function RewardsPanel() {
                   onClick={() => setActiveKidId(k.personId)}
                   title={`${k.name}’s stars`}
                 >
-                  <Avatar emoji={k.avatarEmoji} color={k.colorHex} name={k.name} />
+                  <PersonAv person={k} as="span" className="shop-av" noColor="var(--panel)" style={SHOP_AV} />
                   <span className="shop-kid-name">{(k.name ?? '').split(' ')[0]}</span>
                   <span className="shop-kid-bal">{walletSym} {bal}</span>
                 </button>
@@ -167,7 +161,7 @@ export function RewardsPanel() {
           <div className="card-h" style={{ marginBottom: 10 }}>Needs your OK</div>
           {pending.map((p) => (
             <div key={p.id} className="shop-appr">
-              <Avatar emoji={p.personAvatar} color={p.personColor} name={p.personName} />
+              <PersonAv person={{ name: p.personName, avatarEmoji: p.personAvatar, colorHex: p.personColor }} as="span" className="shop-av" noColor="var(--panel)" style={SHOP_AV} />
               <div className="shop-appr-txt">
                 <span className="shop-appr-name">{p.personName}</span> wants{' '}
                 <span className="shop-appr-reward">{p.emoji ? `${p.emoji} ` : ''}{p.title}</span>
