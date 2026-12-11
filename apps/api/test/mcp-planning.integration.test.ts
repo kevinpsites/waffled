@@ -358,3 +358,40 @@ describe('connection step', () => {
     refused(await h.tool(bearer(kevin), 'link_connection_event', { sessionId: s.id, personIds, eventId: UNKNOWN }), /not found/i)
   })
 })
+
+describe("writes don't show more than the step's read would", () => {
+  it('kids answers and connection links need the scopes the kids and connection reads need', async () => {
+    const s = await freshSession()
+    const key = await h.mintKey(kevin, 'planning only rw', ['planning:write'])
+    refused(await h.tool(keyed(key), 'answer_kid_week', { sessionId: s.id, personId: wally.id, focus: null }), /calendar:read/)
+    refused(await h.tool(keyed(key), 'repeat_kids_last_week', { sessionId: s.id }), /calendar:read/)
+    refused(await h.tool(keyed(key), 'link_connection_event', { sessionId: s.id, personIds: [h.ownerId, wally.id], eventId: UNKNOWN }), /calendar:read/)
+  })
+
+  it("route_loose_end leaves out routes for items the grant can't read", async () => {
+    const s = await freshSession()
+    const [chore] = await h.sql<{ id: string }>(
+      `insert into chores (household_id, title, person_id, is_active) values ($1,'Secret chore',$2,true) returning id`, [h.householdId, h.ownerId])
+    const [inst] = await h.sql<{ id: string }>(
+      `insert into chore_instances (household_id, chore_id, person_id, due_on, status) values ($1,$2,$3,(now() - interval '2 days')::date,'pending') returning id`,
+      [h.householdId, chore.id, h.ownerId])
+    ok(await h.tool(bearer(kevin), 'route_loose_end', { sessionId: s.id, kind: 'chore', id: inst.id, to: 'tasks', title: 'Secret chore' }))
+    const note = (await h.tool(bearer(kevin), 'park_planning_note', { note: 'Plain note', sessionId: s.id })).structuredContent.item
+    const key = await h.mintKey(kevin, 'planning rw no chores', ['planning:write'])
+    const res = await h.tool(keyed(key), 'route_loose_end', { sessionId: s.id, kind: 'parked', id: note.id, to: 'meals', title: 'Plain note' })
+    ok(res)
+    expect(JSON.stringify(res.structuredContent)).not.toContain('Secret chore')
+    expect(res.structuredContent.routes).toEqual([expect.objectContaining({ kind: 'parked', id: note.id })])
+  })
+
+  it('finishing a step keeps data written to it, never replacing it with a stale copy', async () => {
+    const s = await freshSession()
+    ok(await h.tool(bearer(kevin), 'go_to_planning_step', { sessionId: s.id, step: 'connection' }))
+    await h.sql(
+      `insert into planning_session_steps (session_id, step_key, status, data) values ($1, 'connection', 'pending', '{"links":{"a-b":"x"}}')`, [s.id])
+    ok(await h.tool(bearer(kevin), 'finish_planning_step', { sessionId: s.id, status: 'done' }))
+    const [row] = await h.sql<{ status: string; data: Record<string, unknown> }>(
+      `select status, data from planning_session_steps where session_id = $1 and step_key = 'connection'`, [s.id])
+    expect(row).toMatchObject({ status: 'done', data: { links: { 'a-b': 'x' } } })
+  })
+})

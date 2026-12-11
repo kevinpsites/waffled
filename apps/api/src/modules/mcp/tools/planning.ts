@@ -3,13 +3,13 @@
 // the way get_today's sections do. Step writes live in planning-steps.ts.
 import {
   completeSession,
-  decideStep,
   deleteSession,
   getSessionById,
   getView,
   patchSession,
   resolveSteps,
   resolveWeekStart,
+  settleStep,
   startSession,
   STEPS,
   type Session,
@@ -126,15 +126,25 @@ const LOOSE_END_SOURCE: Record<string, { scope: string; module: ModuleKey } | nu
 
 const MAX_EVENTS = 150
 
+// A step's read scopes, checked by its read and by any write that answers with its view.
+export function requireStepReads(ctx: ToolContext, step: string): void {
+  for (const need of STEP_READS[step] ?? []) {
+    if (!need.module || moduleEnabled(ctx.householdSettings, need.module)) needScope(ctx, need.scope)
+  }
+}
+
+// Whether a loose end of this kind may be shown to the caller (its module's read + toggle).
+export function looseEndVisible(ctx: ToolContext, kind: string): boolean {
+  const src = LOOSE_END_SOURCE[kind]
+  return !src || sectionOn(ctx, src.scope, src.module)
+}
+
 async function stepView(tenant: Tenant, ctx: ToolContext, step: string, weekStart: string, session: Session | null, people?: string[]): Promise<Record<string, unknown>> {
   const sessionId = session?.id ?? null
   switch (step) {
     case 'looseEnds': {
       const view = await getLooseEnds(tenant.householdId, weekStart, sessionId)
-      const shown = (kind: string) => {
-        const src = LOOSE_END_SOURCE[kind]
-        return !src || sectionOn(ctx, src.scope, src.module)
-      }
+      const shown = (kind: string) => looseEndVisible(ctx, kind)
       const omitted = Object.keys(LOOSE_END_SOURCE).filter((k) => !shown(k))
       const notDone = view.notDone.filter((i) => shown(i.kind))
       return { ...view, notDone, routes: view.routes.filter((r) => shown(r.kind)), counts: { ...view.counts, notDone: notDone.length }, omitted }
@@ -198,9 +208,7 @@ defineTool({
     const session = sessionId ? await requireSession(tenant, sessionId) : null
     const steps = await resolveSteps(tenant.householdId, session?.id ?? null)
     const def = availableStep(steps, step)
-    for (const need of STEP_READS[step] ?? []) {
-      if (!need.module || moduleEnabled(ctx.householdSettings, need.module)) needScope(ctx, need.scope)
-    }
+    requireStepReads(ctx, step)
     const people = args.people
     if (people !== undefined && (step !== 'connection' || !Array.isArray(people) || !people.every(isUuid))) {
       throw new ToolInputError('people is a list of member ids, for the connection step only')
@@ -262,8 +270,7 @@ defineTool({
     const key = asked ?? session.currentStep ?? steps.find((s) => s.available)?.key
     if (!key) throw new ToolInputError('this household has no planning steps turned on')
     const step = availableStep(steps, key)
-    // The step row may already hold what its tools wrote (routes, focus, answers); keep it.
-    await decideStep(tenant.householdId, session.id, { stepKey: key, status, data: step.data })
+    await settleStep(session.id, key, status)
     const next = nextStepAfter(steps, key)
     const updated = next
       ? await patchSession(tenant.householdId, session.id, { currentStep: next.key })

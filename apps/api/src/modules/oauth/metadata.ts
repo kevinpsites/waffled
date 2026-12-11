@@ -52,7 +52,7 @@ export const SCOPE_DESCRIPTIONS: Record<string, string> = {
   'rewards:read': 'See reward balances',
   'rewards:write': 'Redeem rewards',
   'meals:read': 'See the meal plan and recipes',
-  'meals:write': 'Add recipes, build meals from them and plan meals',
+  'meals:write': 'Add recipes, build meals from them, and plan or clear meals',
   'calendar:read': 'See the family calendar',
   'calendar:write': 'Add, move and cancel calendar events',
   'goals:read': 'See goals and progress',

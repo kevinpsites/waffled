@@ -17,7 +17,7 @@ import {
 import { presentEvent } from '../../events/events'
 import { todayDate } from '../../chores/chores.service'
 import { defineTool, ToolInputError } from '../registry'
-import { capped, clip, DATE_SCHEMA, ID_SCHEMA, optBool, optDate, optString, reqString, reqUuid, truncNote } from '../args'
+import { capped, clip, DATE_SCHEMA, ID_SCHEMA, optBool, optDate, optString, optUuid, reqString, reqUuid, truncNote } from '../args'
 import { DATA_NOTE, DESTRUCTIVE, READ, WRITE } from './shared'
 
 const MAX_RHYTHMS = 200
@@ -157,7 +157,7 @@ defineTool({
       every: reqString(args, 'every', 50),
       emoji: optString(args, 'emoji', 16),
       notes: optString(args, 'notes', 2000),
-      personId: args.personId === undefined ? undefined : reqUuid(args, 'personId'),
+      personId: optUuid(args, 'personId'),
       nextDueAt: optString(args, 'nextDueAt', 40),
       leadTime: optString(args, 'leadTime', 50),
       startsOn: optDate(args, 'startsOn'),

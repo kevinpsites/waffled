@@ -12,7 +12,7 @@ import { requireCapability } from '../../../platform/permissions'
 import { assertPersonInHousehold } from '../../../platform/household-refs'
 import { defineTool, ToolInputError } from '../registry'
 import { DATE_SCHEMA, ID_SCHEMA, isIsoDate, isUuid, optEnum, optString, optUuid, reqString, reqUuid } from '../args'
-import { failWith, needScope, requireSession, STEP_KEYS } from './planning'
+import { failWith, looseEndVisible, needScope, requireSession, requireStepReads, STEP_KEYS } from './planning'
 import { DATA_NOTE, DESTRUCTIVE, WRITE } from './shared'
 
 const SESSION_ID = { ...ID_SCHEMA, description: 'The session id from get_weekly_plan or start_planning_session' }
@@ -41,7 +41,7 @@ defineTool({
     required: ['sessionId', 'kind', 'id', 'to'],
     additionalProperties: false,
   },
-  run: async (tenant, args) => {
+  run: async (tenant, args, ctx) => {
     const kind = optEnum(args, 'kind', LOOSE_END_KINDS)
     if (!kind) throw new ToolInputError('kind is required')
     const to = args.to === null ? null : reqString(args, 'to', 40)
@@ -54,7 +54,8 @@ defineTool({
       source: kind === 'parked' ? 'parked' : 'notDone',
     })
     if (!r.ok) failWith(r)
-    return { data: { routes: r.routes }, summary: to ? `Routed to ${to}.` : 'Routing undone.' }
+    const routes = r.routes.filter((x) => looseEndVisible(ctx, x.kind))
+    return { data: { routes }, summary: to ? `Routed to ${to}.` : 'Routing undone.' }
   },
 })
 
@@ -158,7 +159,7 @@ defineTool({
 defineTool({
   name: 'link_connection_event',
   description:
-    "Connection step: record which calendar event answers a pairing (the members in personIds, as the connection read lists them), or eventId null to unlink. Add the event itself with add_event first. This does not finish the step." +
+    "Connection step: record which calendar event answers a pairing (the members in personIds, as the connection read lists them), or eventId null to unlink. Add the event itself with add_event first. This does not finish the step. Also needs calendar:read." +
     DATA_NOTE,
   scope: 'planning:write',
   module: MODULE,
@@ -173,7 +174,8 @@ defineTool({
     required: ['sessionId', 'personIds', 'eventId'],
     additionalProperties: false,
   },
-  run: async (tenant, args) => {
+  run: async (tenant, args, ctx) => {
+    requireStepReads(ctx, 'connection')
     const session = await requireSession(tenant, reqUuid(args, 'sessionId'))
     const ids = args.personIds
     if (!Array.isArray(ids) || ids.length < 2 || !ids.every(isUuid)) throw new ToolInputError('personIds must list the two or more members of a pairing')
@@ -372,7 +374,7 @@ const ANSWER_SCHEMA = {
 defineTool({
   name: 'answer_kid_week',
   description:
-    "Kids step: answer one child's card for the week. focus is what their week is about, forward is something to look forward to; each is { key } (an option from get_planning_step('kids')), { text }, or null to clear. A field left out stays as it is." +
+    "Kids step: answer one child's card for the week. focus is what their week is about, forward is something to look forward to; each is { key } (an option from get_planning_step('kids')), { text }, or null to clear. A field left out stays as it is. Needs the kids step's read scopes too (calendar, plus goals and chores while those modules are on)." +
     DATA_NOTE,
   scope: 'planning:write',
   module: MODULE,
@@ -383,7 +385,8 @@ defineTool({
     required: ['sessionId', 'personId'],
     additionalProperties: false,
   },
-  run: async (tenant, args) => {
+  run: async (tenant, args, ctx) => {
+    requireStepReads(ctx, 'kids')
     if (args.focus === undefined && args.forward === undefined) throw new ToolInputError('pass focus and/or forward')
     const r = await answerKid(tenant, { sessionId: reqUuid(args, 'sessionId'), personId: reqUuid(args, 'personId'), focus: args.focus, forward: args.forward })
     if (!r.ok) failWith(r)
@@ -394,7 +397,7 @@ defineTool({
 
 defineTool({
   name: 'repeat_kids_last_week',
-  description: "Kids step: copy last week's answers forward, as \"Same as last week\" does, keeping only those that still apply. It never overwrites an answer this session already has." + DATA_NOTE,
+  description: "Kids step: copy last week's answers forward, as \"Same as last week\" does, keeping only those that still apply. It never overwrites an answer this session already has. Needs the kids step's read scopes too." + DATA_NOTE,
   scope: 'planning:write',
   module: MODULE,
   annotations: { title: "Repeat last week's kids answers", ...WRITE },
@@ -404,7 +407,8 @@ defineTool({
     required: ['sessionId'],
     additionalProperties: false,
   },
-  run: async (tenant, args) => {
+  run: async (tenant, args, ctx) => {
+    requireStepReads(ctx, 'kids')
     const r = await repeatLastWeek(tenant, reqUuid(args, 'sessionId'))
     if (!r.ok) failWith({ status: r.status, message: 'planning session not found' })
     return { data: { ...r.view }, summary: "Copied last week's answers that still apply." }
