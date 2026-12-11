@@ -297,7 +297,7 @@ function GoalWho({ intent, persons, viewer, set, canManageGoals }: { intent: Ext
 }
 
 // Per-kind "basics" — extends the inline edit beyond just the title.
-function DraftFields({ intent, persons, lists, set, today, viewer, canManageGoals }: { intent: ParsedIntent; persons: Person[]; lists: ListSummary[]; set: (i: ParsedIntent) => void; today: string; viewer: Person | null; canManageGoals: boolean }) {
+function DraftFields({ intent, persons, lists, set, today, viewer, canManageGoals, canManageChores = true }: { intent: ParsedIntent; persons: Person[]; lists: ListSummary[]; set: (i: ParsedIntent) => void; today: string; viewer: Person | null; canManageGoals: boolean; canManageChores?: boolean }) {
   if (intent.kind === 'grocery') {
     return (
       <input className="cap-edit-sub" value={intent.quantity ?? ''} placeholder="quantity (optional, e.g. 2 lbs)" aria-label="Quantity" onChange={(e) => set({ ...intent, quantity: e.target.value || null })} />
@@ -321,7 +321,7 @@ function DraftFields({ intent, persons, lists, set, today, viewer, canManageGoal
     return (
       <>
         <PersonChips persons={persons} value={intent.personName} onChange={(name) => set({ ...intent, personName: name })} noneLabel="🙌 Up for grabs" />
-        <label className="cap-stars">Stars <input type="number" min={0} value={intent.stars ?? 0} onChange={(e) => set({ ...intent, stars: Number(e.target.value) || null })} /></label>
+        {canManageChores && <label className="cap-stars">Stars <input type="number" min={0} max={1000} value={intent.stars ?? 0} onChange={(e) => set({ ...intent, stars: Number(e.target.value) || null })} /></label>}
       </>
     )
   }
@@ -556,6 +556,8 @@ export function CaptureBar() {
   // (kids lack it). We don't block a kid — they CAN make a personal goal — so this only
   // clamps the "who's it for" set/picker down to themselves.
   const canManageGoals = can(viewer, 'goal.manage')
+  // Setting a chore reward takes chore.manage server-side, so a kid's chore goes in without one.
+  const canManageChores = can(viewer, 'chore.manage')
   const [text, setText] = useState('')
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -810,7 +812,7 @@ export function CaptureBar() {
       return r.message
     }
     if (i.kind === 'unsupported') return ''
-    await api.createChore({ title: i.title, personId: personId(i.personName), rewardAmount: i.stars ?? undefined, rrule: i.rrule ?? undefined })
+    await api.createChore({ title: i.title, personId: personId(i.personName), rewardAmount: canManageChores ? i.stars ?? undefined : undefined, rrule: i.rrule ?? undefined })
     return `Added the “${i.title}” chore${i.personName ? ` for ${i.personName}` : ''}`
   }
 
@@ -962,7 +964,7 @@ export function CaptureBar() {
                     ) : editing ? (
                       <div className="cap-edit">
                         <input className="cap-edit-input" value={primaryOf(intent)} onChange={(e) => setDraft(withPrimary(intent, e.target.value))} aria-label="Edit" autoFocus />
-                        <DraftFields intent={intent} persons={persons} lists={customLists} set={setDraft} today={localToday()} viewer={viewer ?? null} canManageGoals={canManageGoals} />
+                        <DraftFields intent={intent} persons={persons} lists={customLists} set={setDraft} today={localToday()} viewer={viewer ?? null} canManageGoals={canManageGoals} canManageChores={canManageChores} />
                         <div className="cap-kind-chips">
                           {KINDS.map(({ k, label }) => (
                             <button key={k} type="button" className={`cap-kind-chip ${intent.kind === k ? 'on' : ''}`} onClick={() => setDraft(rerouteKind(intent, k, localToday()))}>

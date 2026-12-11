@@ -5,6 +5,7 @@
 // planned, where the driver is, what each step answered and when it finished. Config
 // lives in households.settings.weeklyPlanning. See docs/product/weekly-planning-plan.md.
 import { query } from '../../platform/db'
+import { badRequest } from '../../platform/http-error'
 import { moduleEnabled, type ModuleKey } from '../../platform/modules'
 import { householdWeekStart, snapToWeekStart, parseWeekStartParam, type FirstDayOfWeek } from '../lists/lists.service'
 import type { Tenant } from '../households/households'
@@ -132,13 +133,21 @@ export const earliestWeekStart = (householdId: string) => householdWeekStart(hou
 // The ONE gate in front of a wire-supplied week, so everything downstream gets a real
 // household week: reject nonsense → the default week; SNAP a mid-week date to its week
 // start (a session keyed to a day would never be read again); clamp to the floor.
+// How far ahead a session may plan. Steps read rhythms and chores out to the week's end,
+// and those reads are bounded, so the week is too. Past it the request is refused, not
+// moved: a write for week 101 must not land in week 100.
+export const MAX_WEEKS_AHEAD = 100
+
 export async function resolveWeekStart(householdId: string, raw: unknown): Promise<string> {
   const parsed = parseWeekStartParam(raw)
   if (!parsed) return plannedWeekStart(householdId)
   const { firstDay } = await weekPrefs(householdId)
   const snapped = snapToWeekStart(parsed, firstDay)
   const floor = await earliestWeekStart(householdId)
-  return snapped < floor ? floor : snapped
+  if (snapped < floor) return floor
+  const ceiling = new Date(Date.parse(`${floor}T00:00:00Z`) + MAX_WEEKS_AHEAD * 7 * 86_400_000).toISOString().slice(0, 10)
+  if (snapped > ceiling) throw badRequest(`weekStart must be within ${MAX_WEEKS_AHEAD} weeks of this week`)
+  return snapped
 }
 
 export interface StepHandoff {

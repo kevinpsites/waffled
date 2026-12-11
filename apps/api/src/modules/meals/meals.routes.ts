@@ -1,6 +1,7 @@
 // Meals & recipes — HTTP routes (/api/recipes, /api/meals). Logic in
 // meals.service.ts; types in meals.types.ts.
 import createAPI, { type Request, type Response } from 'lambda-api'
+import { MAX_MEAL_NAME, recipeSizeError } from './recipe-limits'
 import { query } from '../../platform/db'
 import { moduleRoutes, requireModule } from '../../platform/route-guards'
 import {
@@ -74,7 +75,7 @@ import { pantryHitsForNames } from '../pantry/presence'
 import { addMealToGrocery, groceryToBuy, removeMealFromGrocery, householdWeekStart, householdWeekStartFor, parseWeekStartParam, presentListItem } from '../lists/lists.service'
 import { mediaKeyBelongsToHousehold } from '../../platform/storage'
 import { markRecipeCooked, recipeExtras } from '../cookbook/cookbook.service'
-import { isIsoDate, isUuid } from '../../platform/validate'
+import { isIsoDate, isUuid, tooLong } from '../../platform/validate'
 import { log } from '../../platform/logger'
 
 type Api = ReturnType<typeof createAPI>
@@ -189,6 +190,8 @@ export function registerMealRoutes(api: Api): void {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     const body = (req.body ?? {}) as UpdateRecipeInput
+    const sizeError = recipeSizeError(body)
+    if (sizeError) return res.status(400).json({ error: 'BadRequest', message: sizeError })
     if (body.storageKey != null && !mediaKeyBelongsToHousehold(body.storageKey, tenant.householdId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'invalid uploaded image key' })
     }
@@ -617,6 +620,9 @@ export function registerMealRoutes(api: Api): void {
     const b = (req.body ?? {}) as { name?: unknown; servings?: unknown; isSaved?: unknown }
     if (b.name != null && (typeof b.name !== 'string' || !b.name.trim())) {
       return res.status(400).json({ error: 'BadRequest', message: 'name cannot be blank' })
+    }
+    if (tooLong(b.name, MAX_MEAL_NAME)) {
+      return res.status(400).json({ error: 'BadRequest', message: `name must be at most ${MAX_MEAL_NAME} characters` })
     }
     const meal = await updateMeal(tenant.householdId, existing.id, {
       name: typeof b.name === 'string' ? b.name : undefined,

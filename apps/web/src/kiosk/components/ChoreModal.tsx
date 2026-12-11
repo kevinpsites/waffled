@@ -69,7 +69,8 @@ function initialForm(
     title: chore?.title ?? defaultTitle ?? '',
     emoji: chore?.emoji ?? '',
     personId: prefill,
-    rewardAmount: chore?.rewardAmount ?? 1,
+    // A reward is currency: only a chore.manage holder sets one (the server refuses it otherwise).
+    rewardAmount: chore?.rewardAmount ?? (canAssignOthers ? 1 : 0),
     rewardCurrency: chore?.rewardCurrency ?? '',
     freq: sched.freq,
     days: sched.days,
@@ -110,7 +111,7 @@ export function ChoreModal({
   // narrower question (Weekly Planning's Tasks step) passes false and gets an editor without a
   // removal it isn't offering.
   canDelete?: boolean
-  // Without chore.manage, restrict the assignee picker to self + up-for-grabs.
+  // Without chore.manage, restrict the assignee picker to self + up-for-grabs and hide the reward.
   canAssignOthers?: boolean
   selfPersonId?: string | null
   onClose: () => void
@@ -295,19 +296,22 @@ export function ChoreModal({
                 ))}
               </select>
             </label>
-            <label className="field">
-              <span>{selectedCur?.label ?? 'Stars'}</span>
-              <input
-                type="number"
-                min={0}
-                value={form.rewardAmount}
-                onChange={(e) => set('rewardAmount', Number(e.target.value))}
-              />
-            </label>
+            {canAssignOthers && (
+              <label className="field">
+                <span>{selectedCur?.label ?? 'Stars'}</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={1000}
+                  value={form.rewardAmount}
+                  onChange={(e) => set('rewardAmount', Number(e.target.value))}
+                />
+              </label>
+            )}
           </div>
 
           {/* currency picker — only when the family runs more than one currency */}
-          {currencies.length > 1 && (
+          {canAssignOthers && currencies.length > 1 && (
             <div className="field" style={{ marginBottom: 10 }}>
               <span>Currency</span>
               <div className="rw-cur-pick">

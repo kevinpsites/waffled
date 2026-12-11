@@ -5,9 +5,10 @@ import { requireCapability } from '../../platform/permissions'
 import { moduleRoutes } from '../../platform/route-guards'
 import type { CreateGoalListInput, UpdateGoalListInput, CreateGoalInput } from './goals.types'
 import {
-  listGoalLists,
+  visibleGoalLists,
   softDeleteGoalList,
   listVisibleGoals,
+  goalVisibleTo,
   goalDetail,
   goalActivity,
   goalNoteSuggestions,
@@ -41,7 +42,7 @@ const { tenantRoute, capRoute } = moduleRoutes('goals')
 export function registerGoalRoutes(api: Api): void {
   // goal lists (sidebar)
   api.get('/api/goal-lists', tenantRoute(async (tenant) => ({
-    lists: await listGoalLists(tenant.householdId),
+    lists: await visibleGoalLists(tenant),
   })))
 
   api.post('/api/goal-lists', tenantRoute(async (tenant, req: Request, res: Response) => {
@@ -78,6 +79,7 @@ export function registerGoalRoutes(api: Api): void {
   api.get('/api/goals/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!(await goalVisibleTo(tenant, id))) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const goal = await goalDetail(tenant.householdId, id)
     if (!goal) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     return { goal }
@@ -88,6 +90,7 @@ export function registerGoalRoutes(api: Api): void {
   api.get('/api/goals/:id/activity', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!(await goalVisibleTo(tenant, id))) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const activity = await goalActivity(tenant.householdId, id)
     if (!activity) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     return activity
@@ -99,6 +102,7 @@ export function registerGoalRoutes(api: Api): void {
   api.get('/api/goals/:id/note-suggestions', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!(await goalVisibleTo(tenant, id))) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const personIdRaw = req.query?.personId
     const personId = typeof personIdRaw === 'string' && isUuid(personIdRaw) ? personIdRaw : null
     const suggestions = await goalNoteSuggestions(tenant.householdId, id, personId)
@@ -116,6 +120,7 @@ export function registerGoalRoutes(api: Api): void {
   api.post('/api/goals/:id/log', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!(await goalVisibleTo(tenant, id))) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const body = (req.body ?? {}) as { amount?: unknown; hours?: unknown; minutes?: unknown; personId?: string; personIds?: string[]; note?: string; loggedOn?: unknown }
     // Optional backdate to catch up a missed day (e.g. keep a streak alive).
     let loggedOn: string | null = null
@@ -156,6 +161,7 @@ export function registerGoalRoutes(api: Api): void {
   api.post('/api/goals/:id/health-sync', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
+    if (!(await goalVisibleTo(tenant, id))) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const body = (req.body ?? {}) as { metric?: unknown; day?: unknown; value?: unknown }
     if (typeof body.metric !== 'string' || !HEALTH_METRICS.has(body.metric)) {
       return res.status(400).json({ error: 'BadRequest', message: 'invalid metric' })
@@ -179,6 +185,7 @@ export function registerGoalRoutes(api: Api): void {
     const id = req.params.id ?? ''
     const stepId = req.params.stepId ?? ''
     if (!isUuid(id) || !isUuid(stepId)) return res.status(404).json({ error: 'NotFound', message: 'step not found' })
+    if (!(await goalVisibleTo(tenant, id))) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     const done = Boolean((req.body ?? {}).done)
     const ok = await toggleGoalStep(tenant, id, stepId, done)
     if (!ok) return res.status(404).json({ error: 'NotFound', message: 'step not found' })

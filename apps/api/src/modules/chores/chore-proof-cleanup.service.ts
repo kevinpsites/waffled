@@ -8,7 +8,7 @@
 // settled-then-aged case. Awaiting proofs are never swept (a parent must still be
 // able to review them, however old).
 import { query } from '../../platform/db'
-import { getBlobStore } from '../../platform/storage'
+import { deleteProofBlob } from './chores.service'
 import { log } from '../../platform/logger'
 import { runJob, registerJob } from '../../platform/jobs'
 
@@ -48,7 +48,6 @@ export async function cleanupExpiredProofs(): Promise<{ deletedBlobs: number; ho
     `select id, coalesce((settings #>> '{chores,proofTtlDays}')::int, ${DEFAULT_PROOF_TTL_DAYS}) as ttl
        from households where deleted_at is null`
   )
-  const store = getBlobStore()
   let deletedBlobs = 0
   for (const h of households) {
     if (!Number.isFinite(h.ttl) || h.ttl <= 0) continue // keep indefinitely
@@ -68,12 +67,7 @@ export async function cleanupExpiredProofs(): Promise<{ deletedBlobs: number; ho
       [h.id, h.ttl]
     )
     for (const r of rows) {
-      try {
-        await store.delete(r.proof_storage_key)
-        deletedBlobs++
-      } catch (err) {
-        log.warn('chore proof sweep: blob delete failed', { key: r.proof_storage_key, err })
-      }
+      if (await deleteProofBlob(r.proof_storage_key)) deletedBlobs++
     }
   }
   return { deletedBlobs, households: households.length }

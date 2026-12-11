@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient, QueryResultRow } from 'pg'
 import { query, withTransaction, rollback, type Rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
+import { log } from '../../platform/logger'
 import type { CreateGoalListInput, UpdateGoalListInput, CreateGoalInput, UpdateGoalInput } from './goals.types'
 
 export const GOAL_TYPES = new Set(['count', 'total', 'habit', 'checklist'])
@@ -281,8 +282,9 @@ const PARTICIPANTS_SUBQUERY = `coalesce((
 // iOS `Cal.weekStart` — not Postgres's `date_trunc('week')`, which is always Monday. The
 // default household is a *sunday* one, so Monday truncation puts Sunday's completion in
 // the week that was ending. `extract(dow)` is 0=Sunday..6=Saturday; subtracting the
-// household's start day (mod 7, kept positive) walks back to it. Day and month fall
-// through to date_trunc.
+// household's start day (mod 7, kept positive) walks back to it. Day and month use
+// date_trunc; any other stored value (only possible in rows that predate the route check)
+// gives null, so that one goal shows no period progress instead of failing the whole read.
 //
 // EXPORTED, and parameterised on the households alias, so the Weekly Planning goals step
 // measures "last week" on this exact clock instead of spelling the rule again (its query
@@ -292,7 +294,8 @@ export const periodStartSQL = (hh = 'h') => `case
     (now() at time zone ${hh}.timezone)::date
       - ((extract(dow from (now() at time zone ${hh}.timezone))::int
           - case when ${hh}.week_start = 'monday' then 1 else 0 end + 7) % 7)
-  else date_trunc(g.habit_period, (now() at time zone ${hh}.timezone))::date
+  when g.habit_period = 'day' then date_trunc('day', (now() at time zone ${hh}.timezone))::date
+  when g.habit_period = 'month' then date_trunc('month', (now() at time zone ${hh}.timezone))::date
 end`
 
 const PERIOD_START_SQL = periodStartSQL('h')
@@ -372,7 +375,14 @@ interface GoalRow extends QueryResultRow {
   week_target?: { weekStart: string; target: number; done: number; current: boolean } | null
 }
 
+// Logged once per goal per process, so an operator can find and repair the row.
+const warnedBadPeriod = new Set<string>()
+
 function mapGoal(g: GoalRow) {
+  if (g.habit_period != null && !HABIT_PERIODS.has(g.habit_period) && !warnedBadPeriod.has(g.id)) {
+    warnedBadPeriod.add(g.id)
+    log.warn('goal has an unknown habit_period; its period progress reads as empty', { goalId: g.id, habitPeriod: g.habit_period })
+  }
   return {
     id: g.id,
     goalListId: g.goal_list_id,
@@ -488,17 +498,55 @@ export async function visibleGoalLists(tenant: Tenant) {
   return lists.filter((l) => !l.isPrivate || l.members.some((m) => m.personId === tenant.personId))
 }
 
+// The same rule in SQL, for queries that page or limit goals (filtering after a limit
+// lets hidden goals crowd out visible ones). listCol is a goal_list_id expression and
+// personParam the placeholder holding the viewer's person id.
+export function goalListVisibleSql(listCol: string, personParam: string): string {
+  return `(${listCol} is null or exists (
+    select 1 from goal_lists gl_v
+     where gl_v.id = ${listCol} and gl_v.deleted_at is null
+       and (not gl_v.is_private or exists (
+         select 1 from goal_list_members glm_v
+          where glm_v.goal_list_id = gl_v.id and glm_v.deleted_at is null and glm_v.person_id = ${personParam}))))`
+}
+
+// The private-list rule as a predicate on a goal's list id, for queries that read goals
+// themselves (goal-calendar) and so can't go through listVisibleGoals.
+export async function goalListPredicate(tenant: Tenant): Promise<(goalListId: string | null) => boolean> {
+  const visible = new Set((await visibleGoalLists(tenant)).map((l) => l.id))
+  return (goalListId) => goalListId == null || visible.has(goalListId)
+}
+
 // The only per-person goal read: listGoals minus goals in private lists the caller isn't in.
 export async function listVisibleGoals(tenant: Tenant, opts: { listId?: string | null } = {}) {
-  const [lists, goals] = await Promise.all([visibleGoalLists(tenant), listGoals(tenant.householdId, opts.listId)])
-  const visible = new Set(lists.map((l) => l.id))
-  return goals.filter((g) => g.goalListId == null || visible.has(g.goalListId))
+  const [canSee, goals] = await Promise.all([goalListPredicate(tenant), listGoals(tenant.householdId, opts.listId)])
+  return goals.filter((g) => canSee(g.goalListId))
+}
+
+// Ids of goals (active or not) that sit in a private list the caller isn't in.
+export async function hiddenGoalIds(tenant: Tenant): Promise<Set<string>> {
+  const canSee = await goalListPredicate(tenant)
+  const { rows } = await query<{ id: string; goal_list_id: string }>(
+    `select id, goal_list_id from goals where household_id = $1 and goal_list_id is not null`,
+    [tenant.householdId]
+  )
+  return new Set(rows.filter((r) => !canSee(r.goal_list_id)).map((r) => r.id))
 }
 
 // Single-goal form of the same rule, for writes that name a goal id.
 export async function goalListVisibleTo(tenant: Tenant, goalListId: string | null): Promise<boolean> {
   if (goalListId == null) return true
   return (await visibleGoalLists(tenant)).some((l) => l.id === goalListId)
+}
+
+// The per-goal gate: false for a missing goal or one in a private list the caller isn't in,
+// so every route naming a goal id can 404 both alike.
+export async function goalVisibleTo(tenant: Tenant, goalId: string): Promise<boolean> {
+  const { rows } = await query<{ goal_list_id: string | null }>(
+    `select goal_list_id from goals where household_id = $1 and id = $2 and deleted_at is null`,
+    [tenant.householdId, goalId]
+  )
+  return rows.length > 0 && (await goalListVisibleTo(tenant, rows[0].goal_list_id))
 }
 
 type GoalAxisFields = Pick<

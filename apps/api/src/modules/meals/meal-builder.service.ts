@@ -9,6 +9,7 @@
 //   • Meals never nest: adding a saved meal to a plate FLATTENS it into individual,
 //     independently editable dishes (decision 12).
 import type { QueryResultRow } from 'pg'
+import { MAX_MEAL_DISHES, MAX_MEAL_NAME } from './recipe-limits'
 import { query } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { mediaUrl } from '../../platform/storage'
@@ -16,7 +17,7 @@ import { onHandForRecipes, loadOnHandContext, countOnHand, type OnHandCount, typ
 import { badRequest } from '../../platform/http-error'
 import { assertPersonInHousehold, assertRecipeInHousehold } from '../../platform/household-refs'
 import { MEAL_TYPES, getOrCreateActivePlan, upsertEntry, type EntryRow } from './meals.service'
-import { isIsoDate } from '../../platform/validate'
+import { isIsoDate, tooLong, tooMany } from '../../platform/validate'
 import { syncMealEventForEntry, syncPrepReminderForEntry } from './meal-events'
 import { copyPoolSlots, listPoolSlots, nextSlotOrder, poolOf, poolRecipeIds } from '../cookbook/meal-pools'
 import { mealCookStats } from '../cookbook/cards'
@@ -453,6 +454,8 @@ export interface CreateMealBody {
 // before the plate exists, so a bad id leaves nothing half-built.
 export async function createMealFromInput(tenant: Tenant, b: CreateMealBody): Promise<MealRow> {
   if (typeof b.name !== 'string' || !b.name.trim()) throw badRequest('name is required')
+  if (tooLong(b.name, MAX_MEAL_NAME)) throw badRequest(`name must be at most ${MAX_MEAL_NAME} characters`)
+  if (tooMany(b.recipes, MAX_MEAL_DISHES)) throw badRequest(`a meal has at most ${MAX_MEAL_DISHES} dishes`)
   const dishes: MealRecipeInput[] = []
   if (Array.isArray(b.recipes)) {
     for (const raw of b.recipes) dishes.push(await readDish(tenant.householdId, raw))

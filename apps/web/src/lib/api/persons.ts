@@ -25,9 +25,10 @@ export interface Person {
 
 export interface SettingsMember extends Person {
   hasLogin: boolean
-  loginEmail: string | null
-  hasPassword: boolean
-  hasPin: boolean
+  // Admin-or-self only: absent for other members when the viewer isn't an admin.
+  loginEmail?: string | null
+  hasPassword?: boolean
+  hasPin?: boolean
   isOwner: boolean
 }
 

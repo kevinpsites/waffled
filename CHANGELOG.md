@@ -93,6 +93,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Private goals and personal events stay private everywhere.** A goal in a private goal
+  list you aren't in no longer opens, takes logs or edits, or shows up on the Goals
+  sidebar, a person's profile, the family overview, or the "did this happen?" calendar
+  recap and suggestions. Someone else's personal calendar event can't be renamed, deleted,
+  linked, dismissed or have people added through the API or an offline sync upload, an event
+  can't be linked to a goal you can't see, and its title is no longer sent to the AI matcher on your behalf.
+
+- **Chore rewards can't be minted or drained by kids.** Setting a reward on a chore now
+  takes the "manage chores" permission (even on your own chore), and rewards are a whole
+  number from 0 to 1,000. Claiming an up-for-grabs chore for someone else needs that permission
+  too (the "who did it?" picker now offers just you). A proof photo can no longer point at a
+  family photo, a recipe image or another chore's proof, so undoing a chore only ever deletes its own photo. The chore form, quick capture and
+  Weekly Planning hide the reward for members who can't set one, on web and iPhone.
+
+- **One bad entry can't break a shared screen.** A goal with a blank or unknown habit period,
+  goal type or tracking mode is now refused instead of saved, and a goal saved that way before
+  this update no longer stops the Goals tab loading for the whole family (it is logged for the
+  operator instead). Rhythms refuse a cadence over 10 years or a start date more than 50 years
+  back, and their look-ahead and skip dates are bounded everywhere, including the AI
+  assistant's tools and Weekly Planning, which now plans at most 100 weeks ahead. Recipes and saved meals created
+  through the app now have the same size limits as the AI assistant's tools (100 ingredients,
+  100 steps, 20 tags, 12 dishes a meal), the "heads up" digest covers at most 31 days, and a
+  household timezone must be a named zone such as "America/Chicago" (not an offset or an
+  abbreviation like "PST"); one stored earlier that isn't is reset to UTC on upgrade.
+
+- **A household can't lock itself out.** The household owner always stays an admin, and the
+  last admin can't be demoted or removed, even by a malformed request (the admin and kiosk
+  switches only accept true or false). The member editor says why when that's refused.
+  Invites now accept only adult, teen or kid as the member type, and only the installation
+  owner can create an additional household.
+
+- **Login emails and PIN status are for admins.** The household settings list now shows a
+  member's login email and whether they have a password or kiosk PIN only to admins and to
+  that member, so a child can't read the adults' sign-in emails or see which profiles have
+  no PIN.
+
 - **A repeat rule can no longer take the server down.** Events (and chores and rhythms)
   refuse rules that repeat every second or minute (including `BYMINUTE`/`BYSECOND` lists
   that fire more than 4 times an hour), or that set `COUNT` above 1,000 or an

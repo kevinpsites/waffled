@@ -12,6 +12,7 @@ import { resolveWriteTarget, resolveWriteTargetById, pushEventNow } from '../cal
 import { materializeMaster } from '../calendar/expansion.service'
 import { rruleProblem } from '../calendar/recurrence'
 import { recordMatch, WEIGHT } from '../goals/goal-match-memory'
+import { goalVisibleTo } from '../goals/goals.service'
 import { upsertSeriesMeta } from './event-series-meta'
 import {
   InvalidReferenceError,
@@ -297,6 +298,32 @@ export async function createEvent(tenant: Tenant, input: CreateEventInput): Prom
   return event
 }
 
+// True when a write would point an event (or its goal step) at a goal in a private list
+// the caller isn't in. Only a CHANGED link counts: clients resend the stored goal_id on
+// every edit, and a member may edit a family event someone else linked to their goal.
+export async function goalLinkHidden(tenant: Tenant, eventId: string | null, input: Record<string, unknown>): Promise<boolean> {
+  const settingGoal = typeof input.goalId === 'string'
+  const settingStep = input.goalStepId != null
+  if (!settingGoal && !settingStep) return false
+  let stored: string | null = null
+  if (eventId) {
+    const { rows } = await query<{ goal_id: string | null }>(
+      `select goal_id from events where household_id = $1 and id = $2`, [tenant.householdId, eventId]
+    )
+    stored = rows[0]?.goal_id ?? null
+  }
+  const target = settingGoal ? (input.goalId as string) : stored
+  if (!target) return false
+  if (settingGoal && target === stored && !settingStep) return false
+  // A goal outside the household is assertEventReferences' 404, not a hidden one.
+  const { rowCount } = await query(`select 1 from goals where household_id = $1 and id = $2`, [tenant.householdId, target])
+  return !!rowCount && !(await goalVisibleTo(tenant, target))
+}
+
+export async function assertGoalLinkVisible(tenant: Tenant, eventId: string | null, input: Record<string, unknown>): Promise<void> {
+  if (await goalLinkHidden(tenant, eventId, input)) throw new InvalidReferenceError('invalid goal id')
+}
+
 // POST /api/events and the MCP add_event tool: validate the request, check every
 // referenced id belongs to the household, then create.
 export async function createEventFromInput(tenant: Tenant, body: Partial<CreateEventInput>): Promise<EventRow> {
@@ -305,6 +332,7 @@ export async function createEventFromInput(tenant: Tenant, body: Partial<CreateE
   const rruleIssue = body.rrule ? rruleProblem(body.rrule) : null
   if (rruleIssue) throw badRequest(rruleIssue)
   await assertEventReferences(tenant.householdId, body as Record<string, unknown>)
+  await assertGoalLinkVisible(tenant, null, body as Record<string, unknown>)
   return createEvent(tenant, { ...body, title: body.title.trim() } as CreateEventInput)
 }
 
@@ -358,6 +386,26 @@ const OCC_SELECT = `
 // occurrences table alias; `p` is the param placeholder holding the viewer's person id.
 export const visibleTo = (alias: string, p: string) =>
   `and (${alias}.visibility = 'family' or ${alias}.owner_person_id = ${p})`
+
+// Writes go through the same gate as reads: someone else's personal event 404s.
+// True when the event exists but is another member's personal one: an upsert by id
+// must not overwrite it, while an unknown id is still a create.
+export async function eventHiddenFrom(tenant: Tenant, id: string): Promise<boolean> {
+  const { rowCount } = await query(
+    `select 1 from events e where e.household_id = $1 and e.id = $2
+        and not (e.visibility = 'family' or e.owner_person_id is not distinct from $3)`,
+    [tenant.householdId, id, tenant.personId ?? null]
+  )
+  return !!rowCount
+}
+
+export async function eventVisibleTo(tenant: Tenant, id: string): Promise<boolean> {
+  const { rowCount } = await query(
+    `select 1 from events e where e.household_id = $1 and e.id = $2 and e.deleted_at is null ${visibleTo('e', '$3')}`,
+    [tenant.householdId, id, tenant.personId ?? null]
+  )
+  return !!rowCount
+}
 
 export async function todayEvents(householdId: string, date: string, viewerPersonId: string | null): Promise<EventRow[]> {
   const { rows } = await query<EventRow>(
@@ -816,7 +864,7 @@ export async function updateEventFromInput(
   patch: Record<string, unknown>
 ): Promise<{ event: EventRow } | { ok: true }> {
   const notFound = (what = 'event') => httpError(404, `${what} not found`, 'NotFound')
-  if (!isUuid(id)) throw notFound()
+  if (!isUuid(id) || !(await eventVisibleTo(tenant, id))) throw notFound()
   const ro = await readOnlyOrigin(tenant.householdId, id)
   if (ro) {
     throw httpError(409, 'This event comes from a subscribed calendar feed and can only be changed at the source.', 'ReadOnlyEvent', { origin: ro })
@@ -847,6 +895,7 @@ export async function updateEventFromInput(
     existingGoalId = current.rows[0]?.goal_id
   }
   await assertEventReferences(tenant.householdId, patch, existingGoalId)
+  await assertGoalLinkVisible(tenant, id, patch)
   if (scope === 'this' || scope === 'following') {
     if (!occurrenceStart) throw badRequest('occurrenceStart is required for this/following scope')
     if (scope === 'this') {
@@ -945,7 +994,7 @@ export function registerEventRoutes(api: Api): void {
 
   api.delete('/api/events/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
+    if (!isUuid(id) || !(await eventVisibleTo(tenant, id))) return res.status(404).json({ error: 'NotFound', message: 'event not found' })
     const roDelete = await readOnlyOrigin(tenant.householdId, id)
     if (roDelete) {
       return res.status(409).json({

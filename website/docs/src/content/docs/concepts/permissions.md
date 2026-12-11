@@ -39,7 +39,7 @@ owner can flip any cell per household in **Settings → Family & People**. The m
 
 | Capability | What it gates |
 | --- | --- |
-| `chore.manage` | Create chores for *others*, edit/delete chores |
+| `chore.manage` | Create chores for *others*, edit/delete chores, set a chore's reward, claim a chore *for someone else* |
 | `chore.approve` | Approve/reject completed chores; undo *someone else's* completed chore |
 | `reward.manage` | Manage the rewards catalog, currencies, conversions; redeem or convert *for others*; let a kid or teen set someone else's saving-toward |
 | `reward.approve` | Approve/deny redemptions |
@@ -54,9 +54,11 @@ Clients never "show, then 403". `/api/household` returns the caller's resolved
 
 Gating never blocks acting on *yourself*. These are always allowed regardless of role:
 
-- **Chores** — complete/claim any chore; create a chore for *yourself* or *up-for-grabs*
-  (assigning it to someone else needs `chore.manage`); undo a completion of *your own* chore
-  (undoing someone else's needs `chore.approve`).
+- **Chores** — complete any chore; claim an up-for-grabs chore *for yourself*; create a chore
+  for *yourself* or *up-for-grabs* with no reward (assigning it to someone else, giving it a
+  reward, or claiming for someone else needs `chore.manage`); undo a completion of *your own*
+  chore (undoing someone else's needs `chore.approve`). A reward is a whole number from 0 to
+  1,000.
 - **Rewards** — redeem a reward for yourself; convert your own balance; set what *you* are
   saving toward. An adult can also set anyone's saving-toward; a kid or teen needs
   `reward.manage` to set someone else's.

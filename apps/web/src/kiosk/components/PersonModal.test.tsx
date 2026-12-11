@@ -74,4 +74,13 @@ describe('PersonModal login save failures', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Update login' }))
     expect(await screen.findByText(message)).toBeInTheDocument()
   })
+
+  it('says why when turning off admin is refused (owner or last admin)', async () => {
+    const admin = { ...member, isAdmin: true } as SettingsMember
+    mockSave({ ok: false, status: 409, body: { error: 'Conflict', message: 'This is the last admin. Make someone else an admin first.' } })
+    render(<PersonModal person={admin} onClose={() => {}} onSaved={() => {}} />)
+    fireEvent.click(screen.getByRole('switch', { name: 'Admin (full management)' }))
+    expect(await screen.findByText('This is the last admin. Make someone else an admin first.')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Admin (full management)' })).toHaveAttribute('aria-checked', 'true')
+  })
 })

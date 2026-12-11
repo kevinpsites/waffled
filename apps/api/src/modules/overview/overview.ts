@@ -3,7 +3,8 @@
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { query } from '../../platform/db'
 import { tenantRoute } from '../../platform/route-guards'
-import { listGoals } from '../goals/goals.service'
+import type { Tenant } from '../households/households'
+import { listVisibleGoals } from '../goals/goals.service'
 import { listCurrencies, getDefaultCurrencyKey, presentCurrency } from '../currencies/currencies'
 // Weekly Planning's Kids step owns the answer; this reads it. Gated on the module below,
 // because the whole feature is opt-in.
@@ -52,7 +53,7 @@ function ageFrom(birthday: string | null): number | null {
 }
 
 // A person's goals with *their* progress (pooled total when shared_total).
-function personGoals(allGoals: Awaited<ReturnType<typeof listGoals>>, personId: string) {
+function personGoals(allGoals: Awaited<ReturnType<typeof listVisibleGoals>>, personId: string) {
   return allGoals
     .filter((g) => g.participants.some((p: { personId: string }) => p.personId === personId))
     .map((g) => {
@@ -149,7 +150,8 @@ function buildStreak(activeDates: string[], today: string) {
   return { days, week }
 }
 
-export async function personOverview(householdId: string, personId: string) {
+export async function personOverview(tenant: Tenant, personId: string) {
+  const householdId = tenant.householdId
   const pr = await query<PersonRow>(
     `select id, name, avatar_emoji, color_hex, birthday::text, member_type, saving_toward_reward_id
        from persons where household_id=$1 and id=$2 and deleted_at is null`,
@@ -158,7 +160,7 @@ export async function personOverview(householdId: string, personId: string) {
   const person = pr.rows[0]
   if (!person) return null
 
-  const goals = personGoals(await listGoals(householdId), personId)
+  const goals = personGoals(await listVisibleGoals(tenant), personId)
   const balance = categoryBalance(goals)
 
   const currencies = await listCurrencies(householdId)
@@ -252,13 +254,14 @@ export async function personOverview(householdId: string, personId: string) {
   }
 }
 
-export async function familyOverview(householdId: string) {
+export async function familyOverview(tenant: Tenant) {
+  const householdId = tenant.householdId
   const people = await query<PersonRow>(
     `select id, name, avatar_emoji, color_hex, birthday::text, member_type
        from persons where household_id=$1 and deleted_at is null order by sort_order, created_at`,
     [householdId]
   )
-  const allGoals = await listGoals(householdId)
+  const allGoals = await listVisibleGoals(tenant)
   const defaultKey = await getDefaultCurrencyKey(householdId)
   const balances = await query<{ person_id: string; b: string }>(
     `select person_id, sum(amount) as b from ledger_entries
@@ -287,12 +290,12 @@ export async function familyOverview(householdId: string) {
 }
 
 export function registerOverviewRoutes(api: Api): void {
-  api.get('/api/family/overview', tenantRoute(async (tenant) => familyOverview(tenant.householdId)))
+  api.get('/api/family/overview', tenantRoute(async (tenant) => familyOverview(tenant)))
 
   api.get('/api/persons/:id/overview', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
-    const overview = await personOverview(tenant.householdId, id)
+    const overview = await personOverview(tenant, id)
     if (!overview) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
     return overview
   }))

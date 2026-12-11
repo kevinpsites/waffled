@@ -22,6 +22,7 @@ import {
   goalExists,
   goalParticipantIds,
   goalTypeFor,
+  goalVisibleTo,
   healthMetricFitsGoalType,
   personsInHousehold,
   softDeleteGoal,
@@ -50,7 +51,8 @@ function goalShapeError(body: any, goalType?: string | null): string | null {
   if (body.deadline != null && body.deadline !== '' && !(typeof body.deadline === 'string' && isIsoDate(body.deadline))) {
     return 'deadline must be a YYYY-MM-DD date'
   }
-  if (body.habitPeriod != null && body.habitPeriod !== '' && !HABIT_PERIODS.has(String(body.habitPeriod))) {
+  // A blank habitPeriod would be stored and break every read that computes a period.
+  if (body.habitPeriod != null && !(typeof body.habitPeriod === 'string' && HABIT_PERIODS.has(body.habitPeriod))) {
     return 'habitPeriod must be day, week, or month'
   }
   if (body.habitTargetPerPeriod != null) {
@@ -81,8 +83,10 @@ async function assertPersonIds(householdId: string, ids: unknown, label: string)
 }
 
 // A goal whose sole participant is the caller is their own; anything else (shared, someone
-// else's, or a family goal with nobody on it) takes goal.manage. 404s a missing id first.
+// else's, or a family goal with nobody on it) takes goal.manage. 404s a missing id, or one
+// in a private list the caller isn't in, first.
 export async function assertCanManageGoal(tenant: Tenant, goalId: string): Promise<void> {
+  if (!(await goalVisibleTo(tenant, goalId))) throw notFound()
   if (!(await goalExists(tenant.householdId, goalId))) throw notFound()
   const parts = await goalParticipantIds(tenant.householdId, goalId)
   if (!(parts.length === 1 && parts[0] === tenant.personId)) await requireCapability(tenant, 'goal.manage')
@@ -110,10 +114,11 @@ export async function updateGoalFromInput(tenant: Tenant, id: string, input: Rec
     healthMetric?: unknown; healthDailyTarget?: unknown; deadline?: unknown; title?: unknown
     goalListId?: string | null; participantIds?: string[]
   }
-  if (body.goalType && !GOAL_TYPES.has(body.goalType)) throw badRequest('invalid goalType')
-  if (body.trackingMode && !TRACKING_MODES.has(body.trackingMode)) throw badRequest('invalid trackingMode')
-  if (body.participantMode && !PARTICIPANT_MODES.has(body.participantMode)) throw badRequest('invalid participantMode')
-  if (body.targetBasis && !TARGET_BASES.has(body.targetBasis)) throw badRequest('invalid targetBasis')
+  // A present enum must be a known value; a blank one is refused rather than stored.
+  if (body.goalType !== undefined && !GOAL_TYPES.has(String(body.goalType))) throw badRequest('invalid goalType')
+  if (body.trackingMode !== undefined && !TRACKING_MODES.has(String(body.trackingMode))) throw badRequest('invalid trackingMode')
+  if (body.participantMode != null && !PARTICIPANT_MODES.has(String(body.participantMode))) throw badRequest('invalid participantMode')
+  if (body.targetBasis != null && !TARGET_BASES.has(String(body.targetBasis))) throw badRequest('invalid targetBasis')
   if (body.title !== undefined && (typeof body.title !== 'string' || !body.title.trim())) throw badRequest('title cannot be empty')
   // The body's goalType when re-sent (web and iOS both do), else the stored one.
   const effectiveType = body.goalType ?? (await goalTypeFor(tenant.householdId, id))

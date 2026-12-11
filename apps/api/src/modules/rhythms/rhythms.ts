@@ -12,6 +12,20 @@ import { InvalidReferenceError } from '../../platform/household-refs'
 import { createEvent, type EventRow } from '../events/events'
 import { firstSlotOnOrAfter, isValidRrule, slotsBetween } from '../calendar/recurrence'
 import { type Tenant } from '../households/households'
+import { daysBetween } from '../../platform/validate'
+
+// Every caller (REST, MCP, Weekly Planning) goes through these, so the bounds live here:
+// the attention horizon is tiled day by day, and a skip far out is never a real period.
+export const MAX_ATTENTION_DAYS = 731
+export const MAX_SKIP_DAYS = 366 * 5
+const utcToday = () => new Date().toISOString().slice(0, 10)
+
+// The furthest horizon listAttention accepts, for callers that read a stored range (a
+// planning session saved before the week cap) and would rather see less than fail.
+export function clampAttentionHorizon(ymd: string): string {
+  const max = new Date(Date.parse(`${utcToday()}T00:00:00Z`) + (MAX_ATTENTION_DAYS - 1) * 86_400_000).toISOString().slice(0, 10)
+  return ymd > max ? max : ymd
+}
 
 export type SatisfiedBy = 'completion' | 'scheduling'
 
@@ -348,11 +362,12 @@ async function anchorInstant(householdId: string, startsOn: string, rrule: strin
  * would drift from it.
  */
 async function assertUsableCadence(every: string): Promise<void> {
-  let checks: { positive: boolean; atLeastADay: boolean; advances: boolean } | undefined
+  let checks: { positive: boolean; atLeastADay: boolean; advances: boolean; withinTenYears: boolean } | undefined
   try {
-    const { rows } = await query<{ positive: boolean; at_least_a_day: boolean; advances: boolean }>(
+    const { rows } = await query<{ positive: boolean; at_least_a_day: boolean; advances: boolean; within_ten_years: boolean }>(
       `select ($1::interval > interval '0')       as positive,
               ($1::interval >= interval '1 day')  as at_least_a_day,
+              ($1::interval <= interval '10 years') as within_ten_years,
               -- The property generate_series actually needs is that the step MOVES
               -- FORWARD from the anchor, which is not the same as being positive.
               -- Interval comparison normalizes a month to 30 days, so '1 mon -29 days'
@@ -366,7 +381,7 @@ async function assertUsableCadence(every: string): Promise<void> {
       [every]
     )
     const r = rows[0]
-    checks = r && { positive: r.positive, atLeastADay: r.at_least_a_day, advances: r.advances }
+    checks = r && { positive: r.positive, atLeastADay: r.at_least_a_day, advances: r.advances, withinTenYears: r.within_ten_years }
   } catch {
     throw new InvalidReferenceError(`every must be an interval such as '3 months' — got '${every}'`)
   }
@@ -383,6 +398,10 @@ async function assertUsableCadence(every: string): Promise<void> {
   // Worse than the zero step, which at least raises: a backwards step holds the connection
   // open forever. The pool is ten wide, so a handful of these takes the API down for every
   // household on the box, not just the one that owns the row.
+  // Every read multiplies the cadence by a period count, so an enormous one overflows there.
+  if (!checks.withinTenYears) {
+    throw new InvalidReferenceError('every must be at most 10 years')
+  }
   if (!checks.advances) {
     throw new InvalidReferenceError("every must move the calendar forward from any date — a mixed interval like '1 month -29 days' can land earlier than it started")
   }
@@ -619,6 +638,12 @@ export async function createRhythm(tenant: Tenant, input: CreateRhythmInput): Pr
   const startsOn = typeof input.startsOn === 'string' ? input.startsOn : null
   if (!startsOn) throw new InvalidReferenceError('startsOn is required for a scheduling rhythm')
   assertRealDate(startsOn, 'startsOn')
+  // Reads tile one row per day since the anchor, so the anchor stays within a lifetime.
+  const thisYear = new Date().getUTCFullYear()
+  const startYear = Number(startsOn.slice(0, 4))
+  if (startYear < thisYear - 50 || startYear > thisYear + 10) {
+    throw new InvalidReferenceError('startsOn must be within the last 50 years or the next 10')
+  }
   const autoSchedule = input.autoSchedule === true
   const rrule = typeof input.rrule === 'string' && input.rrule.trim() ? input.rrule.trim() : null
   if (autoSchedule && !rrule) throw new InvalidReferenceError('rrule is required when autoSchedule is true')
@@ -890,6 +915,9 @@ export async function skipPeriod(
   periodStart: string,
   personId: string | null
 ): Promise<boolean> {
+  if (daysBetween(utcToday(), periodStart) > MAX_SKIP_DAYS) {
+    throw new InvalidReferenceError('periodStart must be within five years of today')
+  }
   const existing = await readOne(householdId, id)
   if (!existing) return false
   if (existing.satisfiedBy !== 'scheduling') {
@@ -955,6 +983,9 @@ export type AttentionItem =
 // out they look. Deliberately no lower bound: an overdue filter should keep surfacing
 // however long it has been overdue, which is the entire point of a maintenance register.
 export async function listAttention(householdId: string, horizon: string): Promise<AttentionItem[]> {
+  if (daysBetween(utcToday(), horizon) > MAX_ATTENTION_DAYS) {
+    throw new InvalidReferenceError('to must be within two years of today')
+  }
   const to = horizon
   const out: AttentionItem[] = []
 

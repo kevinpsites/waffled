@@ -53,6 +53,12 @@ The **owner login is protected** — it's the first account created by the setup
 wizard and can't be removed the way an ordinary login can. Removing anyone's login
 **revokes that person's active sessions** immediately.
 
+The household can't lock itself out: the **owner always stays an admin**, and the
+**last admin** can't be demoted or removed. Make someone else an admin first.
+
+Login emails and whether a member has a password or kiosk PIN are shown only to
+**admins** and to that member; everyone else sees just whether a person can sign in.
+
 ## Roles & authorization
 
 Two things drive what a member can do:
@@ -91,7 +97,8 @@ needs to join another household, the server operator can add them with
 ## Multiple households
 
 An account can belong to **more than one household** and switch which one is active.
-An admin can **create an additional household** and invite people into it. Each
+The **installation owner** (the account the setup wizard created) can **create an additional
+household** and invite people into it; an admin of one household can't. Each
 household has its own people, modules, and permission grid.
 
 ## Break-glass from the host

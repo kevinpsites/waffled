@@ -407,6 +407,7 @@ struct TasksStepView: View {
                 // This step asks who does what, not which chores should exist — see the
                 // note on the type.
                 canDelete: false,
+                canSetReward: sync.can("chore.manage"),
                 onSave: { choreId, body in await model.saveFromComposer(choreId: choreId, body: body) },
                 onDelete: { _, _ in "Deleting isn’t part of planning a week." })
 

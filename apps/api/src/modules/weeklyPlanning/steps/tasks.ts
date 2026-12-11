@@ -9,7 +9,7 @@
 import { query } from '../../../platform/db'
 import { householdTz, todayDate } from '../../chores/chores.service'
 import { moduleEnabled } from '../../../platform/modules'
-import { listAttention, type AttentionItem } from '../../rhythms/rhythms'
+import { clampAttentionHorizon, listAttention, type AttentionItem } from '../../rhythms/rhythms'
 import { daysBetween, lateBy } from './looseEnds'
 import type { QueryResultRow } from 'pg'
 import { readHouseholdSettings } from '../../../platform/household-settings'
@@ -264,7 +264,7 @@ export async function getTasksBoard(householdId: string, weekStart: string): Pro
     readHouseholdSettings(householdId),
   ])
   const rhythms = moduleEnabled(settings, 'rhythms')
-    ? rhythmRows(await listAttention(householdId, dates[6]), today, tz)
+    ? rhythmRows(await listAttention(householdId, clampAttentionHorizon(dates[6])), today, tz)
     : []
 
   const byPerson = new Map<string, TasksBoardChore[]>()

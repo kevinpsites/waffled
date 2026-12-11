@@ -1,5 +1,6 @@
 // Members (persons) CRUD, always scoped to the caller's household.
 import createAPI, { type Request, type Response } from 'lambda-api'
+import { isUsableTimezone } from '../../platform/timezone'
 import { query } from '../../platform/db'
 import { presentPerson, presentHousehold, type PersonRow, type HouseholdRow } from '../households/households'
 import { tenantRoute, adminRoute } from '../../platform/route-guards'
@@ -10,7 +11,7 @@ import { assertSelfAdultOrCapability } from '../../platform/permissions'
 
 type Api = ReturnType<typeof createAPI>
 
-const MEMBER_TYPES = new Set(['adult', 'teen', 'kid'])
+export const MEMBER_TYPES = new Set(['adult', 'teen', 'kid'])
 const WEEK_STARTS = new Set(['sunday', 'monday'])
 
 // camelCase API field → persons column. Anything not here can't be patched.
@@ -29,6 +30,14 @@ const UPDATABLE: Record<string, string> = {
   rewardStyle: 'reward_style',
   showOnKiosk: 'show_on_kiosk',
   sortOrder: 'sort_order',
+}
+
+// Postgres casts 'false', 0 or 'no' to a boolean, so a loose value would slip past the
+// owner and last-admin checks (which compare with === false). Only true or false pass.
+const BOOLEAN_FIELDS = ['isAdmin', 'showOnKiosk'] as const
+
+function nonBooleanField(body: Record<string, unknown>): string | null {
+  return BOOLEAN_FIELDS.find((f) => f in body && typeof body[f] !== 'boolean') ?? null
 }
 
 export async function listPersons(householdId: string): Promise<PersonRow[]> {
@@ -152,9 +161,24 @@ export async function softDeletePerson(householdId: string, id: string): Promise
   return rowCount ? 'deleted' : 'not_found'
 }
 
+// The one admin left can't be demoted or removed, or the household has nobody who can
+// manage it. Returns the 409 message, or null when the change is allowed.
+export async function lastAdminConflict(householdId: string, id: string): Promise<string | null> {
+  const { rows } = await query<{ is_admin: boolean; others: number }>(
+    `select p.is_admin,
+            (select count(*)::int from persons o
+              where o.household_id = p.household_id and o.deleted_at is null and o.is_admin and o.id <> p.id) as others
+       from persons p where p.household_id = $1 and p.id = $2 and p.deleted_at is null`,
+    [householdId, id]
+  )
+  const r = rows[0]
+  return r?.is_admin && r.others === 0 ? 'This is the last admin. Make someone else an admin first.' : null
+}
+
 // Household + members, enriched for the Settings screen: each member carries a
 // derived `hasLogin` (has an identity) and `isOwner` flag.
-export async function householdSettings(householdId: string) {
+// Login email and password/PIN status go to admins and to the member themselves only.
+export async function householdSettings(householdId: string, viewer: { personId?: string | null; isAdmin: boolean }) {
   const h = (await query<HouseholdRow>(`select * from households where id = $1`, [householdId])).rows[0]
   const { rows } = await query<PersonRow & { has_login: boolean; login_email: string | null; has_password: boolean; has_pin: boolean }>(
     `select p.*,
@@ -170,9 +194,9 @@ export async function householdSettings(householdId: string) {
   const members = rows.map((r) => ({
     ...presentPerson(r),
     hasLogin: r.has_login,
-    loginEmail: r.login_email,
-    hasPassword: r.has_password,
-    hasPin: r.has_pin,
+    ...(viewer.isAdmin || r.id === viewer.personId
+      ? { loginEmail: r.login_email, hasPassword: r.has_password, hasPin: r.has_pin }
+      : {}),
     isOwner: r.id === h.owner_person_id,
   }))
   return { household: presentHousehold(h), members }
@@ -315,13 +339,16 @@ export function resolveColorHex(value: unknown, stored: string | null): string |
 
 export function registerPersonRoutes(api: Api): void {
   // Household settings: the household + its members (with login/owner flags).
-  api.get('/api/household/settings', tenantRoute((tenant) => householdSettings(tenant.householdId)))
+  api.get('/api/household/settings', tenantRoute((tenant) => householdSettings(tenant.householdId, tenant)))
 
   // Edit household basics (admins only): name / timezone / week start.
   api.patch('/api/household', adminRoute(async (tenant, req: Request, res: Response) => {
     const patch = (req.body ?? {}) as Record<string, unknown>
     if (patch.weekStart !== undefined && !WEEK_STARTS.has(String(patch.weekStart))) {
       return res.status(400).json({ error: 'BadRequest', message: 'weekStart must be sunday|monday' })
+    }
+    if (patch.timezone !== undefined && !(await isUsableTimezone(patch.timezone))) {
+      return res.status(400).json({ error: 'BadRequest', message: 'timezone must be an IANA timezone such as America/Chicago' })
     }
     if (!Object.keys(HOUSEHOLD_COLUMNS).some((f) => f in patch)) {
       return res.status(400).json({ error: 'BadRequest', message: 'no updatable fields provided' })
@@ -419,6 +446,8 @@ export function registerPersonRoutes(api: Api): void {
     if (body.colorHex != null && !HEX_COLOR.test(String(body.colorHex))) {
       return res.status(400).json({ error: 'BadRequest', message: 'colorHex must be a #RRGGBB hex color' })
     }
+    const loose = nonBooleanField(body as Record<string, unknown>)
+    if (loose) return res.status(400).json({ error: 'BadRequest', message: `${loose} must be true or false` })
     const person = await createPerson(tenant.householdId, body as CreatePersonInput)
     return res.status(201).json({ person: presentPerson(person) })
   }))
@@ -441,6 +470,8 @@ export function registerPersonRoutes(api: Api): void {
     if (patch.memberType !== undefined && !MEMBER_TYPES.has(String(patch.memberType))) {
       return res.status(400).json({ error: 'BadRequest', message: 'invalid memberType' })
     }
+    const loose = nonBooleanField(patch)
+    if (loose) return res.status(400).json({ error: 'BadRequest', message: `${loose} must be true or false` })
     // null clears the color; anything else must be a full #RRGGBB hex — except a
     // legacy value this member already holds, which is accepted (and migrated
     // where possible) so a pre-validation color can't block every future save.
@@ -453,6 +484,14 @@ export function registerPersonRoutes(api: Api): void {
       patch.colorHex = resolved
     }
     if ('allergens' in patch) patch.allergens = cleanAllergens(patch.allergens)
+    if (patch.isAdmin === false) {
+      const owner = await query<{ owner_person_id: string | null }>(`select owner_person_id from households where id = $1`, [tenant.householdId])
+      if (owner.rows[0]?.owner_person_id === id) {
+        return res.status(409).json({ error: 'Conflict', message: 'The household owner always stays an admin.' })
+      }
+      const conflict = await lastAdminConflict(tenant.householdId, id)
+      if (conflict) return res.status(409).json({ error: 'Conflict', message: conflict })
+    }
     if (!Object.keys(UPDATABLE).some((field) => field in patch)) {
       return res.status(400).json({ error: 'BadRequest', message: 'no updatable fields provided' })
     }
@@ -481,6 +520,8 @@ export function registerPersonRoutes(api: Api): void {
   api.delete('/api/persons/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
+    const conflict = await lastAdminConflict(tenant.householdId, id)
+    if (conflict) return res.status(409).json({ error: 'Conflict', message: conflict })
 
     const result = await softDeletePerson(tenant.householdId, id)
     if (result === 'is_owner') {

@@ -13,3 +13,18 @@ export function isIsoDate(v: unknown): v is string {
   const d = new Date(`${v}T00:00:00Z`)
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
 }
+
+// A string over `max` characters (non-strings pass; type checks are the caller's).
+export function tooLong(v: unknown, max: number): boolean {
+  return typeof v === 'string' && v.length > max
+}
+
+// An array over `max` items (non-arrays pass).
+export function tooMany(v: unknown, max: number): boolean {
+  return Array.isArray(v) && v.length > max
+}
+
+// Whole days between two YYYY-MM-DD dates (b - a).
+export function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
+}

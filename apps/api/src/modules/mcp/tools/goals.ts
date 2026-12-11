@@ -503,7 +503,7 @@ defineTool({
   run: async (tenant, args) => {
     const goalId = optUuid(args, 'goalId')
     const visibleIds = new Set((await listVisibleGoals(tenant)).map((g) => g.id))
-    const items = (await recapQueue(tenant.householdId, goalId))
+    const items = (await recapQueue(tenant, goalId))
       .filter((i) => visibleIds.has(i.goalId))
       .slice(0, MAX_RECAP)
       .map((i) => ({
@@ -586,7 +586,7 @@ defineTool({
     // A checklist recap ticks its step; the amount is never used.
     if (goal.goalType === 'checklist') amount ??= 1
     if (amount === undefined || personIds === undefined) {
-      const item = (await recapQueue(tenant.householdId, goal.id)).find((i) => i.eventId === eventId && i.occurrenceDate === occurrenceDate)
+      const item = (await recapQueue(tenant, goal.id)).find((i) => i.eventId === eventId && i.occurrenceDate === occurrenceDate)
       if (!item) throw new ToolInputError('recap event not found; pass amount and personIds, or check eventId and occurrenceDate against list_goal_recap')
       amount ??= item.suggestedAmount
       personIds ??= item.defaultPersonIds
