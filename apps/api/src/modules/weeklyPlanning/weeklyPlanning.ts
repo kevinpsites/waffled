@@ -362,6 +362,18 @@ export async function decideStep(householdId: string, sessionId: string, input: 
   return resolveSteps(householdId, sessionId)
 }
 
+// Record a step's answer without touching its data: unlike decideStep, which replaces data
+// whole, this can't drop what the step's own writes stored in the meantime.
+export async function settleStep(sessionId: string, stepKey: string, status: 'done' | 'skipped'): Promise<void> {
+  await query(
+    `insert into planning_session_steps (session_id, step_key, status, data, decided_at)
+     values ($1, $2, $3, '{}'::jsonb, now())
+     on conflict (session_id, step_key)
+       do update set status = excluded.status, decided_at = now()`,
+    [sessionId, stepKey, status]
+  )
+}
+
 export async function completeSession(householdId: string, id: string): Promise<Session | null> {
   return patchSession(householdId, id, { status: 'completed' })
 }

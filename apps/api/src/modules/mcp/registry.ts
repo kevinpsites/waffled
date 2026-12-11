@@ -23,14 +23,20 @@ export interface ToolOutput {
   createdId?: string
 }
 
+export interface AlsoNeeds {
+  scope: string
+  module?: ModuleKey
+}
+
 export interface ToolDef {
   name: string
   description: string
   scope: string
   // 'rewards' is not a module of its own: it is the chores module's rewards sub-toggle.
   module?: ModuleKey | 'rewards'
-  // A second scope + module the tool reads through, e.g. a list write built from recipes.
-  alsoNeeds?: { scope: string; module?: ModuleKey }
+  // Further scopes + modules the tool reads or writes through, e.g. a list write built from
+  // recipes, or a planning step that writes the meal plan.
+  alsoNeeds?: AlsoNeeds | AlsoNeeds[]
   annotations?: ToolAnnotations
   inputSchema: { type: 'object'; properties?: Record<string, unknown>; required?: string[]; [k: string]: unknown }
   run: (tenant: Tenant, args: Record<string, unknown>, ctx: ToolContext) => Promise<ToolOutput>
@@ -104,8 +110,8 @@ export function denialFor(tool: ToolDef, ctx: ToolContext): string | null {
   } else if (tool.module && !moduleEnabled(ctx.householdSettings, tool.module)) {
     return `The ${tool.module} module is not enabled`
   }
-  const also = tool.alsoNeeds
-  if (also) {
+  const needs = tool.alsoNeeds === undefined ? [] : Array.isArray(tool.alsoNeeds) ? tool.alsoNeeds : [tool.alsoNeeds]
+  for (const also of needs) {
     if (!ALL_SCOPES.includes(also.scope)) return `Tool ${tool.name} declares no valid scope`
     if (ctx.scopes !== null && !keyHasScope(ctx.scopes, also.scope)) {
       return `This connection is missing the required scope: ${also.scope}`

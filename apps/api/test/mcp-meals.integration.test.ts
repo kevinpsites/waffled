@@ -224,3 +224,59 @@ describe('add_recipe_to_grocery_list', () => {
     }
   })
 })
+
+describe('unplan_meal', () => {
+  const slot = async (date: string, mealType: string) =>
+    (await h.sql<{ id: string }>(
+      `select id from meal_plan_entries where household_id = $1 and date = $2 and meal_type = $3 and deleted_at is null`,
+      [h.householdId, date, mealType]
+    ))[0]
+
+  it('clears a planned slot with its calendar event, as the planner does, and is audited', async () => {
+    const date = addDays(today, 4)
+    const planned = await h.tool(bearer(kevin), 'plan_meal', { date, mealType: 'dinner', recipeId: tacos })
+    expect(planned.isError, JSON.stringify(planned.content)).toBeFalsy()
+    const entryId = planned.structuredContent.entry.id
+    const mirror = () => h.sql(`select id from events where origin = 'meal_plan' and origin_ref_id = $1 and deleted_at is null`, [entryId])
+    expect(await mirror()).toHaveLength(1)
+    const res = await h.tool(bearer(kevin), 'unplan_meal', { date, mealType: 'dinner' })
+    expect(res.isError, JSON.stringify(res.content)).toBeFalsy()
+    expect(res.structuredContent).toMatchObject({ date, mealType: 'dinner', cleared: true })
+    expect(await slot(date, 'dinner')).toBeUndefined()
+    expect(await mirror()).toEqual([])
+    expect(await lastAudit()).toMatchObject({ tool: 'unplan_meal', outcome: 'ok' })
+    const plan = await h.tool(bearer(kevin), 'get_meal_plan', { week: date })
+    expect(JSON.stringify(plan.structuredContent)).not.toContain(entryId)
+  })
+
+  it('answers not found for an empty slot', async () => {
+    const res = await h.tool(bearer(kevin), 'unplan_meal', { date: addDays(today, 20), mealType: 'lunch' })
+    expect(res.isError).toBe(true)
+    expect(res.content[0].text).toMatch(/nothing planned/)
+  })
+
+  it('validates its arguments', async () => {
+    for (const args of [{}, { date: 'friday', mealType: 'dinner' }, { date: today }, { date: today, mealType: 'brunch' }]) {
+      expect((await h.tool(bearer(kevin), 'unplan_meal', args)).isError, JSON.stringify(args)).toBe(true)
+    }
+  })
+
+  it('needs meals:write on a key, is destructive, and is hidden with meals off', async () => {
+    const date = addDays(today, 5)
+    expect((await h.tool(bearer(kevin), 'plan_meal', { date, mealType: 'dinner', title: 'Leftovers' })).isError).toBeFalsy()
+    const key = await h.mintKey(kevin, 'meals read', ['meals:read'])
+    const res = await h.tool(keyed(key), 'unplan_meal', { date, mealType: 'dinner' })
+    expect(res.isError).toBe(true)
+    expect(res.content[0].text).toMatch(/meals:write/)
+    expect(await slot(date, 'dinner')).toBeDefined()
+    const tools = json(await h.rpc(bearer(kevin), 'tools/list')).result.tools as Array<{ name: string; annotations?: { destructiveHint?: boolean } }>
+    expect(tools.find((t) => t.name === 'unplan_meal')?.annotations?.destructiveHint).toBe(true)
+    await setModule('meals', false)
+    try {
+      const names = (json(await h.rpc(bearer(kevin), 'tools/list')).result.tools as Array<{ name: string }>).map((t) => t.name)
+      expect(names).not.toContain('unplan_meal')
+    } finally {
+      await setModule('meals', true)
+    }
+  })
+})

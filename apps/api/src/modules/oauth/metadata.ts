@@ -52,7 +52,7 @@ export const SCOPE_DESCRIPTIONS: Record<string, string> = {
   'rewards:read': 'See reward balances',
   'rewards:write': 'Redeem rewards',
   'meals:read': 'See the meal plan and recipes',
-  'meals:write': 'Add recipes, build meals from them and plan meals',
+  'meals:write': 'Add recipes, build meals from them, and plan or clear meals',
   'calendar:read': 'See the family calendar',
   'calendar:write': 'Add, move and cancel calendar events',
   'goals:read': 'See goals and progress',
@@ -60,6 +60,10 @@ export const SCOPE_DESCRIPTIONS: Record<string, string> = {
   'photos:read': 'See photos',
   'photos:write': 'Add and change photos',
   'weather:read': 'See the local weather',
+  'rhythms:read': 'See rhythms and what is due or still to book',
+  'rhythms:write': 'Add, edit, pause, complete, skip and book rhythms',
+  'planning:read': 'See the weekly planning session and each step',
+  'planning:write': 'Run the weekly planning session: start it, answer and finish steps, park notes',
 }
 
 // The challenge a 401 from /mcp carries. Claude reads it only on a 401.

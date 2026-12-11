@@ -62,7 +62,7 @@ function readParticipantIds(args: Record<string, unknown>): string[] | undefined
 // All-day events are written the way the calendar editor writes them: household-local noon,
 // with an exclusive end the day after the last day (event-when.ts). A timed value without
 // an offset is household-local wall time.
-function eventInstant(value: string, allDay: boolean, tz: string, key: string): string {
+export function eventInstant(value: string, allDay: boolean, tz: string, key: string): string {
   if (allDay) {
     const day = value.slice(0, 10)
     if (!isIsoDate(day)) throw new ToolInputError(`${key} must start with a date as YYYY-MM-DD`)
