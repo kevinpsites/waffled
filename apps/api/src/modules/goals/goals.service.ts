@@ -498,6 +498,18 @@ export async function visibleGoalLists(tenant: Tenant) {
   return lists.filter((l) => !l.isPrivate || l.members.some((m) => m.personId === tenant.personId))
 }
 
+// The same rule in SQL, for queries that page or limit goals (filtering after a limit
+// lets hidden goals crowd out visible ones). listCol is a goal_list_id expression and
+// personParam the placeholder holding the viewer's person id.
+export function goalListVisibleSql(listCol: string, personParam: string): string {
+  return `(${listCol} is null or exists (
+    select 1 from goal_lists gl_v
+     where gl_v.id = ${listCol} and gl_v.deleted_at is null
+       and (not gl_v.is_private or exists (
+         select 1 from goal_list_members glm_v
+          where glm_v.goal_list_id = gl_v.id and glm_v.deleted_at is null and glm_v.person_id = ${personParam}))))`
+}
+
 // The private-list rule as a predicate on a goal's list id, for queries that read goals
 // themselves (goal-calendar) and so can't go through listVisibleGoals.
 export async function goalListPredicate(tenant: Tenant): Promise<(goalListId: string | null) => boolean> {

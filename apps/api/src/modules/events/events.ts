@@ -12,6 +12,7 @@ import { resolveWriteTarget, resolveWriteTargetById, pushEventNow } from '../cal
 import { materializeMaster } from '../calendar/expansion.service'
 import { rruleProblem } from '../calendar/recurrence'
 import { recordMatch, WEIGHT } from '../goals/goal-match-memory'
+import { goalVisibleTo } from '../goals/goals.service'
 import { upsertSeriesMeta } from './event-series-meta'
 import {
   InvalidReferenceError,
@@ -297,6 +298,13 @@ export async function createEvent(tenant: Tenant, input: CreateEventInput): Prom
   return event
 }
 
+// Linking an event to a goal in a private list the caller isn't in reads as an unknown goal.
+export async function assertGoalLinkVisible(tenant: Tenant, input: Record<string, unknown>): Promise<void> {
+  if (typeof input.goalId === 'string' && !(await goalVisibleTo(tenant, input.goalId))) {
+    throw new InvalidReferenceError('invalid goal id')
+  }
+}
+
 // POST /api/events and the MCP add_event tool: validate the request, check every
 // referenced id belongs to the household, then create.
 export async function createEventFromInput(tenant: Tenant, body: Partial<CreateEventInput>): Promise<EventRow> {
@@ -305,6 +313,7 @@ export async function createEventFromInput(tenant: Tenant, body: Partial<CreateE
   const rruleIssue = body.rrule ? rruleProblem(body.rrule) : null
   if (rruleIssue) throw badRequest(rruleIssue)
   await assertEventReferences(tenant.householdId, body as Record<string, unknown>)
+  await assertGoalLinkVisible(tenant, body as Record<string, unknown>)
   return createEvent(tenant, { ...body, title: body.title.trim() } as CreateEventInput)
 }
 
@@ -867,6 +876,7 @@ export async function updateEventFromInput(
     existingGoalId = current.rows[0]?.goal_id
   }
   await assertEventReferences(tenant.householdId, patch, existingGoalId)
+  await assertGoalLinkVisible(tenant, patch)
   if (scope === 'this' || scope === 'following') {
     if (!occurrenceStart) throw badRequest('occurrenceStart is required for this/following scope')
     if (scope === 'this') {

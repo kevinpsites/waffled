@@ -148,3 +148,48 @@ describe('M-04: writes by id that skip the REST read', () => {
     expect(row.deleted_at).toBeNull()
   })
 })
+
+describe('M-04: review follow-ups', () => {
+  it("PowerSync can't add or remove people on another member's personal event", async () => {
+    const [ep] = await h.sql<{ id: string }>(
+      `insert into event_participants (household_id, event_id, person_id) values ($1, $2, $3) returning id`,
+      [h.householdId, personalEventId, h.ownerId]
+    )
+    await h.call('POST', '/api/powersync/crud', kid.token, { ops: [
+      { table: 'event_participants', op: 'PUT', id: '7a1e3b52-9c4d-4e8f-a1b2-c3d4e5f60718', data: { event_id: personalEventId, person_id: kid.id } },
+      { table: 'event_participants', op: 'DELETE', id: ep.id },
+    ] })
+    const rows = await h.sql<{ person_id: string; deleted_at: Date | null }>(
+      `select person_id, deleted_at from event_participants where event_id = $1`, [personalEventId]
+    )
+    expect(rows.map((r) => r.person_id)).toEqual([h.ownerId])
+    expect(rows[0].deleted_at).toBeNull()
+  })
+
+  it("an event can't be linked to a goal the caller can't see", async () => {
+    const made = await h.call('POST', '/api/events', kid.token, { title: 'Peek', startsAt: hoursAgo(3), endsAt: hoursAgo(2), goalId: privateGoalId })
+    expect(made.statusCode).toBe(400)
+    const own = json(await h.call('POST', '/api/events', kid.token, { title: 'Mine', startsAt: hoursAgo(3), endsAt: hoursAgo(2) })).event.id
+    expect((await h.call('PATCH', `/api/events/${own}`, kid.token, { goalId: privateGoalId })).statusCode).toBe(400)
+    expect((await h.call('PATCH', `/api/events/${own}`, kid.token, { goalId: familyGoalId })).statusCode).toBe(200)
+  })
+
+  it("private goals don't use up the recap queue's limit before the viewer's own items", async () => {
+    await h.sql(
+      `insert into events (household_id, title, starts_at, ends_at, timezone, visibility, origin, sync_state, goal_id)
+       select $1, 'Private session ' || n, now() - make_interval(hours => n), now() - make_interval(hours => n) + interval '30 minutes',
+              'America/Chicago', 'family', 'manual', 'local_only', $2
+         from generate_series(1, 60) n`,
+      [h.householdId, privateGoalId]
+    )
+    const [old] = await h.sql<{ id: string }>(
+      `insert into events (household_id, title, starts_at, ends_at, timezone, visibility, origin, sync_state, goal_id)
+       values ($1, 'Old family swim', now() - interval '200 hours', now() - interval '199 hours', 'America/Chicago', 'family', 'manual', 'local_only', $2)
+       returning id`,
+      [h.householdId, familyGoalId]
+    )
+    const items = json(await h.call('GET', '/api/goal-calendar/recap', kid.token)).items as Array<{ eventId: string }>
+    expect(items.map((i) => i.eventId)).toContain(old.id)
+  })
+})
+

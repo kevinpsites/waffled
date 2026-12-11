@@ -10,7 +10,7 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import { query, withTransaction, rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { moduleRoutes } from '../../platform/route-guards'
-import { goalListPredicate, goalVisibleTo, hiddenGoalIds, localNoonSql, logProgress } from './goals.service'
+import { goalListPredicate, goalListVisibleSql, goalVisibleTo, hiddenGoalIds, localNoonSql, logProgress } from './goals.service'
 import { updateEvent, visibleTo } from '../events/events'
 import { ignoreWordsOf, keywordMatch, type MatchGoal } from './goal-match'
 import { addIgnores, isIgnored, loadIgnores, loadIgnoresGrouped, removeIgnore, usableIgnoreWords } from './goal-suggestion-ignores'
@@ -154,6 +154,7 @@ export async function recapQueue(tenant: Tenant, goalId?: string | null) {
           and (g.goal_type <> 'checklist' or (gs.id is not null and gs.done_at is null))
           and ($2::uuid is null or g.id = $2)
      ) q
+     where ${goalListVisibleSql('q.goal_list_id', '$3')}
      order by ended_at desc
      limit 50`,
     [tenant.householdId, goalId ?? null, tenant.personId ?? null]

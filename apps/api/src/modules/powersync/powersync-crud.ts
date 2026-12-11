@@ -15,7 +15,7 @@ import { tenantRoute } from '../../platform/route-guards'
 import { resolveWriteTarget, resolveWriteTargetById, pushEventNow } from '../calendar/calendar-sync.service'
 import { recordMatch, WEIGHT } from '../goals/goal-match-memory'
 import {
-  assertEventReferences, assertEventTimes, updateEvent, softDeleteEvent, readOnlyOrigin, eventHiddenFrom,
+  assertEventReferences, assertEventTimes, updateEvent, softDeleteEvent, readOnlyOrigin, eventHiddenFrom, assertGoalLinkVisible,
   InvalidEventTimesError,
 } from '../events/events'
 import { assertEventInHousehold, assertPersonInHousehold } from '../../platform/household-refs'
@@ -135,6 +135,15 @@ async function applyParticipantPut(tenant: Tenant, id: string, data: Record<stri
   )
 }
 
+async function participantEventHidden(tenant: Tenant, id: string, eventId: string | null): Promise<boolean> {
+  if (eventId && (await eventHiddenFrom(tenant, eventId))) return true
+  const { rows } = await query<{ event_id: string }>(
+    `select event_id from event_participants where id = $1 and household_id = $2`,
+    [id, tenant.householdId]
+  )
+  return !!rows[0] && (await eventHiddenFrom(tenant, rows[0].event_id))
+}
+
 function eventReferenceInput(data: Record<string, unknown>): Record<string, unknown> {
   const input: Record<string, unknown> = {}
   if ('person_id' in data) input.personId = asStr(data.person_id)
@@ -159,6 +168,7 @@ async function validateOps(tenant: Tenant, ops: CrudOp[]): Promise<void> {
         existingGoalId = current.rows[0]?.goal_id
       }
       await assertEventReferences(tenant.householdId, eventReferenceInput(data), existingGoalId)
+      await assertGoalLinkVisible(tenant, eventReferenceInput(data))
     } else if (op.table === 'event_participants' && (op.op === 'PUT' || op.op === 'PATCH')) {
       const eventId = asStr(data.event_id)
       const personId = asStr(data.person_id)
@@ -203,6 +213,8 @@ export function registerPowerSyncCrudRoutes(api: Api): void {
           if (!(err instanceof InvalidEventTimesError)) throw err
         }
       } else if (op.table === 'event_participants') {
+        // Who is on another member's personal event isn't theirs to change either.
+        if (await participantEventHidden(tenant, op.id, asStr(data.event_id))) continue
         if (op.op === 'PUT' || op.op === 'PATCH') await applyParticipantPut(tenant, op.id, data)
         else if (op.op === 'DELETE') {
           await query(`delete from event_participants where id = $1 and household_id = $2`, [op.id, tenant.householdId])
