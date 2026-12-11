@@ -8,6 +8,7 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import { query } from '../../platform/db'
 import { requireTenant, requireAdmin, requireAccountSession } from '../households/households'
 import { pendingInvitesForEmail, createMembershipFromInvite, INVITE_PENDING } from './accounts'
+import { MEMBER_TYPES } from '../persons/persons'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -37,7 +38,10 @@ export function registerInviteRoutes(api: Api): void {
     if (!email || !EMAIL_RE.test(email)) {
       return res.status(400).json({ error: 'BadRequest', message: 'a valid email is required' })
     }
-    const memberType = b.memberType?.trim() || 'adult'
+    const memberType = (typeof b.memberType === 'string' && b.memberType.trim()) || 'adult'
+    if (!MEMBER_TYPES.has(memberType)) {
+      return res.status(400).json({ error: 'BadRequest', message: 'memberType must be adult, teen or kid' })
+    }
     const isAdmin = b.isAdmin === true
 
     // Already a member of this household — an active person linked to an account

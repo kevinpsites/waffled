@@ -39,11 +39,14 @@ export function PersonModal({ person, onClose, onSaved }: { person: SettingsMemb
     const next = !form[k]
     set(k, next)
     if (!editing) return
+    setSaveErr(null)
     try {
       await personsApi.updatePerson(person!.id, { [k]: next })
       onSaved()
-    } catch {
+    } catch (err) {
       set(k, !next) // revert on failure
+      // e.g. the owner or the last admin can't stop being an admin (409).
+      setSaveErr((err as ApiSendError)?.body?.message || 'Couldn’t save — please try again.')
     }
   }
 

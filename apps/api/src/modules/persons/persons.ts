@@ -10,7 +10,7 @@ import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
-const MEMBER_TYPES = new Set(['adult', 'teen', 'kid'])
+export const MEMBER_TYPES = new Set(['adult', 'teen', 'kid'])
 const WEEK_STARTS = new Set(['sunday', 'monday'])
 
 // camelCase API field → persons column. Anything not here can't be patched.
@@ -150,6 +150,20 @@ export async function softDeletePerson(householdId: string, id: string): Promise
     [householdId, id]
   )
   return rowCount ? 'deleted' : 'not_found'
+}
+
+// The one admin left can't be demoted or removed, or the household has nobody who can
+// manage it. Returns the 409 message, or null when the change is allowed.
+export async function lastAdminConflict(householdId: string, id: string): Promise<string | null> {
+  const { rows } = await query<{ is_admin: boolean; others: number }>(
+    `select p.is_admin,
+            (select count(*)::int from persons o
+              where o.household_id = p.household_id and o.deleted_at is null and o.is_admin and o.id <> p.id) as others
+       from persons p where p.household_id = $1 and p.id = $2 and p.deleted_at is null`,
+    [householdId, id]
+  )
+  const r = rows[0]
+  return r?.is_admin && r.others === 0 ? 'This is the last admin. Make someone else an admin first.' : null
 }
 
 // Household + members, enriched for the Settings screen: each member carries a
@@ -456,6 +470,14 @@ export function registerPersonRoutes(api: Api): void {
       patch.colorHex = resolved
     }
     if ('allergens' in patch) patch.allergens = cleanAllergens(patch.allergens)
+    if (patch.isAdmin === false) {
+      const owner = await query<{ owner_person_id: string | null }>(`select owner_person_id from households where id = $1`, [tenant.householdId])
+      if (owner.rows[0]?.owner_person_id === id) {
+        return res.status(409).json({ error: 'Conflict', message: 'The household owner always stays an admin.' })
+      }
+      const conflict = await lastAdminConflict(tenant.householdId, id)
+      if (conflict) return res.status(409).json({ error: 'Conflict', message: conflict })
+    }
     if (!Object.keys(UPDATABLE).some((field) => field in patch)) {
       return res.status(400).json({ error: 'BadRequest', message: 'no updatable fields provided' })
     }
@@ -483,6 +505,8 @@ export function registerPersonRoutes(api: Api): void {
   api.delete('/api/persons/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
+    const conflict = await lastAdminConflict(tenant.householdId, id)
+    if (conflict) return res.status(409).json({ error: 'Conflict', message: conflict })
 
     const result = await softDeletePerson(tenant.householdId, id)
     if (result === 'is_owner') {

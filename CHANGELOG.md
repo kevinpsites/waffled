@@ -70,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   household timezone must be one the server recognises; an unrecognised one stored earlier is
   reset to UTC on upgrade.
 
+- **A household can't lock itself out.** The household owner always stays an admin, and the
+  last admin can't be demoted or removed. The member editor says why when that's refused.
+  Invites now accept only adult, teen or kid as the member type.
+
 - **A repeat rule can no longer take the server down.** Events (and chores and rhythms)
   refuse rules that repeat every second or minute (including `BYMINUTE`/`BYSECOND` lists
   that fire more than 4 times an hour), or that set `COUNT` above 1,000 or an
