@@ -15,6 +15,7 @@ import { query, withTransaction } from '../../../platform/db'
 import type { Tenant } from '../../households/households'
 import { listGoalLists, listGoals, periodStartSQL, visibleGoalLists } from '../../goals/goals.service'
 import { assertCanManageGoal } from '../../goals/goals-writes'
+import { httpError } from '../../../platform/http-error'
 import { getSessionById } from '../weeklyPlanning'
 
 const STEP_KEY = 'goals'
@@ -353,19 +354,28 @@ export async function setGroupFocus(
     await assertCanManageGoal(tenant, goalId)
   }
 
+  // Un-pinning the previous pick is a write to that goal too. Checked before the transaction
+  // (the check takes its own pool connection); the transaction refuses if the pick changed since.
+  const checked = (await readFocus(sessionId))[listId] ?? null
+  if (checked && checked !== goalId) {
+    const { rowCount } = await query(
+      `select 1 from goals where household_id = $1 and id = $2 and goal_list_id = $3 and deleted_at is null`,
+      [tenant.householdId, checked, listId]
+    )
+    if (rowCount) await assertCanManageGoal(tenant, checked)
+  }
+
   await withTransaction(async (client) => {
     // Read the map first — the previous focus is the ONLY pin this write may drop.
     const focus = await readFocus(sessionId, client)
     const previous = focus[listId] ?? null
+    if (previous !== checked) throw httpError(409, 'the focus changed while saving; try again', 'Conflict')
     if (previous && previous !== goalId) {
-      const unpinned = await client.query(
+      await client.query(
         `update goals set is_featured = false
-          where household_id = $1 and id = $2 and goal_list_id = $3 and deleted_at is null
-          returning id`,
+          where household_id = $1 and id = $2 and goal_list_id = $3 and deleted_at is null`,
         [tenant.householdId, previous, listId]
       )
-      // Un-pinning is a write to that goal too; a throw here rolls the whole answer back.
-      if (unpinned.rowCount) await assertCanManageGoal(tenant, previous)
     }
     if (goalId) {
       await client.query(

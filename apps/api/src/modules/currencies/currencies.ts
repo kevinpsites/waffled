@@ -10,6 +10,7 @@ import { tenantRoute, adminRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { requireCapability } from '../../platform/permissions'
 import { isUuid } from '../../platform/validate'
+import { lockBalance } from '../rewards/balance-lock'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -223,6 +224,9 @@ export async function deleteConversion(householdId: string, id: string): Promise
 // Apply a conversion `times` times for a person: debit from_currency, credit
 // to_currency in one transaction. Anyone may convert their own balance; guarded
 // on sufficient funds so a balance can't go negative.
+// The ledger's integer amount column; a trade past it is refused, not left to overflow.
+const MAX_LEDGER_AMOUNT = 2_147_483_647
+
 export async function applyConversion(
   tenant: Tenant,
   id: string,
@@ -239,6 +243,8 @@ export async function applyConversion(
     if (!conv) return rollback({ ok: false as const, error: 'conversion not found' })
     const debit = conv.from_amount * n
     const credit = conv.to_amount * n
+    if (debit > MAX_LEDGER_AMOUNT || credit > MAX_LEDGER_AMOUNT) return rollback({ ok: false as const, error: 'too much to trade at once' })
+    await lockBalance(client, tenant.householdId, personId, conv.from_currency)
     const bal = await client.query<{ balance: string | null }>(
       `select coalesce(sum(amount),0) as balance from ledger_entries
          where household_id=$1 and person_id=$2 and currency=$3 and deleted_at is null`,

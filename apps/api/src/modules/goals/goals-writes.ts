@@ -28,6 +28,10 @@ import {
   updateGoalList,
 } from './goals.service'
 
+// Well inside the numeric columns, so an absurd number is a 400, never a database overflow.
+const MAX_PER_PERIOD = 10_000
+const MAX_LOG_AMOUNT = 1_000_000
+
 const notFound = (what = 'goal') => httpError(404, `${what} not found`, 'NotFound')
 const NOT_EDITABLE = 'this entry is managed by its source (a checklist tick, calendar event, or Health sync)'
 
@@ -49,7 +53,7 @@ function goalShapeError(body: any, goalType?: string | null): string | null {
   }
   if (body.habitTargetPerPeriod != null) {
     const n = Number(body.habitTargetPerPeriod)
-    if (!Number.isInteger(n) || n <= 0) return 'habitTargetPerPeriod must be a positive whole number'
+    if (!Number.isInteger(n) || n <= 0 || n > MAX_PER_PERIOD) return `habitTargetPerPeriod must be a whole number from 1 to ${MAX_PER_PERIOD}`
   }
   if (Array.isArray(body.milestones)) {
     for (const m of body.milestones) {
@@ -140,7 +144,9 @@ export async function editGoalLogAs(tenant: Tenant, goalId: string, logId: strin
   }
   if (body.amount !== undefined) {
     const amount = Number(body.amount)
-    if (!Number.isFinite(amount) || amount === 0) throw badRequest('amount must be a non-zero number')
+    if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > MAX_LOG_AMOUNT) {
+      throw badRequest(`amount must be a non-zero number up to ${MAX_LOG_AMOUNT}`)
+    }
     if ((await goalTypeFor(tenant.householdId, goalId)) === 'count' && !Number.isInteger(amount)) {
       throw badRequest('a count goal is logged in whole numbers')
     }

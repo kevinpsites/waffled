@@ -171,7 +171,7 @@ const GOAL_FIELDS = {
   unit: { type: 'string', maxLength: 32, description: "What a count or total counts, e.g. 'books', 'miles', 'hours'" },
   targetValue: { type: 'number', exclusiveMinimum: 0, description: 'The goal for a count or total (whole number for a count)' },
   habitPeriod: { type: 'string', enum: [...PERIODS], description: 'Habit: the period it repeats over' },
-  habitTargetPerPeriod: { type: 'integer', minimum: 1, description: 'Habit: completions per period' },
+  habitTargetPerPeriod: { type: 'integer', minimum: 1, maximum: 10_000, description: 'Habit: completions per period' },
   deadline: { ...DATE_SCHEMA, description: 'YYYY-MM-DD, household-local' },
   goalListId: { ...ID_SCHEMA, description: 'A goal list id from list_goal_lists' },
   participantIds: { type: 'array', items: ID_SCHEMA, maxItems: MAX_PEOPLE, description: 'Who takes part (ids from list_family)' },
@@ -576,6 +576,13 @@ defineTool({
     let personIds = optPeople(args, 'personIds')
     const note = optString(args, 'note', 500) ?? null
     const goal = await recapGoal(tenant, eventId)
+    const resolved = await query(
+      `select 1 from event_goal_logs where event_id = $1 and occurrence_date = $2 and goal_id = $3`,
+      [eventId, occurrenceDate, goal.id]
+    )
+    if (resolved.rowCount) {
+      return { data: { status: 'duplicate', eventId, occurrenceDate }, summary: 'Already confirmed or skipped earlier; nothing changed.' }
+    }
     // A checklist recap ticks its step; the amount is never used.
     if (goal.goalType === 'checklist') amount ??= 1
     if (amount === undefined || personIds === undefined) {

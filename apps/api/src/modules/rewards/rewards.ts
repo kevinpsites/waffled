@@ -8,6 +8,7 @@ import { query, withTransaction, rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { rewardsRoutes, moduleRoutes } from '../../platform/route-guards'
 import { registerRewardCaptureTarget } from './rewards-capture'
+import { lockBalance } from './balance-lock'
 import { listCurrencies, getDefaultCurrencyKey, presentCurrency } from '../currencies/currencies'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { requireCapability, assertSelfOrCapability } from '../../platform/permissions'
@@ -290,6 +291,7 @@ export async function requestRedemption(tenant: Tenant, rewardId: string, person
   // redemption never lands without its matching ledger row. `decided_by` stays null (no
   // parent decided — the household opted into instant redemption).
   return withTransaction(async (client) => {
+    await lockBalance(client, tenant.householdId, personId, reward.currency)
     const bal = await client.query<{ balance: string | null }>(
       `select coalesce(sum(amount),0) as balance from ledger_entries
          where household_id=$1 and person_id=$2 and currency=$3 and deleted_at is null`,
@@ -338,6 +340,7 @@ export async function decideRedemption(tenant: Tenant, id: string, approve: bool
       return { redemption: upd.rows[0] }
     }
 
+    await lockBalance(client, tenant.householdId, red.person_id, red.currency)
     const bal = await client.query<{ balance: string | null }>(
       `select coalesce(sum(amount),0) as balance from ledger_entries
          where household_id=$1 and person_id=$2 and currency=$3 and deleted_at is null`,

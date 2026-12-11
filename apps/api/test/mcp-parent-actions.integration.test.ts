@@ -15,7 +15,7 @@ let wally = { id: '', token: '' }
 let otherHousehold = ''
 let today = ''
 
-type Result = { isError?: boolean; content: Array<{ text: string }>; structuredContent?: any }
+type Result = Awaited<ReturnType<McpHarness['tool']>>
 const ok = (res: Result) => expect(res.isError, JSON.stringify(res.content)).toBeFalsy()
 const refused = (res: Result, re: RegExp) => {
   expect(res.isError, JSON.stringify(res.content)).toBe(true)
@@ -600,5 +600,91 @@ describe('review fixes', () => {
     expect(SCOPE_DESCRIPTIONS['rewards:write']).toMatch(/approve/i)
     expect(SCOPE_DESCRIPTIONS['goals:write']).toMatch(/delete/i)
     expect(SCOPE_DESCRIPTIONS['chores:write']).toMatch(/delete/i)
+  })
+})
+
+describe('concurrent spends never take a balance below zero', () => {
+  const starsOf = async (personId: string) =>
+    Number((await h.sql<{ s: string }>(`select coalesce(sum(amount),0) as s from ledger_entries where person_id = $1 and currency = 'stars' and deleted_at is null`, [personId]))[0].s)
+
+  async function freshKid(name: string, stars: number) {
+    const kid = await h.addMember(name, 'kid')
+    if (stars) ok(await h.tool(bearer(kevin), 'award_balance', { personId: kid.id, amount: stars }))
+    return kid
+  }
+
+  it('two approvals racing for one balance: one wins, one is refused', async () => {
+    const kid = await freshKid('Racer', 10)
+    const rewardId = await makeReward({ title: 'Big treat', cost: 10, requiresApproval: true })
+    const a = await h.tool(bearer(kid.token), 'redeem_reward', { id: rewardId })
+    const b = await h.tool(bearer(kid.token), 'redeem_reward', { id: rewardId })
+    ok(a)
+    ok(b)
+    const ids = (await h.tool(bearer(kevin), 'list_redemptions', { status: 'pending' })).structuredContent.items
+      .filter((r: { person: { id: string } }) => r.person.id === kid.id)
+      .map((r: { id: string }) => r.id)
+    const results = await Promise.all(ids.map((redemptionId: string) => h.tool(bearer(kevin), 'approve_redemption', { redemptionId })))
+    expect(results.filter((r) => !r.isError)).toHaveLength(1)
+    expect(await starsOf(kid.id)).toBe(0)
+  })
+
+  it('an approval racing a conversion: the balance never goes negative', async () => {
+    const kid = await freshKid('Trader', 10)
+    const cur = await h.call('POST', '/api/currencies', kevin, { label: `Tokens ${Date.now()}` })
+    const conv = await h.call('POST', '/api/conversions', kevin, { fromCurrency: 'stars', toCurrency: json(cur).currency.key, fromAmount: 10, toAmount: 1 })
+    const rewardId = await makeReward({ title: 'Another treat', cost: 10, requiresApproval: true })
+    ok(await h.tool(bearer(kid.token), 'redeem_reward', { id: rewardId }))
+    const [pending] = (await h.tool(bearer(kevin), 'list_redemptions', { status: 'pending' })).structuredContent.items
+      .filter((r: { person: { id: string } }) => r.person.id === kid.id)
+    await Promise.all([
+      h.tool(bearer(kevin), 'approve_redemption', { redemptionId: pending.id }),
+      h.tool(bearer(kid.token), 'apply_conversion', { conversionId: json(conv).conversion.id }),
+    ])
+    expect(await starsOf(kid.id)).toBe(0)
+  })
+
+  it('two instant redemptions racing: only one is paid for', async () => {
+    const kid = await freshKid('Grabber', 10)
+    const rewardId = await makeReward({ title: 'Instant treat', cost: 10, requiresApproval: false })
+    const results = await Promise.all([1, 2].map(() => h.tool(bearer(kid.token), 'redeem_reward', { id: rewardId })))
+    expect(results.filter((r) => !r.isError)).toHaveLength(1)
+    expect(await starsOf(kid.id)).toBe(0)
+  })
+})
+
+describe('numbers too big for their column are a clear error, not a 500', () => {
+  it('caps habitTargetPerPeriod on create and edit, and a log amount', async () => {
+    refused(await h.tool(bearer(kevin), 'create_goal', { title: 'Too many', goalType: 'habit', habitPeriod: 'day', habitTargetPerPeriod: 1e12 }), /habitTargetPerPeriod/)
+    const goalId = await makeGoal(kevin, { title: 'Pushups', goalType: 'total', unit: 'reps', targetValue: 1000 })
+    refused(await h.tool(bearer(kevin), 'update_goal', { goalId, habitTargetPerPeriod: 1e12 }), /habitTargetPerPeriod/)
+    ok(await h.tool(bearer(kevin), 'log_goal', { id: goalId, amount: 5 }))
+    const logId = (await h.tool(bearer(kevin), 'get_goal', { goalId })).structuredContent.goal.recent[0].id
+    refused(await h.tool(bearer(kevin), 'update_goal_log', { goalId, logId, amount: 1e15 }), /amount/)
+  })
+
+  it('refuses a conversion whose total would overflow, over REST and MCP', async () => {
+    const cur = await h.call('POST', '/api/currencies', kevin, { label: `Huge ${Date.now()}` })
+    const conv = await h.call('POST', '/api/conversions', kevin, { fromCurrency: 'stars', toCurrency: json(cur).currency.key, fromAmount: 1, toAmount: 2_000_000_000 })
+    const conversionId = json(conv).conversion.id
+    ok(await h.tool(bearer(kevin), 'award_balance', { personId: kelly.id, amount: 10 }))
+    refused(await h.tool(bearer(kelly.token), 'apply_conversion', { conversionId, times: 2 }), /too much/)
+    const rest = await h.call('POST', `/api/conversions/${conversionId}/apply`, kelly.token, { times: 3 })
+    expect(rest.statusCode).toBe(409)
+  })
+})
+
+describe('confirm_goal_recap on an item already resolved', () => {
+  it("answers duplicate, even when amount is passed without personIds", async () => {
+    const goalId = await makeGoal(kevin, { title: 'Bike rides', goalType: 'count', targetValue: 20 })
+    await h.sql(`update goals set auto_from_calendar = true where id = $1`, [goalId])
+    const start = new Date(Date.now() - 30 * 3600_000)
+    const ev = await h.call('POST', '/api/events', kevin, { title: 'Ride', startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 3600_000).toISOString(), goalId })
+    const eventId = json(ev).event.id
+    const item = (await h.tool(bearer(kevin), 'list_goal_recap', { goalId })).structuredContent.items[0]
+    ok(await h.tool(bearer(kevin), 'confirm_goal_recap', { eventId, occurrenceDate: item.occurrenceDate }))
+    const again = await h.tool(bearer(kevin), 'confirm_goal_recap', { eventId, occurrenceDate: item.occurrenceDate, amount: 1 })
+    ok(again)
+    expect(again.structuredContent.status).toBe('duplicate')
+    expect((await h.tool(bearer(kevin), 'get_goal', { goalId })).structuredContent.goal.totalProgress).toBe(1)
   })
 })
