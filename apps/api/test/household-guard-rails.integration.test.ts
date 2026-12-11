@@ -57,6 +57,24 @@ describe('L-03: invites validate memberType', () => {
   })
 })
 
+describe('L-03: boolean member fields must be booleans', () => {
+  it("a string or number isAdmin is refused and can't demote the owner", async () => {
+    for (const isAdmin of ['false', 0, null, 'no']) {
+      const res = await h.call('PATCH', `/api/persons/${h.ownerId}`, kelly.token, { isAdmin })
+      expect(res.statusCode, JSON.stringify(isAdmin)).toBe(400)
+    }
+    const [owner] = await h.sql<{ is_admin: boolean }>(`select is_admin from persons where id = $1`, [h.ownerId])
+    expect(owner.is_admin).toBe(true)
+  })
+
+  it('showOnKiosk must be a boolean too, on edit and on create', async () => {
+    expect((await h.call('PATCH', `/api/persons/${kelly.id}`, kevin, { showOnKiosk: 'yes' })).statusCode).toBe(400)
+    expect((await h.call('POST', '/api/persons', kevin, { name: 'Newt', memberType: 'kid', isAdmin: 'true' })).statusCode).toBe(400)
+    expect((await h.call('POST', '/api/persons', kevin, { name: 'Newt', memberType: 'kid', showOnKiosk: 1 })).statusCode).toBe(400)
+    expect((await h.call('POST', '/api/persons', kevin, { name: 'Newt', memberType: 'kid', isAdmin: false })).statusCode).toBe(201)
+  })
+})
+
 describe('L-03: instance-level routes', () => {
   it('only the installation owner can create another household', async () => {
     const [acct] = await h.sql<{ id: string }>(`insert into accounts (email, password_hash) values ('kelly@example.com', null) returning id`)

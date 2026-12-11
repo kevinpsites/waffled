@@ -31,6 +31,14 @@ const UPDATABLE: Record<string, string> = {
   sortOrder: 'sort_order',
 }
 
+// Postgres casts 'false', 0 or 'no' to a boolean, so a loose value would slip past the
+// owner and last-admin checks (which compare with === false). Only true or false pass.
+const BOOLEAN_FIELDS = ['isAdmin', 'showOnKiosk'] as const
+
+function nonBooleanField(body: Record<string, unknown>): string | null {
+  return BOOLEAN_FIELDS.find((f) => f in body && typeof body[f] !== 'boolean') ?? null
+}
+
 export async function listPersons(householdId: string): Promise<PersonRow[]> {
   const { rows } = await query<PersonRow>(
     `select * from persons
@@ -437,6 +445,8 @@ export function registerPersonRoutes(api: Api): void {
     if (body.colorHex != null && !HEX_COLOR.test(String(body.colorHex))) {
       return res.status(400).json({ error: 'BadRequest', message: 'colorHex must be a #RRGGBB hex color' })
     }
+    const loose = nonBooleanField(body as Record<string, unknown>)
+    if (loose) return res.status(400).json({ error: 'BadRequest', message: `${loose} must be true or false` })
     const person = await createPerson(tenant.householdId, body as CreatePersonInput)
     return res.status(201).json({ person: presentPerson(person) })
   }))
@@ -459,6 +469,8 @@ export function registerPersonRoutes(api: Api): void {
     if (patch.memberType !== undefined && !MEMBER_TYPES.has(String(patch.memberType))) {
       return res.status(400).json({ error: 'BadRequest', message: 'invalid memberType' })
     }
+    const loose = nonBooleanField(patch)
+    if (loose) return res.status(400).json({ error: 'BadRequest', message: `${loose} must be true or false` })
     // null clears the color; anything else must be a full #RRGGBB hex — except a
     // legacy value this member already holds, which is accepted (and migrated
     // where possible) so a pre-validation color can't block every future save.
