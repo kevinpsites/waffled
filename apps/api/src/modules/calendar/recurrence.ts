@@ -72,15 +72,17 @@ const DAY_MS = 86_400_000
 // 400 periods however rare the match. Capped at DENSITY_CAP; null when unfiltered.
 const DENSITY_CAP = 60_000
 const dayDensityCache = new Map<string, number>()
-function matchingDaysPer400Years(opts: RuleOpts): number | null {
+function matchingDaysPer400Years(opts: RuleOpts, onlyWeekday?: number): number | null {
   const filters = {
     bymonth: opts.bymonth ?? null,
     bymonthday: opts.bymonthday ?? null,
     byyearday: opts.byyearday ?? null,
     byweekno: opts.byweekno ?? null,
-    byweekday: present(opts.byweekday)
-      ? ([] as unknown[]).concat(opts.byweekday).map((w) => (typeof w === 'number' ? w : (w as { weekday: number }).weekday))
-      : null,
+    byweekday: onlyWeekday != null
+      ? [onlyWeekday]
+      : present(opts.byweekday)
+        ? ([] as unknown[]).concat(opts.byweekday).map((w) => (typeof w === 'number' ? w : (w as { weekday: number }).weekday))
+        : null,
   }
   if (!Object.values(filters).some(present)) return null
   const key = JSON.stringify(filters)
@@ -101,9 +103,31 @@ const PERIODS_PER_DAY: Record<number, number> = { [RRule.HOURLY]: 24, [RRule.DAI
 const MAX_COUNT_WALK = 100_000
 const COUNT_WALK_BACKSTOP = 1_000_000
 const DAYS_PER_400_YEARS = 146_097
+// A WEEKLY rule without BYDAY only ever lands on DTSTART's weekday. On write that
+// weekday is unknown, so the density is taken as a seventh; on expand it is exact.
+function effectiveDays(opts: RuleOpts): number | null {
+  const weeklyOneDay = opts.freq === RRule.WEEKLY && !present(opts.byweekday)
+  if (weeklyOneDay && opts.dtstart) return matchingDaysPer400Years(opts, (opts.dtstart.getUTCDay() + 6) % 7)
+  const days = matchingDaysPer400Years(opts)
+  return days != null && weeklyOneDay ? days / 7 : days
+}
+function slotsPerPeriod(opts: RuleOpts): number {
+  const perDay = listSize(opts.byhour) * listSize(opts.byminute) * listSize(opts.bysecond)
+  if (opts.freq === RRule.HOURLY) return listSize(opts.byminute) * listSize(opts.bysecond)
+  if (opts.freq === RRule.WEEKLY) return (present(opts.byweekday) ? listSize(opts.byweekday as number[]) : 1) * perDay
+  return perDay
+}
+// Periods and slots rrule.js goes through between DTSTART and the window's end.
+function windowWalk(opts: RuleOpts, windowEnd?: Date): number {
+  if (!windowEnd || !opts.dtstart || opts.freq == null) return Infinity
+  const periodMs = (PERIODS_PER_DAY[opts.freq] ? DAY_MS / PERIODS_PER_DAY[opts.freq] : 0)
+  if (!periodMs) return 0
+  const periods = Math.max(0, (windowEnd.getTime() - opts.dtstart.getTime()) / (periodMs * (opts.interval ?? 1)))
+  return periods * (1 + slotsPerPeriod(opts))
+}
 function countWalk(opts: RuleOpts): number {
   if (opts.count == null || opts.freq == null || !SUB_DAILY_OR_DAILY.has(opts.freq)) return 0
-  const days = matchingDaysPer400Years(opts)
+  const days = effectiveDays(opts)
   if (days === 0) return Infinity
   const daysPerMatchingDay = days == null ? 1 : DAYS_PER_400_YEARS / days
   const hoursPerDay = opts.freq === RRule.HOURLY && !present(opts.byhour) ? 24 : listSize(opts.byhour)
@@ -128,7 +152,7 @@ function unsafeReason(opts: RuleOpts): string | null {
   if (opts.freq === RRule.DAILY && interval % 7 === 0 && present(opts.byweekday)) {
     return 'a daily rrule with BYDAY needs an INTERVAL that is not a multiple of 7; use FREQ=WEEKLY'
   }
-  const days = matchingDaysPer400Years(opts)
+  const days = effectiveDays(opts)
   if (days != null && days < 400) return 'rrule matches less than once a year; use FREQ=YEARLY for rare dates'
   if (countWalk(opts) > MAX_COUNT_WALK) return 'rrule COUNT is too large for how rarely the rule matches; lower COUNT or use UNTIL'
   return null
@@ -137,31 +161,39 @@ function unsafeReason(opts: RuleOpts): string | null {
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
 const weekdayOf = (w: unknown) => (typeof w === 'number' ? w : (w as { weekday: number }).weekday)
 
-// What expansion refuses: sub-hourly rules (the M-01 floor), a nonsense INTERVAL, and
-// rules that provably never match from this DTSTART. rrule.js would walk those to year
-// 9999 (some for minutes) to return nothing, so returning nothing at once is the same answer.
-function neverMatches(opts: RuleOpts): boolean {
+// What expansion refuses: sub-hourly rules (the M-01 floor), a nonsense INTERVAL, rules
+// that provably never match from this DTSTART, and stored COUNT rules too long to walk.
+// rrule.js would walk the never-matching ones to year 9999 to return nothing. Anything
+// else that matches at all finds its next match within one 400-year cycle.
+function neverMatches(opts: RuleOpts, windowEnd?: Date): boolean {
   if (opts.freq == null || TOO_FREQUENT.has(opts.freq)) return true
   const interval = opts.interval ?? 1
   if (interval < 1) return true
-  const start = opts.dtstart
-  if (opts.freq === RRule.HOURLY || opts.freq === RRule.DAILY) {
-    if (present(opts.bysetpos)) {
-      const perPeriod = (opts.freq === RRule.DAILY ? listSize(opts.byhour) : 1) * listSize(opts.byminute) * listSize(opts.bysecond)
-      if (([] as number[]).concat(opts.bysetpos as number | number[]).every((pos) => Math.abs(pos) > perPeriod)) return true
-    }
-    if (opts.freq === RRule.HOURLY && start && present(opts.byhour)) {
-      const step = gcd(interval, 24)
-      const h0 = start.getUTCHours()
-      if (!([] as number[]).concat(opts.byhour as number | number[]).some((h) => (((h - h0) % step) + step) % step === 0)) return true
-    }
-    if (opts.freq === RRule.DAILY && start && interval % 7 === 0 && present(opts.byweekday)) {
-      const w0 = (start.getUTCDay() + 6) % 7 // rrule weekdays count from Monday
-      if (!([] as unknown[]).concat(opts.byweekday).some((w) => weekdayOf(w) === w0)) return true
-    }
+  if (!SUB_DAILY_OR_DAILY.has(opts.freq)) return false
+  if (present(opts.bysetpos)) {
+    const positions = ([] as number[]).concat(opts.bysetpos as number | number[])
+    if (positions.every((pos) => Math.abs(pos) > slotsPerPeriod(opts))) return true
   }
-  if (countWalk(opts) > COUNT_WALK_BACKSTOP) return true
-  return SUB_DAILY_OR_DAILY.has(opts.freq) && matchingDaysPer400Years(opts) === 0
+  if (opts.dtstart && !reachesHourAndWeekday(opts, opts.dtstart, interval)) return true
+  if (effectiveDays(opts) === 0) return true
+  return opts.count != null && Math.min(countWalk(opts), windowWalk(opts, windowEnd)) > COUNT_WALK_BACKSTOP
+}
+
+// Stepping by INTERVAL hours (or days) from DTSTART only reaches some (hour, weekday)
+// pairs; the pattern repeats within a week, so try one week's worth of steps.
+function reachesHourAndWeekday(opts: RuleOpts, start: Date, interval: number): boolean {
+  const wantHours = present(opts.byhour) ? new Set(([] as number[]).concat(opts.byhour as number | number[])) : null
+  const wantDays = present(opts.byweekday) ? new Set(([] as unknown[]).concat(opts.byweekday).map(weekdayOf)) : null
+  const stepHours = opts.freq === RRule.HOURLY ? interval : opts.freq === RRule.DAILY ? interval * 24 : 0
+  if (!stepHours || (!wantDays && (!wantHours || opts.freq !== RRule.HOURLY))) return true
+  const week = 168
+  const t0 = ((start.getUTCDay() + 6) % 7) * 24 + start.getUTCHours()
+  for (let k = 0; k < week / gcd(stepHours % week || week, week); k++) {
+    const t = (t0 + k * stepHours) % week
+    const hourOk = opts.freq !== RRule.HOURLY || !wantHours || wantHours.has(t % 24)
+    if (hourOk && (!wantDays || wantDays.has(Math.floor(t / 24)))) return true
+  }
+  return false
 }
 
 // Move an open-ended rule's DTSTART forward by whole periods to just before `before`.
@@ -241,7 +273,7 @@ export function expand(master: MasterEvent, overrides: OverrideRow[], windowStar
   fastForward(opts, floatStart)
 
   // Walk the pattern across the window (floating), then re-localize each slot.
-  const floats = neverMatches(opts)
+  const floats = neverMatches(opts, toFloating(windowEnd, tz))
     ? []
     : new RRule(opts).between(floatStart, toFloating(windowEnd, tz), true, underCap)
   const slots = floats.map((f) => fromFloating(f, tz))
@@ -350,7 +382,7 @@ export function firstSlotOnOrAfter(from: Date, rrule: string, tz: string): Date 
 export function slotsBetween(rrule: string, dtstart: Date, tz: string, from: Date, to: Date): Date[] {
   const opts = RRule.parseString(stripPrefix(rrule))
   opts.dtstart = toFloating(dtstart, tz)
-  if (neverMatches(opts)) return []
+  if (neverMatches(opts, toFloating(to, tz))) return []
   fastForward(opts, toFloating(from, tz))
   // `to` is exclusive — a period's end boundary is the next period's start, and counting
   // it in both would report a period as filled by an occurrence belonging to the next one.

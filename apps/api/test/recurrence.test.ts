@@ -329,3 +329,51 @@ describe('COUNT rules are bounded however old their start', () => {
     expect(rruleProblem(rule)).toBeNull()
   })
 })
+
+// Second review of the M-01 follow-up: each stored shape below either never matches
+// (expand to nothing at once) or matches and must still expand, all in bounded time.
+describe('stored rules: exact never-match checks and bounded walks', () => {
+  const JUN = [new Date('2026-06-01T00:00:00Z'), new Date('2026-06-30T23:59:59Z')] as const
+  const timed = (rule: string, start: string) => {
+    const t0 = performance.now()
+    const occ = expand(master({ rrule: rule, startsAt: new Date(start), endsAt: null, timezone: 'UTC' }), [], JUN[0], JUN[1])
+    return { n: occ.length, ms: performance.now() - t0 }
+  }
+
+  it('keeps expanding a big-COUNT series whose walk to the window is short', () => {
+    const r = timed('FREQ=DAILY;COUNT=600000', '2024-01-01T09:00:00Z')
+    expect(r.n).toBe(30)
+    expect(r.ms).toBeLessThan(500)
+  })
+
+  it.each([
+    ['FREQ=WEEKLY;BYDAY=MO;BYSETPOS=2', '2026-01-05T09:00:00Z'],
+    ['FREQ=HOURLY;INTERVAL=168;BYDAY=TU', '2026-01-05T09:00:00Z'],
+    ['FREQ=HOURLY;INTERVAL=48;BYHOUR=9;BYDAY=TU,TH,SA,MO,WE,FR', '2026-01-05T10:00:00Z'],
+    ['FREQ=WEEKLY;BYMONTH=1;BYMONTHDAY=1,8,15,22,29', '2026-01-06T09:00:00Z'],
+  ])('expands %s from %s to nothing at once, because it can never match', (rule, start) => {
+    const r = timed(rule, start)
+    expect(r.n).toBe(0)
+    expect(r.ms).toBeLessThan(300)
+  })
+
+  it.each([
+    ['FREQ=HOURLY;INTERVAL=168;BYDAY=MO', '2026-01-05T09:00:00Z', 5],
+    ['FREQ=HOURLY;INTERVAL=36;BYDAY=TU', '2026-01-05T09:00:00Z', 3],
+    ['FREQ=WEEKLY;BYDAY=MO,TU;BYSETPOS=1', '2026-01-05T09:00:00Z', 5],
+  ])('still expands %s from %s', (rule, start, n) => {
+    expect(timed(rule, start).n).toBe(n)
+  })
+
+  it.each([
+    ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO'],
+    ['FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO'],
+    ['FREQ=DAILY;BYYEARDAY=366;BYDAY=SU'],
+  ])('bounds a rare stored %s by one 400-year cycle', (rule) => {
+    expect(timed(rule, '2026-01-01T00:00:00Z').ms).toBeLessThan(500)
+  })
+
+  it('refuses a new weekly COUNT rule whose day filter rarely lands on its weekday', () => {
+    expect(rruleProblem('FREQ=WEEKLY;BYMONTH=1;BYMONTHDAY=1;COUNT=1000')).not.toBeNull()
+  })
+})
