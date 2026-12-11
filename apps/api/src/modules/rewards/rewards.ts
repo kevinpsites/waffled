@@ -83,6 +83,12 @@ export interface RewardInput { title?: unknown; emoji?: unknown; cost?: unknown;
 
 const rewardNotFound = () => httpError(404, 'reward not found', 'NotFound')
 
+function rewardCost(v: unknown): number {
+  const n = Number(v)
+  if (!Number.isFinite(n)) throw badRequest('cost must be a number')
+  return Math.max(0, Math.round(n))
+}
+
 // Create a catalog reward (the caller checks reward.manage). A reward with no explicit
 // requiresApproval inherits the household default.
 export async function createReward(tenant: Tenant, body: RewardInput): Promise<RewardRow> {
@@ -93,11 +99,11 @@ export async function createReward(tenant: Tenant, body: RewardInput): Promise<R
   const requiresApproval = typeof body.requiresApproval === 'boolean'
     ? body.requiresApproval
     : await getRewardsRequireApproval(tenant.householdId)
-  const cost = typeof body.cost === 'number' ? body.cost : 0
+  const cost = body.cost == null ? 0 : rewardCost(body.cost)
   const { rows } = await query<RewardRow>(
     `insert into rewards (household_id, title, emoji, cost, currency, category, requires_approval)
      values ($1,$2,$3,$4,$5,$6,$7) returning *`,
-    [tenant.householdId, title, body.emoji ?? null, Math.max(0, Math.round(cost)), currency, category, requiresApproval]
+    [tenant.householdId, title, body.emoji ?? null, cost, currency, category, requiresApproval]
   )
   return rows[0]
 }
@@ -112,7 +118,7 @@ export async function updateReward(householdId: string, id: string, body: Reward
     sets.push(`title = $${i++}`); vals.push(body.title.trim())
   }
   if ('emoji' in body) { sets.push(`emoji = $${i++}`); vals.push(body.emoji ?? null) }
-  if (typeof body.cost === 'number') { sets.push(`cost = $${i++}`); vals.push(Math.max(0, Math.round(body.cost))) }
+  if (body.cost != null) { sets.push(`cost = $${i++}`); vals.push(rewardCost(body.cost)) }
   if (typeof body.currency === 'string' && body.currency.trim()) { sets.push(`currency = $${i++}`); vals.push(body.currency.trim()) }
   if ('category' in body) { sets.push(`category = $${i++}`); vals.push((typeof body.category === 'string' && body.category.trim()) || null) }
   if (typeof body.requiresApproval === 'boolean') { sets.push(`requires_approval = $${i++}`); vals.push(body.requiresApproval) }

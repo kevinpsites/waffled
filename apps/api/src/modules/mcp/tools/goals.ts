@@ -18,6 +18,7 @@ import {
 } from '../../goals/goals-writes'
 import { confirmRecap, recapQueue, skipRecap } from '../../goals/goal-calendar'
 import type { Tenant } from '../../households/households'
+import { query } from '../../../platform/db'
 import { assertPersonsInHousehold } from '../../../platform/household-refs'
 import { requireCapability } from '../../../platform/permissions'
 import { defineTool, ToolInputError } from '../registry'
@@ -534,10 +535,25 @@ function recapTarget(args: Record<string, unknown>): { eventId: string; occurren
   return { eventId, occurrenceDate }
 }
 
+// The goal an event counts toward, if the caller may see it; the same "not found" otherwise,
+// so a private list's event can't be confirmed or skipped by a non-member.
+async function recapGoal(tenant: Tenant, eventId: string): Promise<Detail> {
+  const { rows } = await query<{ goal_id: string }>(
+    `select goal_id from events where id = $1 and household_id = $2 and deleted_at is null and goal_id is not null`,
+    [eventId, tenant.householdId]
+  )
+  if (!rows[0]) throw new ToolInputError('event or goal link not found')
+  try {
+    return await visibleGoal(tenant, rows[0].goal_id)
+  } catch {
+    throw new ToolInputError('event or goal link not found')
+  }
+}
+
 defineTool({
   name: 'confirm_goal_recap',
   description:
-    "Confirm a recap event happened: it logs progress on its goal, dated to the event's day. amount defaults to the suggestedAmount from list_goal_recap; personIds to the event's people. Confirming twice never double-counts." +
+    "Confirm a recap event happened: it logs progress on its goal, dated to the event's day. amount defaults to the suggestedAmount from list_goal_recap (a checklist step needs none); personIds to the event's people. Confirming twice never double-counts." +
     DATA_NOTE,
   scope: 'goals:write',
   module: 'goals',
@@ -559,13 +575,16 @@ defineTool({
     if (amount !== undefined && (amount === 0 || Math.abs(amount) > 1_000_000)) throw new ToolInputError('amount must be a non-zero number')
     let personIds = optPeople(args, 'personIds')
     const note = optString(args, 'note', 500) ?? null
+    const goal = await recapGoal(tenant, eventId)
+    // A checklist recap ticks its step; the amount is never used.
+    if (goal.goalType === 'checklist') amount ??= 1
     if (amount === undefined || personIds === undefined) {
-      const item = (await recapQueue(tenant.householdId)).find((i) => i.eventId === eventId && i.occurrenceDate === occurrenceDate)
-      if (!item) throw new ToolInputError('recap event not found; pass amount, or check eventId and occurrenceDate against list_goal_recap')
+      const item = (await recapQueue(tenant.householdId, goal.id)).find((i) => i.eventId === eventId && i.occurrenceDate === occurrenceDate)
+      if (!item) throw new ToolInputError('recap event not found; pass amount and personIds, or check eventId and occurrenceDate against list_goal_recap')
       amount ??= item.suggestedAmount
       personIds ??= item.defaultPersonIds
     }
-    if (!amount) throw new ToolInputError('amount must be a non-zero number')
+    if (!amount) throw new ToolInputError(`no amount to suggest for this event; pass amount in the goal's unit${goal.unit ? ` (${goal.unit})` : ''}`)
     await assertPersonsInHousehold(tenant.householdId, personIds)
     const status = await confirmRecap(tenant, eventId, occurrenceDate, amount, personIds, note)
     if (status === null) throw new ToolInputError('event or goal link not found')
@@ -583,6 +602,7 @@ defineTool({
   inputSchema: { type: 'object', properties: RECAP_ARGS, required: ['eventId', 'occurrenceDate'], additionalProperties: false },
   run: async (tenant, args) => {
     const { eventId, occurrenceDate } = recapTarget(args)
+    await recapGoal(tenant, eventId)
     if (!(await skipRecap(tenant, eventId, occurrenceDate))) throw new ToolInputError('event or goal link not found')
     return { data: { ok: true, eventId, occurrenceDate }, summary: 'Skipped; the recap will not ask about it again.' }
   },

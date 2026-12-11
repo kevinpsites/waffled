@@ -555,3 +555,50 @@ describe('weekly planning goal focus (review carry-over from the parity PR)', ()
     ok(await h.tool(bearer(kevin), 'discard_planning_session', { sessionId }))
   })
 })
+
+describe('review fixes', () => {
+  async function pastEvent(goalId: string, title: string): Promise<string> {
+    const start = new Date(Date.now() - 30 * 3600_000)
+    const r = await h.call('POST', '/api/events', kevin, { title, startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 3600_000).toISOString(), goalId })
+    expect(r.statusCode).toBe(201)
+    return json(r).event.id
+  }
+
+  it('confirm_goal_recap ticks a checklist step with no amount passed', async () => {
+    const goalId = await makeGoal(kevin, { title: 'Garden prep', goalType: 'checklist', steps: [{ label: 'Buy seeds' }] })
+    await h.sql(`update goals set auto_from_calendar = true where id = $1`, [goalId])
+    const stepId = (await h.tool(bearer(kevin), 'get_goal', { goalId })).structuredContent.goal.steps[0].id
+    const eventId = await pastEvent(goalId, 'Garden centre')
+    await h.sql(`update events set goal_step_id = $2 where id = $1`, [eventId, stepId])
+    const item = (await h.tool(bearer(kevin), 'list_goal_recap', { goalId })).structuredContent.items[0]
+    ok(await h.tool(bearer(kevin), 'confirm_goal_recap', { eventId, occurrenceDate: item.occurrenceDate }))
+    expect((await h.tool(bearer(kevin), 'get_goal', { goalId })).structuredContent.goal.steps[0].done).toBe(true)
+  })
+
+  it("refuses to confirm or skip a recap on a private list's goal for a non-member", async () => {
+    const list = await h.tool(bearer(kevin), 'create_goal_list', { name: 'Parents only', isPrivate: true, memberIds: [h.ownerId, kelly.id] })
+    const goalId = await makeGoal(kevin, { title: 'Anniversary trips', goalType: 'count', targetValue: 2, goalListId: list.structuredContent.list.id })
+    await h.sql(`update goals set auto_from_calendar = true where id = $1`, [goalId])
+    const eventId = await pastEvent(goalId, 'Weekend away')
+    const item = (await h.tool(bearer(kevin), 'list_goal_recap', { goalId })).structuredContent.items[0]
+    expect((await h.tool(bearer(wally.token), 'list_goal_recap', { goalId })).structuredContent.items).toHaveLength(0)
+    refused(await h.tool(bearer(wally.token), 'confirm_goal_recap', { eventId, occurrenceDate: item.occurrenceDate, amount: 1 }), NOT_FOUND)
+    refused(await h.tool(bearer(wally.token), 'skip_goal_recap', { eventId, occurrenceDate: item.occurrenceDate }), NOT_FOUND)
+    expect((await h.tool(bearer(kevin), 'list_goal_recap', { goalId })).structuredContent.items).toHaveLength(1)
+  })
+
+  it('POST /api/rewards keeps a numeric-string cost and 400s a junk one', async () => {
+    const res = await h.call('POST', '/api/rewards', kevin, { title: 'String price', cost: '20' })
+    expect(res.statusCode).toBe(201)
+    expect(json(res).reward.cost).toBe(20)
+    expect((await h.call('POST', '/api/rewards', kevin, { title: 'Junk price', cost: 'lots' })).statusCode).toBe(400)
+    expect((await h.call('PATCH', `/api/rewards/${json(res).reward.id}`, kevin, { cost: '25' })).statusCode).toBe(200)
+  })
+
+  it('the consent screen copy names the parent actions', async () => {
+    const { SCOPE_DESCRIPTIONS } = await import('../src/modules/oauth/metadata')
+    expect(SCOPE_DESCRIPTIONS['rewards:write']).toMatch(/approve/i)
+    expect(SCOPE_DESCRIPTIONS['goals:write']).toMatch(/delete/i)
+    expect(SCOPE_DESCRIPTIONS['chores:write']).toMatch(/delete/i)
+  })
+})

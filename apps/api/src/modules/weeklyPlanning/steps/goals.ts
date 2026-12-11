@@ -13,7 +13,7 @@
 import type { PoolClient } from 'pg'
 import { query, withTransaction } from '../../../platform/db'
 import type { Tenant } from '../../households/households'
-import { goalExists, listGoalLists, listGoals, periodStartSQL, visibleGoalLists } from '../../goals/goals.service'
+import { listGoalLists, listGoals, periodStartSQL, visibleGoalLists } from '../../goals/goals.service'
 import { assertCanManageGoal } from '../../goals/goals-writes'
 import { getSessionById } from '../weeklyPlanning'
 
@@ -352,22 +352,20 @@ export async function setGroupFocus(
     if (!rowCount) return { ok: false }
     await assertCanManageGoal(tenant, goalId)
   }
-  // Un-pinning the previous pick is a write to that goal too.
-  const previous = (await readFocus(sessionId))[listId] ?? null
-  if (previous && previous !== goalId && (await goalExists(tenant.householdId, previous))) {
-    await assertCanManageGoal(tenant, previous)
-  }
 
   await withTransaction(async (client) => {
     // Read the map first — the previous focus is the ONLY pin this write may drop.
     const focus = await readFocus(sessionId, client)
     const previous = focus[listId] ?? null
     if (previous && previous !== goalId) {
-      await client.query(
+      const unpinned = await client.query(
         `update goals set is_featured = false
-          where household_id = $1 and id = $2 and goal_list_id = $3 and deleted_at is null`,
+          where household_id = $1 and id = $2 and goal_list_id = $3 and deleted_at is null
+          returning id`,
         [tenant.householdId, previous, listId]
       )
+      // Un-pinning is a write to that goal too; a throw here rolls the whole answer back.
+      if (unpinned.rowCount) await assertCanManageGoal(tenant, previous)
     }
     if (goalId) {
       await client.query(

@@ -614,3 +614,13 @@ describe('focus and week target need goal.manage for a goal the caller cannot ma
     expect((await call('PUT', '/api/weekly-planning/goals/week-target', kevin, { sessionId, goalId: gPinned, target: 2 })).statusCode).toBe(200)
   })
 })
+
+describe('the un-pin check follows the row the un-pin touches', () => {
+  it("doesn't block a kid when the previous focus has since moved to another list", async () => {
+    expect((await setFocus(kevin, familyList, gWalk)).statusCode).toBe(200)
+    const { query } = await import('../src/platform/db')
+    await query(`update goals set goal_list_id = $2 where id = $1`, [gWalk, paceList])
+    expect((await setFocus(lottie, familyList, null)).statusCode).toBe(200)
+    await query(`update goals set goal_list_id = $2 where id = $1`, [gWalk, familyList])
+  })
+})
