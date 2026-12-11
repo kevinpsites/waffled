@@ -8,7 +8,7 @@ import { aisleFor, isStaple } from '../lists/aisles'
 import { getBlobStore, mediaKeyBelongsToHousehold, mediaUrl } from '../../platform/storage'
 import { badRequest } from '../../platform/http-error'
 import { assertMealInHousehold, assertPersonInHousehold, assertRecipeInHousehold } from '../../platform/household-refs'
-import { syncMealEventForEntry, syncPrepReminderForEntry } from './meal-events'
+import { removeMealEventForEntry, removePrepReminderForEntry, syncMealEventForEntry, syncPrepReminderForEntry } from './meal-events'
 import { joinNamedCollection, replaceRecipeCollections } from '../cookbook/collection-join'
 import { fillPicks } from '../cookbook/meal-pools'
 import type {
@@ -819,6 +819,20 @@ export async function planMealSlot(tenant: Tenant, body: PlanSlotBody): Promise<
 }
 
 // Soft-clear a slot in the active plan. Returns true if a row was cleared.
+// Unplan a slot (DELETE /api/meals/plan and the unplan_meal tool): drop its calendar event
+// and prep reminder first, then clear it. False when nothing was planned there.
+export async function unplanMealSlot(tenant: Tenant, date: string, mealType: string): Promise<boolean> {
+  const existing = await query<{ id: string }>(
+    `select id from meal_plan_entries where household_id=$1 and date=$2 and meal_type=$3 and deleted_at is null`,
+    [tenant.householdId, date, mealType]
+  )
+  if (existing.rows[0]) {
+    await removeMealEventForEntry(tenant.householdId, existing.rows[0].id).catch((err) => log.warn('meal event remove failed', { err }))
+    await removePrepReminderForEntry(tenant.householdId, existing.rows[0].id).catch((err) => log.warn('prep reminder remove failed', { err }))
+  }
+  return clearEntry(tenant, date, mealType)
+}
+
 export async function clearEntry(tenant: Tenant, date: string, mealType: string): Promise<boolean> {
   const { rowCount } = await query(
     `update meal_plan_entries set deleted_at = now()

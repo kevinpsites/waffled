@@ -4,8 +4,6 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import { query } from '../../platform/db'
 import { moduleRoutes, requireModule } from '../../platform/route-guards'
 import {
-  removeMealEventForEntry,
-  removePrepReminderForEntry,
   getMealSettings,
   setMealSettings,
   resyncMealEvents,
@@ -29,7 +27,7 @@ import {
   entryDishes,
   planMealSlot,
   type PlanSlotBody,
-  clearEntry,
+  unplanMealSlot,
   weekEntries,
   presentEntry,
   planWeek,
@@ -381,16 +379,7 @@ export function registerMealRoutes(api: Api): void {
         .status(400)
         .json({ error: 'BadRequest', message: 'date (YYYY-MM-DD) and mealType are required' })
     }
-    // Drop the linked calendar event before clearing the slot.
-    const existing = await query<{ id: string }>(
-      `select id from meal_plan_entries where household_id=$1 and date=$2 and meal_type=$3 and deleted_at is null`,
-      [tenant.householdId, date, mealType]
-    )
-    if (existing.rows[0]) {
-      await removeMealEventForEntry(tenant.householdId, existing.rows[0].id).catch((err) => log.warn('meal event remove failed', { err }))
-      await removePrepReminderForEntry(tenant.householdId, existing.rows[0].id).catch((err) => log.warn('prep reminder remove failed', { err }))
-    }
-    const cleared = await clearEntry(tenant, date, mealType)
+    const cleared = await unplanMealSlot(tenant, date, mealType)
     if (!cleared) return res.status(404).json({ error: 'NotFound', message: 'nothing planned in that slot' })
     return res.status(204).send('')
   }))
