@@ -97,7 +97,8 @@ needs to join another household, the server operator can add them with
 ## Multiple households
 
 An account can belong to **more than one household** and switch which one is active.
-An admin can **create an additional household** and invite people into it. Each
+The **installation owner** (the account the setup wizard created) can **create an additional
+household** and invite people into it; an admin of one household can't. Each
 household has its own people, modules, and permission grid.
 
 ## Break-glass from the host

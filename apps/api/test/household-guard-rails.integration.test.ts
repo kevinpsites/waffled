@@ -56,3 +56,23 @@ describe('L-03: invites validate memberType', () => {
     expect(json(ok).invite.memberType).toBe('kid')
   })
 })
+
+describe('L-03: instance-level routes', () => {
+  it('only the installation owner can create another household', async () => {
+    const [acct] = await h.sql<{ id: string }>(`insert into accounts (email, password_hash) values ('kelly@example.com', null) returning id`)
+    await h.sql(`update persons set account_id = $1, is_admin = true where id = $2`, [acct.id, kelly.id])
+    const body = { name: 'Kelly Cabin', timezone: 'America/Chicago', person: { name: 'Kelly' } }
+
+    const denied = await h.call('POST', '/api/households', kelly.token, body)
+    expect(denied.statusCode).toBe(403)
+    const [{ n }] = await h.sql<{ n: number }>(`select count(*)::int as n from households where name = 'Kelly Cabin'`)
+    expect(n).toBe(0)
+
+    expect((await h.call('POST', '/api/households', kevin, { ...body, name: 'Kevin Cabin' })).statusCode).toBe(201)
+  })
+
+  it('/api/health stays open to every household admin', async () => {
+    expect((await h.call('GET', '/api/health', kelly.token)).statusCode).toBe(200)
+  })
+})
+

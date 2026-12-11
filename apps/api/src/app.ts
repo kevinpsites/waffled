@@ -16,6 +16,7 @@ import {
   resolveTenant,
   requireTenant,
   requireAdmin,
+  requireInstallationOwner,
   getContext,
   createHouseholdForAccount,
   presentHousehold,
@@ -192,12 +193,14 @@ api.get('/api/household', async (req: Request) => {
   }
 })
 
-// Admin-gated additional-household creation. The FIRST household comes from the first-run
-// wizard (/api/auth/setup); here an existing ADMIN spins up an additional one (becoming its
-// owner), linked to their existing account. Self-serve onboarding is deferred.
+// Additional-household creation. The FIRST household comes from the first-run wizard
+// (/api/auth/setup); here the installation owner spins up another (becoming its owner),
+// linked to their existing account. A household admin is not enough: a new household is
+// an instance-level change. Self-serve onboarding is deferred.
 api.post('/api/households', async (req: Request, res: Response) => {
   const tenant = await requireTenant(req) // 401 (no token) / 403 (unprovisioned) from upstream/AuthError
   requireAdmin(tenant) // 403 if not admin
+  await requireInstallationOwner(tenant)
 
   const body = (req.body ?? {}) as {
     name?: string

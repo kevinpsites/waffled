@@ -72,7 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A household can't lock itself out.** The household owner always stays an admin, and the
   last admin can't be demoted or removed. The member editor says why when that's refused.
-  Invites now accept only adult, teen or kid as the member type.
+  Invites now accept only adult, teen or kid as the member type, and only the installation
+  owner can create an additional household.
 
 - **Login emails and PIN status are for admins.** The household settings list now shows a
   member's login email and whether they have a password or kiosk PIN only to admins and to

@@ -135,7 +135,7 @@ neither works on the other's routes.
 | GET | `/healthz` | Liveness + db ping + build info | public |
 | GET | `/api/me` | Echo the token's `sub` | tenant |
 | GET | `/api/household` | Caller's household, person, capabilities, memberships | tenant |
-| POST | `/api/households` | Create an additional household | admin |
+| POST | `/api/households` | Create an additional household | installation owner |
 
 ### Auth & account
 
