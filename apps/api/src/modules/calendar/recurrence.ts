@@ -88,8 +88,14 @@ function matchingDaysPer400Years(opts: RuleOpts, onlyWeekday?: number): number |
   const key = JSON.stringify(filters)
   const cached = dayDensityCache.get(key)
   if (cached !== undefined) return cached
+  // With only BYMONTH, a YEARLY rule would default to DTSTART's day of month; name
+  // every weekday so the probe counts each day of those months.
+  const dayLevel = [filters.bymonthday, filters.byyearday, filters.byweekno, filters.byweekday].some(present)
   const from = new Date(Date.UTC(2000, 0, 1))
-  const probe = new RRule({ freq: RRule.YEARLY, dtstart: from, wkst: opts.wkst, ...filters })
+  const probe = new RRule({
+    freq: RRule.YEARLY, dtstart: from, wkst: opts.wkst, ...filters,
+    byweekday: dayLevel ? filters.byweekday : [0, 1, 2, 3, 4, 5, 6],
+  })
   const n = probe.between(from, new Date(Date.UTC(2400, 0, 1)), true, (_d, i) => i < DENSITY_CAP).length
   if (dayDensityCache.size > 1000) dayDensityCache.clear()
   dayDensityCache.set(key, n)
@@ -103,18 +109,24 @@ const PERIODS_PER_DAY: Record<number, number> = { [RRule.HOURLY]: 24, [RRule.DAI
 const MAX_COUNT_WALK = 100_000
 const COUNT_WALK_BACKSTOP = 1_000_000
 const DAYS_PER_400_YEARS = 146_097
-// A WEEKLY rule without BYDAY only ever lands on DTSTART's weekday. On write that
-// weekday is unknown, so the density is taken as a seventh; on expand it is exact.
+// rrule.js pins a WEEKLY rule to DTSTART's weekday when it names no BYDAY, BYMONTHDAY,
+// BYYEARDAY or BYWEEKNO. On write that weekday is unknown, so the density is taken as a
+// seventh; on expand it is exact.
+const pinnedToStartWeekday = (opts: RuleOpts) =>
+  opts.freq === RRule.WEEKLY && ![opts.byweekday, opts.bymonthday, opts.byyearday, opts.byweekno].some(present)
 function effectiveDays(opts: RuleOpts): number | null {
-  const weeklyOneDay = opts.freq === RRule.WEEKLY && !present(opts.byweekday)
-  if (weeklyOneDay && opts.dtstart) return matchingDaysPer400Years(opts, (opts.dtstart.getUTCDay() + 6) % 7)
+  const pinned = pinnedToStartWeekday(opts)
+  if (pinned && opts.dtstart) return matchingDaysPer400Years(opts, (opts.dtstart.getUTCDay() + 6) % 7)
   const days = matchingDaysPer400Years(opts)
-  return days != null && weeklyOneDay ? days / 7 : days
+  return days != null && pinned ? days / 7 : days
 }
 function slotsPerPeriod(opts: RuleOpts): number {
   const perDay = listSize(opts.byhour) * listSize(opts.byminute) * listSize(opts.bysecond)
   if (opts.freq === RRule.HOURLY) return listSize(opts.byminute) * listSize(opts.bysecond)
-  if (opts.freq === RRule.WEEKLY) return (present(opts.byweekday) ? listSize(opts.byweekday as number[]) : 1) * perDay
+  if (opts.freq === RRule.WEEKLY) {
+    const days = present(opts.byweekday) ? listSize(opts.byweekday as number[]) : pinnedToStartWeekday(opts) ? 1 : 7
+    return days * perDay
+  }
   return perDay
 }
 // Periods and slots rrule.js goes through between DTSTART and the window's end.

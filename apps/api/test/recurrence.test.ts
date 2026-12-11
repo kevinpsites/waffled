@@ -324,6 +324,7 @@ describe('COUNT rules are bounded however old their start', () => {
     ['FREQ=WEEKLY;BYDAY=MO;COUNT=1000'],
     ['FREQ=MONTHLY;BYDAY=-1FR;COUNT=1000'],
     ['FREQ=DAILY;BYDAY=MO,WE,FR;COUNT=200'],
+    ['FREQ=DAILY;BYMONTH=6;COUNT=1000'],
     ['FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;COUNT=1000'],
   ])('allows %s', (rule) => {
     expect(rruleProblem(rule)).toBeNull()
@@ -350,7 +351,6 @@ describe('stored rules: exact never-match checks and bounded walks', () => {
     ['FREQ=WEEKLY;BYDAY=MO;BYSETPOS=2', '2026-01-05T09:00:00Z'],
     ['FREQ=HOURLY;INTERVAL=168;BYDAY=TU', '2026-01-05T09:00:00Z'],
     ['FREQ=HOURLY;INTERVAL=48;BYHOUR=9;BYDAY=TU,TH,SA,MO,WE,FR', '2026-01-05T10:00:00Z'],
-    ['FREQ=WEEKLY;BYMONTH=1;BYMONTHDAY=1,8,15,22,29', '2026-01-06T09:00:00Z'],
   ])('expands %s from %s to nothing at once, because it can never match', (rule, start) => {
     const r = timed(rule, start)
     expect(r.n).toBe(0)
@@ -373,7 +373,19 @@ describe('stored rules: exact never-match checks and bounded walks', () => {
     expect(timed(rule, '2026-01-01T00:00:00Z').ms).toBeLessThan(500)
   })
 
-  it('refuses a new weekly COUNT rule whose day filter rarely lands on its weekday', () => {
-    expect(rruleProblem('FREQ=WEEKLY;BYMONTH=1;BYMONTHDAY=1;COUNT=1000')).not.toBeNull()
+  // rrule.js only pins a BYDAY-less weekly rule to DTSTART's weekday when it has no
+  // BYMONTHDAY, BYYEARDAY or BYWEEKNO either; with one of those, any weekday matches.
+  it('counts every weekday for a weekly rule with a month-day filter', () => {
+    expect(rruleProblem('FREQ=WEEKLY;BYMONTH=1;BYMONTHDAY=1')).toBeNull()
+    expect(rruleProblem('FREQ=WEEKLY;BYMONTH=1;BYMONTHDAY=1;COUNT=1000')).toBeNull()
+    expect(rruleProblem('FREQ=WEEKLY;BYMONTH=1;COUNT=1000')).toBeNull()
+    const occ = (rule: string, start: string, from: string, to: string) =>
+      expand(master({ rrule: rule, startsAt: new Date(start), endsAt: null, timezone: 'UTC' }), [], new Date(from), new Date(to))
+        .map((o) => o.originalStart.toISOString().slice(0, 10))
+    expect(occ('FREQ=WEEKLY;BYWEEKNO=1;BYMONTH=12;BYMONTHDAY=29', '2026-01-06T09:00:00Z', '2031-12-01T00:00:00Z', '2031-12-31T23:59:59Z'))
+      .toEqual(['2031-12-29'])
+    expect(occ('FREQ=WEEKLY;BYMONTHDAY=1,2;BYSETPOS=2', '2026-01-05T09:00:00Z', '2026-05-25T00:00:00Z', '2026-07-05T00:00:00Z'))
+      .toEqual(['2026-06-02', '2026-07-02'])
   })
+
 })
