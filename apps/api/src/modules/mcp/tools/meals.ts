@@ -390,7 +390,7 @@ defineTool({
         const p = presentIngredient(i)
         return { name: p.name, amount: p.amount, unit: p.unit, prepNote: p.prepNote, display: p.display, section: p.section, sub: ov.subs?.[i.name.trim().toLowerCase()] ?? null }
       }),
-      steps: steps.map((s) => ({ stepNumber: s.stepNumber, instruction: s.instruction, note: ov.stepNotes?.[String(s.stepNumber)] ?? null })),
+      steps: steps.map((s) => ({ stepNumber: s.stepNumber, instruction: s.instruction, timerSeconds: s.timerSeconds, ingredients: s.ingredients, note: ov.stepNotes?.[String(s.stepNumber)] ?? null })),
     }
     return {
       data: { recipe },

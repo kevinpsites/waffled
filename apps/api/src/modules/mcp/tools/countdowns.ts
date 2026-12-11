@@ -1,6 +1,6 @@
 // Countdowns are a core calendar feature (no module), so they ride on the calendar scopes.
 import { createCountdown, deleteCountdown, listCountdowns, updateCountdown } from '../../countdowns/countdowns'
-import { defineTool, ToolInputError } from '../registry'
+import { callerHas, defineTool, ToolInputError } from '../registry'
 import { capped, DATE_SCHEMA, ID_SCHEMA, isIsoDate, optString, reqString, reqUuid, truncNote } from '../args'
 import { DATA_NOTE, DESTRUCTIVE, READ, WRITE } from './shared'
 
@@ -9,13 +9,18 @@ const MAX_COUNTDOWNS = 100
 defineTool({
   name: 'list_countdowns',
   description:
-    "Everything the family is counting down to, soonest first, with daysLeft (0 = today, in the household's time zone): countdowns people added (editable: true; their ids work with update_countdown and delete_countdown), calendar events marked as countdowns, members' upcoming birthdays and rhythms coming due. Only the editable ones can be changed here; edit an event with update_event." +
+    "Everything the family is counting down to, soonest first, with daysLeft (0 = today, in the household's time zone): countdowns people added (editable: true; their ids work with update_countdown and delete_countdown), calendar events marked as countdowns, members' upcoming birthdays (with family:read) and rhythms coming due (with rhythms:read). Only the editable ones can be changed here; edit an event with update_event." +
     DATA_NOTE,
   scope: 'calendar:read',
   annotations: { title: 'List countdowns', ...READ },
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-  run: async (tenant) => {
-    const rows = (await listCountdowns(tenant.householdId, tenant.personId ?? null)).map((c) => ({
+  run: async (tenant, _args, ctx) => {
+    // Birthdays and rhythms are other modules' data: each needs its own read scope, as a
+    // get_today section does, so calendar:read never widens a grant.
+    const shown = (await listCountdowns(tenant.householdId, tenant.personId ?? null)).filter(
+      (c) => (c.source !== 'birthday' || callerHas(ctx, 'family:read')) && (c.source !== 'rhythm' || callerHas(ctx, 'rhythms:read'))
+    )
+    const rows = shown.map((c) => ({
       id: c.id,
       title: c.title,
       date: c.date,

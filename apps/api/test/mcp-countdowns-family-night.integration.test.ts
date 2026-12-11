@@ -55,6 +55,23 @@ describe('countdowns', () => {
     expect((await h.sql(`select 1 from countdowns where id = $1 and deleted_at is null`, [id])).length).toBe(0)
   })
 
+  it('shows birthdays only with family:read and rhythms only with rhythms:read', async () => {
+    await setModules({ rhythms: true })
+    const rhythm = json(await h.call('POST', '/api/rhythms', kevin, { title: 'Furnace filter', satisfiedBy: 'completion', every: '3 months', nextDueAt: addDays(today, 5) }))
+    expect(rhythm.rhythm?.id, JSON.stringify(rhythm)).toBeTruthy()
+    const sources = async (scopes: string[]) => {
+      const res = await h.tool(keyed(await h.mintKey(kevin, `cd-${scopes.join('-')}`, scopes)), 'list_countdowns', {})
+      ok(res)
+      return new Set(res.structuredContent.items.map((i: { source: string }) => i.source))
+    }
+    const calOnly = await sources(['calendar:read'])
+    expect(calOnly.has('birthday')).toBe(false)
+    expect(calOnly.has('rhythm')).toBe(false)
+    const all = await sources(['calendar:read', 'family:read', 'rhythms:read'])
+    expect(all.has('birthday')).toBe(true)
+    expect(all.has('rhythm')).toBe(true)
+  })
+
   it('needs calendar scopes and refuses foreign ids and bad input', async () => {
     const readKey = await h.mintKey(kevin, 'cal-read', ['calendar:read'])
     ok(await h.tool(keyed(readKey), 'list_countdowns', {}))

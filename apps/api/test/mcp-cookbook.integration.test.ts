@@ -92,6 +92,29 @@ describe('update_recipe and delete_recipe', () => {
     expect(full.structuredContent.recipe.steps.map((s: { instruction: string }) => s.instruction)).toEqual(['Fry the cod', 'Assemble'])
   })
 
+  it('keeps step timers, step ingredient links and display text when the lists come back edited', async () => {
+    const id = await recipe('Risotto', {
+      ingredients: [{ name: 'Arborio rice', amount: 1, unit: 'cup' }, { name: 'Salt', display: 'salt to taste' }],
+      steps: [{ instruction: 'Toast the rice', timerSeconds: 120, ingredients: ['Arborio rice'] }, { instruction: 'Add stock slowy', timerSeconds: 1080 }],
+    })
+    const read = (await h.tool(bearer(kevin), 'get_recipe', { recipeId: id })).structuredContent.recipe
+    expect(read.steps[0]).toMatchObject({ timerSeconds: 120, ingredients: ['Arborio rice'] })
+    ok(await h.tool(bearer(kevin), 'update_recipe', {
+      recipeId: id,
+      steps: ['Toast the rice', 'Add stock slowly'],
+      ingredients: [{ name: 'Arborio rice', amount: 1, unit: 'cup' }, { name: 'Salt' }],
+    }))
+    const after = (await h.tool(bearer(kevin), 'get_recipe', { recipeId: id })).structuredContent.recipe
+    expect(after.steps).toEqual([
+      expect.objectContaining({ instruction: 'Toast the rice', timerSeconds: 120, ingredients: ['Arborio rice'] }),
+      expect.objectContaining({ instruction: 'Add stock slowly', timerSeconds: 1080 }),
+    ])
+    expect(after.ingredients.find((i: { name: string }) => i.name === 'Salt').display).toBe('salt to taste')
+    ok(await h.tool(bearer(kevin), 'update_recipe', { recipeId: id, steps: [{ instruction: 'Toast the rice', timerSeconds: null }, 'Stir in stock', 'Rest'] }))
+    const third = (await h.tool(bearer(kevin), 'get_recipe', { recipeId: id })).structuredContent.recipe
+    expect(third.steps.map((s: { timerSeconds: number | null }) => s.timerSeconds)).toEqual([null, null, null])
+  })
+
   it('validates and refuses foreign recipes', async () => {
     const id = await recipe('Soup')
     refused(await h.tool(bearer(kevin), 'update_recipe', { recipeId: id }), /at least one/)
@@ -182,7 +205,9 @@ describe('collections', () => {
     ok(created)
     const id = created.structuredContent.collection.id
     expect(await lastAudit()).toMatchObject({ tool: 'create_collection', target_ids: { created: id } })
-    ok(await h.tool(bearer(kevin), 'update_collection', { collectionId: id, addRecipeIds: [salmon], removeRecipeIds: [shrimp], name: 'Fish' }))
+    const updated = await h.tool(bearer(kevin), 'update_collection', { collectionId: id, addRecipeIds: [salmon], removeRecipeIds: [shrimp], name: 'Fish' })
+    ok(updated)
+    expect(updated.structuredContent.collection).toMatchObject({ name: 'Fish', recipeCount: 1, mealCount: 0 })
     const one = await h.tool(bearer(kevin), 'list_collections', { collectionId: id })
     ok(one)
     expect(one.structuredContent.collection).toMatchObject({ id, name: 'Fish', emoji: '🐟' })

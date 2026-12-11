@@ -1,9 +1,9 @@
 // Recipe and meal upkeep past create/plan (tools/meals.ts): edit and delete recipes and
 // saved meals, the cook log, collections, a library-shuffle draft, and a planned night's
 // pool picks.
-import { getRecipe, presentRecipe, shuffleMonth, shuffleWeek, softDeleteRecipe, updateRecipe } from '../../meals/meals.service'
+import { getRecipe, listIngredients, listSteps, presentRecipe, shuffleMonth, shuffleWeek, softDeleteRecipe, updateRecipe } from '../../meals/meals.service'
 import { getMeal, presentMeal, softDeleteMeal, updateMeal } from '../../meals/meal-builder.service'
-import type { UpdateRecipeInput } from '../../meals/meals.types'
+import type { IngredientInput, StepInput, UpdateRecipeInput } from '../../meals/meals.types'
 import { markRecipeCooked, householdToday } from '../../cookbook/cookbook.service'
 import { readCookInput } from '../../cookbook/cook-log'
 import {
@@ -22,7 +22,7 @@ import { assertMealInHousehold, assertRecipeInHousehold } from '../../../platfor
 import { clientErrorStatus } from '../../../platform/http-error'
 import { defineTool, ToolInputError } from '../registry'
 import { capped, DATE_SCHEMA, ID_SCHEMA, isUuid, optBool, optDate, optEnum, optNumber, optString, reqUuid, truncNote } from '../args'
-import { MEAL_TYPE_LIST, optWholeNumber, presentEntryForAgent, presentMealForAgent, readIngredients, readSteps, readTags } from './meals'
+import { MEAL_TYPE_LIST, optWholeNumber, presentEntryForAgent, presentMealForAgent, readIngredients, readTags } from './meals'
 import { DATA_NOTE, DESTRUCTIVE, READ, WRITE } from './shared'
 
 const MAX_COLLECTION_IDS = 100
@@ -60,6 +60,65 @@ function idList(args: Record<string, unknown>, key: string): string[] {
   return [...new Set(v as string[])]
 }
 
+const MAX_STEPS = 100
+const MAX_TIMER_SECONDS = 24 * 3600
+
+const STEP_ITEM = {
+  type: 'object',
+  properties: {
+    instruction: { type: 'string', maxLength: 2000 },
+    timerSeconds: { type: ['integer', 'null'], minimum: 1, maximum: MAX_TIMER_SECONDS, description: 'null clears the timer' },
+    ingredients: { type: 'array', items: { type: 'string', maxLength: 200 }, maxItems: 30, description: 'Ingredient names this step uses' },
+  },
+  required: ['instruction'],
+  additionalProperties: false,
+}
+
+// updateRecipe replaces the whole step list, so a step sent as plain text takes its timer and
+// ingredient links from the stored step it matches: the same text, else the same position
+// when the count is unchanged. An object's own timerSeconds / ingredients win.
+async function readEditedSteps(householdId: string, recipeId: string, raw: unknown): Promise<StepInput[]> {
+  if (!Array.isArray(raw) || raw.length > MAX_STEPS) throw new ToolInputError(`steps must be a list of at most ${MAX_STEPS}`)
+  const stored = await listSteps(householdId, recipeId)
+  const used = new Set<number>()
+  return raw.map((item, i) => {
+    const o = (typeof item === 'string' ? { instruction: item } : item) as Record<string, unknown> | null
+    if (!o || typeof o !== 'object' || Array.isArray(o)) throw new ToolInputError(`step ${i + 1} must be text or { instruction, timerSeconds?, ingredients? }`)
+    const instruction = optString(o, 'instruction', 2000)
+    if (!instruction) throw new ToolInputError(`step ${i + 1} needs an instruction`)
+    let match = stored.findIndex((s, j) => !used.has(j) && s.instruction.trim() === instruction)
+    if (match < 0 && raw.length === stored.length && !used.has(i)) match = i
+    if (match >= 0) used.add(match)
+    const prior = match >= 0 ? stored[match] : undefined
+    let timerSeconds = prior?.timerSeconds ?? null
+    if (o.timerSeconds !== undefined) {
+      if (o.timerSeconds !== null && (!Number.isInteger(o.timerSeconds) || (o.timerSeconds as number) < 1 || (o.timerSeconds as number) > MAX_TIMER_SECONDS)) {
+        throw new ToolInputError(`step ${i + 1}: timerSeconds must be a whole number of seconds up to ${MAX_TIMER_SECONDS}, or null`)
+      }
+      timerSeconds = o.timerSeconds as number | null
+    }
+    let ingredients = prior?.ingredients ?? []
+    if (o.ingredients !== undefined) {
+      if (!Array.isArray(o.ingredients) || o.ingredients.length > 30 || !o.ingredients.every((n) => typeof n === 'string')) {
+        throw new ToolInputError(`step ${i + 1}: ingredients must be a list of at most 30 names`)
+      }
+      ingredients = (o.ingredients as string[]).map((n) => n.trim().slice(0, 200)).filter(Boolean)
+    }
+    return { instruction, timerSeconds, ingredients }
+  })
+}
+
+// An ingredient whose `display` is not sent keeps the stored one for the same name, so a
+// "salt to taste" line survives an edit of the list.
+async function keepIngredientDisplay(householdId: string, recipeId: string, raw: unknown[], parsed: IngredientInput[]): Promise<IngredientInput[]> {
+  const stored = new Map((await listIngredients(householdId, recipeId)).map((i) => [i.name.trim().toLowerCase(), i.display]))
+  return parsed.map((ing, i) => {
+    const o = raw[i] as Record<string, unknown>
+    const display = o.display === null ? null : optString(o, 'display', 200) ?? stored.get(ing.name.toLowerCase()) ?? null
+    return { ...ing, display }
+  })
+}
+
 const INGREDIENT_ITEM = {
   type: 'object',
   properties: {
@@ -68,6 +127,7 @@ const INGREDIENT_ITEM = {
     unit: { type: 'string', maxLength: 40 },
     prepNote: { type: 'string', maxLength: 200 },
     section: { type: 'string', maxLength: 80 },
+    display: { type: ['string', 'null'], maxLength: 200, description: 'How the line reads, e.g. "salt to taste"; kept when left out' },
   },
   required: ['name'],
   additionalProperties: false,
@@ -94,7 +154,12 @@ defineTool({
       tags: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 20 },
       isFavorite: { type: 'boolean' },
       ingredients: { type: 'array', maxItems: 100, items: INGREDIENT_ITEM, description: 'The full new ingredient list' },
-      steps: { type: 'array', items: { type: 'string', maxLength: 2000 }, maxItems: 100, description: 'The full new step list, in order' },
+      steps: {
+        type: 'array',
+        maxItems: MAX_STEPS,
+        items: { anyOf: [{ type: 'string', maxLength: 2000 }, STEP_ITEM] },
+        description: 'The full new step list, in order. A plain string keeps the timer and ingredient links of the step it matches (same text, or same position when the count is unchanged); an object sets them.',
+      },
       notes: { type: ['string', 'null'], maxLength: 4000 },
       sourceName: { type: ['string', 'null'], maxLength: 200 },
     },
@@ -127,10 +192,9 @@ defineTool({
     const ingredients = readIngredients(args.ingredients)
     if (ingredients) {
       if (ingredients.some((i) => !i.name)) throw new ToolInputError('every ingredient needs a name')
-      patch.ingredients = ingredients
+      patch.ingredients = await keepIngredientDisplay(tenant.householdId, recipeId, args.ingredients as unknown[], ingredients)
     }
-    const steps = readSteps(args.steps)
-    if (steps) patch.steps = steps
+    if (args.steps !== undefined) patch.steps = await readEditedSteps(tenant.householdId, recipeId, args.steps)
     if (!Object.keys(patch).length) throw new ToolInputError('pass at least one field to change')
     let row
     try {
@@ -375,7 +439,8 @@ defineTool({
     if (removes) await removeItems(c.id, remove)
     const updated = Object.keys(patch).length ? await updateCollection(tenant.householdId, c.id, patch) : c
     if (!updated) throw new ToolInputError('collection not found')
-    return { data: { collection: presentCollection(updated) }, summary: `Updated the collection ${updated.name}${adds ? `; added ${adds}` : ''}${removes ? `; removed ${removes}` : ''}.` }
+    const withCounts = (await listCollections(tenant.householdId)).find((x) => x.id === updated.id) ?? presentCollection(updated)
+    return { data: { collection: withCounts }, summary: `Updated the collection ${updated.name}${adds ? `; added ${adds}` : ''}${removes ? `; removed ${removes}` : ''}.` }
   },
 })
 
