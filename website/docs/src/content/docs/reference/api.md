@@ -85,7 +85,11 @@ and a key only sees and calls the tools its scopes cover (a user session sees al
 `/mcp` a key may also be sent as `Authorization: Bearer waffled_…`. Only that exact path is
 excepted — anything under it still 403s for a key. A tool that changes something is also held
 to the key owner's own permissions (a kid's key can't do what the kid can't), and every such
-call is recorded with the key that made it. The tool list is in the
+call is recorded with the key that made it. Two scopes exist for `/mcp` alone:
+`rhythms:read|write` and `planning:read|write` (weekly planning) cover their MCP tools but no
+REST path, so `/api/rhythms` and `/api/weekly-planning` still 403 for a key. A planning tool
+that writes into another module also needs that module's scope (e.g. `meals:write` to fill
+dinners). The tool list is in the
 [feature matrix](/reference/features/#modules--extensibility).
 
 **Signing in instead of a key.** MCP clients such as claude.ai connectors sign in through the

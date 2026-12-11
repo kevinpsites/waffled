@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Claude can manage rhythms and run weekly planning.** The MCP server gains tools for
+  rhythms (list, see what is due or still to book, add, edit, pause, complete, skip, book on
+  the calendar, retire) and for the weekly planning session, step by step in the kiosk's
+  order: loose ends, the week's calendar, goal focus and targets, filling empty dinners and
+  the shopping trip, each kid's week, and saving the week. Two new connection permissions,
+  Rhythms and Weekly planning, appear on the consent screen; a step that changes goals, meals
+  or chores also needs that permission. Claude can also clear a planned meal now.
+
 ### Changed
 
 ### Fixed

@@ -2,8 +2,9 @@
 
 **Status:** built (preview) — §2 (the endpoint), §3 (the tools), §4 (sign-in through the
 Waffled login, consent, Connected apps), §5 (audit trail, rate limits, the secrets guard)
-and §6 tier A (`whats_new`). Still open: iOS Connected apps, §6 tiers B and C, and Auth0
-metadata (§4). **Written:** 2026-11-13.
+and §6 tier A (`whats_new`), plus rhythms, weekly planning and the UI parity inventory (§8).
+Still open: iOS Connected apps, §6 tiers B and C, Auth0 metadata (§4) and the remaining
+parity gaps (§8). **Written:** 2026-11-13.
 **Scope agreed:** the endpoint (§2), the tools (§3), sign-in through the normal Waffled
 login (§4), the safety rules (§5) and change-notification tier A (§6), one PR each (§7).
 Web + api first; iOS after.
@@ -173,19 +174,58 @@ both call, so validation, capability checks and side effects cannot drift:
 write paths; the tool uses the REST one. `create_meal` takes a flat `recipeIds` array (no
 per-dish roles) so the audit row records every recipe it used.
 
+**Rhythms** (`modules/mcp/tools/rhythms.ts`, module `rhythms`). The routes check no
+capability (any member manages rhythms), so the tools add none.
+
+| Tool | Scope | Service (route) |
+|---|---|---|
+| `list_rhythms` | `rhythms:read` | `listRhythms` (`GET /api/rhythms`), paused ones included |
+| `get_rhythm(rhythmId)` | `rhythms:read` | the list row + `listCompletions` (last 10, total, average interval) |
+| `list_rhythm_attention(to?)` | `rhythms:read` | `listAttention` (`GET /api/rhythms/attention`), default today |
+| `create_rhythm` | `rhythms:write` | `createRhythm` (`POST /api/rhythms`) |
+| `update_rhythm(rhythmId)` | `rhythms:write` | `updateRhythm` (`PATCH`); `isActive` pauses and resumes; `null` clears emoji / notes / person / bookWithin |
+| `delete_rhythm` | `rhythms:write` | `deleteRhythm` (soft); destructive |
+| `complete_rhythm` | `rhythms:write` | `completeRhythm` (`POST …/complete`) |
+| `skip_rhythm_period` | `rhythms:write` | `skipPeriod` (`POST …/skip`) |
+| `book_rhythm` | `rhythms:write` + `calendar:write` | `scheduleRhythm` (`POST …/schedule`): a real event linked to the rhythm |
+
+**Weekly planning** (`tools/planning.ts`, `tools/planning-steps.ts`, module `weeklyPlanning`).
+The session record is planning's own (`planning:*`). A step read that shows another
+module's rows also needs that module's read scope, the way `get_today`'s sections do, and a
+step write into another module declares that module's write scope in `alsoNeeds` (now a
+list), so `planning:write` reaches no further than the grant. The routes check no
+capability beyond the shopping trip's `chore.manage`, which the tool repeats.
+
+| Tool | Scope (+ also needs) | Service (route) |
+|---|---|---|
+| `get_weekly_plan(weekStart?)` | `planning:read` | `getView`: session, steps in catalog order with `available` and `status` |
+| `get_planning_step(step, sessionId?)` | `planning:read` + the step's module reads | each step's read: `getLooseEnds` (items from a module the grant lacks are left out and named in `omitted`), the week's events, `getHorizon`, `getFamilyNightBoard`, `getConnectionBoard` / `getConnectionSlots(people)`, `getGoalsStepView`, `mealsStepView`, `getTasksBoard`, `getKidsStepView`, `getRecap` |
+| `start_planning_session` | `planning:write` | `startSession` (idempotent per week) |
+| `finish_planning_step(sessionId, status)` | `planning:write` | the kiosk's primary / Skip: `decideStep` keeping the step's stored data, then `currentStep` = the next available step, or `completeSession` after the last |
+| `go_to_planning_step` | `planning:write` | the agenda jump (`patchSession`); reopens a completed session |
+| `discard_planning_session` | `planning:write` | `deleteSession`; destructive |
+| `route_loose_end` | `planning:write` | `routeLooseEnd` |
+| `resolve_loose_end` | `planning:write` + the item's module write scope | `resolveLooseEnd` |
+| `park_planning_note`, `update_planning_note` | `planning:write` | `parkItem`, `updateParkedItem` |
+| `link_connection_event` | `planning:write` | `writeConnectionLinks`, merging one pairing's link (keyed as the kiosk keys it) |
+| `set_goal_focus`, `set_goal_week_target` | `planning:write` + `goals:write` | `setGroupFocus`, `setWeekTarget` |
+| `fill_empty_dinners`, `undo_filled_dinners` | `planning:write` + `meals:write` | `fillEmptyDinners`, `undoFilledDinners`; undo is destructive |
+| `set_shopping_trip` | `planning:write` + `meals:read` + `chores:write` | `setShoppingTrip`; destructive (`dueOn: null` removes the trip chore) |
+| `answer_kid_week`, `repeat_kids_last_week` | `planning:write` | `answerKid`, `repeatLastWeek` |
+
+The calendar and tasks steps have no writes of their own in the kiosk either: an agent adds
+events and hands out chores with the event and chore tools. `rhythms:*` and `planning:*` are
+MCP-only scopes (no path prefixes), so `/api/rhythms` and `/api/weekly-planning` stay
+unreachable to keys over REST (`UNSCOPED_YET`).
+
+**Meal plan:** `unplan_meal(date, mealType)` (`meals:write`, destructive) clears a slot
+through `unplanMealSlot`, which `DELETE /api/meals/plan` now calls too, so the calendar event
+and prep reminder go with it either way.
+
 **Natural-language questions need no LLM on our side** — the agent reads with the tools
 and answers. `platform/llm.ts` is not involved.
 
-**Out of scope for v1:** Weekly Planning (an interactive ritual; product call still open,
-see `api-key-scopes-plan.md` §4), settings, auth, invites, admin, photos upload.
-
-**Not yet tools (from the December 2026 audit).** Deletes and bulk changes wait for a
-product call: delete a list, clear a list's completed items, delete a chore / goal / recipe /
-reward / whole event series, unplan a meal slot, bulk-edit list items. Next candidates, ranked:
-`create_goal` / `update_goal` (the route's validation must move into a service first),
-`reject_chore` and `uncomplete_chore`, list templates (list, apply, save as), pantry
-(`list_pantry`, `add_pantry_item`, `consume_pantry_item`), `update_recipe`, reward catalog
-and redemption approval (`reward.manage` / `reward.approve`), goal checklist steps, countdowns.
+**Left out on purpose** (and the remaining gaps) are listed in the UI parity inventory, §8.
 
 ---
 
@@ -319,7 +359,8 @@ Code and local MCP clients work on the LAN. The how-to must lead with this.
 
 - **Two gates, same as API keys:** scope (granted at consent) and capability (the
   person's role). Neither is new.
-- **Destructive tools** (`delete`, `redeem`, and `plan_meal`, which replaces the slot's
+- **Destructive tools** (`delete_*`, `redeem_reward`, `unplan_meal`, `discard_planning_session`,
+  `undo_filled_dinners`, `set_shopping_trip`, and `plan_meal`, which replaces the slot's
   meal, calendar event and prep reminder) carry `destructiveHint: true` so clients
   confirm; `delete` on a recurring series states the scope in its result.
 - **Attribution without touching every table:** `mcp_audit` (`0108_mcp_audit.sql`) —
@@ -433,3 +474,141 @@ Each PR is based on the previous one and ships its own tests, changelog line and
 | 4 | §5 | Rate limits, the secrets-in-output guard test. (Audit rows already carry `grant_id`, from PR 3.) | ~2–3 days |
 | 5 | §6 A | `whats_new(since)`, filtered through each module's read rules; roadmap item → Done. | ~2–3 days |
 | 6 | §3 | Meal authoring: `create_recipe`, `create_meal`, `search_meals`, `plan_meal` taking a saved meal, `add_recipe_to_grocery_list`. Added after live testing showed recipes and combined meals were a first use case. | ~1 day |
+| 7 | §3, §8 | Rhythms (9 tools), weekly planning (18 tools), `unplan_meal`, the MCP-only `rhythms:*` / `planning:*` scopes, `alsoNeeds` as a list, and the UI parity inventory. | ~2 days |
+
+---
+
+## 8. UI parity — every user action, mapped to a tool
+
+Inventory taken 2026-12-11 from the web client (`apps/web/src/lib/api/*.ts`) and the
+routes it calls, plus iOS where it reaches a route the web doesn't. **Tool** names the MCP
+tool; **gap** is a candidate for the next batch; **out** is left out on purpose (reasons
+below the tables). Gates: *tenant* = any member, *admin*, or a capability.
+
+### Today, calendar, people
+
+| Action | Gate | Tool |
+|---|---|---|
+| See today (events, chores, meals, grocery count) | tenant | `get_today` |
+| See one member's overview | tenant | gap (minor: `list_family` + `get_today`) |
+| Today card layout, weather | tenant | out (UI layout, ambient) |
+| See events in a range / find one | tenant | `list_events`, `find_events` |
+| Add / edit an event or series / move or cancel one occurrence | tenant | `add_event`, `update_event`, `reschedule_event`, `delete_event` |
+| Edit fields on just this or the following occurrences | tenant | gap (`update_event` edits the whole series) |
+| Event AI insight, heads-up, Sync now, list ICS feeds | tenant | gap (low) |
+| ICS feeds, Google / Outlook connect | admin | out (admin, OAuth secrets) |
+| See the family / whoami | tenant | `list_family`, `whoami` |
+| Add / edit / remove members, household settings, modules, invites, logins, PINs, permissions | admin / self | out |
+
+### Chores and rewards
+
+| Action | Gate | Tool |
+|---|---|---|
+| See a day's chores / find one | tenant | `list_chores`, `find_chores` |
+| Create / edit a chore (this, following, all) | `chore.manage` for others | `create_chore`, `update_chore` |
+| Complete / claim / assign an occurrence | tenant / self-or-`chore.manage` | `complete_chore`, `reassign_chore` |
+| Approve a submitted chore | `chore.approve` | `approve_chore` |
+| Delete a chore | `chore.manage` | gap |
+| Undo a completion; reject (send back) a submission | tenant / `chore.approve` | gap |
+| Complete with a photo proof | tenant | out (camera) |
+| Chore settings, proof photos | admin | out |
+| See balances / the catalog / find a reward | tenant | `get_reward_balances`, `list_rewards`, `find_rewards` |
+| Redeem a reward | self-or-`reward.manage` | `redeem_reward` |
+| Create / edit / archive / restore a reward | `reward.manage` | gap |
+| See redemptions; approve / deny one | tenant / `reward.approve` | gap |
+| Award or adjust a balance | `reward.grant` | gap |
+| Set "saving toward"; apply a conversion | tenant / self-or-`reward.manage` | gap |
+| Currencies, conversions setup, rewards settings | admin / `reward.manage` | out |
+
+### Lists, pantry
+
+| Action | Gate | Tool |
+|---|---|---|
+| See lists / the grocery list / find an item | tenant | `list_lists`, `get_grocery_list`, `find_list_items` |
+| Create / rename a list | tenant | `create_list`, `update_list` |
+| Add / edit / check / remove an item | tenant | `add_list_item`, `update_list_item`, `complete_list_item`, `delete_list_item` |
+| Add a recipe's or meal's ingredients to grocery | tenant | `add_recipe_to_grocery_list` |
+| Delete a list; clear checked items; clear grocery checks; rebuild grocery from the plan | tenant | gap |
+| Remove a recipe's or meal's ingredients from grocery | tenant | gap |
+| Templates (list, apply, save as, unmark); pantry staples; bulk-edit items; stores | tenant | gap (apply template first) |
+| Pantry: see, add, edit, delete, consume, what can I cook | tenant | gap |
+| Pantry barcode / photo scan, locations and config | tenant | out (camera, settings) |
+
+### Meals and recipes
+
+| Action | Gate | Tool |
+|---|---|---|
+| See the plan | tenant | `get_meal_plan` |
+| Plan a slot (recipe, saved meal, free text) | tenant | `plan_meal` |
+| **Clear a slot** | tenant | `unplan_meal` |
+| Auto-plan a week or month; reroll; change pool picks; mark an entry cooked | tenant | gap |
+| Search / read recipes, saved meals | tenant | `search_recipes`, `get_recipe`, `search_meals` |
+| Create a recipe / a saved meal | tenant | `create_recipe`, `create_meal` |
+| Edit / delete a recipe; edit / delete a saved meal; log a cook; collections; pairings | tenant | gap |
+| Meal builder fine edits (dishes, pool slots, order) | tenant | gap (low) |
+| Recipe import (markdown, voice, photo), view pings, cookbook row prefs | tenant | out (the agent is the parser; binary; UI state) |
+| Meal calendar settings | admin | out |
+
+### Goals
+
+| Action | Gate | Tool |
+|---|---|---|
+| See goals / find one | tenant | `list_goals`, `find_goals` |
+| Log progress | self-or-`goal.manage` | `log_goal` |
+| Create / edit / delete a goal | `goal.manage` unless self-only | gap (the route's validation moves into a service first) |
+| Tick a checklist step; edit / delete a log; goal lists; goal-calendar recap confirm / skip | tenant / `goal.manage` | gap |
+| Goal-calendar suggestion tuning, note suggestions, Apple Health sync | tenant | out (UI tuning, device) |
+
+### Rhythms
+
+| Action | Gate | Tool |
+|---|---|---|
+| See rhythms / one with history / what needs attention | tenant | `list_rhythms`, `get_rhythm`, `list_rhythm_attention` |
+| Add / edit / pause / resume / retire | tenant | `create_rhythm`, `update_rhythm`, `delete_rhythm` |
+| Mark done / skip a period / book on the calendar | tenant | `complete_rhythm`, `skip_rhythm_period`, `book_rhythm` |
+
+### Weekly planning (in the kiosk's order)
+
+| Step · action | Gate | Tool |
+|---|---|---|
+| Open the week; start, jump, answer (primary or Skip), save, reopen, discard | tenant | `get_weekly_plan`, `start_planning_session`, `go_to_planning_step`, `finish_planning_step`, `discard_planning_session` |
+| 1 Loose ends · read, route, settle (done / drop), park, fix a note | tenant | `get_planning_step`, `route_loose_end`, `resolve_loose_end`, `park_planning_note`, `update_planning_note` |
+| 2 Calendar · read the week, add events | tenant | `get_planning_step`, event tools |
+| 3 Horizon · read, park against a tag | tenant | `get_planning_step`, `park_planning_note` |
+| 4 Family night · read | tenant | `get_planning_step`; planning the occurrence is a gap (family night has no scope yet) |
+| 5 Connection · read, free slots for a pairing, link an event | tenant | `get_planning_step` (`people`), `add_event`, `link_connection_event` |
+| 6 Goals · read, focus, week target | tenant | `get_planning_step`, `set_goal_focus`, `set_goal_week_target` |
+| 7 Meals · read, fill empty dinners, undo, shopping trip | tenant / `chore.manage` for someone else's trip | `get_planning_step`, `fill_empty_dinners`, `undo_filled_dinners`, `set_shopping_trip` |
+| 8 Tasks · read, hand out chores | tenant | `get_planning_step`, chore tools |
+| 9 Kids · read, answer, same as last week | tenant | `get_planning_step`, `answer_kid_week`, `repeat_kids_last_week` |
+| 10 Recap · read, save the week | tenant | `get_planning_step`, `finish_planning_step` |
+| Planning config (day, time, steps, Today card; which lists step 1 asks about) | admin / `planning.manage` | out (settings) |
+
+### Elsewhere
+
+| Action | Gate | Tool |
+|---|---|---|
+| Countdowns: see, add, edit, delete | tenant | gap |
+| Family night: see, plan an occurrence | tenant | gap |
+| Family night config and schedule | admin | out |
+| Photos: see, edit caption, delete | tenant | gap (low) |
+| Photo upload | tenant | out (binary) |
+| Waffled-Bite timers, quiet time, nudge | tenant | gap (optional) |
+| Capture bar | tenant | out (the MCP client is the LLM; the find + action tools reuse its resolvers) |
+| Account, password, email, API keys, Connected apps, OIDC, kiosk, updates, health | self / admin | out |
+
+### Left out on purpose
+
+- **Credentials and secrets:** passwords, email changes, PINs, member logins, API keys,
+  OAuth grants and consent, OIDC and AI-provider config, calendar OAuth. An agent never
+  mints or changes a credential.
+- **Membership and permissions:** invites, adding or removing members, the permissions grid,
+  module toggles. A prompt-injected agent holding these could widen its own reach.
+- **Instance and devices:** kiosk and Waffled-Bite pairing, updates, the health report.
+- **Admin configuration:** chore, rewards, meal-calendar, family-night and planning settings;
+  currencies and conversion setup; ICS feeds; proof retention.
+- **Destructive household-wide actions:** nothing that wipes a module or the household.
+- **Binary and camera flows, UI-only state and telemetry:** photo, voice and barcode
+  intake, chore photo proofs, HealthKit, layouts and row prefs, view pings, capture warm-up.
+
+The gaps above are the candidates for the next batch.
