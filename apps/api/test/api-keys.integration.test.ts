@@ -193,6 +193,26 @@ describe('who may mint a key, and for how long', () => {
     expect((await keyCall('GET', '/api/lists', created.key)).statusCode).toBe(401)
   })
 
+  it('revokes never-expiring keys when their owner stops being an admin', async () => {
+    const { query } = await import('../src/platform/db')
+    const p = await query<{ id: string }>(
+      `insert into persons (household_id, name, member_type, is_admin) values ($1,'Bea','adult',true) returning id`,
+      [householdId]
+    )
+    await query(
+      `insert into identities (household_id, person_id, provider, auth0_user_id, email_verified) values ($1,$2,'password','dev|keys-bea',true)`,
+      [householdId, p.rows[0].id]
+    )
+    const bea = mint('dev|keys-bea')
+    const never = JSON.parse((await call('POST', '/api/api-keys', bea, { name: 'bea-forever', scopes: ['lists:read'], neverExpires: true })).body).key
+    const dated = JSON.parse((await call('POST', '/api/api-keys', bea, { name: 'bea-dated', scopes: ['lists:read'] })).body).key
+    expect((await keyCall('GET', '/api/lists', never)).statusCode).toBe(200)
+
+    expect((await call('PATCH', `/api/persons/${p.rows[0].id}`, kevin, { isAdmin: false })).statusCode).toBe(200)
+    expect((await keyCall('GET', '/api/lists', never)).statusCode).toBe(401)
+    expect((await keyCall('GET', '/api/lists', dated)).statusCode).toBe(200)
+  })
+
   it('leaves keys minted before the change (no expiry) working', async () => {
     const res = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'legacy', scopes: ['lists:read'] })).body)
     const { query } = await import('../src/platform/db')

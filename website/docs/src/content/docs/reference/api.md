@@ -43,7 +43,7 @@ Create and manage keys in the app (they're minted by a signed-in session, not by
 |---|---|---|
 | `GET` | `/api/api-keys/scopes` | The grantable scope catalog (for the create-key UI) |
 | `GET` | `/api/api-keys` | List your keys (metadata only) |
-| `POST` | `/api/api-keys` | Mint a key (**admins only**) — **the secret is returned once**. Body `{ name, scopes, expiresAt?, neverExpires? }`; with neither the key expires in 90 days; a given `expiresAt` must be in the future and within 365 days; `neverExpires: true` makes a key with no expiry (`expiresAt: null` in responses) that lasts until revoked, and can't be combined with `expiresAt`. Sending `expiresAt: null` still means the 90-day default |
+| `POST` | `/api/api-keys` | Mint a key (**admins only**) — **the secret is returned once**. Body `{ name, scopes, expiresAt?, neverExpires? }`; with neither the key expires in 90 days; a given `expiresAt` must be in the future and within 365 days; `neverExpires: true` makes a key with no expiry (`expiresAt: null` in responses) that lasts until revoked (and is revoked automatically if its owner stops being an admin), and can't be combined with `expiresAt`. Sending `expiresAt: null` still means the 90-day default |
 | `DELETE` | `/api/api-keys/:id` | Revoke one of your keys |
 
 A key resolves to its **owner person**, and requests carry that person's role/capabilities. Keys

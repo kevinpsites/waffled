@@ -271,6 +271,16 @@ function present(r: ApiKeyRow) {
   }
 }
 
+// Only an admin may hold a never-expiring key, so demotion revokes them; a dated key keeps
+// its bounded window and already acts with the owner's current (reduced) rights.
+export async function revokeNeverExpiringKeys(personId: string): Promise<void> {
+  await query(
+    `update api_keys set revoked_at = now()
+      where person_id = $1 and expires_at is null and revoked_at is null`,
+    [personId]
+  )
+}
+
 // A key with no expiry chosen at creation lasts this long.
 const DEFAULT_KEY_TTL_DAYS = 90
 const MAX_KEY_TTL_DAYS = 365
