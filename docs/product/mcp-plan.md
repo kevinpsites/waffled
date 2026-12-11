@@ -513,15 +513,15 @@ below the tables). Gates: *tenant* = any member, *admin*, or a capability.
 | Complete / claim / assign an occurrence | tenant / self-or-`chore.manage` | `complete_chore`, `reassign_chore` |
 | Approve a submitted chore | `chore.approve` | `approve_chore` |
 | Delete a chore (all, this day, following) | `chore.manage` | `delete_chore` |
-| Undo a completion; reject (send back) a submission | tenant / `chore.approve` | `undo_chore`, `reject_chore` |
+| Undo a completion; reject (send back) a submission | own chore or `chore.approve` / `chore.approve` | `undo_chore`, `reject_chore` |
 | Complete with a photo proof | tenant | out (camera) |
 | Chore settings, proof photos | admin | out |
 | See balances / the catalog / find a reward | tenant | `get_reward_balances`, `list_rewards`, `find_rewards` |
 | Redeem a reward | self-or-`reward.manage` | `redeem_reward` |
 | Create / edit / archive / restore a reward; see the archive | `reward.manage` | `create_reward`, `update_reward`, `archive_reward`, `restore_reward`, `list_rewards` (`archived`) |
-| See redemptions; approve / deny one | tenant / `reward.approve` | `list_redemptions`, `approve_redemption`, `deny_redemption` |
-| Award a balance (spot award; there is no negative adjust in the app) | `reward.grant` | `award_balance` (chores module, works with the shop off) |
-| Set "saving toward"; see and apply a conversion | tenant / self-or-`reward.manage` | `set_saving_toward`, `list_conversions`, `apply_conversion` |
+| See redemptions; approve / deny one | tenant / `reward.approve` (a kid or teen never approves their own) | `list_redemptions`, `approve_redemption`, `deny_redemption` |
+| Award a balance (spot award; there is no negative adjust in the app) | `reward.grant` (a kid or teen never awards themselves) | `award_balance` (chores module, works with the shop off) |
+| Set "saving toward"; see and apply a conversion | self, an adult, or `reward.manage` / self-or-`reward.manage` | `set_saving_toward`, `list_conversions`, `apply_conversion` |
 | Currencies, conversions setup, rewards settings | admin / `reward.manage` | out |
 
 ### Lists, pantry
