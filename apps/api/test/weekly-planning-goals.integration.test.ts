@@ -593,3 +593,24 @@ describe('weekly planning · goals · a target for this week', () => {
     expect((await call('PUT', '/api/weekly-planning/goals/week-target', lottie, { sessionId, goalId: gDate, target: 2 })).statusCode).toBe(404)
   })
 })
+
+describe('focus and week target need goal.manage for a goal the caller cannot manage', () => {
+  it("403s a kid pinning or clearing a goal they don't own alone, and leaves the pins as they were", async () => {
+    expect((await setFocus(kevin, familyList, gWater)).statusCode).toBe(200)
+    const before = await featuredIn(familyList)
+    expect((await setFocus(lottie, familyList, gWalk)).statusCode).toBe(403)
+    // Clearing would un-pin the parent's pick, so it needs the same permission.
+    expect((await setFocus(lottie, familyList, null)).statusCode).toBe(403)
+    expect(await featuredIn(familyList)).toEqual(before)
+  })
+
+  it('lets a kid set the focus of a goal that is theirs alone', async () => {
+    expect((await setFocus(lottie, lottieList, gReading)).statusCode).toBe(200)
+    expect(await featuredIn(lottieList)).toContain(gReading)
+  })
+
+  it("403s a kid setting a week target on someone else's goal", async () => {
+    expect((await call('PUT', '/api/weekly-planning/goals/week-target', lottie, { sessionId, goalId: gPinned, target: 2 })).statusCode).toBe(403)
+    expect((await call('PUT', '/api/weekly-planning/goals/week-target', kevin, { sessionId, goalId: gPinned, target: 2 })).statusCode).toBe(200)
+  })
+})
