@@ -40,9 +40,10 @@ owner can flip any cell per household in **Settings → Family & People**. The m
 | Capability | What it gates |
 | --- | --- |
 | `chore.manage` | Create chores for *others*, edit/delete chores |
-| `chore.approve` | Approve/reject completed chores |
-| `reward.manage` | Manage the rewards catalog, currencies, conversions; redeem or convert *for others* |
+| `chore.approve` | Approve/reject completed chores; undo *someone else's* completed chore |
+| `reward.manage` | Manage the rewards catalog, currencies, conversions; redeem or convert *for others*; let a kid or teen set someone else's saving-toward |
 | `reward.approve` | Approve/deny redemptions |
+| `reward.grant` | Award stars on the spot |
 | `goal.manage` | Log progress *for others*, edit/delete shared or others' goals, manage goal lists |
 | `ai.connect` | Connect an AI app such as Claude ([how-to](/guides/connect-claude/)). Checked at sign-in and again on every request the app makes, so turning it off disconnects that role's apps at once |
 
@@ -54,12 +55,22 @@ Clients never "show, then 403". `/api/household` returns the caller's resolved
 Gating never blocks acting on *yourself*. These are always allowed regardless of role:
 
 - **Chores** — complete/claim any chore; create a chore for *yourself* or *up-for-grabs*
-  (assigning it to someone else needs `chore.manage`).
-- **Rewards** — redeem a reward for yourself; convert your own balance.
+  (assigning it to someone else needs `chore.manage`); undo a completion of *your own* chore
+  (undoing someone else's needs `chore.approve`).
+- **Rewards** — redeem a reward for yourself; convert your own balance; set what *you* are
+  saving toward. An adult can also set anyone's saving-toward; a kid or teen needs
+  `reward.manage` to set someone else's.
 - **Goals** — log progress *for yourself* (or a family/shared log); create a *personal* goal
   (one with no other participants); tick a checklist step (it's self-attributed); create a
   goal list. Logging attributed to **another person**, or editing/deleting a goal that isn't
   your own sole-participant goal, needs `goal.manage`.
+
+### No self-dealing for kids and teens
+
+A kid or teen can't **approve their own redemption or chore** or **award stars to themselves**,
+even when an admin has granted them `reward.approve`, `chore.approve` or `reward.grant`. They can still use the
+capability for someone else. Adults can approve or award themselves. The same rules apply in
+the apps and to an AI app connected on their behalf.
 
 ## How attribution works
 

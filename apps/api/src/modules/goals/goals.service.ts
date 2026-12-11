@@ -592,6 +592,9 @@ export function isTimeUnit(unit: string | null | undefined): boolean {
 // The ONE body→log-amount mapping/validation, shared by POST /api/goals/:id/log and the
 // capture commit applier so the two can never diverge. Returns the folded amount, or the
 // 400 message.
+// Well inside goal_logs.amount, so an absurd number is a 400, never a database overflow.
+export const MAX_GOAL_AMOUNT = 1_000_000
+
 export function goalLogAmount(
   meta: { goalType: string; unit: string | null },
   body: { amount?: unknown; hours?: unknown; minutes?: unknown }
@@ -614,7 +617,7 @@ export function goalLogAmount(
     const minutes = body.minutes == null ? 0 : Number(body.minutes)
     // Whole hours + a 0–59 remainder, reasserted so a non-UI caller can't fold { minutes:
     // 200 } into 3.33h.
-    if (!Number.isInteger(hours) || hours < 0 || !Number.isInteger(minutes) || minutes < 0 || minutes > 59) {
+    if (!Number.isInteger(hours) || hours < 0 || hours > MAX_GOAL_AMOUNT || !Number.isInteger(minutes) || minutes < 0 || minutes > 59) {
       return { error: 'hours must be a whole number ≥ 0 and minutes 0–59' }
     }
     const amount = hours + minutes / 60
@@ -624,8 +627,8 @@ export function goalLogAmount(
     return { amount }
   }
   const amount = Number(body.amount)
-  if (!Number.isFinite(amount) || amount === 0) {
-    return { error: 'amount must be a non-zero number' }
+  if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > MAX_GOAL_AMOUNT) {
+    return { error: `amount must be a non-zero number up to ${MAX_GOAL_AMOUNT}` }
   }
   // A count goal tallies whole things (parks, books) — no fractional amounts.
   if (meta.goalType === 'count' && !Number.isInteger(amount)) {

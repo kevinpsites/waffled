@@ -13,7 +13,7 @@ Rewards is the *spend* half of the family economy: an append-only stars ledger, 
 - 🛒 **Reward shop** (per person) — a purple wallet hero (**"{NAME}'S {CURRENCY}"**, "N to go for {saving-toward}"), cost-badge tiles with **locked / affordable** states, a Redeem confirm sheet, and confetti on the way out.
 - 🗂️ **Categories** — treats / screen / adventures / toys / privileges, filterable and set per reward.
 - 💱 **Multi-currency** — custom currencies with symbols and colors, plus conversions ("**Trade**", e.g. 10 ⭐ → 1 💵).
-- 🎯 **Saving-toward** — pin a reward per person, rendered as **bar or jar** progress with inline redeem; any household member can set it (kids pick their own).
+- 🎯 **Saving-toward** — pin a reward per person, rendered as **bar or jar** progress with inline redeem; kids pick their own, and an adult can set anyone's (a kid or teen setting someone else's needs `reward.manage`).
 - ✨ **Spot-award** — a parent hands out ad-hoc stars untied to any chore (optional note, no balance guard); the ledger row reads **"spot award — {reason}"**.
 - ✔️ **Redeem → approve → debit** — redemptions go through parent approval before the ledger is debited.
 
@@ -38,5 +38,5 @@ Rewards is a **sub-toggle of chores** (`settings.chores.rewards`, default **on**
 ## Notes
 
 - 🏺 **"Rewards jar"** is the saving-toward jar/bar progress UI, **not** a separate object — it's just how a pinned reward renders.
-- 🔒 **Capability-gated where it has stakes** — `reward.manage` (catalog, currencies, conversions), `reward.approve` (redemptions), `reward.grant` (spot-awards). Anyone may **redeem for themselves** and convert their own balance; doing either *for someone else* needs `reward.manage`. See [Permissions](/concepts/permissions/).
+- 🔒 **Capability-gated where it has stakes** — `reward.manage` (catalog, currencies, conversions), `reward.approve` (redemptions), `reward.grant` (spot-awards). A kid or teen never approves their own redemption or awards themselves, even with the capability. Anyone may **redeem for themselves** and convert their own balance; doing either *for someone else* needs `reward.manage`. See [Permissions](/concepts/permissions/).
 - 🚧 **Milestone reward payouts** are deferred — the design is done, but auto-paying a [Goals](/features/goals/) milestone into the ledger hasn't shipped yet.

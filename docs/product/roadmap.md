@@ -30,9 +30,9 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
   and `whats_new(since)` gives polling agents (Claude Duet) a "what changed" feed filtered
   by each module's read rules. **Still open:** Connected apps on iOS, change-log tier B
   (`changes_since` with actor attribution) and push tier C, and pointing the OAuth metadata
-  at Auth0 in Auth0 mode; the remaining UI parity gaps (goals and reward authoring,
-  redemption approval, chore delete/reject/undo, photos, Waffled-Bite; `mcp-plan.md` §8).
-  Rhythms, weekly planning, clearing a meal slot, list upkeep and templates, the pantry,
+  at Auth0 in Auth0 mode; the remaining UI parity gaps (photos, Waffled-Bite; `mcp-plan.md` §8).
+  Rhythms, weekly planning, clearing a meal slot, the parent actions (goal and reward authoring,
+  redemption approval, awards, chore delete/reject/undo), list upkeep and templates, the pantry,
   recipe / meal / collection edits and deletes, countdowns and family night are tools now. Plan: [`mcp-plan.md`](./mcp-plan.md).
 
 - **iPhone calendar: Month → Week → Day** — the phone Calendar tab rebuilt from the design

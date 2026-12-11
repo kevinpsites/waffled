@@ -158,6 +158,10 @@ from the source of truth: primary .18, ai .20, success/danger/warn/info .18–.2
 | warn-t | `#FDF2DD` | warn @ .18 |
 | info | `#2F7FED` (= kevin) | `#4C9BFF` |
 | info-t | `#E7F0FE` | info @ .20 |
+| success-d (iOS: chart stroke) | `#1C9160` | `#34B87A` |
+| success-ink (iOS: green text on a card) | `#1C7A4E` | `#5CCB95` |
+| hero-green / hero-orange (goal hero gradients) | `#2BA86B→#1C8A56` / `#F3A93B→#E08A1C` | `#1F8A57→#146B42` / `#C9862A→#A9650F` |
+| hero-green-ink / hero-orange-ink (Log pill on a fixed white fill) | `#1C8A56` / `#C77A1A` | same (fixed) |
 
 Shadows: light `wfShadow1/3` stay; dark deepen to ≈`0 1px 2px black@.45` / `0 12px 34px black@.6`.
 

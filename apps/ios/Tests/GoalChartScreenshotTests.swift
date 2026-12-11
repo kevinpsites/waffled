@@ -4,7 +4,7 @@ import SwiftUI
 
 // Opt-in visual evidence for the goal-detail data views: renders the real chart card for
 // every view a "total" goal offers, inside a copy of the goal detail's iPad two-column
-// layout and a phone-width column, using GoalChartFixture. Run with
+// layout and a phone-width column, in light and dark, using GoalChartFixture. Run with
 // -only-testing:WaffledTests/GoalChartScreenshotTests and TEST_RUNNER_WAFFLED_CAPTURE_GOALS=1.
 @MainActor
 final class GoalChartScreenshotTests: XCTestCase {
@@ -29,7 +29,8 @@ final class GoalChartScreenshotTests: XCTestCase {
         // (name, window width, iPad layout): iPad 13" landscape beside the side rail, and iPhone 17 Pro.
         let layouts: [(String, CGFloat, Bool)] = [("ipad-landscape", 1236, true), ("iphone", 402, false)]
         let switcher = SwitchBox()
-        for (layout, width, kiosk) in layouts {
+        let runs = [ColorScheme.light, .dark].flatMap { scheme in layouts.map { (scheme, $0.0, $0.1, $0.2) } }
+        for (scheme, layout, width, kiosk) in runs {
             // `nil` = open on Week, then switch to Month in place — the user's path.
             for (ctx, key) in cases {
                 switcher.key = .week
@@ -51,7 +52,7 @@ final class GoalChartScreenshotTests: XCTestCase {
                     .padding(.horizontal, 16).padding(.top, 8)
                 }
                 .background(WF.canvas)
-                let controller = UIHostingController(rootView: root.environment(sync).preferredColorScheme(.light))
+                let controller = UIHostingController(rootView: root.environment(sync).preferredColorScheme(scheme))
                 let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
                 let window = UIWindow(windowScene: scene)
                 window.frame = CGRect(x: 0, y: 0, width: width, height: 1100)
@@ -66,7 +67,7 @@ final class GoalChartScreenshotTests: XCTestCase {
                 let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                     window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
                 }
-                let name = "\(layout)-\(key.map { "\($0)" } ?? "switch-week-to-month")"
+                let name = "\(layout)-\(scheme == .dark ? "dark" : "light")-\(key.map { "\($0)" } ?? "switch-week-to-month")"
                 let attachment = XCTAttachment(image: image)
                 attachment.name = name
                 attachment.lifetime = .keepAlways
