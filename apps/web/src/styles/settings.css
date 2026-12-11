@@ -647,6 +647,8 @@ select.sel {
 }
 .apikey-meta { font-weight: 600; }
 .apikey-revoke { flex: none; color: var(--danger); }
+.apikey-never { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; font-weight: 700; color: var(--ink); }
+.apikey-never-warn { margin-top: 6px; font-weight: 700; color: var(--warn); }
 
 .apikey-scopegrid { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; padding-right: 2px; }
 .apikey-scoperow { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--hair); }

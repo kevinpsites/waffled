@@ -128,8 +128,9 @@ on your own computer.
 
 1. In Waffled, open **Settings → API Keys** (an admin tab; only admins can create keys) and
    create a key with the scopes Claude should have. A key expires after 90 days unless you
-   pick a date (up to a year out), so set one if you want it to last longer, and make a new key
-   when it runs out.
+   pick a date (up to a year out), and you make a new key when it runs out. For an agent you
+   don't want to renew, tick **Never expires**: anyone holding that key keeps access until you
+   revoke it, so keep it somewhere safe.
 2. Add the server to Claude Code:
 
    ```bash

@@ -573,3 +573,69 @@ describe('Settings screen', () => {
     expect(screen.queryByText(/No calendar provider is configured/)).toBeNull()
   })
 })
+
+describe('Settings → API Keys', () => {
+  beforeEach(() => {
+    __resetSyncHealthForTests()
+  })
+
+  function mockKeysApi(calls: Array<{ url: string; method: string; body: unknown }>) {
+    const scopes = [{ resource: 'lists', label: 'Lists', description: 'Grocery and to-do lists', prefixes: ['/api/lists'] }]
+    const keys = [
+      { id: 'k1', name: 'Janet', prefix: 'waffled_abcd', scopes: ['lists:read'], lastUsedAt: null, expiresAt: null, createdAt: '2026-12-01T00:00:00Z' },
+      { id: 'k2', name: 'Dated', prefix: 'waffled_efgh', scopes: ['lists:read'], lastUsedAt: null, expiresAt: '2027-03-01T00:00:00Z', createdAt: '2026-12-01T00:00:00Z' },
+    ]
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url)
+      const method = init?.method ?? 'GET'
+      calls.push({ url: u, method, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+      const ok = (body: unknown, status = 200) => ({ ok: true, status, json: async () => body })
+      if (u.includes('/api/api-keys/scopes')) return ok({ scopes })
+      if (u.includes('/api/api-keys') && method === 'POST') return ok({ key: 'waffled_secret', apiKey: { ...keys[0], id: 'k3', name: 'Forever' } }, 201)
+      if (u.includes('/api/api-keys')) return ok({ keys })
+      if (u.includes('/api/household/settings')) return ok({ household, members })
+      if (u.includes('/api/household')) return ok({ provisioned: true, household, person: members[0] })
+      if (u.includes('/api/persons')) return ok({ persons: [] })
+      return { ok: false, status: 404, json: async () => ({}) }
+    }) as unknown as typeof fetch
+  }
+
+  it('labels a key with no expiry as "Never expires"', async () => {
+    mockKeysApi([])
+    renderSettings()
+    await screen.findByText('Kevin')
+    fireEvent.change(screen.getByLabelText('Settings section'), { target: { value: 'apikeys' } })
+
+    const janet = (await screen.findByText('Janet')).closest('.apikey-row') as HTMLElement
+    expect(within(janet).getByText(/Never expires/)).toBeInTheDocument()
+    const dated = screen.getByText('Dated').closest('.apikey-row') as HTMLElement
+    expect(within(dated).queryByText(/Never expires/)).not.toBeInTheDocument()
+    expect(within(dated).getByText(/Expires /)).toBeInTheDocument()
+  })
+
+  it('creates a never-expiring key only when "Never expires" is ticked, with a warning', async () => {
+    const calls: Array<{ url: string; method: string; body: unknown }> = []
+    mockKeysApi(calls)
+    renderSettings()
+    await screen.findByText('Kevin')
+    fireEvent.change(screen.getByLabelText('Settings section'), { target: { value: 'apikeys' } })
+    fireEvent.click(await screen.findByRole('button', { name: '+ New key' }))
+
+    fireEvent.change(screen.getByPlaceholderText('Home Assistant'), { target: { value: 'Forever' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Read' }))
+    const never = screen.getByRole('switch', { name: /Never expires/ })
+    expect(never).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByText(/keeps access until you revoke it/)).not.toBeInTheDocument()
+
+    fireEvent.click(never)
+    expect(never).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByText(/keeps access until you revoke it/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Expires')).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await waitFor(() => {
+      const post = calls.find((c) => c.method === 'POST' && c.url.includes('/api/api-keys'))
+      expect(post?.body).toEqual({ name: 'Forever', scopes: ['lists:read'], neverExpires: true })
+    })
+  })
+})

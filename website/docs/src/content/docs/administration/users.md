@@ -51,7 +51,7 @@ since it was set up, an invite can't help; the server operator adds them with
 
 The **owner login is protected** — it's the first account created by the setup
 wizard and can't be removed the way an ordinary login can. Removing anyone's login
-**revokes that person's active sessions** immediately.
+**revokes that person's active sessions and API keys** immediately.
 
 The household can't lock itself out: the **owner always stays an admin**, and the
 **last admin** can't be demoted or removed. Make someone else an admin first.

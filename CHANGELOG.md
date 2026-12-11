@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **API keys can be set to never expire.** When an admin creates a key in Settings → API Keys,
+  a new **Never expires** box makes a key that lasts until you revoke it, for an agent or
+  integration you don't want to renew every year. It is never the default: a key still
+  expires after 90 days unless you pick a date (up to a year out) or tick the box, and only
+  admins can create keys. The key list shows "Never expires" for these keys. If the person
+  who made one stops being an admin, their never-expiring keys are revoked, and removing a
+  member's login now revokes all of their API keys.
+
 ### Changed
 
 ### Fixed

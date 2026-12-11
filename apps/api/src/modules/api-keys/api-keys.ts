@@ -271,6 +271,16 @@ function present(r: ApiKeyRow) {
   }
 }
 
+// Only an admin may hold a never-expiring key, so demotion revokes them; a dated key keeps
+// its bounded window and already acts with the owner's current (reduced) rights.
+export async function revokeNeverExpiringKeys(personId: string): Promise<void> {
+  await query(
+    `update api_keys set revoked_at = now()
+      where person_id = $1 and expires_at is null and revoked_at is null`,
+    [personId]
+  )
+}
+
 // A key with no expiry chosen at creation lasts this long.
 const DEFAULT_KEY_TTL_DAYS = 90
 const MAX_KEY_TTL_DAYS = 365
@@ -296,7 +306,7 @@ export function registerApiKeyRoutes(api: Api): void {
     // A key outlives the session that made it, so only an admin mints one (security M-11).
     // Keys minted before this rule are left alone.
     requireAdmin(tenant)
-    const b = (req.body ?? {}) as { name?: unknown; scopes?: unknown; expiresAt?: unknown }
+    const b = (req.body ?? {}) as { name?: unknown; scopes?: unknown; expiresAt?: unknown; neverExpires?: unknown }
     const name = typeof b.name === 'string' ? b.name.trim() : ''
     if (!name) return res.status(400).json({ error: 'BadRequest', message: 'name is required' })
 
@@ -306,8 +316,18 @@ export function registerApiKeyRoutes(api: Api): void {
     const unknown = scopes.filter((s) => !ALL_SCOPES.includes(s))
     if (unknown.length) return res.status(400).json({ error: 'BadRequest', message: `unknown scope(s): ${unknown.join(', ')}` })
 
-    let expiresAt = new Date(Date.now() + DEFAULT_KEY_TTL_DAYS * 86_400_000).toISOString()
-    if (b.expiresAt != null && b.expiresAt !== '') {
+    // "Never" is an explicit opt-in flag, not `expiresAt: null`, which has always meant
+    // "use the default" — so a client that sends null by habit still gets a 90-day key.
+    if (b.neverExpires !== undefined && typeof b.neverExpires !== 'boolean') {
+      return res.status(400).json({ error: 'BadRequest', message: 'neverExpires must be a boolean' })
+    }
+    const hasDate = b.expiresAt != null && b.expiresAt !== ''
+    if (b.neverExpires && hasDate) {
+      return res.status(400).json({ error: 'BadRequest', message: 'give either neverExpires or expiresAt, not both' })
+    }
+
+    let expiresAt: string | null = b.neverExpires ? null : new Date(Date.now() + DEFAULT_KEY_TTL_DAYS * 86_400_000).toISOString()
+    if (hasDate) {
       const t = Date.parse(String(b.expiresAt))
       if (Number.isNaN(t)) return res.status(400).json({ error: 'BadRequest', message: 'expiresAt must be an ISO date' })
       if (t <= Date.now()) return res.status(400).json({ error: 'BadRequest', message: 'expiresAt must be in the future' })

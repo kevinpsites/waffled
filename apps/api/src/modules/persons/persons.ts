@@ -8,6 +8,7 @@ import { MODULES, MODULE_KEYS } from '../../platform/modules'
 import { cleanAllergens } from '../../platform/allergens'
 import { isUuid } from '../../platform/validate'
 import { assertSelfAdultOrCapability } from '../../platform/permissions'
+import { revokeNeverExpiringKeys } from '../api-keys/api-keys'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -498,6 +499,7 @@ export function registerPersonRoutes(api: Api): void {
 
     const person = await updatePerson(tenant.householdId, id, patch)
     if (!person) return res.status(404).json({ error: 'NotFound', message: 'person not found' })
+    if (patch.isAdmin === false) await revokeNeverExpiringKeys(id)
     return { person: presentPerson(person) }
   }))
 
