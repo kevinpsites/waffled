@@ -34,14 +34,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tighter rules for undo, saving-toward and self-approval.** Undoing a completed chore is
   now for the chore's own person or a parent (anyone with approve rights). A kid or teen can
   set what they are saving toward, but not a sibling's; adults can set anyone's. A kid or
-  teen can no longer approve their own redemption or award themselves stars, even when
-  granted that permission. The rules are the same in the apps and through Claude.
+  teen can no longer approve their own redemption or chore, or award themselves stars, even
+  when granted that permission. The rules are the same in the apps and through Claude.
 
 ### Fixed
 
 - **Spending the same balance twice at once can't overspend.** Two approvals, an approval
   and a currency trade, or two instant redemptions arriving together are now handled one at
-  a time, so a balance never goes below zero.
+  a time, so two spends can't both use the same stars.
 - **Only a parent can pin someone else's goal in weekly planning.** Setting a goal list's
   focus or a goal's week target now needs permission to manage goals unless the goal is
   yours alone, in the app and through Claude, the same rule as editing the goal.

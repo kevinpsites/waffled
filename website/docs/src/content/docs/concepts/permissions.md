@@ -67,8 +67,8 @@ Gating never blocks acting on *yourself*. These are always allowed regardless of
 
 ### No self-dealing for kids and teens
 
-A kid or teen can't **approve their own redemption** or **award stars to themselves**, even
-when an admin has granted them `reward.approve` or `reward.grant`. They can still use the
+A kid or teen can't **approve their own redemption or chore** or **award stars to themselves**,
+even when an admin has granted them `reward.approve`, `chore.approve` or `reward.grant`. They can still use the
 capability for someone else. Adults can approve or award themselves. The same rules apply in
 the apps and to an AI app connected on their behalf.
 

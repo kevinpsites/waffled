@@ -10,6 +10,7 @@ import type { CreateGoalInput, CreateGoalListInput, UpdateGoalListInput } from '
 import {
   GOAL_TYPES,
   HABIT_PERIODS,
+  MAX_GOAL_AMOUNT,
   HEALTH_METRICS,
   PARTICIPANT_MODES,
   TARGET_BASES,
@@ -30,7 +31,8 @@ import {
 
 // Well inside the numeric columns, so an absurd number is a 400, never a database overflow.
 const MAX_PER_PERIOD = 10_000
-const MAX_LOG_AMOUNT = 1_000_000
+const MAX_LOG_AMOUNT = MAX_GOAL_AMOUNT
+const MAX_TARGET = 1_000_000_000
 
 const notFound = (what = 'goal') => httpError(404, `${what} not found`, 'NotFound')
 const NOT_EDITABLE = 'this entry is managed by its source (a checklist tick, calendar event, or Health sync)'
@@ -42,7 +44,7 @@ const NOT_EDITABLE = 'this entry is managed by its source (a checklist tick, cal
 function goalShapeError(body: any, goalType?: string | null): string | null {
   if (body.targetValue != null && body.targetValue !== '') {
     const n = Number(body.targetValue)
-    if (!Number.isFinite(n)) return 'targetValue must be a number'
+    if (!Number.isFinite(n) || Math.abs(n) > MAX_TARGET) return `targetValue must be a number up to ${MAX_TARGET}`
     if (goalType === 'count' && !Number.isInteger(n)) return 'a count goal target must be a whole number'
   }
   if (body.deadline != null && body.deadline !== '' && !(typeof body.deadline === 'string' && isIsoDate(body.deadline))) {

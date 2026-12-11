@@ -998,10 +998,11 @@ describe('chore capability gating (non-admin members)', () => {
     expect(put.statusCode).toBe(200)
     expect(JSON.parse(put.body).permissions.kid['chore.approve']).toBe(true)
 
-    await call('POST', '/api/chores', adultToken, { title: 'Now-approvable', personId: kidId, rewardAmount: 1, requiresApproval: true })
+    // Someone else's chore: a kid never approves their own, even with the capability.
+    await call('POST', '/api/chores', adultToken, { title: 'Now-approvable', personId: adultId, rewardAmount: 1, requiresApproval: true })
     const list = JSON.parse((await call('GET', '/api/chore-instances/today', kidToken)).body).instances as Array<{ id: string; choreTitle: string }>
     const inst = list.find((i) => i.choreTitle === 'Now-approvable')!
-    await call('POST', `/api/chore-instances/${inst.id}/complete`, kidToken)
+    await call('POST', `/api/chore-instances/${inst.id}/complete`, adultToken)
     expect((await call('POST', `/api/chore-instances/${inst.id}/approve`, kidToken)).statusCode).toBe(200)
 
     await call('PUT', '/api/permissions', kevin, { permissions: { kid: { 'chore.approve': false } } })

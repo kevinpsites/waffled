@@ -786,3 +786,41 @@ describe("Kevin's permission rules (REST and MCP alike)", () => {
     })
   })
 })
+
+describe('second review of the role rules', () => {
+  const grantRole = (role: string, caps: Record<string, boolean>) =>
+    h.sql(
+      `update households set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{permissions}', coalesce(settings->'permissions', '{}'::jsonb) || jsonb_build_object($2::text, $3::jsonb)) where id = $1`,
+      [h.householdId, role, JSON.stringify(caps)]
+    )
+
+  it('a kid can undo an up-for-grabs chore they completed themselves', async () => {
+    const { instanceId } = await makeChore({ title: 'Grab: empty the dishwasher' })
+    ok(await h.tool(bearer(wally.token), 'complete_chore', { id: instanceId }))
+    ok(await h.tool(bearer(wally.token), 'undo_chore', { id: instanceId }))
+  })
+
+  it("a teen granted chore.approve can't approve their own chore, REST or MCP", async () => {
+    const teen = await h.addMember('Toby', 'teen')
+    await grantRole('teen', { 'chore.approve': true })
+    try {
+      const { instanceId } = await makeChore({ title: 'Toby mows', personId: teen.id, requiresApproval: true, rewardAmount: 5 })
+      ok(await h.tool(bearer(teen.token), 'complete_chore', { id: instanceId }))
+      refused(await h.tool(bearer(teen.token), 'approve_chore', { id: instanceId }), DENIED)
+      expect((await h.call('POST', `/api/chore-instances/${instanceId}/approve`, teen.token)).statusCode).toBe(403)
+      ok(await h.tool(bearer(kevin), 'approve_chore', { id: instanceId }))
+    } finally {
+      await grantRole('teen', { 'chore.approve': false })
+    }
+  })
+
+  it('huge numbers on goal create, log and REST recap confirm are a 400, not a 500', async () => {
+    const goal = await h.call('POST', '/api/goals', kevin, { title: 'Huge', goalType: 'total', trackingMode: 'shared_total', targetValue: 1e300 })
+    expect(goal.statusCode).toBe(400)
+    const ok2 = await h.call('POST', '/api/goals', kevin, { title: 'Normal', goalType: 'total', trackingMode: 'shared_total', targetValue: 10 })
+    const goalId = json(ok2).goal.id
+    expect((await h.call('POST', `/api/goals/${goalId}/log`, kevin, { amount: 1e300 })).statusCode).toBe(400)
+    expect((await h.call('POST', `/api/goals/${goalId}/log`, kevin, { hours: 1e12 })).statusCode).toBe(400)
+    expect((await h.call('POST', '/api/goal-calendar/recap/confirm', kevin, { eventId: UNKNOWN, occurrenceDate: today, amount: 1e300 })).statusCode).toBe(400)
+  })
+})
