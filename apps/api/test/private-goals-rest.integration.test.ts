@@ -2,7 +2,7 @@
 // every REST route that names them — single-goal reads and writes, the person and family
 // overviews, the goal-calendar recap/suggestion routes, and event writes.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { startMcpHarness, json, type McpHarness } from './helpers/mcp'
+import { startMcpHarness, bearer, json, type McpHarness } from './helpers/mcp'
 
 let h: McpHarness
 let kevin = ''
@@ -231,6 +231,16 @@ describe('M-04: goal links only checked when they change', () => {
     expect(res.statusCode, res.body).toBe(200)
     const [row] = await h.sql<{ goal_id: string | null }>(`select goal_id from events where id = $1`, [own])
     expect(row.goal_id).toBeNull()
+  })
+})
+
+describe('M-04: the MCP goal tools follow the same rule', () => {
+  it("a non-member can't read, edit or delete a private goal through MCP", async () => {
+    expect((await h.tool(bearer(kid.token), 'get_goal', { goalId: privateGoalId })).isError).toBe(true)
+    expect((await h.tool(bearer(kid.token), 'update_goal', { goalId: privateGoalId, title: 'mine' })).isError).toBe(true)
+    expect((await h.tool(bearer(kid.token), 'delete_goal', { goalId: privateGoalId })).isError).toBe(true)
+    const [g] = await h.sql<{ title: string; deleted_at: Date | null }>(`select title, deleted_at from goals where id = $1`, [privateGoalId])
+    expect(g).toMatchObject({ title: 'Secret reading', deleted_at: null })
   })
 })
 

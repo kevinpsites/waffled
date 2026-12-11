@@ -16,6 +16,7 @@ let readKey = ''
 let groceryListId = ''
 let recipeId = ''
 let rhythmId = ''
+let goalId = ''
 let sessionId = ''
 const secrets: Record<string, string> = {}
 
@@ -35,7 +36,9 @@ beforeAll(async () => {
   const recipe = await h.call('POST', '/api/recipes', kevin, { title: 'Chicken Tacos' })
   expect(recipe.statusCode).toBe(201)
   recipeId = json(recipe).recipe.id
-  expect((await h.call('POST', '/api/goals', kevin, { title: 'Reading minutes', goalType: 'total', unit: 'minutes', targetValue: 600, trackingMode: 'shared_total' })).statusCode).toBe(201)
+  const goal = await h.call('POST', '/api/goals', kevin, { title: 'Reading minutes', goalType: 'total', unit: 'minutes', targetValue: 600, trackingMode: 'shared_total' })
+  expect(goal.statusCode).toBe(201)
+  goalId = json(goal).goal.id
   expect((await h.call('POST', '/api/rewards', kevin, { title: 'Ice cream night', cost: 5, requiresApproval: false })).statusCode).toBe(201)
   expect((await h.call('POST', `/api/persons/${wally.id}/award`, kevin, { amount: 10 })).statusCode).toBe(201)
 
@@ -49,14 +52,14 @@ beforeAll(async () => {
     secrets[`refresh:${email}`] = json(login).refreshToken
   }
 
-  await h.call('PATCH', '/api/household/modules', kevin, { rhythms: true, weeklyPlanning: true })
+  await h.call('PATCH', '/api/household/modules', kevin, { rhythms: true, weeklyPlanning: true, pantry: true, familyNight: true })
   const rhythm = await h.call('POST', '/api/rhythms', kevin, { title: 'Date night', satisfiedBy: 'scheduling', every: '1 month', startsOn: today, leadTime: '1 month' })
   expect(rhythm.statusCode).toBe(201)
   rhythmId = json(rhythm).rhythm.id
   sessionId = json(await h.call('POST', '/api/weekly-planning/session', kevin, {})).session.id
   expect((await h.call('POST', '/api/weekly-planning/loose-ends/parked', kevin, { note: 'Fix the gate', sessionId })).statusCode).toBe(200)
 
-  readKey = await h.mintKey(kevin, 'secrets-read', ['family:read', 'calendar:read', 'chores:read', 'lists:read', 'meals:read', 'goals:read', 'rewards:read', 'rhythms:read', 'planning:read'])
+  readKey = await h.mintKey(kevin, 'secrets-read', ['family:read', 'calendar:read', 'chores:read', 'lists:read', 'meals:read', 'goals:read', 'rewards:read', 'rhythms:read', 'planning:read', 'pantry:read', 'familyNight:read'])
   secrets.apiKey = readKey
 
   // A connector grant with a refresh token.
@@ -132,7 +135,20 @@ function readArgs(today: string): Record<string, Record<string, unknown>> {
     get_rhythm: { rhythmId },
     list_rhythm_attention: { to: addDays(today, 7) },
     get_weekly_plan: {},
+    list_list_templates: {},
+    list_pantry_staples: {},
+    list_pantry: {},
+    what_can_i_cook: {},
+    list_collections: {},
+    suggest_meal_plan: { range: 'week' },
+    list_countdowns: {},
+    get_family_night: {},
     get_planning_step: { step: 'recap', sessionId },
+    get_goal: { goalId },
+    list_goal_lists: {},
+    list_goal_recap: {},
+    list_redemptions: {},
+    list_conversions: {},
   }
 }
 

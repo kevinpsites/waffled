@@ -22,15 +22,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the shopping trip, each kid's week, and saving the week. Two new connection permissions,
   Rhythms and Weekly planning, appear on the consent screen; a step that changes goals, meals
   or chores also needs that permission. Claude can also clear a planned meal now.
+- **Claude can do the parent jobs too.** Through the MCP server, Claude can now delete a
+  chore, undo a completion and send a submitted chore back; add, edit, archive and restore
+  rewards, approve or deny redemptions, award stars, set what someone is saving toward and
+  apply a currency conversion; and create, edit and delete goals and goal lists, tick a
+  checklist step, fix or remove a logged entry, and answer the goal-calendar recap. Each one
+  needs the same permission it needs in the app.
+- **Claude can look after lists, the pantry, recipes, countdowns and family night.** Through
+  the MCP server it can now delete a list, clear checked items, start the grocery list over
+  or rebuild it from the meal plan, take a recipe's ingredients back off it, use list
+  templates and pantry staples, and edit several items at once. It can see, add, edit, use
+  up and remove pantry items and say what you can cook from them; edit and delete recipes,
+  saved meals and collections; log a cook or mark a planned night cooked; draft a week or
+  month of dinners from your own recipes; reroll or swap a saved meal's side dishes; manage
+  countdowns; and plan the next family night. Family night is a new permission on the
+  consent screen; deleting a list, recipe, meal or collection is marked as destructive so
+  Claude asks first.
 
 ### Changed
 
+- **Tighter rules for undo, saving-toward and self-approval.** Undoing a completed chore is
+  now for the chore's own person or a parent (anyone with approve rights). A kid or teen can
+  set what they are saving toward, but not a sibling's; adults can set anyone's. A kid or
+  teen can no longer approve their own redemption or chore, or award themselves stars, even
+  when granted that permission. The rules are the same in the apps and through Claude.
 - **Stored chore photos scroll smoothly on iPhone.** The "Stored photos" sheet of chore proof photos now keeps
   decoded photos in memory, so scrolling the grid or opening a photo no longer downloads and
   decodes it again.
 
 ### Fixed
 
+- **Spending the same balance twice at once can't overspend.** Two approvals, an approval
+  and a currency trade, or two instant redemptions arriving together are now handled one at
+  a time, so two spends can't both use the same stars.
+- **Only a parent can pin someone else's goal in weekly planning.** Setting a goal list's
+  focus or a goal's week target now needs permission to manage goals unless the goal is
+  yours alone, in the app and through Claude, the same rule as editing the goal.
 - **iPhone goal cards read properly in dark mode.** The "Log" button on the green and orange
   goal cards kept its white fill but its label turned pale in dark mode, making it hard to
   read; it now stays dark green or orange. The goal cards, the progress chart and the
@@ -75,10 +102,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Chore rewards can't be minted or drained by kids.** Setting a reward on a chore now
   takes the "manage chores" permission (even on your own chore), and rewards are a whole
-  number from 0 to 1,000. Only the chore's assignee, whoever finished it, or someone who manages
-  chores can undo a finished chore, and claiming an up-for-grabs chore for someone else needs
-  that permission too (the "who did it?" picker now offers just you). A proof photo can no longer point at a family photo, a recipe image or another chore's
-  proof, so undoing a chore only ever deletes its own photo. The chore form, quick capture and
+  number from 0 to 1,000. Claiming an up-for-grabs chore for someone else needs that permission
+  too (the "who did it?" picker now offers just you). A proof photo can no longer point at a
+  family photo, a recipe image or another chore's proof, so undoing a chore only ever deletes its own photo. The chore form, quick capture and
   Weekly Planning hide the reward for members who can't set one, on web and iPhone.
 
 - **One bad entry can't break a shared screen.** A goal with a blank or unknown habit period,

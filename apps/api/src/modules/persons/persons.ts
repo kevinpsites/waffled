@@ -7,6 +7,7 @@ import { tenantRoute, adminRoute } from '../../platform/route-guards'
 import { MODULES, MODULE_KEYS } from '../../platform/modules'
 import { cleanAllergens } from '../../platform/allergens'
 import { isUuid } from '../../platform/validate'
+import { assertSelfAdultOrCapability } from '../../platform/permissions'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -509,6 +510,7 @@ export function registerPersonRoutes(api: Api): void {
     if (rewardId !== null && (typeof rewardId !== 'string' || !isUuid(rewardId))) {
       return res.status(400).json({ error: 'BadRequest', message: 'rewardId must be a uuid or null' })
     }
+    await assertSelfAdultOrCapability(tenant, id, 'reward.manage')
     const person = await setSavingToward(tenant.householdId, id, rewardId as string | null)
     if (!person) return res.status(404).json({ error: 'NotFound', message: 'person or reward not found' })
     return { person: presentPerson(person) }

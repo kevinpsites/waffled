@@ -22,6 +22,9 @@ export function presentEntryForAgent(e: Entry) {
     recipeId: e.recipeId,
     mealId: e.mealId,
     dishes: e.meal ? e.meal.recipes.map((r) => ({ recipeId: r.recipeId, title: r.title })) : [],
+    // A saved meal's shuffle-pool picks for this night: reroll_meal and set_meal_pick take slotId + pickIndex.
+    picks: e.dishes.filter((d) => d.source === 'pick').map((d) => ({ slotId: d.slotId, pickIndex: d.pickIndex, recipeId: d.recipeId, title: d.title, locked: d.locked })),
+    status: e.status,
     cook: e.cook ? { id: e.cook.personId, name: e.cook.name } : null,
   }
 }
@@ -47,7 +50,7 @@ defineTool({
   },
 })
 
-const MEAL_TYPE_LIST = ['breakfast', 'lunch', 'dinner', 'snack'] as const
+export const MEAL_TYPE_LIST = ['breakfast', 'lunch', 'dinner', 'snack'] as const
 
 defineTool({
   name: 'plan_meal',
@@ -91,7 +94,7 @@ defineTool({
 })
 
 
-function presentMealForAgent(m: Awaited<ReturnType<typeof presentMeal>>) {
+export function presentMealForAgent(m: Awaited<ReturnType<typeof presentMeal>>) {
   return {
     id: m.id,
     name: m.name,
@@ -202,7 +205,7 @@ defineTool({
 })
 
 
-function optWholeNumber(args: Record<string, unknown>, key: string, min: number, max: number): number | undefined {
+export function optWholeNumber(args: Record<string, unknown>, key: string, min: number, max: number): number | undefined {
   const v = optNumber(args, key)
   if (v !== undefined && (!Number.isInteger(v) || v < min || v > max)) {
     throw new ToolInputError(`${key} must be a whole number from ${min} to ${max}`)
@@ -210,7 +213,7 @@ function optWholeNumber(args: Record<string, unknown>, key: string, min: number,
   return v
 }
 
-function readIngredients(raw: unknown): IngredientInput[] | undefined {
+export function readIngredients(raw: unknown): IngredientInput[] | undefined {
   if (raw === undefined) return undefined
   if (!Array.isArray(raw) || raw.length > MAX_INGREDIENTS) throw new ToolInputError(`ingredients must be a list of at most ${MAX_INGREDIENTS}`)
   return raw.map((it, i) => {
@@ -229,7 +232,7 @@ function readIngredients(raw: unknown): IngredientInput[] | undefined {
   })
 }
 
-function readSteps(raw: unknown): StepInput[] | undefined {
+export function readSteps(raw: unknown): StepInput[] | undefined {
   if (raw === undefined) return undefined
   if (!Array.isArray(raw) || raw.length > MAX_STEPS || !raw.every((s) => typeof s === 'string' && s.trim())) {
     throw new ToolInputError(`steps must be a list of at most ${MAX_STEPS} non-empty strings`)
@@ -237,7 +240,7 @@ function readSteps(raw: unknown): StepInput[] | undefined {
   return raw.map((s: string) => ({ instruction: s.trim().slice(0, 2000) }))
 }
 
-function readTags(raw: unknown): string[] | undefined {
+export function readTags(raw: unknown): string[] | undefined {
   if (raw === undefined) return undefined
   if (!Array.isArray(raw) || raw.length > MAX_TAGS || !raw.every((t) => typeof t === 'string')) {
     throw new ToolInputError(`tags must be a list of at most ${MAX_TAGS} strings`)
@@ -384,7 +387,7 @@ defineTool({
         const p = presentIngredient(i)
         return { name: p.name, amount: p.amount, unit: p.unit, prepNote: p.prepNote, display: p.display, section: p.section, sub: ov.subs?.[i.name.trim().toLowerCase()] ?? null }
       }),
-      steps: steps.map((s) => ({ stepNumber: s.stepNumber, instruction: s.instruction, note: ov.stepNotes?.[String(s.stepNumber)] ?? null })),
+      steps: steps.map((s) => ({ stepNumber: s.stepNumber, instruction: s.instruction, timerSeconds: s.timerSeconds, ingredients: s.ingredients, note: ov.stepNotes?.[String(s.stepNumber)] ?? null })),
     }
     return {
       data: { recipe },

@@ -17,7 +17,7 @@ import {
   listTodayInstances,
   listAwaitingInstances,
   completeInstance,
-  uncompleteInstance,
+  uncompleteInstanceAs,
   claimInstance,
   setInstanceAssignee,
   approveInstance,
@@ -192,7 +192,7 @@ export function registerChoreRoutes(api: Api): void {
   api.post('/api/chore-instances/:id/uncomplete', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
-    const inst = await uncompleteInstance(tenant, id)
+    const inst = await uncompleteInstanceAs(tenant, id)
     if (!inst) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     return { instance: presentInstance(inst) }
   }))

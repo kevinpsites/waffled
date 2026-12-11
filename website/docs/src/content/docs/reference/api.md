@@ -85,9 +85,11 @@ and a key only sees and calls the tools its scopes cover (a user session sees al
 `/mcp` a key may also be sent as `Authorization: Bearer waffled_…`. Only that exact path is
 excepted — anything under it still 403s for a key. A tool that changes something is also held
 to the key owner's own permissions (a kid's key can't do what the kid can't), and every such
-call is recorded with the key that made it. Two scopes exist for `/mcp` alone:
-`rhythms:read|write` and `planning:read|write` (weekly planning) cover their MCP tools but no
-REST path, so `/api/rhythms` and `/api/weekly-planning` still 403 for a key. A planning tool
+call is recorded with the key that made it. Three scopes exist for `/mcp` alone:
+`rhythms:read|write`, `planning:read|write` (weekly planning) and `familyNight:read|write`
+cover their MCP tools but no REST path, so `/api/rhythms`, `/api/weekly-planning` and
+`/api/family-night` still 403 for a key. The countdown tools use `calendar:read|write`, though
+`/api/countdowns` itself stays closed to keys. A planning tool
 that writes into another module also needs that module's scope (e.g. `meals:write` to fill
 dinners). The tool list is in the
 [feature matrix](/reference/features/#modules--extensibility).

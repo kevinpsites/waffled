@@ -2,15 +2,10 @@
 // browse grid, collections, pairings, the cook log, pool slots and planned-night picks.
 // Gated by the `meals` module like the rest of recipes and meal planning.
 import createAPI, { type Request, type Response } from 'lambda-api'
-import { query, withTransaction } from '../../platform/db'
 import { badRequest } from '../../platform/http-error'
 import { moduleRoutes } from '../../platform/route-guards'
 import { assertRecipeInHousehold } from '../../platform/household-refs'
-import { weekEntries } from '../meals/meals.service'
 import { getMeal, presentMeal } from '../meals/meal-builder.service'
-import { syncMealEventForEntry } from '../meals/meal-events'
-import { householdWeekStartFor, rebuildGroceryFromWeek } from '../lists/lists.service'
-import type { Tenant } from '../households/households'
 import { cookbookBrowse, cookbookHome, householdToday, saveRowPrefs } from './cookbook.service'
 import {
   addItems,
@@ -26,7 +21,8 @@ import {
   updateCollection,
 } from './collections'
 import { getPairings, readPairingItems, setPairings } from './pairings'
-import { COOK_COLS, deleteCook, listCooks, logCook, presentCook, readCookInput, updateCook, type CookRow } from './cook-log'
+import { deleteCook, listCooks, presentCook, readCookInput, updateCook } from './cook-log'
+import { loadEntry, markEntryCooked, presentEntryById, rerollEntry, rerollRange, setEntryPick } from './planned-nights'
 import {
   convertDishToPool,
   convertPoolToDish,
@@ -35,55 +31,16 @@ import {
   getPoolSlot,
   readPoolSlotInput,
   reorderSlots,
-  rerollPicks,
-  setPick,
   templateInstances,
   updatePoolSlot,
 } from './meal-pools'
 import { isIsoDate, isUuid } from '../../platform/validate'
-import { log } from '../../platform/logger'
 
 type Api = ReturnType<typeof createAPI>
 
 const { tenantRoute } = moduleRoutes('meals')
 
 const notFound = (res: Response, what: string) => res.status(404).json({ error: 'NotFound', message: `${what} not found` })
-
-interface EntryRef {
-  id: string
-  date: string
-  meal_id: string | null
-}
-
-async function loadEntry(householdId: string, id: string): Promise<EntryRef | null> {
-  if (!isUuid(id)) return null
-  const { rows } = await query<EntryRef>(
-    `select id, to_char(date, 'YYYY-MM-DD') as date, meal_id from meal_plan_entries
-      where household_id = $1 and id = $2 and deleted_at is null`,
-    [householdId, id]
-  )
-  return rows[0] ?? null
-}
-
-async function presentEntryById(householdId: string, entry: EntryRef) {
-  return (await weekEntries(householdId, entry.date, 1)).find((e) => e.id === entry.id) ?? null
-}
-
-// After picks change: the calendar event names the dishes, and a generated grocery list
-// for that week follows them (a week nobody built a list for stays untouched).
-async function afterPicksChanged(tenant: Tenant, entryId: string, date: string) {
-  await syncMealEventForEntry(tenant, entryId).catch((err) => log.warn('meal event sync failed', { err }))
-  await refreshGroceryFor(tenant, date)
-}
-
-async function refreshGroceryFor(tenant: Tenant, date: string) {
-  const weekStart = await householdWeekStartFor(tenant.householdId, date)
-  const { rowCount } = await query(
-    `select 1 from list_items where household_id = $1 and week_start = $2 and source = 'auto' and deleted_at is null limit 1`,
-    [tenant.householdId, weekStart]
-  )
-  if (rowCount) await rebuildGroceryFromWeek(tenant, weekStart)
-}
 
 export function registerCookbookRoutes(api: Api): void {
   // ── Home + browse ───────────────────────────────────────────────────────────
@@ -233,13 +190,10 @@ export function registerCookbookRoutes(api: Api): void {
     const entry = await loadEntry(tenant.householdId, req.params.id ?? '')
     if (!entry) return notFound(res, 'entry')
     const b = (req.body ?? {}) as { slotId?: unknown; index?: unknown }
-    if (entry.meal_id) {
-      const changed = await rerollPicks(tenant.householdId, entry.meal_id, {
-        slotId: typeof b.slotId === 'string' ? b.slotId : undefined,
-        index: typeof b.index === 'number' ? b.index : undefined,
-      })
-      if (changed) await afterPicksChanged(tenant, entry.id, entry.date)
-    }
+    await rerollEntry(tenant, entry, {
+      slotId: typeof b.slotId === 'string' ? b.slotId : undefined,
+      index: typeof b.index === 'number' ? b.index : undefined,
+    })
     return { entry: await presentEntryById(tenant.householdId, entry) }
   }))
 
@@ -247,46 +201,16 @@ export function registerCookbookRoutes(api: Api): void {
     const entry = await loadEntry(tenant.householdId, req.params.id ?? '')
     if (!entry || !entry.meal_id) return notFound(res, 'entry')
     const b = (req.body ?? {}) as { slotId?: unknown; index?: unknown; locked?: unknown; recipeId?: unknown }
-    const slot = typeof b.slotId === 'string' ? await getPoolSlot(entry.meal_id, b.slotId) : null
-    if (!slot) return notFound(res, 'slot')
-    if (b.locked !== undefined && typeof b.locked !== 'boolean') throw badRequest('locked must be true or false')
-    let recipeId: string | undefined
-    if (b.recipeId !== undefined) {
-      if (typeof b.recipeId !== 'string') throw badRequest('recipeId must be a uuid')
-      await assertRecipeInHousehold(tenant.householdId, b.recipeId)
-      recipeId = b.recipeId
-    }
-    const ok = await setPick(slot, typeof b.index === 'number' ? b.index : -1, { locked: b.locked as boolean | undefined, recipeId })
-    if (!ok) return notFound(res, 'pick')
-    if (recipeId) await afterPicksChanged(tenant, entry.id, entry.date)
+    const result = await setEntryPick(tenant, entry, b)
+    if (result !== 'ok') return notFound(res, result)
     return { entry: await presentEntryById(tenant.householdId, entry) }
   }))
 
   api.post('/api/meals/entries/:id/cooked', tenantRoute(async (tenant, req: Request, res: Response) => {
     const entry = await loadEntry(tenant.householdId, req.params.id ?? '')
     if (!entry) return notFound(res, 'entry')
-    const input = readCookInput(req.body)
-    const today = await householdToday(tenant.householdId)
-    // Idempotent: a dish already logged for this night (a retry, a double tap) is skipped,
-    // and the reply lists every cook tied to the night.
-    await withTransaction(async (client) => {
-      await client.query(`select 1 from meal_plan_entries where id = $1 for update`, [entry.id])
-      const { rows: dishes } = await client.query<{ recipe_id: string }>(
-        `select distinct d.recipe_id from meal_plan_entry_dishes d
-          where d.entry_id = $1
-            and not exists (select 1 from recipe_cooks c where c.entry_id = d.entry_id and c.recipe_id = d.recipe_id)`,
-        [entry.id]
-      )
-      for (const d of dishes) {
-        await logCook(tenant, d.recipe_id, { ...input, date: input.date ?? entry.date }, { today, entryId: entry.id, client })
-      }
-      await client.query(`update meal_plan_entries set status = 'cooked' where id = $1`, [entry.id])
-    })
-    const { rows: cooks } = await query<CookRow>(
-      `select ${COOK_COLS} from recipe_cooks where household_id = $1 and entry_id = $2 order by created_at`,
-      [tenant.householdId, entry.id]
-    )
-    return { cooks: cooks.map(presentCook), entry: await presentEntryById(tenant.householdId, entry) }
+    const cooks = await markEntryCooked(tenant, entry, readCookInput(req.body))
+    return { cooks, entry: await presentEntryById(tenant.householdId, entry) }
   }))
 
   // "Reroll unlocked": every unlocked pick on the nights in [start, start + days).
@@ -294,24 +218,6 @@ export function registerCookbookRoutes(api: Api): void {
     const b = (req.body ?? {}) as { start?: unknown; days?: unknown }
     if (typeof b.start !== 'string' || !isIsoDate(b.start)) throw badRequest('start (YYYY-MM-DD) is required')
     const days = typeof b.days === 'number' && b.days > 0 ? Math.min(45, Math.floor(b.days)) : 7
-    const { rows } = await query<{ id: string; meal_id: string; date: string }>(
-      `select id, meal_id, to_char(date, 'YYYY-MM-DD') as date from meal_plan_entries
-        where household_id = $1 and deleted_at is null and meal_id is not null
-          and date >= $2::date and date < $2::date + $3::int`,
-      [tenant.householdId, b.start, days]
-    )
-    let rerolled = 0
-    const dates = new Set<string>()
-    for (const r of rows) {
-      if ((await rerollPicks(tenant.householdId, r.meal_id)) > 0) {
-        rerolled++
-        dates.add(r.date)
-        await syncMealEventForEntry(tenant, r.id).catch((err) => log.warn('meal event sync failed', { err }))
-      }
-    }
-    const weeks = new Set<string>()
-    for (const d of dates) weeks.add(await householdWeekStartFor(tenant.householdId, d))
-    for (const w of weeks) await refreshGroceryFor(tenant, w)
-    return { rerolled }
+    return { rerolled: await rerollRange(tenant, b.start, days) }
   }))
 }

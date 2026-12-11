@@ -44,7 +44,7 @@ function namedItems(items: AgentItem[]): string {
   return shown.join(', ') + (more > 0 ? `, and ${more} more` : '')
 }
 
-function presentItemForAgent(i: ReturnType<typeof presentListItem> & { aisle?: string }) {
+export function presentItemForAgent(i: ReturnType<typeof presentListItem> & { aisle?: string }) {
   return {
     id: i.id,
     name: i.name,
