@@ -60,6 +60,10 @@ export const SCOPE_DESCRIPTIONS: Record<string, string> = {
   'photos:read': 'See photos',
   'photos:write': 'Add and change photos',
   'weather:read': 'See the local weather',
+  'rhythms:read': 'See rhythms and what is due or still to book',
+  'rhythms:write': 'Add, edit, pause, complete, skip and book rhythms',
+  'planning:read': 'See the weekly planning session and each step',
+  'planning:write': 'Run the weekly planning session: start it, answer and finish steps, park notes',
 }
 
 // The challenge a 401 from /mcp carries. Claude reads it only on a 401.
