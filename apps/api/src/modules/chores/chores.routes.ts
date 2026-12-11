@@ -161,7 +161,8 @@ export function registerChoreRoutes(api: Api): void {
     instances: await listAwaitingInstances(tenant.householdId),
   })))
 
-  // Complete / uncomplete an instance (any member can; e.g. a parent on the kiosk).
+  // Complete an instance (any member can, e.g. a parent on the kiosk). Uncomplete is the
+  // assignee's or a chore.manage holder's (checked in the service).
   api.post('/api/chore-instances/:id/complete', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
     if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
@@ -204,6 +205,7 @@ export function registerChoreRoutes(api: Api): void {
     const personId = ((req.body ?? {}) as { personId?: string }).personId?.trim() || tenant.personId
     if (!isUuid(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
     await assertPersonInHousehold(tenant.householdId, personId)
+    if (personId !== tenant.personId) await requireCapability(tenant, 'chore.manage')
     const inst = await claimInstance(tenant, id, personId)
     if (!inst) return res.status(409).json({ error: 'Conflict', message: 'already claimed or not found' })
     return { instance: presentInstance(inst) }

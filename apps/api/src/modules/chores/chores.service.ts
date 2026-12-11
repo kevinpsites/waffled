@@ -62,12 +62,44 @@ export class ProofRequiredError extends Error {
   }
 }
 
-// A best-effort blob delete that never throws into the caller's transaction path.
-function deleteBlob(key: string | null | undefined): void {
-  if (!key) return
-  getBlobStore()
-    .delete(key)
-    .catch((err) => log.warn('chore proof blob delete failed', { key, err }))
+// Proof keys come from the client, so a key some other row holds (a family photo, a recipe
+// image, another chore's proof) is not a chore's to delete. These are every column that
+// stores a media key (migrations 0051, 0052, 0079); a new one belongs here too.
+async function mediaKeyHeldElsewhere(key: string, exceptInstanceId: string | null): Promise<boolean> {
+  const { rowCount } = await query(
+    `select 1 from photos where storage_key = $1
+     union all select 1 from recipes where storage_key = $1
+     union all select 1 from recipe_ingest_photos where storage_key = $1
+     union all select 1 from chore_instances where proof_storage_key = $1 and ($2::uuid is null or id <> $2)
+     limit 1`,
+    [key, exceptInstanceId]
+  )
+  return !!rowCount
+}
+
+// A best-effort proof delete that never throws into the caller. Call it after the instance's
+// own column is cleared, so any row still holding the key keeps its blob.
+export function deleteProofBlob(key: string | null | undefined): Promise<boolean> {
+  if (!key) return Promise.resolve(false)
+  return mediaKeyHeldElsewhere(key, null)
+    .then(async (held) => {
+      if (held) return false
+      await getBlobStore().delete(key)
+      return true
+    })
+    .catch((err) => {
+      log.warn('chore proof blob delete failed', { key, err })
+      return false
+    })
+}
+
+export const MAX_CHORE_REWARD = 1000
+
+function assertRewardAmount(value: unknown): void {
+  if (value == null) return
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX_CHORE_REWARD) {
+    throw badRequest(`rewardAmount must be a whole number from 0 to ${MAX_CHORE_REWARD}`)
+  }
 }
 
 // "Today" as a calendar day: household-local when a timezone is given, so chores don't roll
@@ -98,11 +130,13 @@ export function requestedDate(raw: unknown, today: string): string {
 // 'chore.manage', but anyone can add a chore that's up-for-grabs or one for themselves.
 export async function createChoreFromInput(tenant: Tenant, body: Partial<CreateChoreInput>): Promise<ChoreRow> {
   if (!body.title || !body.title.trim()) throw badRequest('title is required')
+  assertRewardAmount(body.rewardAmount)
   if (body.personId != null) {
     if (!isUuid(body.personId)) throw badRequest('valid personId required')
     await assertPersonInHousehold(tenant.householdId, body.personId)
   }
-  if (body.personId != null && body.personId !== tenant.personId) {
+  // A reward is currency, so setting one is a manager's call even on your own chore.
+  if ((body.personId != null && body.personId !== tenant.personId) || (body.rewardAmount ?? 0) > 0) {
     await requireCapability(tenant, 'chore.manage')
   }
   return createChore(tenant, { ...body, title: body.title.trim() })
@@ -718,6 +752,7 @@ export async function updateChoreFromInput(tenant: Tenant, id: string, body: Rec
   const instanceId = typeof rawInstanceId === 'string' ? rawInstanceId : undefined
   if (scope !== 'all' && (!instanceId || !isUuid(instanceId))) throw badRequest('valid instanceId required for this scope')
 
+  assertRewardAmount(patch.rewardAmount)
   if (typeof patch.title === 'string') {
     if (!patch.title.trim()) throw badRequest('title cannot be empty')
     patch.title = patch.title.trim()
@@ -836,6 +871,7 @@ export async function completeInstance(
     if (inst.requires_photo && !newKey && !inst.proof_storage_key) {
       throw new ProofRequiredError()
     }
+    if (newKey && (await mediaKeyHeldElsewhere(newKey, id))) throw badRequest('invalid proof image key')
     const nextStatus = inst.requires_approval ? 'awaiting' : 'done'
     const upd = await client.query<ChoreInstanceRow>(
       `update chore_instances
@@ -890,13 +926,14 @@ export async function rejectInstance(tenant: Tenant, id: string): Promise<ChoreI
        returning *`,
     [tenant.householdId, id]
   )
-  if (rows[0]) deleteBlob(prev.rows[0]?.proof_storage_key)
+  if (rows[0]) void deleteProofBlob(prev.rows[0]?.proof_storage_key)
   return rows[0] ?? null
 }
 
 // Revert to pending; if stars were awarded, write a reversing ledger entry.
 export async function uncompleteInstance(tenant: Tenant, id: string): Promise<ChoreInstanceRow | null> {
-  return withTransaction(async (client) => {
+  let proofToDelete: string | null = null
+  const result = await withTransaction(async (client) => {
     const cur = await client.query<ChoreInstanceRow>(
       `select * from chore_instances where household_id=$1 and id=$2 and deleted_at is null for update`,
       [tenant.householdId, id]
@@ -905,13 +942,15 @@ export async function uncompleteInstance(tenant: Tenant, id: string): Promise<Ch
     if (!inst) {
       return rollback(null)
     }
+    // Undoing a completion debits the assignee, so it's theirs or a manager's to do.
+    if (inst.person_id !== tenant.personId) await requireCapability(tenant, 'chore.manage')
     const upd = await client.query<ChoreInstanceRow>(
       `update chore_instances set status='pending', completed_by=null, completed_at=null,
            proof_storage_key=null, proof_content_type=null, had_proof=false where id=$1 returning *`,
       [id]
     )
     const updated = upd.rows[0]
-    if (inst.proof_storage_key) deleteBlob(inst.proof_storage_key)
+    proofToDelete = inst.proof_storage_key
     if (inst.awarded && inst.reward_amount && inst.person_id) {
       await client.query(
         `insert into ledger_entries (household_id, person_id, currency, amount, reason, ref_type, ref_id, created_by)
@@ -930,6 +969,9 @@ export async function uncompleteInstance(tenant: Tenant, id: string): Promise<Ch
     }
     return updated
   })
+  // After commit, so the held-elsewhere check no longer sees this instance's own key.
+  if (result) void deleteProofBlob(proofToDelete)
+  return result
 }
 
 export function presentChore(c: ChoreRow) {
@@ -1000,7 +1042,7 @@ export async function deleteStoredProof(householdId: string, id: string): Promis
        where household_id = $1 and id = $2 and proof_storage_key is not null and deleted_at is null`,
     [householdId, id]
   )
-  if (rowCount) deleteBlob(prev.rows[0]?.proof_storage_key)
+  if (rowCount) void deleteProofBlob(prev.rows[0]?.proof_storage_key)
   return !!rowCount
 }
 
@@ -1019,6 +1061,6 @@ export async function clearStoredProofs(householdId: string): Promise<number> {
      select proof_storage_key from cleared`,
     [householdId]
   )
-  for (const r of rows) deleteBlob(r.proof_storage_key)
+  for (const r of rows) void deleteProofBlob(r.proof_storage_key)
   return rows.length
 }

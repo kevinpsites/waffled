@@ -288,6 +288,7 @@ struct ChoresView: View {
                 : sync.members.filter { $0.id == sync.currentPersonId }
             ChoreEditSheet(assignableMembers: assignable, currencies: sync.currencies, target: target,
                 initialDate: DateFmt.date(model.date, "yyyy-MM-dd", .current) ?? Date(),
+                canSetReward: sync.can("chore.manage"),
                 onSave: { choreId, body in await model.save(choreId: choreId, body: body) },
                 onDelete: { choreId, body in await model.delete(choreId: choreId, body: body) })
         }
@@ -945,6 +946,8 @@ struct ChoreEditSheet: View {
     /// deleting reaches far outside the week being planned and the Meals step's shopping
     /// trip is itself a chore on that board which other steps resolve by id.
     var canDelete: Bool = true
+    /// A reward is currency, so only a chore.manage holder sets one; the server refuses it otherwise.
+    var canSetReward: Bool = true
     /// Returns nil on success, else a user-facing error message, so the sheet stays open.
     let onSave: (String?, [String: JSONValue]) async -> String?
     let onDelete: (String, [String: JSONValue]) async -> String?
@@ -980,11 +983,11 @@ struct ChoreEditSheet: View {
     /// button not worth pressing. Ignored when editing.
     init(assignableMembers: [SyncedMember], currencies: [WaffledAPI.Currency],
          target: ChoresView.ChoreEditorTarget, initialDate: Date = Date(),
-         prefillTitle: String? = nil, canDelete: Bool = true,
+         prefillTitle: String? = nil, canDelete: Bool = true, canSetReward: Bool = true,
          onSave: @escaping (String?, [String: JSONValue]) async -> String?,
          onDelete: @escaping (String, [String: JSONValue]) async -> String?) {
         self.assignableMembers = assignableMembers; self.currencies = currencies
-        self.target = target; self.canDelete = canDelete
+        self.target = target; self.canDelete = canDelete; self.canSetReward = canSetReward
         self.onSave = onSave; self.onDelete = onDelete
         switch target {
         case let .new(pid):
@@ -993,7 +996,7 @@ struct ChoreEditSheet: View {
             editStatus = nil
             originalRrule = nil
             _title = State(initialValue: prefillTitle ?? ""); _emoji = State(initialValue: "")
-            _personId = State(initialValue: pid); _stars = State(initialValue: 1)
+            _personId = State(initialValue: pid); _stars = State(initialValue: canSetReward ? 1 : 0)
             _currencyKey = State(initialValue: nil)
             // Default a new chore to a one-off due on the day you're currently viewing —
             // not a recurring daily chore, and not always today.
@@ -1127,7 +1130,7 @@ struct ChoreEditSheet: View {
                     }
 
                     VStack(alignment: .leading, spacing: 12) {
-                        if currencies.count > 1 {
+                        if canSetReward && currencies.count > 1 {
                             VStack(alignment: .leading, spacing: 9) {
                                 SectionLabel(text: "Reward")
                                 ChipFlow(spacing: 8, lineSpacing: 8) {
@@ -1148,7 +1151,7 @@ struct ChoreEditSheet: View {
                                 }
                             }
                         }
-                        HStack {
+                        if canSetReward { HStack {
                             SectionLabel(text: currencies.count > 1 ? "Amount" : "Stars")
                             Spacer()
                             HStack(spacing: 14) {
@@ -1163,7 +1166,7 @@ struct ChoreEditSheet: View {
                                     Image(systemName: "plus.circle.fill").font(.system(size: 24)).foregroundStyle(WF.primary)
                                 }.buttonStyle(.plain)
                             }
-                        }
+                        } }
                     }
 
                     if !assigneeIsAdult {

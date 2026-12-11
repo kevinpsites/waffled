@@ -52,6 +52,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Someone else's personal calendar event can't be renamed, deleted, linked or dismissed
   through the API, and its title is no longer sent to the AI matcher on your behalf.
 
+- **Chore rewards can't be minted or drained by kids.** Setting a reward on a chore now
+  takes the "manage chores" permission (even on your own chore), and rewards are a whole
+  number from 0 to 1,000. Only the chore's assignee or someone who manages chores can undo a
+  finished chore, and claiming an up-for-grabs chore for someone else needs that permission
+  too. A proof photo can no longer point at a family photo, a recipe image or another chore's
+  proof, so undoing a chore only ever deletes its own photo. The chore form hides the reward
+  field for members who can't set one.
+
 - **A repeat rule can no longer take the server down.** Events (and chores and rhythms)
   refuse rules that repeat every second or minute (including `BYMINUTE`/`BYSECOND` lists
   that fire more than 4 times an hour), or that set `COUNT` above 1,000 or an
