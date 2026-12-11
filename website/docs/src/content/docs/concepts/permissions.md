@@ -39,7 +39,7 @@ owner can flip any cell per household in **Settings → Family & People**. The m
 
 | Capability | What it gates |
 | --- | --- |
-| `chore.manage` | Create chores for *others*, edit/delete chores |
+| `chore.manage` | Create chores for *others*, edit/delete chores, set a chore's reward, claim or undo a chore *for someone else* |
 | `chore.approve` | Approve/reject completed chores |
 | `reward.manage` | Manage the rewards catalog, currencies, conversions; redeem or convert *for others* |
 | `reward.approve` | Approve/deny redemptions |
@@ -53,8 +53,10 @@ Clients never "show, then 403". `/api/household` returns the caller's resolved
 
 Gating never blocks acting on *yourself*. These are always allowed regardless of role:
 
-- **Chores** — complete/claim any chore; create a chore for *yourself* or *up-for-grabs*
-  (assigning it to someone else needs `chore.manage`).
+- **Chores** — complete any chore; claim an up-for-grabs chore *for yourself*; undo your
+  own finished chore; create a chore for *yourself* or *up-for-grabs* with no reward
+  (assigning it to someone else, giving it a reward, or claiming or undoing someone else's
+  needs `chore.manage`). A reward is a whole number from 0 to 1,000.
 - **Rewards** — redeem a reward for yourself; convert your own balance.
 - **Goals** — log progress *for yourself* (or a family/shared log); create a *personal* goal
   (one with no other participants); tick a checklist step (it's self-attributed); create a

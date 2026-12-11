@@ -42,7 +42,7 @@ Optional module `chores`, default **on** — toggle it in **Settings → Modules
 
 ## Notes
 
-- 🔒 **Capability-gated where it has stakes** — `chore.manage` (create for others, edit/delete) and `chore.approve` (approve/reject). Anyone may add a chore **for themselves** or **up-for-grabs**, and anyone may complete or claim. See [Permissions](/concepts/permissions/) for the full capability model.
+- 🔒 **Capability-gated where it has stakes** — `chore.manage` (create for others, edit/delete, set a reward) and `chore.approve` (approve/reject). Anyone may add a chore **for themselves** or **up-for-grabs** (without a reward), complete any chore, and claim or undo their **own**; claiming or undoing someone else's takes `chore.manage`, so a sibling can't drain another's stars. Rewards are whole numbers from 0 to 1,000. See [Permissions](/concepts/permissions/) for the full capability model.
 - 🕰️ **Finished work stays historical** — edits and deletes never rewrite completed or awaiting-approval rows. When you open one of those rows, **This and future chores** uses it only as the boundary and starts changing with future pending work; **This chore only** is available only for a pending occurrence.
 - 📶 **REST-only, not offline** — chores don't ride PowerSync; they're kept fresh by the in-app refresh bus, so they need a live connection.
 - 🗑️ **Proof photos are throwaway** — they're verification, not memories, and are meant to be deleted after review.

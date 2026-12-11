@@ -406,6 +406,8 @@ Rhythms is an **optional module** (`rhythms`, default **OFF** — opt-in), toggl
   "you do it" and "it gets scheduled", or move when its periods start. Re-anchoring a live
   rhythm would silently re-interpret the periods you've already skipped and point its
   existing bookings at periods that no longer exist. Make a new rhythm instead.
+- 📏 **Limits.** A cadence can be at most 10 years, and a rhythm's start date must fall
+  within the last 50 years or the next 10.
 - ⏳ **Completion rhythms become countdowns.** "18 days until the air filter" joins your
   [countdown](/features/countdowns/) list automatically. Scheduled rhythms don't need this —
   they're events, so the usual **"⏳ Show a countdown"** toggle already works on them.
