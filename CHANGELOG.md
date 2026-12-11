@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.18.3] - 2026-12-11
+
+### Added
+
 - **API keys can be set to never expire.** When an admin creates a key in Settings → API Keys,
   a new **Never expires** box makes a key that lasts until you revoke it, for an agent or
   integration you don't want to renew every year. It is never the default: a key still
@@ -3549,7 +3557,8 @@ fixes bump **PATCH**. Pre-1.0, expect **MINOR** to carry the weight of feature w
 \* Most `chore`/`refactor`/`test`/`docs` commits are omitted; include one only when a
 user or operator would notice the result.
 
-[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.18.2...HEAD
+[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.18.3...HEAD
+[0.18.3]: https://github.com/kevinpsites/waffled/compare/v0.18.2...v0.18.3
 [0.18.2]: https://github.com/kevinpsites/waffled/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/kevinpsites/waffled/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/kevinpsites/waffled/compare/v0.17.2...v0.18.0
