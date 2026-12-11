@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.18.2] - 2026-12-11
+
+### Added
+
 - **Claude can manage rhythms and run weekly planning.** The MCP server gains tools for
   rhythms (list, see what is due or still to book, add, edit, pause, complete, skip, book on
   the calendar, retire) and for the weekly planning session, step by step in the kiosk's
@@ -3533,7 +3541,8 @@ fixes bump **PATCH**. Pre-1.0, expect **MINOR** to carry the weight of feature w
 \* Most `chore`/`refactor`/`test`/`docs` commits are omitted; include one only when a
 user or operator would notice the result.
 
-[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.18.2...HEAD
+[0.18.2]: https://github.com/kevinpsites/waffled/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/kevinpsites/waffled/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/kevinpsites/waffled/compare/v0.17.2...v0.18.0
 [0.17.2]: https://github.com/kevinpsites/waffled/compare/v0.17.1...v0.17.2
