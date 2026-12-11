@@ -61,6 +61,7 @@ export const API_SCOPES: ApiScopeDef[] = [
   // also needs that module's scope (`alsoNeeds`), so planning:write is no skeleton key.
   { resource: 'rhythms', label: 'Rhythms', description: 'Recurring maintenance and things to book (AI connections only)', prefixes: [] },
   { resource: 'planning', label: 'Weekly planning', description: 'The weekly planning session (AI connections only)', prefixes: [] },
+  { resource: 'familyNight', label: 'Family night', description: "Family night's agenda and who does what (AI connections only)", prefixes: [] },
 ]
 
 export const ALL_SCOPES: string[] = API_SCOPES.flatMap((s) =>
