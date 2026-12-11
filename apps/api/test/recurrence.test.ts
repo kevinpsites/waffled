@@ -164,13 +164,22 @@ describe('rrule limits', () => {
     expect(isValidRrule('FREQ=DAILY;BYHOUR=9,17;BYMINUTE=0,30')).toBe(true)
   })
 
-  it('expands a stored every-second BY* rule to nothing, quickly', () => {
+  it('expands a stored every-second BY* rule quickly, up to the occurrence cap', () => {
     const everyMinute = Array.from({ length: 60 }, (_, i) => i).join(',')
-    const t0 = Date.now()
+    const t0 = performance.now()
     const occ = expand(master({ rrule: `FREQ=HOURLY;BYMINUTE=${everyMinute};BYSECOND=${everyMinute}`, startsAt: new Date('2000-01-01T00:00:00Z'), endsAt: null }), [],
       new Date('2026-01-01T00:00:00Z'), new Date('2026-02-01T00:00:00Z'))
+    expect(occ).toHaveLength(MAX_OCCURRENCES)
+    expect(performance.now() - t0).toBeLessThan(1000)
+  })
+
+  it('expands a stored dense rule with a huge COUNT to nothing instead of walking it', () => {
+    const everyMinute = Array.from({ length: 60 }, (_, i) => i).join(',')
+    const t0 = performance.now()
+    const occ = expand(master({ rrule: `FREQ=HOURLY;BYMINUTE=${everyMinute};BYSECOND=${everyMinute};COUNT=1000000000`, startsAt: new Date('2000-01-01T00:00:00Z'), endsAt: null }), [],
+      new Date('2026-01-01T00:00:00Z'), new Date('2026-02-01T00:00:00Z'))
     expect(occ).toEqual([])
-    expect(Date.now() - t0).toBeLessThan(1000)
+    expect(performance.now() - t0).toBeLessThan(500)
   })
 
   it('caps COUNT and INTERVAL', () => {
@@ -266,6 +275,57 @@ describe('rrule expansion cost is bounded', () => {
     ['FREQ=HOURLY;BYHOUR=9,10,11,12;BYDAY=MO,TU,WE,TH,FR'],
     ['FREQ=DAILY;INTERVAL=2;BYDAY=SA,SU'],
   ])('still allows %s', (rule) => {
+    expect(rruleProblem(rule)).toBeNull()
+  })
+})
+
+// Only new writes get the strict checks; a series already stored keeps expanding unless
+// it provably never matches (review of the M-01 follow-up).
+describe('stored rules the write checks would now refuse', () => {
+  const JUN = [new Date('2026-06-01T00:00:00Z'), new Date('2026-06-30T23:59:59Z')] as const
+  const got = (rule: string, start: string) =>
+    expand(master({ rrule: rule, startsAt: new Date(start), endsAt: null, timezone: 'UTC' }), [], JUN[0], JUN[1])
+      .map((o) => o.originalStart.toISOString().slice(0, 13))
+
+  it('still expand when they match', () => {
+    expect(rruleProblem('FREQ=DAILY;INTERVAL=7;BYDAY=MO')).not.toBeNull()
+    expect(got('FREQ=DAILY;INTERVAL=7;BYDAY=MO', '2026-01-05T09:00:00Z')).toEqual(
+      ['2026-06-01T09', '2026-06-08T09', '2026-06-15T09', '2026-06-22T09', '2026-06-29T09'])
+    expect(got('FREQ=HOURLY;INTERVAL=2;BYHOUR=8,10', '2026-01-01T08:00:00Z')).toHaveLength(60)
+    expect(got('FREQ=WEEKLY;BYDAY=MO,TU;BYSETPOS=1', '2026-01-05T09:00:00Z')).toHaveLength(5)
+    expect(got('FREQ=HOURLY;BYMINUTE=0,10,20,30,40,50', '2026-05-31T00:00:00Z').length).toBeGreaterThan(1000)
+  })
+
+  it.each([
+    ['FREQ=HOURLY;INTERVAL=2;BYHOUR=5', '2026-01-06T06:00:00Z'],
+    ['FREQ=HOURLY;BYSETPOS=2', '2026-01-06T06:00:00Z'],
+    ['FREQ=DAILY;BYSETPOS=2', '2026-01-06T06:00:00Z'],
+    ['FREQ=DAILY;INTERVAL=7;BYDAY=MO', '2026-01-06T06:00:00Z'],
+    ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', '2026-01-06T06:00:00Z'],
+    ['FREQ=DAILY;INTERVAL=0', '2026-01-06T06:00:00Z'],
+  ])('expand to nothing, quickly, when %s can never match', (rule, start) => {
+    const t0 = performance.now()
+    expect(got(rule, start)).toEqual([])
+    expect(performance.now() - t0).toBeLessThan(500)
+  })
+})
+
+describe('COUNT rules are bounded however old their start', () => {
+  it.each([
+    ['FREQ=DAILY;BYMONTH=1;BYMONTHDAY=1;COUNT=1000'],
+    ['FREQ=HOURLY;BYHOUR=0;BYMONTH=1;BYMONTHDAY=1;COUNT=1000'],
+    ['FREQ=HOURLY;BYHOUR=0;BYMONTH=1;COUNT=1000'],
+  ])('refuses %s, which would walk centuries to use up its COUNT', (rule) => {
+    expect(rruleProblem(rule)).toMatch(/COUNT/)
+  })
+
+  it.each([
+    ['FREQ=DAILY;COUNT=1000'],
+    ['FREQ=WEEKLY;BYDAY=MO;COUNT=1000'],
+    ['FREQ=MONTHLY;BYDAY=-1FR;COUNT=1000'],
+    ['FREQ=DAILY;BYDAY=MO,WE,FR;COUNT=200'],
+    ['FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;COUNT=1000'],
+  ])('allows %s', (rule) => {
     expect(rruleProblem(rule)).toBeNull()
   })
 })

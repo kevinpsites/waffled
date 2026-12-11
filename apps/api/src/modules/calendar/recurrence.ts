@@ -67,11 +67,12 @@ const present = (v: unknown) => v != null && !(Array.isArray(v) && v.length === 
 const SUB_DAILY_OR_DAILY = new Set<number>([RRule.HOURLY, RRule.DAILY, RRule.WEEKLY])
 const DAY_MS = 86_400_000
 
-// Hourly/daily/weekly rules walk one period at a time, so their day filters must match
-// at least once a year on average. Checked as a YEARLY rule over one 400-year Gregorian
-// cycle, which costs 400 periods however rare the match.
-const dayDensityCache = new Map<string, boolean>()
-function matchesAtLeastYearly(opts: RuleOpts): boolean {
+// Matching days in one 400-year Gregorian cycle for a rule's day filters (BYMONTH,
+// BYMONTHDAY, BYYEARDAY, BYWEEKNO, BYDAY), counted as a YEARLY rule so the count costs
+// 400 periods however rare the match. Capped at DENSITY_CAP; null when unfiltered.
+const DENSITY_CAP = 60_000
+const dayDensityCache = new Map<string, number>()
+function matchingDaysPer400Years(opts: RuleOpts): number | null {
   const filters = {
     bymonth: opts.bymonth ?? null,
     bymonthday: opts.bymonthday ?? null,
@@ -81,18 +82,37 @@ function matchesAtLeastYearly(opts: RuleOpts): boolean {
       ? ([] as unknown[]).concat(opts.byweekday).map((w) => (typeof w === 'number' ? w : (w as { weekday: number }).weekday))
       : null,
   }
-  if (!Object.values(filters).some(present)) return true
+  if (!Object.values(filters).some(present)) return null
   const key = JSON.stringify(filters)
   const cached = dayDensityCache.get(key)
   if (cached !== undefined) return cached
   const from = new Date(Date.UTC(2000, 0, 1))
   const probe = new RRule({ freq: RRule.YEARLY, dtstart: from, wkst: opts.wkst, ...filters })
-  const ok = probe.between(from, new Date(Date.UTC(2400, 0, 1)), true, (_d, i) => i < 400).length >= 400
+  const n = probe.between(from, new Date(Date.UTC(2400, 0, 1)), true, (_d, i) => i < DENSITY_CAP).length
   if (dayDensityCache.size > 1000) dayDensityCache.clear()
-  dayDensityCache.set(key, ok)
-  return ok
+  dayDensityCache.set(key, n)
+  return n
 }
 
+// A COUNT rule can't be fast-forwarded: rrule.js walks from DTSTART until COUNT matches.
+// Estimated cost = periods stepped through + slots produced. New rules must stay under
+// MAX_COUNT_WALK (~0.1s); a stored one over COUNT_WALK_BACKSTOP expands to nothing.
+const PERIODS_PER_DAY: Record<number, number> = { [RRule.HOURLY]: 24, [RRule.DAILY]: 1, [RRule.WEEKLY]: 1 / 7 }
+const MAX_COUNT_WALK = 100_000
+const COUNT_WALK_BACKSTOP = 1_000_000
+const DAYS_PER_400_YEARS = 146_097
+function countWalk(opts: RuleOpts): number {
+  if (opts.count == null || opts.freq == null || !SUB_DAILY_OR_DAILY.has(opts.freq)) return 0
+  const days = matchingDaysPer400Years(opts)
+  if (days === 0) return Infinity
+  const daysPerMatchingDay = days == null ? 1 : DAYS_PER_400_YEARS / days
+  const hoursPerDay = opts.freq === RRule.HOURLY && !present(opts.byhour) ? 24 : listSize(opts.byhour)
+  const slotsPerMatchingDay = hoursPerDay * listSize(opts.byminute) * listSize(opts.bysecond)
+  return (opts.count / slotsPerMatchingDay) * daysPerMatchingDay * PERIODS_PER_DAY[opts.freq] + opts.count
+}
+
+// Why a NEW rule is refused: anything rrule.js would walk for long. Stored rules only get
+// the narrower expand-time check (neverMatches), so a series saved before keeps working.
 function unsafeReason(opts: RuleOpts): string | null {
   if (opts.freq == null) return INVALID_RRULE
   if (TOO_FREQUENT.has(opts.freq) || listSize(opts.byminute) * listSize(opts.bysecond) > MAX_SLOTS_PER_HOUR) {
@@ -108,10 +128,41 @@ function unsafeReason(opts: RuleOpts): string | null {
   if (opts.freq === RRule.DAILY && interval % 7 === 0 && present(opts.byweekday)) {
     return 'a daily rrule with BYDAY needs an INTERVAL that is not a multiple of 7; use FREQ=WEEKLY'
   }
-  if (!matchesAtLeastYearly(opts)) return 'rrule matches less than once a year; use FREQ=YEARLY for rare dates'
+  const days = matchingDaysPer400Years(opts)
+  if (days != null && days < 400) return 'rrule matches less than once a year; use FREQ=YEARLY for rare dates'
+  if (countWalk(opts) > MAX_COUNT_WALK) return 'rrule COUNT is too large for how rarely the rule matches; lower COUNT or use UNTIL'
   return null
 }
-const tooFrequent = (opts: RuleOpts) => unsafeReason(opts) !== null
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
+const weekdayOf = (w: unknown) => (typeof w === 'number' ? w : (w as { weekday: number }).weekday)
+
+// What expansion refuses: sub-hourly rules (the M-01 floor), a nonsense INTERVAL, and
+// rules that provably never match from this DTSTART. rrule.js would walk those to year
+// 9999 (some for minutes) to return nothing, so returning nothing at once is the same answer.
+function neverMatches(opts: RuleOpts): boolean {
+  if (opts.freq == null || TOO_FREQUENT.has(opts.freq)) return true
+  const interval = opts.interval ?? 1
+  if (interval < 1) return true
+  const start = opts.dtstart
+  if (opts.freq === RRule.HOURLY || opts.freq === RRule.DAILY) {
+    if (present(opts.bysetpos)) {
+      const perPeriod = (opts.freq === RRule.DAILY ? listSize(opts.byhour) : 1) * listSize(opts.byminute) * listSize(opts.bysecond)
+      if (([] as number[]).concat(opts.bysetpos as number | number[]).every((pos) => Math.abs(pos) > perPeriod)) return true
+    }
+    if (opts.freq === RRule.HOURLY && start && present(opts.byhour)) {
+      const step = gcd(interval, 24)
+      const h0 = start.getUTCHours()
+      if (!([] as number[]).concat(opts.byhour as number | number[]).some((h) => (((h - h0) % step) + step) % step === 0)) return true
+    }
+    if (opts.freq === RRule.DAILY && start && interval % 7 === 0 && present(opts.byweekday)) {
+      const w0 = (start.getUTCDay() + 6) % 7 // rrule weekdays count from Monday
+      if (!([] as unknown[]).concat(opts.byweekday).some((w) => weekdayOf(w) === w0)) return true
+    }
+  }
+  if (countWalk(opts) > COUNT_WALK_BACKSTOP) return true
+  return SUB_DAILY_OR_DAILY.has(opts.freq) && matchingDaysPer400Years(opts) === 0
+}
 
 // Move an open-ended rule's DTSTART forward by whole periods to just before `before`.
 // The occurrences from there on are identical: hours, days and weeks are fixed lengths
@@ -119,8 +170,8 @@ const tooFrequent = (opts: RuleOpts) => unsafeReason(opts) !== null
 // COUNT rules can't move (they count from DTSTART); COUNT <= 1000 bounds them instead.
 function fastForward(opts: RuleOpts, before: Date): void {
   const start = opts.dtstart
-  if (!start || opts.count != null || start >= before) return
   const interval = opts.interval ?? 1
+  if (!start || opts.count != null || start >= before || interval < 1) return
   const stepMs =
     opts.freq === RRule.HOURLY ? 3_600_000 * interval
     : opts.freq === RRule.DAILY ? DAY_MS * interval
@@ -190,7 +241,7 @@ export function expand(master: MasterEvent, overrides: OverrideRow[], windowStar
   fastForward(opts, floatStart)
 
   // Walk the pattern across the window (floating), then re-localize each slot.
-  const floats = tooFrequent(opts)
+  const floats = neverMatches(opts)
     ? []
     : new RRule(opts).between(floatStart, toFloating(windowEnd, tz), true, underCap)
   const slots = floats.map((f) => fromFloating(f, tz))
@@ -275,9 +326,9 @@ export function isValidRrule(rrule: string): boolean {
 export function firstSlotOnOrAfter(from: Date, rrule: string, tz: string): Date | null {
   try {
     const opts = RRule.parseString(stripPrefix(rrule))
-    if (tooFrequent(opts)) return null
     const floatFrom = toFloating(from, tz)
     opts.dtstart = floatFrom
+    if (neverMatches(opts)) return null
     const slot = new RRule(opts).after(floatFrom, true) // inclusive: `from` itself may qualify
     return slot ? fromFloating(slot, tz) : null
   } catch {
@@ -298,8 +349,8 @@ export function firstSlotOnOrAfter(from: Date, rrule: string, tz: string): Date 
  */
 export function slotsBetween(rrule: string, dtstart: Date, tz: string, from: Date, to: Date): Date[] {
   const opts = RRule.parseString(stripPrefix(rrule))
-  if (tooFrequent(opts)) return []
   opts.dtstart = toFloating(dtstart, tz)
+  if (neverMatches(opts)) return []
   fastForward(opts, toFloating(from, tz))
   // `to` is exclusive — a period's end boundary is the next period's start, and counting
   // it in both would report a period as filled by an occurrence belonging to the next one.
