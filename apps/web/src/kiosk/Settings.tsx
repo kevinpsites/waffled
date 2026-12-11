@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { avTint } from './components/Avatar'
+import { avTint, NO_PERSON_COLOR, PersonAv } from './components/Avatar'
 import { useSearchParams } from 'react-router'
 import { useSyncHealth, type SyncHealthStatus } from '../lib/powersync/sync-health'
 import { restartPowerSyncHard } from '../lib/powersync/db'
@@ -89,13 +89,13 @@ function MemberRow({ m, onClick }: { m: SettingsMember; onClick: () => void }) {
   const bday = fmtBirthday(m.birthday)
   return (
     <div className="set-member" onClick={onClick}>
-      <div className="av md" style={{ background: avTint(m.colorHex) }}>{m.avatarEmoji ?? '🙂'}</div>
+      <PersonAv person={m} size="md" />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="set-member-n">{m.name}</div>
         <div className="tiny muted" style={{ fontWeight: 600 }}>{roleLine(m)}</div>
       </div>
       {bday && <div className="tiny muted set-bday" style={{ fontWeight: 600 }}>🎂 {bday}</div>}
-      <div className="set-swatch" style={{ background: m.colorHex ?? '#A6A29B' }} />
+      <div className="set-swatch" style={{ background: m.colorHex ?? NO_PERSON_COLOR }} />
       <div className="set-chev">›</div>
     </div>
   )
@@ -720,7 +720,7 @@ function MyProfilePanel() {
 
       <SettingCard>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 18 }}>
-          <div className="av md" style={{ background: `${colorHex}22`, fontSize: 26 }}>{avatarEmoji || '🙂'}</div>
+          <PersonAv person={{ avatarEmoji: avatarEmoji || null, colorHex }} size="md" style={{ fontSize: 26 }} />
           <div className="field" style={{ flex: 1, marginBottom: 0 }}>
             <span>Name</span>
             <input value={name} onChange={(e) => { setName(e.target.value); setSaved(false) }} placeholder="Your name" />

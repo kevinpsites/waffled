@@ -204,11 +204,6 @@ struct GoalsView: View {
     @State private var creating = false
     @State private var creatingList = false
 
-    private static let heroGreen = LinearGradient(colors: [Color(hex: 0x2BA86B), Color(hex: 0x1C8A56)],
-                                                  startPoint: .topLeading, endPoint: .bottomTrailing)
-    private static let heroOrange = LinearGradient(colors: [Color(hex: 0xF3A93B), Color(hex: 0xE08A1C)],
-                                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-
     private var isKiosk: Bool { DeviceExperience.current == .kiosk }
     private static var didOpenGoal = false
 
@@ -410,10 +405,10 @@ struct GoalsView: View {
                     ForEach(g.participants, id: \.personId) { contribRow($0, max: maxProg, unit: g.unit) }
                 }
             }
-            logButton(g, fg: WF.success)
+            logButton(g, fg: WF.heroGreenInk)
         }
         .padding(16)
-        .background(Self.heroGreen)
+        .background(WF.heroGreen)
         .clipShape(RoundedRectangle(cornerRadius: WF.rLG, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { path.append(.goal(g)) }
@@ -454,10 +449,10 @@ struct GoalsView: View {
                     }
                 }
             }
-            logButton(g, fg: WF.warn)
+            logButton(g, fg: WF.heroOrangeInk)
         }
         .padding(16)
-        .background(Self.heroOrange)
+        .background(WF.heroOrange)
         .clipShape(RoundedRectangle(cornerRadius: WF.rLG, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture { path.append(.goal(g)) }
@@ -2569,9 +2564,6 @@ struct GoalDetailView: View {
     /// A checklist's "entries" are step ticks — managed by the step rows, not the entry editor.
     private var canEditEntries: Bool { !isChecklist }
 
-    private static let heroGreen = LinearGradient(colors: [Color(hex: 0x2BA86B), Color(hex: 0x1C8A56)],
-                                                  startPoint: .topLeading, endPoint: .bottomTrailing)
-
     // ISO8601DateFormatter is expensive to allocate per call; hoist both parse configs.
     private static let isoFracDF: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
@@ -2747,7 +2739,7 @@ struct GoalDetailView: View {
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity).padding(.vertical, 13)
-            .background(Self.heroGreen)
+            .background(WF.heroGreen)
             .clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
             .opacity(habitDoneToday ? 0.65 : 1)
         }
@@ -2807,7 +2799,7 @@ struct GoalDetailView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Self.heroGreen)
+        .background(WF.heroGreen)
         .clipShape(RoundedRectangle(cornerRadius: WF.rLG, style: .continuous))
     }
 

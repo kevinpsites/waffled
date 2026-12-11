@@ -262,10 +262,6 @@
 /* ===== avatars / person ========================================= */
 .av { border-radius: 999px; display: grid; place-items: center; flex: none;
   font-size: 18px; line-height: 1; box-shadow: inset 0 0 0 2px rgba(255,255,255,.7); }
-.av.kevin  { background: var(--person-1-t); }
-.av.kelly  { background: var(--person-2-t); }
-.av.wally  { background: var(--person-3-t); }
-.av.lottie { background: var(--person-4-t); }
 .av.sm { width: 30px; height: 30px; font-size: 15px; }
 .av.md { width: 40px; height: 40px; font-size: 20px; }
 .av.lg { width: 56px; height: 56px; font-size: 28px; }

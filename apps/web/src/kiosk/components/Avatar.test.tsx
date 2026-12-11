@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react'
-import { PersonAv, AvatarStack } from './Avatar'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { PersonAv, AvatarStack, avTint, NO_PERSON_COLOR } from './Avatar'
 
 const wally = { personId: 'p1', name: 'Wally', avatarEmoji: '🐢', colorHex: '#25A368' }
 
@@ -24,6 +24,48 @@ describe('PersonAv', () => {
   it('takes a size', () => {
     render(<PersonAv person={wally} size="lg" />)
     expect(screen.getByTitle('Wally').className).toContain('lg')
+  })
+})
+
+describe('PersonAv on surfaces with their own face style', () => {
+  it('takes the surface class in place of the av size classes', () => {
+    render(<PersonAv person={wally} className="rw-av" />)
+    expect(screen.getByTitle('Wally').className).toBe('rw-av')
+  })
+
+  it('uses the surface fallback only for a person with no colour', () => {
+    render(<PersonAv person={{ name: 'Nobody', avatarEmoji: '🙂' }} noColor="var(--panel)" />)
+    expect(screen.getByTitle('Nobody').style.background).toBe('var(--panel)')
+    render(<PersonAv person={wally} noColor="var(--panel)" />)
+    expect(screen.getByTitle('Wally').style.background).toContain('rgba(37, 163, 104')
+  })
+
+  it('renders as a span and merges extra style over the tint', () => {
+    render(<PersonAv person={wally} as="span" style={{ marginLeft: -8, width: 22 }} />)
+    const av = screen.getByTitle('Wally')
+    expect(av.tagName).toBe('SPAN')
+    expect(av.style.marginLeft).toBe('-8px')
+    expect(av.style.width).toBe('22px')
+    expect(av.style.background).toContain('rgba(37, 163, 104')
+  })
+
+  it('becomes a labelled button when it takes a click', () => {
+    const onClick = vi.fn()
+    render(<PersonAv person={wally} onClick={onClick} label="Assign" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Assign' }))
+    expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('is not a button without a click', () => {
+    render(<PersonAv person={wally} />)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+})
+
+describe('NO_PERSON_COLOR', () => {
+  it('is the neutral grey every no-colour face is washed from', () => {
+    expect(NO_PERSON_COLOR).toBe('#A6A29B')
+    expect(avTint(null)).toBe('#A6A29B22')
   })
 })
 
