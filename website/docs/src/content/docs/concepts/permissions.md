@@ -53,8 +53,8 @@ Clients never "show, then 403". `/api/household` returns the caller's resolved
 
 Gating never blocks acting on *yourself*. These are always allowed regardless of role:
 
-- **Chores** — complete any chore; claim an up-for-grabs chore *for yourself*; undo your
-  own finished chore; create a chore for *yourself* or *up-for-grabs* with no reward
+- **Chores** — complete any chore; claim an up-for-grabs chore *for yourself*; undo a
+  chore that's yours or that you finished; create a chore for *yourself* or *up-for-grabs* with no reward
   (assigning it to someone else, giving it a reward, or claiming or undoing someone else's
   needs `chore.manage`). A reward is a whole number from 0 to 1,000.
 - **Rewards** — redeem a reward for yourself; convert your own balance.

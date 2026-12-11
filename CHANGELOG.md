@@ -47,18 +47,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **Private goals and personal events stay private everywhere.** A goal in a private goal
-  list you aren't in no longer opens, takes logs or edits, or shows up on a person's
-  profile, the family overview, or the "did this happen?" calendar recap and suggestions.
-  Someone else's personal calendar event can't be renamed, deleted, linked or dismissed
-  through the API, and its title is no longer sent to the AI matcher on your behalf.
+  list you aren't in no longer opens, takes logs or edits, or shows up on the Goals
+  sidebar, a person's profile, the family overview, or the "did this happen?" calendar
+  recap and suggestions. Someone else's personal calendar event can't be renamed, deleted,
+  linked or dismissed through the API or an offline sync upload, and its title is no longer sent to the AI matcher on your behalf.
 
 - **Chore rewards can't be minted or drained by kids.** Setting a reward on a chore now
   takes the "manage chores" permission (even on your own chore), and rewards are a whole
-  number from 0 to 1,000. Only the chore's assignee or someone who manages chores can undo a
-  finished chore, and claiming an up-for-grabs chore for someone else needs that permission
-  too. A proof photo can no longer point at a family photo, a recipe image or another chore's
-  proof, so undoing a chore only ever deletes its own photo. The chore form hides the reward
-  field for members who can't set one.
+  number from 0 to 1,000. Only the chore's assignee, whoever finished it, or someone who manages
+  chores can undo a finished chore, and claiming an up-for-grabs chore for someone else needs
+  that permission too (the "who did it?" picker now offers just you). A proof photo can no longer point at a family photo, a recipe image or another chore's
+  proof, so undoing a chore only ever deletes its own photo. The chore form, quick capture and
+  Weekly Planning hide the reward for members who can't set one, on web and iPhone.
 
 - **One bad entry can't break a shared screen.** A goal with a blank or unknown habit period,
   goal type or tracking mode is now refused instead of saved, and a goal saved that way before
@@ -67,8 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   back, and their look-ahead and skip dates are bounded. Recipes and saved meals created
   through the app now have the same size limits as the AI assistant's tools (100 ingredients,
   100 steps, 20 tags, 12 dishes a meal), the "heads up" digest covers at most 31 days, and a
-  household timezone must be one the server recognises; an unrecognised one stored earlier is
-  reset to UTC on upgrade.
+  household timezone must be a named zone such as "America/Chicago" (not an offset or an
+  abbreviation like "PST"); one stored earlier that isn't is reset to UTC on upgrade.
 
 - **A household can't lock itself out.** The household owner always stays an admin, and the
   last admin can't be demoted or removed. The member editor says why when that's refused.
