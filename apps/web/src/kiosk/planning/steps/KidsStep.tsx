@@ -13,6 +13,7 @@ import {
 } from '../../../lib/api'
 import type { PlanningStepModule, StepBodyProps } from '../registry'
 import '../../../styles/planning-kids.css'
+import { avTint } from '../../components/Avatar'
 
 // Step 9 · Kids — "What's your week about?"
 //
@@ -105,7 +106,7 @@ const readBackNow = (s: StepState) =>
 
 function Face({ kid, className }: { kid: PlanningKidCard; className: string }) {
   return (
-    <span className={className} style={{ background: `${kid.colorHex ?? '#A6A29B'}22` }} aria-hidden>
+    <span className={className} style={{ background: avTint(kid.colorHex) }} aria-hidden>
       {kid.avatarEmoji ?? '🙂'}
     </span>
   )

@@ -52,7 +52,8 @@ Claude opens a Waffled page in your browser:
    more than one household, pick the one Claude should use.
 3. **Choose what it may do.** Reading is switched on and changing things is switched off
    until you turn it on — for example, leave **Add, move and cancel calendar events** off
-   if you only want Claude to read your calendar.
+   if you only want Claude to read your calendar. Rhythms and weekly planning appear only
+   when a tool for them exists; their switches work for AI connections only.
 
 Approve, and the browser returns to Claude, which can now use Waffled.
 
@@ -68,8 +69,16 @@ Tuesday" and plan it on a day; put a recipe's or a meal's ingredients on the gro
 (pantry staples like salt and rice are skipped, as they are in the app); complete,
 edit or reassign a chore, and approve one a kid submitted (a parent only); edit, check off or
 remove a list item; edit an event or a whole repeating series, or move or cancel one
-occurrence; log goal progress; and redeem a reward. It can also ask **what's new since** a time — handy for an
-agent that checks in on its own every few hours. The full list is in the
+occurrence; clear a planned meal; log goal progress; and redeem a reward. It can also ask **what's new since** a time — handy for an
+agent that checks in on its own every few hours.
+
+With **Rhythms** on, Claude can see what is due or still to book, and add, edit, pause,
+complete, skip or book a rhythm (booking puts a real event on the calendar, so it also needs
+the calendar switch). With **Weekly Planning** on, Claude can run the planning session with
+you, step by step in the same order as the kiosk: sort last week's loose ends, read the week,
+set each goal list's focus, fill the empty dinners and set the shopping trip, answer each
+kid's week, and save it. A step that changes another part of Waffled (goals, meals, chores)
+also needs that part's switch. The full list is in the
 [feature matrix](/reference/features/#modules--extensibility).
 
 It can never do more than you can: a tool is hidden when its module is off for the

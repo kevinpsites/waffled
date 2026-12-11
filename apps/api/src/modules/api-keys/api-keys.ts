@@ -56,6 +56,11 @@ export const API_SCOPES: ApiScopeDef[] = [
   { resource: 'goals', label: 'Goals', description: 'Goals and progress', prefixes: ['/api/goals', '/api/goal-lists'] },
   { resource: 'photos', label: 'Photos', description: 'Photos and memories', prefixes: ['/api/photos'] },
   { resource: 'weather', label: 'Weather', description: 'Local weather', prefixes: ['/api/weather'], readOnly: true },
+  // MCP-only: no prefixes, so the REST routes stay in UNSCOPED_YET and these scopes reach
+  // nothing but the matching MCP tools. A planning tool that writes into another module
+  // also needs that module's scope (`alsoNeeds`), so planning:write is no skeleton key.
+  { resource: 'rhythms', label: 'Rhythms', description: 'Recurring maintenance and things to book (AI connections only)', prefixes: [] },
+  { resource: 'planning', label: 'Weekly planning', description: 'The weekly planning session (AI connections only)', prefixes: [] },
 ]
 
 export const ALL_SCOPES: string[] = API_SCOPES.flatMap((s) =>

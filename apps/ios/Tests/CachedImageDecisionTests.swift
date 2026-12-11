@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Testing
 @testable import Waffled
 
@@ -27,5 +28,21 @@ import Testing
         // A *replaced* photo is the same bug as a removed one: without the clear, the
         // previous recipe's decode stays on screen until the new one arrives.
         #expect(CachedImageDecision.forURL(url, cached: false) == .fetch)
+    }
+}
+
+// Stored chore proofs are up to 2048px on the long edge (~12MB decoded each), so the shared
+// decode cache is bounded by bytes, not just by count.
+@Suite struct ImageMemoryCacheCostTests {
+    @Test func costIsTheDecodedBitmapSize() {
+        let img = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 10),
+                                          format: { let f = UIGraphicsImageRendererFormat(); f.scale = 2; return f }())
+            .image { _ in }
+        #expect(ImageMemoryCache.cost(of: img) == 40 * 20 * 4)
+    }
+
+    @Test func theCacheHasAByteBudget() {
+        #expect(ImageMemoryCache.shared.totalCostLimit == ImageMemoryCache.byteBudget)
+        #expect(ImageMemoryCache.byteBudget <= 200 * 1024 * 1024)
     }
 }

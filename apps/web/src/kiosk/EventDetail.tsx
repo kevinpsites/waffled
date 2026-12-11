@@ -8,6 +8,7 @@ import { deleteEventLocal, tombstoneEvent } from '../lib/powersync/events-local'
 import { suggestGoalForEvent } from '../lib/goal-match'
 import { describeRrule } from './components/recurrence'
 import { DOW_FULL, MONTHS, fmtTime, durationMin, eventPeople, localDate, eventDetailPath } from './components/cal-utils'
+import { NO_PERSON_COLOR, PersonAv } from './components/Avatar'
 
 function durationLabel(mins: number): string {
   if (mins % 60 === 0) return `${mins / 60} hr`
@@ -30,7 +31,7 @@ function gapLabel(rowStart: string, thisStart: string): string {
 // The same-day timeline ("Where it falls today") with this event highlighted.
 function DayTimeline({ event, tz }: { event: AgendaEvent; tz: string }) {
   const navigate = useNavigate()
-  const colorOf = useEventColor('#A6A29B')
+  const colorOf = useEventColor(NO_PERSON_COLOR)
   const day = localDate(event.startsAt, tz)
   const { events } = useEventsRange(day, day)
   const sorted = [...events].sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
@@ -299,9 +300,7 @@ export function EventDetail() {
               </span>
               <span className="ed-row-avs">
                 {people.slice(0, 4).map((p, i) => (
-                  <span key={p.id} className="av sm" style={{ background: `${p.colorHex ?? '#A6A29B'}22`, marginLeft: i ? -8 : 0 }}>
-                    {p.avatarEmoji ?? '🙂'}
-                  </span>
+                  <PersonAv key={p.id} person={p} as="span" style={{ marginLeft: i ? -8 : 0 }} />
                 ))}
               </span>
             </div>

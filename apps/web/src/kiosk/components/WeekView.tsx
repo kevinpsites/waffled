@@ -5,6 +5,7 @@ import { DOW, ymd, addDays, fmtHour, fmtTime, minutesOfDay, durationMin, eventPe
 import { CountdownChip } from './CountdownChip'
 import { RhythmMark } from './RhythmMark'
 import { eventsByDay, weekSpans } from './month-spans'
+import { PersonAv } from './Avatar'
 
 const DAY_START = 0 // midnight — top of the grid (full day so early events are reachable)
 const DAY_END = 23 // 11 PM — bottom
@@ -94,7 +95,7 @@ export function WeekView({
                 style={on ? { background: `${color}22`, borderColor: color, color } : undefined}
                 onClick={() => toggle(p.id)}
               >
-                <span className="av sm" style={{ background: `${color}22` }}>{p.avatarEmoji ?? '🙂'}</span>
+                <PersonAv person={{ avatarEmoji: p.avatarEmoji, colorHex: color }} as="span" />
                 {p.name}
               </button>
             )

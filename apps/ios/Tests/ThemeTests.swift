@@ -81,6 +81,40 @@ import Testing
         #expect(rgb(WF.ai, .dark) == (0x6E, 0x56, 0xCF))
     }
 
+    // MARK: goal hero + success inks
+
+    /// WCAG relative-luminance contrast ratio of two opaque colors under one appearance.
+    private func contrast(_ a: Color, _ b: Color, _ style: UIUserInterfaceStyle) -> Double {
+        func lum(_ c: Color) -> Double {
+            let (r, g, b) = rgb(c, style)
+            func lin(_ v: Int) -> Double {
+                let s = Double(v) / 255
+                return s <= 0.03928 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+        }
+        let (hi, lo) = (max(lum(a), lum(b)), min(lum(a), lum(b)))
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
+    @Test func heroLogPillInkStaysReadableOnItsWhiteFillInDark() {
+        // The pill's fill is a fixed .white, so its bold label must not flip lighter in dark.
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            #expect(contrast(WF.heroGreenInk, .white, style) >= 3)
+            #expect(contrast(WF.heroOrangeInk, .white, style) >= 3)
+        }
+        #expect(rgb(WF.heroGreenInk, .light) == rgb(WF.heroGreenInk, .dark))
+    }
+
+    @Test func successInkReadsOnACardInBothThemes() {
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            #expect(contrast(WF.successInk, WF.card, style) >= 4.5)
+        }
+        #expect(rgb(WF.successInk, .light) == (0x1C, 0x7A, 0x4E))
+        #expect(rgb(WF.successD, .light) == (0x1C, 0x91, 0x60))
+        #expect(rgb(WF.successD, .dark) != rgb(WF.successD, .light))
+    }
+
     // MARK: per-person slots (renamed from kevin/kelly/... for web parity)
 
     @Test func personSlotsSolidHuesAreFixed() {

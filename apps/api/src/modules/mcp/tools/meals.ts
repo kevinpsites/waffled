@@ -1,4 +1,4 @@
-import { createRecipeFromInput, getOverrides, getRecipe, listIngredients, listRecipes, listSteps, planMealSlot, presentEntry, presentIngredient, presentRecipe, weekEntries } from '../../meals/meals.service'
+import { createRecipeFromInput, getOverrides, getRecipe, listIngredients, listRecipes, listSteps, planMealSlot, presentEntry, unplanMealSlot, presentIngredient, presentRecipe, weekEntries } from '../../meals/meals.service'
 import { countSavedMeals, createMealFromInput, getMeal, listMeals, presentMeal, scheduleMeal } from '../../meals/meal-builder.service'
 import type { IngredientInput, StepInput } from '../../meals/meals.types'
 import { householdWeekStart, householdWeekStartFor } from '../../lists/lists.service'
@@ -100,6 +100,32 @@ function presentMealForAgent(m: Awaited<ReturnType<typeof presentMeal>>) {
     dishes: m.recipes.map((r) => ({ recipeId: r.recipeId, title: r.title })),
   }
 }
+
+defineTool({
+  name: 'unplan_meal',
+  description:
+    "Clear a meal plan slot (date + mealType), as removing a meal in the planner does: the planned meal goes, with its calendar event and prep reminder. The recipe or saved meal itself is kept." +
+    DATA_NOTE,
+  scope: 'meals:write',
+  module: 'meals',
+  annotations: { title: 'Unplan a meal', ...DESTRUCTIVE },
+  inputSchema: {
+    type: 'object',
+    properties: {
+      date: { ...DATE_SCHEMA, description: 'The day, YYYY-MM-DD' },
+      mealType: { type: 'string', enum: [...MEAL_TYPE_LIST] },
+    },
+    required: ['date', 'mealType'],
+    additionalProperties: false,
+  },
+  run: async (tenant, args) => {
+    const date = optDate(args, 'date')
+    const mealType = optEnum(args, 'mealType', MEAL_TYPE_LIST)
+    if (!date || !mealType) throw new ToolInputError('date (YYYY-MM-DD) and mealType are required')
+    if (!(await unplanMealSlot(tenant, date, mealType))) throw new ToolInputError(`nothing planned for ${mealType} on ${date}`)
+    return { data: { date, mealType, cleared: true }, summary: `Cleared ${mealType} on ${date}.` }
+  },
+})
 
 defineTool({
   name: 'search_meals',

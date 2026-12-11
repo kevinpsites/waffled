@@ -15,6 +15,8 @@ let kevin = ''
 let readKey = ''
 let groceryListId = ''
 let recipeId = ''
+let rhythmId = ''
+let sessionId = ''
 const secrets: Record<string, string> = {}
 
 beforeAll(async () => {
@@ -47,7 +49,14 @@ beforeAll(async () => {
     secrets[`refresh:${email}`] = json(login).refreshToken
   }
 
-  readKey = await h.mintKey(kevin, 'secrets-read', ['family:read', 'calendar:read', 'chores:read', 'lists:read', 'meals:read', 'goals:read', 'rewards:read'])
+  await h.call('PATCH', '/api/household/modules', kevin, { rhythms: true, weeklyPlanning: true })
+  const rhythm = await h.call('POST', '/api/rhythms', kevin, { title: 'Date night', satisfiedBy: 'scheduling', every: '1 month', startsOn: today, leadTime: '1 month' })
+  expect(rhythm.statusCode).toBe(201)
+  rhythmId = json(rhythm).rhythm.id
+  sessionId = json(await h.call('POST', '/api/weekly-planning/session', kevin, {})).session.id
+  expect((await h.call('POST', '/api/weekly-planning/loose-ends/parked', kevin, { note: 'Fix the gate', sessionId })).statusCode).toBe(200)
+
+  readKey = await h.mintKey(kevin, 'secrets-read', ['family:read', 'calendar:read', 'chores:read', 'lists:read', 'meals:read', 'goals:read', 'rewards:read', 'rhythms:read', 'planning:read'])
   secrets.apiKey = readKey
 
   // A connector grant with a refresh token.
@@ -119,6 +128,11 @@ function readArgs(today: string): Record<string, Record<string, unknown>> {
     find_goals: { description: 'reading' },
     find_rewards: { description: 'ice cream' },
     whats_new: { since: new Date(Date.now() - 86_400_000).toISOString() },
+    list_rhythms: {},
+    get_rhythm: { rhythmId },
+    list_rhythm_attention: { to: addDays(today, 7) },
+    get_weekly_plan: {},
+    get_planning_step: { step: 'recap', sessionId },
   }
 }
 
@@ -153,6 +167,21 @@ describe('no secrets in tool output', () => {
         const key = out.match(FORBIDDEN_KEYS)
         if (key) leaks.push(`${tool.name} returns a ${key[1]} field`)
         if (/\$2[aby]\$|\$argon2|\$scrypt/.test(out)) leaks.push(`${tool.name} returns a password-hash-shaped value`)
+      }
+      expect(leaks).toEqual([])
+    })
+
+    it(`no planning step returns a secret (${label})`, async () => {
+      const leaks: string[] = []
+      for (const step of ['looseEnds', 'calendar', 'horizon', 'connection', 'goals', 'meals', 'tasks', 'kids', 'recap']) {
+        const res = await h.tool(headers(), 'get_planning_step', { step, sessionId })
+        expect(res.isError, `${step}: ${JSON.stringify(res.content)}`).toBeFalsy()
+        const out = JSON.stringify(res)
+        for (const [name, value] of Object.entries(secrets)) {
+          if (value && out.toLowerCase().includes(value.toLowerCase())) leaks.push(`${step} leaks ${name}`)
+        }
+        const key = out.match(FORBIDDEN_KEYS)
+        if (key) leaks.push(`${step} returns a ${key[1]} field`)
       }
       expect(leaks).toEqual([])
     })
