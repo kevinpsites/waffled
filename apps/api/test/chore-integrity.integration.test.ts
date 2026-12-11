@@ -104,6 +104,12 @@ describe('M-05: claim and uncomplete belong to the assignee or a manager', () =>
     expect((await h.call('POST', `/api/chore-instances/${id}/complete`, sib.token)).statusCode).toBe(200)
     expect((await h.call('POST', `/api/chore-instances/${id}/uncomplete`, kevin)).statusCode).toBe(200)
   })
+
+  it("a child can undo a completion they made themselves on a sibling's chore", async () => {
+    const id = await choreInstance(kevin, { title: 'Set the table', personId: sib.id, rewardAmount: 2 })
+    expect((await h.call('POST', `/api/chore-instances/${id}/complete`, kid.token)).statusCode).toBe(200)
+    expect((await h.call('POST', `/api/chore-instances/${id}/uncomplete`, kid.token)).statusCode).toBe(200)
+  })
 })
 
 describe('M-05: only proof photos the chore itself holds get deleted', () => {

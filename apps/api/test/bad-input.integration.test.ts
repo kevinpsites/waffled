@@ -117,18 +117,25 @@ describe('M-17: date ranges and the household timezone', () => {
 
   it('refuses a timezone Postgres does not know', async () => {
     expect((await h.call('PATCH', '/api/household', kevin, { timezone: 'Mars/Olympus_Mons' })).statusCode).toBe(400)
+    // Offsets and abbreviations read differently in Node and Postgres (or not at all).
+    for (const tz of ['+05:00', 'UTC+3', 'PST']) {
+      expect((await h.call('PATCH', '/api/household', kevin, { timezone: tz })).statusCode, tz).toBe(400)
+    }
     expect((await h.call('PATCH', '/api/household', kevin, { timezone: 'America/Denver' })).statusCode).toBe(200)
     expect((await h.call('PATCH', '/api/household', kevin, { timezone: 'America/Chicago' })).statusCode).toBe(200)
   })
 
   it('the repair migration resets a stored bad timezone to UTC', async () => {
     const [other] = await h.sql<{ id: string }>(`insert into households (name, timezone) values ('Broken', 'Not/AZone') returning id`)
+    const [abbrev] = await h.sql<{ id: string }>(`insert into households (name, timezone) values ('Abbrev', 'PST') returning id`)
     const dir = join(__dirname, '..', 'migrations')
     const file = readdirSync(dir).find((f) => f.endsWith('_repair_household_timezones.sql'))!
     const up = readFileSync(join(dir, file), 'utf8').split('-- Down Migration')[0]
     await h.sql(up)
     const [row] = await h.sql<{ timezone: string }>(`select timezone from households where id = $1`, [other.id])
     expect(row.timezone).toBe('UTC')
+    const [abbrevRow] = await h.sql<{ timezone: string }>(`select timezone from households where id = $1`, [abbrev.id])
+    expect(abbrevRow.timezone).toBe('UTC')
     const [mine] = await h.sql<{ timezone: string }>(`select timezone from households where id = $1`, [h.householdId])
     expect(mine.timezone).toBe('America/Chicago')
   })

@@ -684,6 +684,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
     if (!body.goalId || !isUuid(body.goalId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'goalId is required' })
     }
+    if (!(await goalVisibleTo(tenant, body.goalId))) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     await forgetMemory(tenant.householdId, body.goalId, body.token ?? null)
     return res.status(200).json({ ok: true })
   }))
@@ -728,6 +729,7 @@ export function registerGoalCalendarRoutes(api: Api): void {
     if (!body.goalId || !isUuid(body.goalId) || typeof body.word !== 'string' || !body.word.trim()) {
       return res.status(400).json({ error: 'BadRequest', message: 'goalId and word are required' })
     }
+    if (!(await goalVisibleTo(tenant, body.goalId))) return res.status(404).json({ error: 'NotFound', message: 'goal not found' })
     await removeIgnore(tenant.householdId, body.goalId, body.word)
     return res.status(200).json({ ok: true })
   }))

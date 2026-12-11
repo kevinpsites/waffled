@@ -942,8 +942,11 @@ export async function uncompleteInstance(tenant: Tenant, id: string): Promise<Ch
     if (!inst) {
       return rollback(null)
     }
-    // Undoing a completion debits the assignee, so it's theirs or a manager's to do.
-    if (inst.person_id !== tenant.personId) await requireCapability(tenant, 'chore.manage')
+    // Undoing a completion debits the assignee, so it's for the assignee, whoever
+    // completed it, or a manager.
+    if (inst.person_id !== tenant.personId && inst.completed_by !== tenant.personId) {
+      await requireCapability(tenant, 'chore.manage')
+    }
     const upd = await client.query<ChoreInstanceRow>(
       `update chore_instances set status='pending', completed_by=null, completed_at=null,
            proof_storage_key=null, proof_content_type=null, had_proof=false where id=$1 returning *`,

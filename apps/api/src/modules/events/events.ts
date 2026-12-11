@@ -360,6 +360,17 @@ export const visibleTo = (alias: string, p: string) =>
   `and (${alias}.visibility = 'family' or ${alias}.owner_person_id = ${p})`
 
 // Writes go through the same gate as reads: someone else's personal event 404s.
+// True when the event exists but is another member's personal one: an upsert by id
+// must not overwrite it, while an unknown id is still a create.
+export async function eventHiddenFrom(tenant: Tenant, id: string): Promise<boolean> {
+  const { rowCount } = await query(
+    `select 1 from events e where e.household_id = $1 and e.id = $2
+        and not (e.visibility = 'family' or e.owner_person_id is not distinct from $3)`,
+    [tenant.householdId, id, tenant.personId ?? null]
+  )
+  return !!rowCount
+}
+
 export async function eventVisibleTo(tenant: Tenant, id: string): Promise<boolean> {
   const { rowCount } = await query(
     `select 1 from events e where e.household_id = $1 and e.id = $2 and e.deleted_at is null ${visibleTo('e', '$3')}`,

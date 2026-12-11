@@ -15,7 +15,7 @@ import { tenantRoute } from '../../platform/route-guards'
 import { resolveWriteTarget, resolveWriteTargetById, pushEventNow } from '../calendar/calendar-sync.service'
 import { recordMatch, WEIGHT } from '../goals/goal-match-memory'
 import {
-  assertEventReferences, assertEventTimes, updateEvent, softDeleteEvent, readOnlyOrigin,
+  assertEventReferences, assertEventTimes, updateEvent, softDeleteEvent, readOnlyOrigin, eventHiddenFrom,
   InvalidEventTimesError,
 } from '../events/events'
 import { assertEventInHousehold, assertPersonInHousehold } from '../../platform/household-refs'
@@ -188,6 +188,8 @@ export function registerPowerSyncCrudRoutes(api: Api): void {
         // the cross-household guard above; the device's local row is corrected by
         // the next sync down.
         if (op.op !== 'PUT' && (await readOnlyOrigin(tenant.householdId, op.id))) continue
+        // Another member's personal event is dropped the same way.
+        if (await eventHiddenFrom(tenant, op.id)) continue
         try {
           if (op.op === 'PUT') await applyEventPut(tenant, op.id, data)
           else if (op.op === 'PATCH') await applyEventPatch(tenant, op.id, data)

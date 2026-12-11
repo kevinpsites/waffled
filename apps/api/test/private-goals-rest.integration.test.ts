@@ -129,3 +129,22 @@ describe("M-04: another member's personal event can't be changed over REST", () 
     expect(ev.title).toBe('Therapy reading session')
   })
 })
+
+describe('M-04: writes by id that skip the REST read', () => {
+  it("forgetting matches or removing an ignore word on a private goal 404s for a non-member", async () => {
+    expect((await h.call('POST', '/api/goal-calendar/memory/forget', kid.token, { goalId: privateGoalId })).statusCode).toBe(404)
+    expect((await h.call('POST', '/api/goal-calendar/ignores/remove', kid.token, { goalId: privateGoalId, word: 'reading' })).statusCode).toBe(404)
+    expect((await h.call('POST', '/api/goal-calendar/memory/forget', kevin, { goalId: privateGoalId })).statusCode).toBe(200)
+  })
+
+  it("PowerSync uploads can't edit or delete another member's personal event", async () => {
+    await h.call('POST', '/api/powersync/crud', kid.token, { ops: [
+      { table: 'events', op: 'PATCH', id: personalEventId, data: { title: 'renamed' } },
+      { table: 'events', op: 'PUT', id: personalEventId, data: { title: 'overwritten', starts_at: hoursAgo(5), ends_at: hoursAgo(4) } },
+      { table: 'events', op: 'DELETE', id: personalEventId },
+    ] })
+    const [row] = await h.sql<{ title: string; deleted_at: Date | null }>(`select title, deleted_at from events where id = $1`, [personalEventId])
+    expect(row.title).toBe('Therapy reading session')
+    expect(row.deleted_at).toBeNull()
+  })
+})

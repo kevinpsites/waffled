@@ -4,8 +4,8 @@
 -- admin can pick the right zone in Settings.
 update households
    set timezone = 'UTC'
- where lower(timezone) not in (select lower(name) from pg_timezone_names)
-   and upper(timezone) not in (select upper(abbrev) from pg_timezone_abbrevs);
+ where timezone not in (select name from pg_timezone_names)
+    or (timezone <> 'UTC' and position('/' in timezone) = 0);
 
 -- Down Migration
 -- Nothing to undo: the original values were unusable.
