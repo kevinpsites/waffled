@@ -124,7 +124,9 @@ function slotsPerPeriod(opts: RuleOpts): number {
   const perDay = listSize(opts.byhour) * listSize(opts.byminute) * listSize(opts.bysecond)
   if (opts.freq === RRule.HOURLY) return listSize(opts.byminute) * listSize(opts.bysecond)
   if (opts.freq === RRule.WEEKLY) {
-    const days = present(opts.byweekday) ? listSize(opts.byweekday as number[]) : pinnedToStartWeekday(opts) ? 1 : 7
+    // A 7-day week holds at most one of each listed month day or year day.
+    const listed = [opts.bymonthday, opts.byyearday].filter(present).map((v) => listSize(v as number[]))
+    const days = present(opts.byweekday) ? listSize(opts.byweekday as number[]) : pinnedToStartWeekday(opts) ? 1 : Math.min(7, ...listed)
     return days * perDay
   }
   return perDay

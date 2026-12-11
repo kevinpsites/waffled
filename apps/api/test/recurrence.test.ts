@@ -351,6 +351,8 @@ describe('stored rules: exact never-match checks and bounded walks', () => {
     ['FREQ=WEEKLY;BYDAY=MO;BYSETPOS=2', '2026-01-05T09:00:00Z'],
     ['FREQ=HOURLY;INTERVAL=168;BYDAY=TU', '2026-01-05T09:00:00Z'],
     ['FREQ=HOURLY;INTERVAL=48;BYHOUR=9;BYDAY=TU,TH,SA,MO,WE,FR', '2026-01-05T10:00:00Z'],
+    ['FREQ=WEEKLY;BYMONTHDAY=1;BYSETPOS=2', '2026-01-05T09:00:00Z'],
+    ['FREQ=WEEKLY;BYMONTHDAY=1,2;BYSETPOS=3', '2026-01-05T09:00:00Z'],
   ])('expands %s from %s to nothing at once, because it can never match', (rule, start) => {
     const r = timed(rule, start)
     expect(r.n).toBe(0)
