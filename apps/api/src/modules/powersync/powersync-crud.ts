@@ -15,7 +15,7 @@ import { tenantRoute } from '../../platform/route-guards'
 import { resolveWriteTarget, resolveWriteTargetById, pushEventNow } from '../calendar/calendar-sync.service'
 import { recordMatch, WEIGHT } from '../goals/goal-match-memory'
 import {
-  assertEventReferences, assertEventTimes, updateEvent, softDeleteEvent, readOnlyOrigin, eventHiddenFrom, assertGoalLinkVisible,
+  assertEventReferences, assertEventTimes, updateEvent, softDeleteEvent, readOnlyOrigin, eventHiddenFrom, goalLinkHidden,
   InvalidEventTimesError,
 } from '../events/events'
 import { assertEventInHousehold, assertPersonInHousehold } from '../../platform/household-refs'
@@ -154,9 +154,24 @@ function eventReferenceInput(data: Record<string, unknown>): Record<string, unkn
   return input
 }
 
-async function validateOps(tenant: Tenant, ops: CrudOp[]): Promise<void> {
+// Ops that are dropped rather than refused: another member's personal event (or its
+// participants), or a change that would link an event to a goal the caller can't see.
+// A 400 would make PowerSync retry the whole batch forever, so these never reach the
+// validators below.
+async function droppedOp(tenant: Tenant, op: CrudOp): Promise<boolean> {
+  const data = op.data ?? {}
+  if (op.table === 'events') {
+    if (await eventHiddenFrom(tenant, op.id)) return true
+    return op.op !== 'DELETE' && (await goalLinkHidden(tenant, op.id, eventReferenceInput(data)))
+  }
+  if (op.table === 'event_participants') return participantEventHidden(tenant, op.id, asStr(data.event_id))
+  return false
+}
+
+async function validateOps(tenant: Tenant, ops: CrudOp[], dropped: Set<CrudOp>): Promise<void> {
   for (const op of ops) {
     if (!op || typeof op.id !== 'string' || !op.id) continue
+    if (await droppedOp(tenant, op)) { dropped.add(op); continue }
     const data = op.data ?? {}
     if (op.table === 'events' && (op.op === 'PUT' || op.op === 'PATCH')) {
       let existingGoalId: string | null | undefined
@@ -168,7 +183,6 @@ async function validateOps(tenant: Tenant, ops: CrudOp[]): Promise<void> {
         existingGoalId = current.rows[0]?.goal_id
       }
       await assertEventReferences(tenant.householdId, eventReferenceInput(data), existingGoalId)
-      await assertGoalLinkVisible(tenant, eventReferenceInput(data))
     } else if (op.table === 'event_participants' && (op.op === 'PUT' || op.op === 'PATCH')) {
       const eventId = asStr(data.event_id)
       const personId = asStr(data.person_id)
@@ -185,9 +199,10 @@ export function registerPowerSyncCrudRoutes(api: Api): void {
     if (!Array.isArray(ops)) {
       return res.status(400).json({ error: 'BadRequest', message: 'ops[] required' })
     }
-    await validateOps(tenant, ops)
+    const dropped = new Set<CrudOp>()
+    await validateOps(tenant, ops, dropped)
     for (const op of ops) {
-      if (!op || typeof op.id !== 'string' || !op.id) continue
+      if (!op || typeof op.id !== 'string' || !op.id || dropped.has(op)) continue
       const data = op.data ?? {}
       if (op.table === 'events') {
         // Events mirrored from a subscribed ICS feed are read-only: there is no
@@ -198,8 +213,6 @@ export function registerPowerSyncCrudRoutes(api: Api): void {
         // the cross-household guard above; the device's local row is corrected by
         // the next sync down.
         if (op.op !== 'PUT' && (await readOnlyOrigin(tenant.householdId, op.id))) continue
-        // Another member's personal event is dropped the same way.
-        if (await eventHiddenFrom(tenant, op.id)) continue
         try {
           if (op.op === 'PUT') await applyEventPut(tenant, op.id, data)
           else if (op.op === 'PATCH') await applyEventPatch(tenant, op.id, data)
@@ -213,8 +226,6 @@ export function registerPowerSyncCrudRoutes(api: Api): void {
           if (!(err instanceof InvalidEventTimesError)) throw err
         }
       } else if (op.table === 'event_participants') {
-        // Who is on another member's personal event isn't theirs to change either.
-        if (await participantEventHidden(tenant, op.id, asStr(data.event_id))) continue
         if (op.op === 'PUT' || op.op === 'PATCH') await applyParticipantPut(tenant, op.id, data)
         else if (op.op === 'DELETE') {
           await query(`delete from event_participants where id = $1 and household_id = $2`, [op.id, tenant.householdId])

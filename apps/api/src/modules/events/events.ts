@@ -298,11 +298,30 @@ export async function createEvent(tenant: Tenant, input: CreateEventInput): Prom
   return event
 }
 
-// Linking an event to a goal in a private list the caller isn't in reads as an unknown goal.
-export async function assertGoalLinkVisible(tenant: Tenant, input: Record<string, unknown>): Promise<void> {
-  if (typeof input.goalId === 'string' && !(await goalVisibleTo(tenant, input.goalId))) {
-    throw new InvalidReferenceError('invalid goal id')
+// True when a write would point an event (or its goal step) at a goal in a private list
+// the caller isn't in. Only a CHANGED link counts: clients resend the stored goal_id on
+// every edit, and a member may edit a family event someone else linked to their goal.
+export async function goalLinkHidden(tenant: Tenant, eventId: string | null, input: Record<string, unknown>): Promise<boolean> {
+  const settingGoal = typeof input.goalId === 'string'
+  const settingStep = input.goalStepId != null
+  if (!settingGoal && !settingStep) return false
+  let stored: string | null = null
+  if (eventId) {
+    const { rows } = await query<{ goal_id: string | null }>(
+      `select goal_id from events where household_id = $1 and id = $2`, [tenant.householdId, eventId]
+    )
+    stored = rows[0]?.goal_id ?? null
   }
+  const target = settingGoal ? (input.goalId as string) : stored
+  if (!target) return false
+  if (settingGoal && target === stored && !settingStep) return false
+  // A goal outside the household is assertEventReferences' 404, not a hidden one.
+  const { rowCount } = await query(`select 1 from goals where household_id = $1 and id = $2`, [tenant.householdId, target])
+  return !!rowCount && !(await goalVisibleTo(tenant, target))
+}
+
+export async function assertGoalLinkVisible(tenant: Tenant, eventId: string | null, input: Record<string, unknown>): Promise<void> {
+  if (await goalLinkHidden(tenant, eventId, input)) throw new InvalidReferenceError('invalid goal id')
 }
 
 // POST /api/events and the MCP add_event tool: validate the request, check every
@@ -313,7 +332,7 @@ export async function createEventFromInput(tenant: Tenant, body: Partial<CreateE
   const rruleIssue = body.rrule ? rruleProblem(body.rrule) : null
   if (rruleIssue) throw badRequest(rruleIssue)
   await assertEventReferences(tenant.householdId, body as Record<string, unknown>)
-  await assertGoalLinkVisible(tenant, body as Record<string, unknown>)
+  await assertGoalLinkVisible(tenant, null, body as Record<string, unknown>)
   return createEvent(tenant, { ...body, title: body.title.trim() } as CreateEventInput)
 }
 
@@ -876,7 +895,7 @@ export async function updateEventFromInput(
     existingGoalId = current.rows[0]?.goal_id
   }
   await assertEventReferences(tenant.householdId, patch, existingGoalId)
-  await assertGoalLinkVisible(tenant, patch)
+  await assertGoalLinkVisible(tenant, id, patch)
   if (scope === 'this' || scope === 'following') {
     if (!occurrenceStart) throw badRequest('occurrenceStart is required for this/following scope')
     if (scope === 'this') {

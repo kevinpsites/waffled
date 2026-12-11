@@ -85,13 +85,17 @@ describe('M-17: rhythm series are bounded', () => {
     expect(skip.isError).toBe(true)
   })
 
-  it("a far-future planning week is capped, so the tasks board can't walk the rhythms out to year 9999", async () => {
+  it("a planning week past the 100-week limit is refused rather than quietly moved", async () => {
     expect((await h.call('PATCH', '/api/household/modules', kevin, { weeklyPlanning: true })).statusCode).toBe(200)
-    const res = await h.call('GET', '/api/weekly-planning/tasks?weekStart=9999-12-26', kevin)
-    expect(res.statusCode).toBe(200)
-    const weekStart = json(res).weekStart as string
-    const twoYears = new Date(Date.now() + 2 * 366 * 86_400_000).toISOString().slice(0, 10)
-    expect(weekStart <= twoYears).toBe(true)
+    expect((await h.call('GET', '/api/weekly-planning/tasks?weekStart=9999-12-26', kevin)).statusCode).toBe(400)
+    const inRange = new Date(Date.now() + 60 * 7 * 86_400_000).toISOString().slice(0, 10)
+    expect((await h.call('GET', `/api/weekly-planning/tasks?weekStart=${inRange}`, kevin)).statusCode).toBe(200)
+  })
+
+  it('a session saved for a far week before the limit still loads its tasks board', async () => {
+    const { getTasksBoard } = await import('../src/modules/weeklyPlanning/steps/tasks')
+    const board = await getTasksBoard(h.householdId, '2029-06-03')
+    expect(board.weekStart).toBe('2029-06-03')
   })
 })
 

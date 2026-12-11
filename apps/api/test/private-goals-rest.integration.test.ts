@@ -193,3 +193,44 @@ describe('M-04: review follow-ups', () => {
   })
 })
 
+describe('M-04: goal links only checked when they change', () => {
+  let linked = ''
+  beforeAll(async () => {
+    // A family event Kevin linked to his private goal: the kid can see the event, not the goal.
+    linked = json(await h.call('POST', '/api/events', kevin, { title: 'Reading hour', startsAt: hoursAgo(10), endsAt: hoursAgo(9), goalId: privateGoalId })).event.id
+  })
+
+  it('a non-member can still edit an event whose hidden goal link they resend unchanged', async () => {
+    const res = await h.call('PATCH', `/api/events/${linked}`, kid.token, { location: 'Library', goalId: privateGoalId })
+    expect(res.statusCode, res.body).toBe(200)
+  })
+
+  it("a goal step on the event's hidden goal can't be set by a non-member", async () => {
+    const [step] = await h.sql<{ id: string }>(
+      `insert into goal_steps (household_id, goal_id, label, sort_order) values ($1, $2, 'Chapter 2', 0) returning id`,
+      [h.householdId, privateGoalId]
+    )
+    expect((await h.call('PATCH', `/api/events/${linked}`, kid.token, { goalStepId: step.id })).statusCode).toBe(400)
+  })
+
+  it("an offline edit that resends a hidden goal link isn't refused, so the device's queue keeps moving", async () => {
+    const res = await h.call('POST', '/api/powersync/crud', kid.token, { ops: [
+      { table: 'events', op: 'PATCH', id: linked, data: { title: 'Reading hour (moved)', goal_id: privateGoalId } },
+    ] })
+    expect(res.statusCode, res.body).toBe(200)
+    const [row] = await h.sql<{ title: string }>(`select title from events where id = $1`, [linked])
+    expect(row.title).toBe('Reading hour (moved)')
+  })
+
+  it('an offline op that would link an event to a hidden goal is dropped, not a 400', async () => {
+    const own = json(await h.call('POST', '/api/events', kid.token, { title: 'Kid thing', startsAt: hoursAgo(8), endsAt: hoursAgo(7) })).event.id
+    const res = await h.call('POST', '/api/powersync/crud', kid.token, { ops: [
+      { table: 'events', op: 'PATCH', id: own, data: { goal_id: privateGoalId } },
+      { table: 'events', op: 'PATCH', id: personalEventId, data: { goal_id: privateGoalId, title: 'x' } },
+    ] })
+    expect(res.statusCode, res.body).toBe(200)
+    const [row] = await h.sql<{ goal_id: string | null }>(`select goal_id from events where id = $1`, [own])
+    expect(row.goal_id).toBeNull()
+  })
+})
+

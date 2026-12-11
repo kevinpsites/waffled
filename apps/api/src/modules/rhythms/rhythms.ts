@@ -20,6 +20,13 @@ export const MAX_ATTENTION_DAYS = 731
 export const MAX_SKIP_DAYS = 366 * 5
 const utcToday = () => new Date().toISOString().slice(0, 10)
 
+// The furthest horizon listAttention accepts, for callers that read a stored range (a
+// planning session saved before the week cap) and would rather see less than fail.
+export function clampAttentionHorizon(ymd: string): string {
+  const max = new Date(Date.parse(`${utcToday()}T00:00:00Z`) + (MAX_ATTENTION_DAYS - 1) * 86_400_000).toISOString().slice(0, 10)
+  return ymd > max ? max : ymd
+}
+
 export type SatisfiedBy = 'completion' | 'scheduling'
 
 export interface Rhythm {
