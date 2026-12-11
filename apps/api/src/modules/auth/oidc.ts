@@ -93,6 +93,13 @@ export async function loginMethods(): Promise<{ methods: string[]; oidc?: { butt
   return { methods, oidc: ready ? { buttonLabel: cfg.buttonLabel } : undefined }
 }
 
+// Whether a password may be used or set right now (security M-08): the same answer the
+// login screen gets, so "SSO only" switches passwords off rather than just hiding the form.
+export async function passwordLoginAllowed(): Promise<boolean> {
+  return (await loginMethods()).methods.includes('password')
+}
+export const PASSWORD_LOGIN_OFF_MESSAGE = 'Password sign-in is turned off on this server. Use single sign-on.'
+
 // ── discovery + ID-token verification ─────────────────────────────────────────
 interface Discovery {
   issuer: string

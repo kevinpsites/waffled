@@ -59,7 +59,7 @@ other three itself.
 |---|---|---|
 | `ACCESS_TOKEN_TTL_SECONDS` | Access-token lifetime | `3600` (1h) |
 | `REFRESH_TOKEN_TTL_DAYS` | Refresh-token lifetime | `60` |
-| `AUTH_FORCE_PASSWORD` | Break-glass: always show the password form, even in SSO-only mode (`=1`) | unset |
+| `AUTH_FORCE_PASSWORD` | Break-glass: allow password sign-in even in SSO-only mode (`=1`) | unset |
 | `OIDC_NATIVE_REDIRECT_URI` | Exact native-app callback accepted by the OIDC redirect allowlist | `waffled://auth/callback` |
 | `LOCAL_JWT_ISSUER` / `LOCAL_JWT_AUDIENCE` | Local JWT issuer / audience | `waffled-local` / `waffled-api` |
 | `HOUSEHOLD_CLAIM` | Token claim carrying the household id | `https://waffled.app/household_id` |
@@ -90,6 +90,9 @@ are fixed. Over a limit the api answers **429** with `Retry-After`.
 | `RATE_LIMIT_KIOSK_PAIR_MAX` | Kiosk pairing, per 10 min | `10` |
 | `RATE_LIMIT_KIOSK_TOKEN_MAX` | Kiosk sign-ins, per 10 min | `30` |
 | `RATE_LIMIT_MEDIA_MAX` | Photo uploads, per minute | `30` |
+| `RATE_LIMIT_BITE_PAIR_MAX` | Waffled Bite pairing, per 10 min | `10` |
+| `RATE_LIMIT_BITE_TOKEN_MAX` | Waffled Bite sign-ins, per 10 min | `30` |
+| `RATE_LIMIT_ACCOUNT_CREDENTIAL_MAX` | Password and email changes in My Account (both check your current password), per 15 min | `10` |
 | `RATE_LIMIT_OAUTH_REGISTER_MAX` | AI connector registrations, per 10 min | `30` |
 | `RATE_LIMIT_OAUTH_TOKEN_MAX` | AI connector token requests per connector and address, per 10 min | `30` |
 | `RATE_LIMIT_OAUTH_TOKEN_IP_MAX` | AI connector token requests per address, per 10 min | `300` |
@@ -177,6 +180,7 @@ See [Backups](/install/mac/#backups).
 | `BACKUP_HOST_PATH` | Write dumps to a host folder instead of the volume | volume |
 | `BACKUP_S3_BUCKET` | e.g. `s3://my-bucket/waffled`; empty = local-only | empty |
 | `BACKUP_S3_ENDPOINT` | Set for B2 / R2 / MinIO; empty = AWS | empty |
+| `BACKUP_S3_SSE` | Server-side encryption for uploads: `AES256`, `aws:kms`, or `none`. Empty means `AES256` on AWS and off on other endpoints, since not every S3-compatible service accepts it | empty |
 | `BACKUP_S3_ACCESS_KEY_ID` / `BACKUP_S3_SECRET_ACCESS_KEY` | S3 credentials | empty |
 | `BACKUP_S3_REGION` | S3 region | `us-east-1` |
 

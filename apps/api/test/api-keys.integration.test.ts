@@ -100,6 +100,59 @@ describe('api-keys management (session)', () => {
   })
 })
 
+// Security M-11: a key is durable access that outlives the session, so only an admin
+// mints one, and a key expires unless the creator picks a date.
+describe('who may mint a key, and for how long', () => {
+  const kid = mint('dev|keys-kid')
+  const adult = mint('dev|keys-adult')
+  beforeAll(async () => {
+    const { query } = await import('../src/platform/db')
+    for (const [name, type, sub] of [['Wally', 'kid', 'dev|keys-kid'], ['Kelly', 'adult', 'dev|keys-adult']]) {
+      const p = await query<{ id: string }>(
+        `insert into persons (household_id, name, member_type, is_admin) values ($1,$2,$3,false) returning id`,
+        [householdId, name, type]
+      )
+      await query(
+        `insert into identities (household_id, person_id, provider, auth0_user_id, email_verified) values ($1,$2,'password',$3,true)`,
+        [householdId, p.rows[0].id, sub]
+      )
+    }
+  })
+
+  it('refuses any member who is not an admin, kid or adult', async () => {
+    expect((await call('POST', '/api/api-keys', kid, { name: 'sneaky', scopes: ['family:read'] })).statusCode).toBe(403)
+    expect((await call('POST', '/api/api-keys', adult, { name: 'Kelly HA', scopes: ['lists:read'] })).statusCode).toBe(403)
+  })
+
+  it('expires a key after 90 days unless a date is given', async () => {
+    const dflt = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'default', scopes: ['lists:read'] })).body).apiKey
+    const days = (Date.parse(dflt.expiresAt) - Date.now()) / 86_400_000
+    expect(days).toBeGreaterThan(89.9)
+    expect(days).toBeLessThan(90.1)
+    const in200Days = new Date(Date.now() + 200 * 86_400_000).toISOString()
+    const chosen = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'chosen', scopes: ['lists:read'], expiresAt: in200Days })).body).apiKey
+    expect(chosen.expiresAt).toBe(in200Days)
+    const nulled = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'nulled', scopes: ['lists:read'], expiresAt: null })).body).apiKey
+    expect(nulled.expiresAt).not.toBeNull()
+  })
+
+  it('refuses an expiry in the past or more than a year out', async () => {
+    const past = await call('POST', '/api/api-keys', kevin, { name: 'past', scopes: ['lists:read'], expiresAt: '2000-01-01T00:00:00Z' })
+    expect(past.statusCode).toBe(400)
+    expect(JSON.parse(past.body).message).toMatch(/future/)
+    const forever = await call('POST', '/api/api-keys', kevin, { name: 'forever', scopes: ['lists:read'], expiresAt: '9999-12-31T00:00:00Z' })
+    expect(forever.statusCode).toBe(400)
+    expect(JSON.parse(forever.body).message).toMatch(/365 days/)
+  })
+
+  it('leaves keys minted before the change (no expiry) working', async () => {
+    const res = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'legacy', scopes: ['lists:read'] })).body)
+    const { query } = await import('../src/platform/db')
+    await query(`update api_keys set expires_at = null where id = $1`, [res.apiKey.id])
+    expect((await keyCall('GET', '/api/lists', res.key)).statusCode).toBe(200)
+  })
+})
+
 describe('api-key authentication + scope gate', () => {
   let readKey = '' // family:read + lists:read
   let writeKey = '' // lists:read + lists:write
@@ -150,7 +203,10 @@ describe('api-key authentication + scope gate', () => {
   })
 
   it('rejects an expired key', async () => {
-    const key = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'old', scopes: ['lists:read'], expiresAt: '2000-01-01T00:00:00Z' })).body).key
+    const created = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'old', scopes: ['lists:read'] })).body)
+    const { query } = await import('../src/platform/db')
+    await query(`update api_keys set expires_at = '2000-01-01' where id = $1`, [created.apiKey.id])
+    const key = created.key
     expect((await keyCall('GET', '/api/lists', key)).statusCode).toBe(401)
   })
 })

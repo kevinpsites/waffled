@@ -70,7 +70,9 @@ function charge(limit: Limit, now: number): void {
 
 export function routeLimits(req: Request): Limit[] {
   const ip = clientAddress(req)
-  const route = `${req.method.toUpperCase()} ${req.path}`
+  // The router's matched pattern, not the raw path: lambda-api routes "/api/media/" to
+  // "/api/media", so switching on req.path let a trailing slash skip every limit (M-15).
+  const route = `${req.method.toUpperCase()} ${req.route || req.path}`
   switch (route) {
     case 'POST /api/auth/setup':
       return [{
@@ -141,6 +143,24 @@ export function routeLimits(req: Request): Limit[] {
       return [{
         scope: 'kiosk-device-token', key: ip,
         max: positiveInt('RATE_LIMIT_KIOSK_TOKEN_MAX', 30), windowMs: 10 * 60_000,
+      }]
+    // Public, like kiosk pairing: a 6-character code or a device secret in the body.
+    case 'POST /api/waffled-bites/pair':
+      return [{
+        scope: 'bite-pair', key: ip,
+        max: positiveInt('RATE_LIMIT_BITE_PAIR_MAX', 10), windowMs: 10 * 60_000,
+      }]
+    case 'POST /api/waffled-bites/device/token':
+      return [{
+        scope: 'bite-device-token', key: ip,
+        max: positiveInt('RATE_LIMIT_BITE_TOKEN_MAX', 30), windowMs: 10 * 60_000,
+      }]
+    // Both check the current password, so they share one bucket.
+    case 'PUT /api/account/password':
+    case 'PUT /api/account/email':
+      return [{
+        scope: 'account-credential', key: ip,
+        max: positiveInt('RATE_LIMIT_ACCOUNT_CREDENTIAL_MAX', 10), windowMs: 15 * 60_000,
       }]
     case 'POST /api/media':
       return [{

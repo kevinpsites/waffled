@@ -388,6 +388,13 @@ function ApiKeysPanel() {
   )
 }
 
+// A local YYYY-MM-DD `days` from now. The picked date is sent as UTC midnight, so the
+// picker stays a day inside the server's future-and-within-365-days check on both ends.
+function isoDay(days: number): string {
+  const d = new Date(Date.now() + days * 86_400_000)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 function NewApiKeyModal({ catalog, onClose, onCreated }: {
   catalog: ApiScopeDef[]
   onClose: () => void
@@ -449,9 +456,10 @@ function NewApiKeyModal({ catalog, onClose, onCreated }: {
             )
           })}
         </div>
-        <label className="pantry-field" style={{ marginTop: 12 }}><span>Expires (optional)</span>
-          <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
+        <label className="pantry-field" style={{ marginTop: 12 }}><span>Expires</span>
+          <input type="date" value={expiresAt} min={isoDay(2)} max={isoDay(364)} onChange={(e) => setExpiresAt(e.target.value)} />
         </label>
+        <div className="tiny muted" style={{ fontWeight: 600, marginTop: 4 }}>Leave blank and the key expires in 90 days. Up to a year.</div>
         {err && <div className="pantry-err">{err}</div>}
         <div className="pantry-modal-actions">
           <span style={{ flex: 1 }} />

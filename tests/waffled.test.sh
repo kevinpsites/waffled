@@ -838,6 +838,40 @@ EOF
   esac
 '
 
+# --- 14. secrets and dumps are owner-only (security M-27) --------------------------
+t "ensure_env leaves .env readable by its owner only, new or existing" '
+  source "$WAFFLED" help >/dev/null 2>&1
+  tmp="$(mktemp -d)"; trap "rm -rf \"$tmp\"" EXIT
+  mode() { ls -l "$1" | cut -c1-10; }
+  ENV_FILE="$tmp/.env"
+  ensure_env >/dev/null 2>&1
+  [ "$(mode "$ENV_FILE")" = "-rw-------" ] || { echo "FAIL: new .env is $(mode "$ENV_FILE")"; exit 0; }
+  chmod 644 "$ENV_FILE"
+  ensure_env >/dev/null 2>&1
+  [ "$(mode "$ENV_FILE")" = "-rw-------" ] || { echo "FAIL: existing .env stayed $(mode "$ENV_FILE")"; exit 0; }
+  echo "PASS"
+'
+
+t "a backup run writes owner-only dumps and asks S3 for server-side encryption" '
+  if [ "$(date +%N)" = "N" ] || ! stat -c %s / >/dev/null 2>&1; then echo "PASS (skipped: backup.sh needs GNU date and stat; CI runs it)"; exit 0; fi
+  tmp="$(mktemp -d)"; trap "rm -rf \"$tmp\"" EXIT
+  mkdir -p "$tmp/bin" "$tmp/out"
+  printf "#!/bin/sh\necho \"-- dump\"\n" > "$tmp/bin/pg_dump"
+  printf "#!/bin/sh\nexit 0\n" > "$tmp/bin/psql"
+  printf "#!/bin/sh\necho \"\$*\" >> \"%s/aws-args\"\n" "$tmp" > "$tmp/bin/aws"
+  chmod +x "$tmp/bin/"*
+  run() { (umask 022; PATH="$tmp/bin:$PATH" DATABASE_URL=postgres://x BACKUP_DIR="$tmp/out" BACKUP_S3_BUCKET=s3://b/w "$@" bash "$(dirname "$WAFFLED")/infra/compose/backup/backup.sh" >/dev/null 2>&1); }
+  run env
+  dump="$(ls "$tmp/out"/waffled-*.sql.gz | head -1)"
+  [ -n "$dump" ] || { echo "FAIL: no dump written"; exit 0; }
+  [ "$(ls -l "$dump" | cut -c1-10)" = "-rw-------" ] || { echo "FAIL: dump is $(ls -l "$dump" | cut -c1-10)"; exit 0; }
+  grep -q -- "--sse AES256" "$tmp/aws-args" || { echo "FAIL: AWS upload without --sse: $(cat "$tmp/aws-args")"; exit 0; }
+  : > "$tmp/aws-args"
+  run env BACKUP_S3_ENDPOINT=https://minio.local
+  grep -q -- "--sse" "$tmp/aws-args" && { echo "FAIL: --sse sent to a custom endpoint by default"; exit 0; }
+  echo "PASS"
+'
+
 # --- set_env_var writes values with sed-special characters verbatim (CLI-03) ---------
 t "set_env_var keeps & \\ / | in values intact" '
   source "$WAFFLED" help >/dev/null 2>&1

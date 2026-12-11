@@ -19,7 +19,8 @@ function call(
   path: string,
   body?: unknown,
   token?: string,
-  extraHeaders: Record<string, string> = {}
+  extraHeaders: Record<string, string> = {},
+  sourceIp = '203.0.113.10'
 ): Promise<RunResult> {
   const headers: Record<string, string> = { ...extraHeaders }
   if (token) headers.authorization = `Bearer ${token}`
@@ -30,7 +31,7 @@ function call(
       path,
       headers,
       queryStringParameters: {},
-      requestContext: { identity: { sourceIp: '203.0.113.10' } },
+      requestContext: { identity: { sourceIp } },
       body: body !== undefined ? JSON.stringify(body) : null,
       isBase64Encoded: false,
     },
@@ -60,6 +61,9 @@ beforeAll(async () => {
   process.env.RATE_LIMIT_REFRESH_MAX = '2'
   process.env.RATE_LIMIT_KIOSK_PAIR_MAX = '2'
   process.env.RATE_LIMIT_MEDIA_MAX = '2'
+  process.env.RATE_LIMIT_BITE_PAIR_MAX = '2'
+  process.env.RATE_LIMIT_BITE_TOKEN_MAX = '2'
+  process.env.RATE_LIMIT_ACCOUNT_CREDENTIAL_MAX = '2'
   delete process.env.AUTH0_DOMAIN
   app = (await import('../src/app')).default
   closePool = (await import('../src/platform/db')).closePool
@@ -124,5 +128,35 @@ describe('sensitive route throttling', () => {
     expect((await call('POST', '/api/media', invalid, accessToken)).statusCode).toBe(400)
     expect((await call('POST', '/api/media', invalid, accessToken)).statusCode).toBe(400)
     expectLimited(await call('POST', '/api/media', invalid, accessToken))
+  })
+
+  // Security M-15: the limiter used to switch on the raw path, so one trailing slash
+  // skipped every limit.
+  it('applies the limit to a trailing-slash spelling of the route too', async () => {
+    const invalid = { contentType: 'text/plain', data: 'bm9wZQ==' }
+    const ip = '203.0.113.50'
+    expect((await call('POST', '/api/media/', invalid, accessToken, {}, ip)).statusCode).toBe(400)
+    expect((await call('POST', '/api/media', invalid, accessToken, {}, ip)).statusCode).toBe(400)
+    expectLimited(await call('POST', '/api/media/', invalid, accessToken, {}, ip))
+  })
+
+  it('throttles Waffled Bite pairing and device-token guesses', async () => {
+    const ip = '203.0.113.51'
+    for (let i = 0; i < 2; i++) {
+      expect((await call('POST', '/api/waffled-bites/pair', { code: `BAD00${i}` }, undefined, {}, ip)).statusCode).not.toBe(429)
+    }
+    expectLimited(await call('POST', '/api/waffled-bites/pair', { code: 'BAD009' }, undefined, {}, ip))
+    for (let i = 0; i < 2; i++) {
+      expect((await call('POST', '/api/waffled-bites/device/token', { deviceId: 'x', secret: 'y' }, undefined, {}, ip)).statusCode).not.toBe(429)
+    }
+    expectLimited(await call('POST', '/api/waffled-bites/device/token', { deviceId: 'x', secret: 'y' }, undefined, {}, ip))
+  })
+
+  it('throttles current-password guesses on the account password and email changes', async () => {
+    const ip = '203.0.113.52'
+    const wrong = { currentPassword: 'not-it', newPassword: 'whatever-123' }
+    expect((await call('PUT', '/api/account/password', wrong, accessToken, {}, ip)).statusCode).toBe(403)
+    expect((await call('PUT', '/api/account/email', { email: 'x@example.com', currentPassword: 'not-it' }, accessToken, {}, ip)).statusCode).toBe(403)
+    expectLimited(await call('PUT', '/api/account/password', wrong, accessToken, {}, ip))
   })
 })

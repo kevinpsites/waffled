@@ -342,3 +342,49 @@ describe('OIDC login', () => {
     expect(cb.body).toContain('Not invited')
   })
 })
+
+// Security M-08: turning password login off has to switch passwords off, not just hide
+// the form. AUTH_FORCE_PASSWORD=1 on the server is the operator's documented way back in.
+describe('SSO-only mode', () => {
+  let ownerToken = ''
+  let memberId = ''
+  const pwLogin = () => call('POST', '/api/auth/login', { body: { email: 'kevin@example.com', password: 'hunter2hunter' } })
+
+  beforeAll(async () => {
+    const login = await pwLogin()
+    expect(login.statusCode).toBe(200)
+    ownerToken = json(login).accessToken
+    const householdId = json(await call('GET', '/api/household', { token: ownerToken })).household.id
+    const p = await query(
+      `insert into persons (household_id, name, member_type) values ($1, 'Newbie', 'adult') returning id`,
+      [householdId]
+    )
+    memberId = p.rows[0].id
+    const off = await call('PUT', '/api/auth/config', { token: ownerToken, body: { passwordLoginEnabled: false } })
+    expect(off.statusCode).toBe(200)
+  })
+  afterAll(async () => {
+    delete process.env.AUTH_FORCE_PASSWORD
+    await query(`update auth_config set password_login_enabled = true where id = true`)
+  })
+
+  it('refuses password login', async () => {
+    const res = await pwLogin()
+    expect(res.statusCode).toBe(403)
+    expect(json(res).message).toMatch(/single sign-on/i)
+  })
+
+  it('refuses a password change and an admin setting a member password, but still lets an admin set an email', async () => {
+    const change = await call('PUT', '/api/account/password', { token: ownerToken, body: { currentPassword: 'hunter2hunter', newPassword: 'another-pass-1' } })
+    expect(change.statusCode).toBe(403)
+    const withPw = await call('PUT', `/api/persons/${memberId}/login`, { token: ownerToken, body: { email: 'newbie@example.com', password: 'newbiepass1' } })
+    expect(withPw.statusCode).toBe(403)
+    const emailOnly = await call('PUT', `/api/persons/${memberId}/login`, { token: ownerToken, body: { email: 'newbie@example.com' } })
+    expect(emailOnly.statusCode).toBe(200)
+  })
+
+  it('AUTH_FORCE_PASSWORD=1 is the operator break-glass', async () => {
+    process.env.AUTH_FORCE_PASSWORD = '1'
+    expect((await pwLogin()).statusCode).toBe(200)
+  })
+})

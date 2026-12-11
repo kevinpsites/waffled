@@ -321,7 +321,7 @@ export function registerCalendarRoutes(api: Api): void {
       calendars: calendars.map(presentCalendar),
       // ICS feed subscriptions — the Calendars panel lists these below the
       // OAuth accounts. They need no provider config, so they always show.
-      feeds: feeds.map(presentIcsFeed),
+      feeds: feeds.map((f) => presentIcsFeed(f, true)),
     }
   }))
 

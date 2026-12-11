@@ -43,7 +43,7 @@ Create and manage keys in the app (they're minted by a signed-in session, not by
 |---|---|---|
 | `GET` | `/api/api-keys/scopes` | The grantable scope catalog (for the create-key UI) |
 | `GET` | `/api/api-keys` | List your keys (metadata only) |
-| `POST` | `/api/api-keys` | Mint a key — **the secret is returned once** |
+| `POST` | `/api/api-keys` | Mint a key (**admins only**) — **the secret is returned once**. Body `{ name, scopes, expiresAt? }`; with no `expiresAt` the key expires in 90 days; a given `expiresAt` must be in the future and within 365 days |
 | `DELETE` | `/api/api-keys/:id` | Revoke one of your keys |
 
 A key resolves to its **owner person**, and requests carry that person's role/capabilities. Keys
@@ -111,6 +111,13 @@ client and address (30 per 10 minutes, `RATE_LIMIT_OAUTH_TOKEN_MAX`) and per add
 **No secrets in tool output.** No tool returns a token, key, hash, invite, pairing code, SSO
 setting or any member's sign-in email; a test runs every read tool against a household
 holding each of them.
+
+## Errors
+
+An error answers `{ "error": "<Code>", "message": "<text>" }`. A 4xx message says what was
+wrong with the request. A 5xx never carries the underlying error: it answers
+`{ "error": "InternalError", "message": "Something went wrong on the server.", "requestId": "…" }`,
+and the detail is in the API's log under that request id (send `X-Request-Id` to choose it).
 
 ---
 

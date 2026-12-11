@@ -20,7 +20,7 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import { query } from '../../platform/db'
 import { AuthError } from '../../platform/auth'
 import { tenantRoute } from '../../platform/route-guards'
-import { requireAccountSession, type Tenant } from '../households/households'
+import { requireAccountSession, requireAdmin, type Tenant } from '../households/households'
 import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
@@ -265,6 +265,10 @@ function present(r: ApiKeyRow) {
   }
 }
 
+// A key with no expiry chosen at creation lasts this long.
+const DEFAULT_KEY_TTL_DAYS = 90
+const MAX_KEY_TTL_DAYS = 365
+
 export function registerApiKeyRoutes(api: Api): void {
   api.get('/api/api-keys/scopes', tenantRoute(async () => ({ scopes: API_SCOPES })))
 
@@ -283,6 +287,9 @@ export function registerApiKeyRoutes(api: Api): void {
   // Mint a key. The full secret is returned exactly once, here.
   api.post('/api/api-keys', tenantRoute(async (tenant, req: Request, res: Response) => {
     requireAccountSession(tenant)
+    // A key outlives the session that made it, so only an admin mints one (security M-11).
+    // Keys minted before this rule are left alone.
+    requireAdmin(tenant)
     const b = (req.body ?? {}) as { name?: unknown; scopes?: unknown; expiresAt?: unknown }
     const name = typeof b.name === 'string' ? b.name.trim() : ''
     if (!name) return res.status(400).json({ error: 'BadRequest', message: 'name is required' })
@@ -293,10 +300,14 @@ export function registerApiKeyRoutes(api: Api): void {
     const unknown = scopes.filter((s) => !ALL_SCOPES.includes(s))
     if (unknown.length) return res.status(400).json({ error: 'BadRequest', message: `unknown scope(s): ${unknown.join(', ')}` })
 
-    let expiresAt: string | null = null
+    let expiresAt = new Date(Date.now() + DEFAULT_KEY_TTL_DAYS * 86_400_000).toISOString()
     if (b.expiresAt != null && b.expiresAt !== '') {
       const t = Date.parse(String(b.expiresAt))
       if (Number.isNaN(t)) return res.status(400).json({ error: 'BadRequest', message: 'expiresAt must be an ISO date' })
+      if (t <= Date.now()) return res.status(400).json({ error: 'BadRequest', message: 'expiresAt must be in the future' })
+      if (t > Date.now() + MAX_KEY_TTL_DAYS * 86_400_000) {
+        return res.status(400).json({ error: 'BadRequest', message: `expiresAt must be within ${MAX_KEY_TTL_DAYS} days` })
+      }
       expiresAt = new Date(t).toISOString()
     }
 

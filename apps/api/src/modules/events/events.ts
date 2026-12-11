@@ -10,7 +10,7 @@ import { type Tenant } from '../households/households'
 import { tenantRoute } from '../../platform/route-guards'
 import { resolveWriteTarget, resolveWriteTargetById, pushEventNow } from '../calendar/calendar-sync.service'
 import { materializeMaster } from '../calendar/expansion.service'
-import { isValidRrule } from '../calendar/recurrence'
+import { rruleProblem } from '../calendar/recurrence'
 import { recordMatch, WEIGHT } from '../goals/goal-match-memory'
 import { upsertSeriesMeta } from './event-series-meta'
 import {
@@ -302,7 +302,8 @@ export async function createEvent(tenant: Tenant, input: CreateEventInput): Prom
 export async function createEventFromInput(tenant: Tenant, body: Partial<CreateEventInput>): Promise<EventRow> {
   if (!body.title || !body.title.trim()) throw badRequest('title is required')
   if (!body.startsAt || Number.isNaN(Date.parse(body.startsAt))) throw badRequest('startsAt must be a valid timestamp')
-  if (body.rrule && !isValidRrule(body.rrule)) throw badRequest('rrule is not a valid RFC5545 recurrence rule')
+  const rruleIssue = body.rrule ? rruleProblem(body.rrule) : null
+  if (rruleIssue) throw badRequest(rruleIssue)
   await assertEventReferences(tenant.householdId, body as Record<string, unknown>)
   return createEvent(tenant, { ...body, title: body.title.trim() } as CreateEventInput)
 }
@@ -821,9 +822,8 @@ export async function updateEventFromInput(
     throw httpError(409, 'This event comes from a subscribed calendar feed and can only be changed at the source.', 'ReadOnlyEvent', { origin: ro })
   }
   if (typeof patch.startsAt === 'string' && Number.isNaN(Date.parse(patch.startsAt))) throw badRequest('startsAt must be a valid timestamp')
-  if (typeof patch.rrule === 'string' && patch.rrule && !isValidRrule(patch.rrule)) {
-    throw badRequest('rrule is not a valid RFC5545 recurrence rule')
-  }
+  const patchRruleIssue = typeof patch.rrule === 'string' && patch.rrule ? rruleProblem(patch.rrule) : null
+  if (patchRruleIssue) throw badRequest(patchRruleIssue)
   const scope = typeof patch.scope === 'string' ? patch.scope : 'all'
   const occurrenceStart = typeof patch.occurrenceStart === 'string' ? patch.occurrenceStart : null
   delete patch.scope
