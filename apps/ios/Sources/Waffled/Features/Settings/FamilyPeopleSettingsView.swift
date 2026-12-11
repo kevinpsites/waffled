@@ -81,7 +81,7 @@ struct FamilyPeopleSettingsView: View {
                 Spacer(minLength: 0)
                 // Quick badges for who can sign in / has a kiosk PIN.
                 if m.hasLogin { glyph("key.fill") }
-                if m.hasPin { glyph("lock.fill") }
+                if m.hasPin == true { glyph("lock.fill") }
                 Image(systemName: "pencil").font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink3)
             }
             .padding(12).background(WF.card)

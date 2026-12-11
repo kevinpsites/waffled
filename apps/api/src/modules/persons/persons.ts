@@ -168,7 +168,8 @@ export async function lastAdminConflict(householdId: string, id: string): Promis
 
 // Household + members, enriched for the Settings screen: each member carries a
 // derived `hasLogin` (has an identity) and `isOwner` flag.
-export async function householdSettings(householdId: string) {
+// Login email and password/PIN status go to admins and to the member themselves only.
+export async function householdSettings(householdId: string, viewer: { personId?: string | null; isAdmin: boolean }) {
   const h = (await query<HouseholdRow>(`select * from households where id = $1`, [householdId])).rows[0]
   const { rows } = await query<PersonRow & { has_login: boolean; login_email: string | null; has_password: boolean; has_pin: boolean }>(
     `select p.*,
@@ -184,9 +185,9 @@ export async function householdSettings(householdId: string) {
   const members = rows.map((r) => ({
     ...presentPerson(r),
     hasLogin: r.has_login,
-    loginEmail: r.login_email,
-    hasPassword: r.has_password,
-    hasPin: r.has_pin,
+    ...(viewer.isAdmin || r.id === viewer.personId
+      ? { loginEmail: r.login_email, hasPassword: r.has_password, hasPin: r.has_pin }
+      : {}),
     isOwner: r.id === h.owner_person_id,
   }))
   return { household: presentHousehold(h), members }
@@ -329,7 +330,7 @@ export function resolveColorHex(value: unknown, stored: string | null): string |
 
 export function registerPersonRoutes(api: Api): void {
   // Household settings: the household + its members (with login/owner flags).
-  api.get('/api/household/settings', tenantRoute((tenant) => householdSettings(tenant.householdId)))
+  api.get('/api/household/settings', tenantRoute((tenant) => householdSettings(tenant.householdId, tenant)))
 
   // Edit household basics (admins only): name / timezone / week start.
   api.patch('/api/household', adminRoute(async (tenant, req: Request, res: Response) => {

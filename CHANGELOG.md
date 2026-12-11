@@ -74,6 +74,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   last admin can't be demoted or removed. The member editor says why when that's refused.
   Invites now accept only adult, teen or kid as the member type.
 
+- **Login emails and PIN status are for admins.** The household settings list now shows a
+  member's login email and whether they have a password or kiosk PIN only to admins and to
+  that member, so a child can't read the adults' sign-in emails or see which profiles have
+  no PIN.
+
 - **A repeat rule can no longer take the server down.** Events (and chores and rhythms)
   refuse rules that repeat every second or minute (including `BYMINUTE`/`BYSECOND` lists
   that fire more than 4 times an hour), or that set `COUNT` above 1,000 or an

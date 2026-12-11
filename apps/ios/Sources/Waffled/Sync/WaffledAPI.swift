@@ -1672,9 +1672,10 @@ struct WaffledAPI: Sendable {
             let avatarEmoji, colorHex, birthday, dietaryNotes: String?
             let showOnKiosk: Bool
             let hasLogin: Bool
+            /// Admin-or-self only: absent for other members when the caller isn't an admin.
             let loginEmail: String?
-            let hasPassword: Bool
-            let hasPin: Bool
+            let hasPassword: Bool?
+            let hasPin: Bool?
             let isOwner: Bool
         }
     }
