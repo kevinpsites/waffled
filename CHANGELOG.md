@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Stored chore photos scroll smoothly on iPhone.** The "Stored photos" sheet of chore proof photos now keeps
+  decoded photos in memory, so scrolling the grid or opening a photo no longer downloads and
+  decodes it again.
+
 ### Fixed
 
 - **iPhone goal cards read properly in dark mode.** The "Log" button on the green and orange
