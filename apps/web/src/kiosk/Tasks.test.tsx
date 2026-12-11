@@ -188,6 +188,22 @@ describe('Tasks screen', () => {
     await waitFor(() => expect(approved).toEqual(['7']))
   })
 
+  it("up-for-grabs: without chore.manage the claim picker offers only the signed-in person", async () => {
+    globalThis.fetch = vi.fn(async (url: string, opts?: { method?: string }) => {
+      const u = String(url)
+      const m = opts?.method ?? 'GET'
+      if (u.includes('/api/household') && m === 'GET') return householdPerson([])
+      if (u.includes('/api/persons') && m === 'GET') return ok({ persons: [{ id: 'me', name: 'Me' }, { id: 'p1', name: 'Wally' }] })
+      if (u.includes('/api/chore-instances/today') && m === 'GET')
+        return ok({ date: 'x', instances: [{ id: '3', choreTitle: 'Take out trash', emoji: null, personId: null, personName: null, status: 'pending', rewardAmount: 1 }] })
+      return { ok: false, status: 404, json: async () => ({}) }
+    }) as unknown as typeof fetch
+    renderTasks(<Tasks />)
+    fireEvent.click(await screen.findByRole('button', { name: /Claim and complete Take out trash/ }))
+    await waitFor(() => expect(screen.getByTitle('Me did it')).toBeInTheDocument())
+    expect(screen.queryByTitle('Wally did it')).toBeNull()
+  })
+
   it('up-for-grabs: a failed claim does not complete the chore and says so', async () => {
     const calls: string[] = []
     globalThis.fetch = vi.fn(async (url: string, opts?: { method?: string }) => {

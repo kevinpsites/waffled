@@ -892,7 +892,8 @@ struct ChoresView: View {
     private func claimPicker(_ inst: WaffledAPI.ChoreInstanceDTO) -> some View {
         HStack(spacing: 8) {
             Text("Who did it?").font(.system(size: 12, weight: .bold)).foregroundStyle(WF.ink2)
-            ForEach(sync.members) { m in
+            // Claiming for someone else needs chore.manage (the server enforces it too).
+            ForEach(sync.can("chore.manage") ? sync.members : sync.members.filter { $0.id == sync.currentPersonId }) { m in
                 Button {
                     claiming = nil
                     // Photo-required up-for-grabs: capture the proof first, then claim +

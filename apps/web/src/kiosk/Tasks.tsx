@@ -108,6 +108,7 @@ export function Tasks() {
   // else needs chore.manage (carved-out server-side, gated here to avoid the 403).
   const canAssignOthers = can(person, 'chore.manage')
   const canApprove = can(person, 'chore.approve')
+  // Claiming for someone else also needs chore.manage, so the claim picker narrows to you.
   const cur = useCurrencies()
   const awaiting = useAwaitingChores()
   const groups = buildColumns(instances, persons)
@@ -376,7 +377,7 @@ export function Tasks() {
                     {upForGrabs && picking && (
                       <div className="claim-pick" onClick={(e) => e.stopPropagation()}>
                         <span className="claim-pick-q">Who did it?</span>
-                        {persons.map((p) => (
+                        {persons.filter((p) => canAssignOthers || p.id === person?.id).map((p) => (
                           <button key={p.id} type="button" className="claim-p" title={`${p.name} did it`} onClick={() => (i.requiresPhoto ? startProof(i.id, p.id) : claimAndComplete(i.id, p.id))}>
                             {p.avatarEmoji ?? '🙂'}
                           </button>
