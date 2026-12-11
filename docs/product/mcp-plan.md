@@ -234,22 +234,22 @@ in the app.
 | Tool | Scope (+ also needs) | Module | Service (route) |
 |---|---|---|---|
 | `delete_list` | `lists:write` | lists | `softDeleteList`; refuses the grocery list; destructive |
-| `clear_checked_items` | `lists:write` | lists | `clearCompletedItems` (custom lists only) |
-| `clear_grocery_checks(week?)`, `rebuild_grocery_list(week?)` | `lists:write` (rebuild + `meals:read`) | lists | `clearGroceryChecks`, `rebuildGroceryFromWeek` |
-| `remove_recipe_from_grocery_list(recipeId \| mealId, week?)` | `lists:write` + `meals:read` | lists | `removeRecipeFromGrocery` / `removeMealFromGrocery` |
+| `clear_checked_items` | `lists:write` | lists | `clearCompletedItems` (custom lists only); destructive |
+| `clear_grocery_checks(week?)`, `rebuild_grocery_list(week?)` | `lists:write` (rebuild + `meals:read`) | lists | `clearGroceryChecks`, `rebuildGroceryFromWeek` (rebuild is destructive: dropped rows are gone) |
+| `remove_recipe_from_grocery_list(recipeId \| mealId, week?)` | `lists:write` + `meals:read` | lists | `removeRecipeFromGrocery` / `removeMealFromGrocery`; destructive |
 | `list_list_templates(templateId?)`, `apply_list_template`, `save_list_as_template`, `unmark_list_template` | `lists:read` / `lists:write` | lists | `listTemplates`, `applyTemplate`, `convertToTemplate`, `convertToList` |
 | `list_pantry_staples`, `add_pantry_staple`, `remove_pantry_staple` | `lists:read` / `lists:write` | lists | the `/api/pantry-staples` functions |
 | `bulk_update_list_items(itemIds ≤ 100)` | `lists:write` | lists | `bulkPatchItems`; the assignee checked against the household |
 | `list_pantry`, `add_pantry_item`, `update_pantry_item`, `delete_pantry_item`, `use_pantry_items` | `pantry:read` / `pantry:write` | pantry | `listPantryItems`, `createPantryItem`, `updatePantryItem`, `deletePantryItem` (destructive), `consumePantryItems` |
 | `what_can_i_cook` | `pantry:read` + `meals:read` | pantry | `cookableRecipes` |
 | `update_recipe`, `delete_recipe` | `meals:write` | meals | `updateRecipe` (ingredients / steps replace the list), `softDeleteRecipe` (destructive) |
-| `update_meal`, `delete_meal` | `meals:write` | meals | `updateMeal`, `softDeleteMeal` (destructive) |
+| `update_meal`, `delete_meal` | `meals:write` | meals | `updateMeal`, `softDeleteMeal` (destructive; refuses a night's own unsaved copy, which `unplan_meal` clears) |
 | `log_cook(recipeId)`, `mark_meal_cooked(entryId)` | `meals:write` | meals | `markRecipeCooked`, `markEntryCooked` (idempotent per dish) |
 | `list_collections(collectionId?)`, `create_collection`, `update_collection`, `delete_collection` | `meals:read` / `meals:write` | meals | `collections.ts`; ids checked before a create; delete is destructive |
 | `suggest_meal_plan(range)` | `meals:read` | meals | `shuffleWeek` / `shuffleMonth`; writes nothing and never calls the household's AI provider (the agent is the model); apply with `plan_meal` |
 | `reroll_meal(entryId \| start)`, `set_meal_pick` | `meals:write` | meals | `rerollEntry` / `rerollRange`, `setEntryPick`; `get_meal_plan` entries carry their `picks` |
 | `list_countdowns`, `add_countdown`, `update_countdown`, `delete_countdown` | `calendar:read` / `calendar:write` | — | `listCountdowns` and the countdown service (a core calendar feature); only standalone countdowns are editable; delete is destructive |
-| `get_family_night`, `plan_family_night` | `familyNight:read` / `familyNight:write` (+ `calendar:write` for `addToCalendar`) | familyNight | `getView`, `upsertOccurrence`, `createOccurrenceEvent` (a household-local time through `zonedToUtc`) |
+| `get_family_night`, `plan_family_night` | `familyNight:read` / `familyNight:write` (+ `calendar:write` for `addToCalendar`) | familyNight | `getView` (`members` only with `family:read`), `upsertOccurrence`, `createOccurrenceEvent` (a household-local time through `zonedToUtc`) |
 
 `familyNight:*` is MCP-only like `rhythms:*`, so `/api/family-night` stays unreachable to keys.
 

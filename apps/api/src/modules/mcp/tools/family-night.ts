@@ -29,16 +29,17 @@ function describeNext(n: ReturnType<typeof presentNext>): string {
 defineTool({
   name: 'get_family_night',
   description:
-    "The next family night: its date, theme, notes, calendar event and each part of the agenda (activity, treat, check-in…) with who has it and what it is. suggested: true marks a person the rotation proposes that nobody has confirmed yet. members lists who can take a part. Plan it with plan_family_night." +
+    "The next family night: its date, theme, notes, calendar event and each part of the agenda (activity, treat, check-in…) with who has it and what it is. suggested: true marks a person the rotation proposes that nobody has confirmed yet. members lists who can take a part (with family:read). Plan it with plan_family_night." +
     DATA_NOTE,
   scope: 'familyNight:read',
   module: 'familyNight',
   annotations: { title: 'Get family night', ...READ },
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-  run: async (tenant) => {
+  run: async (tenant, _args, ctx) => {
     const view = await getView(tenant.householdId)
     const next = presentNext(view)
-    return { data: { next, members: view.members.map((m) => ({ id: m.id, name: m.name })) }, summary: describeNext(next) }
+    const members = callerHas(ctx, 'family:read') ? { members: view.members.map((m) => ({ id: m.id, name: m.name })) } : {}
+    return { data: { next, ...members }, summary: describeNext(next) }
   },
 })
 

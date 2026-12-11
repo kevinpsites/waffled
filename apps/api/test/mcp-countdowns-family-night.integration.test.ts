@@ -100,6 +100,14 @@ describe('family night', () => {
     refused(await h.tool(keyed(key), 'plan_family_night', { theme: 'x' }), /familyNight:write/)
   })
 
+  it('lists members only with family:read', async () => {
+    const without = await h.tool(keyed(await h.mintKey(kevin, 'fn-only', ['familyNight:read'])), 'get_family_night', {})
+    ok(without)
+    expect(without.structuredContent.members).toBeUndefined()
+    const withFamily = await h.tool(keyed(await h.mintKey(kevin, 'fn-family', ['familyNight:read', 'family:read'])), 'get_family_night', {})
+    expect(withFamily.structuredContent.members.length).toBeGreaterThan(0)
+  })
+
   it('shows the next family night with suggested parts', async () => {
     const res = await h.tool(bearer(kevin), 'get_family_night', {})
     ok(res)

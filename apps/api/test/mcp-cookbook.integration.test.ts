@@ -153,6 +153,13 @@ describe('update_meal and delete_meal', () => {
     refused(await h.tool(bearer(kevin), 'update_meal', { mealId: theirMeal, name: 'x' }), /not found/)
     refused(await h.tool(bearer(kevin), 'delete_meal', { mealId: theirMeal }), /not found/)
   })
+
+  it("refuses a night's own copy, which unplan_meal clears instead", async () => {
+    const id = await meal('One-off', [await recipe('Soup')])
+    ok(await h.tool(bearer(kevin), 'update_meal', { mealId: id, save: false }))
+    refused(await h.tool(bearer(kevin), 'delete_meal', { mealId: id }), /unplan_meal/)
+    expect((await h.sql(`select 1 from meals where id = $1 and deleted_at is null`, [id])).length).toBe(1)
+  })
 })
 
 describe('log_cook and mark_meal_cooked', () => {
@@ -187,6 +194,10 @@ describe('log_cook and mark_meal_cooked', () => {
     ok(await h.tool(bearer(kevin), 'mark_meal_cooked', { entryId: entry.id }))
     expect((await h.sql(`select 1 from recipe_cooks where entry_id = $1`, [entry.id])).length).toBe(2)
     expect((await entryOn(date)).status).toBe('cooked')
+  })
+
+  it("mark_meal_cooked refuses another household's planned night", async () => {
+    const date = addDays(today, -1)
     const [plan] = await h.sql<{ id: string }>(
       `insert into meal_plans (household_id, start_date, end_date) values ($1, current_date, current_date + 6) returning id`, [other]
     )
@@ -224,6 +235,13 @@ describe('collections', () => {
     refused(await h.tool(bearer(kevin), 'create_collection', { name: 'Theirs', recipeIds: [theirRecipe] }), /not found|recipe/i)
     expect((await h.sql(`select 1 from collections where household_id = $1 and name = 'Theirs'`, [h.householdId])).length).toBe(0)
     const id = (await h.tool(bearer(kevin), 'create_collection', { name: 'Mine' })).structuredContent.collection.id
+    ok(await h.tool(bearer(kevin), 'create_collection', { name: 'Taken' }))
+    const extra = await recipe('Extra')
+    refused(await h.tool(bearer(kevin), 'update_collection', { collectionId: id, name: 'Taken', addRecipeIds: [extra] }), /already exists/)
+    refused(await h.tool(bearer(kevin), 'update_collection', { collectionId: id, name: 'Renamed', addMealIds: [theirMeal] }), /not found|meal/i)
+    const after = (await h.tool(bearer(kevin), 'list_collections', { collectionId: id })).structuredContent
+    expect(JSON.stringify(after)).not.toContain('Renamed')
+    expect(JSON.stringify(after)).not.toContain(extra)
     refused(await h.tool(bearer(kevin), 'update_collection', { collectionId: id }), /at least one/)
     refused(await h.tool(bearer(kevin), 'update_collection', { collectionId: id, addMealIds: [theirMeal] }), /not found|meal/i)
     refused(await h.tool(bearer(kevin), 'update_collection', { collectionId: id, addRecipeIds: Array(101).fill(UNKNOWN) }), /addRecipeIds/)

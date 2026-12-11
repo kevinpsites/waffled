@@ -216,7 +216,7 @@ defineTool({
 defineTool({
   name: 'delete_recipe',
   description:
-    'Permanently delete a recipe from the library, with its ingredients and steps. This cannot be undone from here, so confirm with the person first. Meals already planned keep their slot.' + DATA_NOTE,
+    'Permanently delete a recipe from the library, with its ingredients and steps. This cannot be undone from here, so confirm with the person first. Meals already planned keep their slot, and grocery items added from it stay on the list (remove_recipe_from_grocery_list takes them off first).' + DATA_NOTE,
   scope: 'meals:write',
   module: 'meals',
   annotations: { title: 'Delete a recipe', ...DESTRUCTIVE },
@@ -290,7 +290,9 @@ defineTool({
   run: async (tenant, args) => {
     const mealId = reqUuid(args, 'mealId')
     const meal = await getMeal(tenant.householdId, mealId)
-    if (!meal || !(await softDeleteMeal(tenant.householdId, mealId))) throw new ToolInputError('meal not found')
+    if (!meal) throw new ToolInputError('meal not found')
+    if (!meal.is_saved) throw new ToolInputError("this meal is one planned night's own copy, not a library meal; clear the night with unplan_meal")
+    if (!(await softDeleteMeal(tenant.householdId, mealId))) throw new ToolInputError('meal not found')
     return { data: { mealId, deleted: true }, summary: `Deleted the meal ${meal.name}.` }
   },
 })
@@ -435,10 +437,14 @@ defineTool({
     if (!Object.keys(patch).length && !adds && !removes) throw new ToolInputError('pass at least one change')
     const c = await getCollection(tenant.householdId, collectionId)
     if (!c) throw new ToolInputError('collection not found')
-    if (adds) await addItems(tenant.householdId, c.id, add)
-    if (removes) await removeItems(c.id, remove)
+    // Every step that can refuse (a foreign id, a taken name) runs before any membership
+    // change, so a refused call changes nothing.
+    for (const id of add.recipeIds) await assertRecipeInHousehold(tenant.householdId, id)
+    for (const id of add.mealIds) await assertMealInHousehold(tenant.householdId, id)
     const updated = Object.keys(patch).length ? await updateCollection(tenant.householdId, c.id, patch) : c
     if (!updated) throw new ToolInputError('collection not found')
+    if (adds) await addItems(tenant.householdId, c.id, add)
+    if (removes) await removeItems(c.id, remove)
     const withCounts = (await listCollections(tenant.householdId)).find((x) => x.id === updated.id) ?? presentCollection(updated)
     return { data: { collection: withCounts }, summary: `Updated the collection ${updated.name}${adds ? `; added ${adds}` : ''}${removes ? `; removed ${removes}` : ''}.` }
   },

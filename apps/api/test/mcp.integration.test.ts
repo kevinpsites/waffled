@@ -408,7 +408,7 @@ describe('tool registry guard', () => {
   const DESTRUCTIVE_TOOLS = [
     'delete_event', 'delete_list_item', 'plan_meal', 'redeem_reward', 'unplan_meal', 'delete_rhythm',
     'discard_planning_session', 'undo_filled_dinners', 'set_shopping_trip',
-    'delete_list', 'delete_pantry_item', 'delete_recipe', 'delete_meal', 'delete_collection', 'delete_countdown',
+    'delete_list', 'clear_checked_items', 'rebuild_grocery_list', 'remove_recipe_from_grocery_list', 'delete_pantry_item', 'delete_recipe', 'delete_meal', 'delete_collection', 'delete_countdown',
   ]
 
   it('annotations match the scope: reads are read-only, writes are not, only the listed writes are destructive', async () => {

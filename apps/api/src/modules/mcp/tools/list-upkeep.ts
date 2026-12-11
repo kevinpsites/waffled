@@ -68,11 +68,11 @@ defineTool({
 defineTool({
   name: 'clear_checked_items',
   description:
-    "Remove every checked-off item from a custom list now, as the Completed section's Clear button does; unchecked items stay. For the grocery list use clear_grocery_checks." +
+    "Remove every checked-off item from a custom list now, as the Completed section's Clear button does; unchecked items stay. This cannot be undone, so confirm with the person first. For the grocery list use clear_grocery_checks." +
     DATA_NOTE,
   scope: 'lists:write',
   module: 'lists',
-  annotations: { title: 'Clear checked items', ...WRITE },
+  annotations: { title: 'Clear checked items', ...DESTRUCTIVE },
   inputSchema: {
     type: 'object',
     properties: { listId: { ...ID_SCHEMA, description: 'A custom list id from list_lists' } },
@@ -108,12 +108,12 @@ defineTool({
 defineTool({
   name: 'rebuild_grocery_list',
   description:
-    "Rebuild one household week's grocery list from that week's meal plan (Refresh in the app): ingredients of meals no longer planned drop off, new ones are added, pantry staples are skipped. Items someone added by hand or from a recipe stay, and checks are kept. Returns what is left to buy." +
+    "Rebuild one household week's grocery list from that week's meal plan (Refresh in the app): ingredients of meals no longer planned drop off, new ones are added, pantry staples are skipped. Items someone added by hand or from a recipe stay, and checks are kept. Dropped rows cannot be brought back, so confirm with the person first. Returns what is left to buy." +
     DATA_NOTE,
   scope: 'lists:write',
   module: 'lists',
   alsoNeeds: { scope: 'meals:read', module: 'meals' },
-  annotations: { title: 'Rebuild the grocery list', ...WRITE },
+  annotations: { title: 'Rebuild the grocery list', ...DESTRUCTIVE },
   inputSchema: { type: 'object', properties: { week: WEEK_SCHEMA }, additionalProperties: false },
   run: async (tenant, args) => {
     const weekStart = await weekFrom(tenant, args)
@@ -130,12 +130,12 @@ defineTool({
 defineTool({
   name: 'remove_recipe_from_grocery_list',
   description:
-    "Undo add_recipe_to_grocery_list: take a recipe's or a saved meal's ingredients back off one household week's grocery list. Only rows that exist just for it are removed; an item another meal or a person also needs stays. Give exactly one of recipeId or mealId." +
+    "Undo add_recipe_to_grocery_list: take a recipe's or a saved meal's ingredients back off one household week's grocery list. Only rows that exist just for it are removed; an item another meal or a person also needs stays. Give exactly one of recipeId or mealId. This cannot be undone, so confirm with the person first." +
     DATA_NOTE,
   scope: 'lists:write',
   module: 'lists',
   alsoNeeds: { scope: 'meals:read', module: 'meals' },
-  annotations: { title: 'Remove a recipe from the grocery list', ...WRITE },
+  annotations: { title: 'Remove a recipe from the grocery list', ...DESTRUCTIVE },
   inputSchema: {
     type: 'object',
     properties: {

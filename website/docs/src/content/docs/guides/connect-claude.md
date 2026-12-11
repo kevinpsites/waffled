@@ -89,7 +89,8 @@ cook or mark a planned night cooked, draft a week or month of dinners from your 
 (nothing is planned until you say so), and reroll a saved meal's side dishes. Countdowns use
 the calendar switches. With **Family night** on it can see the next family night and plan it
 (adding it to the calendar also needs the calendar switch). Deleting a list, recipe, meal or
-collection is marked as destructive, so Claude should check with you first. The full list is in the
+collection, clearing checked items, rebuilding the grocery list and taking a recipe's ingredients
+back off it are marked as destructive, so Claude should check with you first. The full list is in the
 [feature matrix](/reference/features/#modules--extensibility).
 
 It can never do more than you can: a tool is hidden when its module is off for the
