@@ -155,6 +155,16 @@ const floodIcs = vcal([[
   'END:VEVENT',
 ]])
 
+const ancientIcs = vcal([[
+  'BEGIN:VEVENT',
+  'UID:ancient-1@feed.example',
+  'DTSTART:01000601T120000Z',
+  'DTEND:01000601T121000Z',
+  'RRULE:FREQ=HOURLY;BYMINUTE=0,15,30,45',
+  'SUMMARY:Since year 100',
+  'END:VEVENT',
+]])
+
 let stubHits: string[] = []
 
 function startStub(): Promise<number> {
@@ -181,6 +191,10 @@ function startStub(): Promise<number> {
       if (req.url === '/flood.ics') {
         res.setHeader('content-type', 'text/calendar')
         return res.end(floodIcs)
+      }
+      if (req.url === '/ancient.ics') {
+        res.setHeader('content-type', 'text/calendar')
+        return res.end(ancientIcs)
       }
       if (req.url === '/work.ics') {
         res.setHeader('content-type', 'text/calendar')
@@ -461,6 +475,19 @@ describe('ICS calendar feeds', () => {
     expect(flood.lastSyncedAt).not.toBeNull()
     expect(flood.lastError).toMatch(/1 event's repeat rule was ignored/)
     await call('DELETE', `/api/calendar/feeds/${floodId}`, kevin)
+  })
+
+  it('a feed rule that started in year 100 syncs without walking every slot since', async () => {
+    const add = await call('POST', '/api/calendar/feeds', kevin, { url: `http://127.0.0.1:${stubPort}/ancient.ics`, name: 'Ancient' })
+    const id = JSON.parse(add.body).feed.id
+    const t0 = Date.now()
+    expect((await call('POST', `/api/calendar/feeds/${id}/sync`, kevin)).statusCode).toBe(200)
+    expect(Date.now() - t0).toBeLessThan(5000)
+    const rows = await dbQuery<{ n: number }>(
+      `select count(*)::int n from events where origin_ref_id = $1 and deleted_at is null`, [id]
+    )
+    expect(rows[0].n).toBeGreaterThan(0)
+    await call('DELETE', `/api/calendar/feeds/${id}`, kevin)
   })
 
   describe('fetching is guarded (security M-14)', () => {

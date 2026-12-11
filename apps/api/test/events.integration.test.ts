@@ -407,6 +407,21 @@ describe('recurring events api', () => {
     expect((await call('PATCH', `/api/events/${id}`, kevin, { rrule: 'FREQ=DAILY;COUNT=50000' })).statusCode).toBe(400)
   })
 
+  // Lore review of M-01: an hourly rule starting in year 100 blocked each expansion ~30s.
+  it('expands a series that started in year 100 without walking every slot since', async () => {
+    const t0 = performance.now() // Date is faked in this suite
+    const add = await call('POST', '/api/events', kevin, {
+      title: 'Ancient', startsAt: '0100-06-01T12:00:00Z', rrule: 'FREQ=HOURLY;BYMINUTE=0,15,30,45',
+    })
+    expect(add.statusCode).toBe(201)
+    const id = JSON.parse(add.body).event.id
+    expect((await call('PATCH', `/api/events/${id}`, kevin, { title: 'Still ancient' })).statusCode).toBe(200)
+    const list = await call('GET', '/api/events?from=2026-06-08&to=2026-06-09', kevin)
+    expect(list.statusCode).toBe(200)
+    await call('DELETE', `/api/events/${id}`, kevin)
+    expect(performance.now() - t0).toBeLessThan(3000)
+  })
+
   it('creates a weekly series and materializes its occurrences (no duplicate master row)', async () => {
     const add = await call('POST', '/api/events', kevin, {
       title: 'Soccer',

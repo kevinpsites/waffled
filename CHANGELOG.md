@@ -49,8 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A repeat rule can no longer take the server down.** Events (and chores and rhythms)
   refuse rules that repeat every second or minute (including `BYMINUTE`/`BYSECOND` lists
   that fire more than 4 times an hour), or that set `COUNT` above 1,000 or an
-  `INTERVAL` outside 1–1,000. Expanding a series now stops at a fixed limit instead of
-  working out every slot first. A subscribed calendar feed with such a rule shows that
+  `INTERVAL` outside 1–1,000. Hourly, daily and weekly rules that would match less than
+  once a year (use a yearly rule for those) or that use `BYSETPOS` are refused too.
+  Expanding a series now stops at a fixed limit instead of working out every slot first,
+  and costs the same however long ago the series began. A subscribed calendar feed with such a rule shows that
   event once and says so in the feed's error line, instead of crashing every sync.
 - **"SSO only" now really turns passwords off.** With password login disabled, signing in
   with a password, changing your password and an admin setting a member's password are all

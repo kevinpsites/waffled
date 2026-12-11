@@ -49,23 +49,96 @@ export interface Occurrence {
 }
 
 // Safety rails (security M-01). Expansion stops at MAX_OCCURRENCES instead of
-// materialising the window first. Sub-hourly rules (SECONDLY/MINUTELY, or BY* lists
-// that amount to the same) are refused on write and expand to nothing if already
-// stored, since rrule.js walks every slot from DTSTART before the cap is consulted.
+// materialising the window first. rrule.js walks every period from DTSTART until it
+// passes the window, and on to year 9999 when nothing matches, so: open-ended rules start
+// the walk just before the window (fastForward), and rules that are sub-hourly or match
+// rarely or never (unsafeReason) are refused on write and expand to nothing if stored.
 export const MAX_OCCURRENCES = 2000
 const MAX_COUNT = 1000
 const MAX_INTERVAL = 1000
 const TOO_FREQUENT = new Set<number>([RRule.SECONDLY, RRule.MINUTELY])
+const INVALID_RRULE = 'rrule is not a valid RFC5545 recurrence rule'
 // BYMINUTE/BYSECOND lists multiply slots within each hour; 4 keeps the floor at quarter-hourly.
 const MAX_SLOTS_PER_HOUR = 4
 
 type RuleOpts = ReturnType<typeof RRule.parseString>
 const listSize = (v: number | number[] | null | undefined) => (Array.isArray(v) ? v.length : 1)
-const tooFrequent = (opts: RuleOpts) =>
-  opts.freq == null ||
-  TOO_FREQUENT.has(opts.freq) ||
-  listSize(opts.byminute) * listSize(opts.bysecond) > MAX_SLOTS_PER_HOUR
-const INVALID_RRULE = 'rrule is not a valid RFC5545 recurrence rule'
+const present = (v: unknown) => v != null && !(Array.isArray(v) && v.length === 0)
+const SUB_DAILY_OR_DAILY = new Set<number>([RRule.HOURLY, RRule.DAILY, RRule.WEEKLY])
+const DAY_MS = 86_400_000
+
+// Hourly/daily/weekly rules walk one period at a time, so their day filters must match
+// at least once a year on average. Checked as a YEARLY rule over one 400-year Gregorian
+// cycle, which costs 400 periods however rare the match.
+const dayDensityCache = new Map<string, boolean>()
+function matchesAtLeastYearly(opts: RuleOpts): boolean {
+  const filters = {
+    bymonth: opts.bymonth ?? null,
+    bymonthday: opts.bymonthday ?? null,
+    byyearday: opts.byyearday ?? null,
+    byweekno: opts.byweekno ?? null,
+    byweekday: present(opts.byweekday)
+      ? ([] as unknown[]).concat(opts.byweekday).map((w) => (typeof w === 'number' ? w : (w as { weekday: number }).weekday))
+      : null,
+  }
+  if (!Object.values(filters).some(present)) return true
+  const key = JSON.stringify(filters)
+  const cached = dayDensityCache.get(key)
+  if (cached !== undefined) return cached
+  const from = new Date(Date.UTC(2000, 0, 1))
+  const probe = new RRule({ freq: RRule.YEARLY, dtstart: from, wkst: opts.wkst, ...filters })
+  const ok = probe.between(from, new Date(Date.UTC(2400, 0, 1)), true, (_d, i) => i < 400).length >= 400
+  if (dayDensityCache.size > 1000) dayDensityCache.clear()
+  dayDensityCache.set(key, ok)
+  return ok
+}
+
+function unsafeReason(opts: RuleOpts): string | null {
+  if (opts.freq == null) return INVALID_RRULE
+  if (TOO_FREQUENT.has(opts.freq) || listSize(opts.byminute) * listSize(opts.bysecond) > MAX_SLOTS_PER_HOUR) {
+    return 'rrule repeats too often; at most hourly, or 4 times an hour with BYMINUTE'
+  }
+  if (!SUB_DAILY_OR_DAILY.has(opts.freq)) return null
+  const interval = opts.interval ?? 1
+  if (present(opts.bysetpos)) return 'rrule BYSETPOS is only supported with FREQ=MONTHLY or FREQ=YEARLY'
+  const dayFiltered = [opts.bymonth, opts.bymonthday, opts.byyearday, opts.byweekno, opts.byweekday].some(present)
+  if (opts.freq === RRule.HOURLY && interval > 1 && (present(opts.byhour) || dayFiltered)) {
+    return 'an hourly rrule with BYHOUR or day filters must use INTERVAL=1'
+  }
+  if (opts.freq === RRule.DAILY && interval % 7 === 0 && present(opts.byweekday)) {
+    return 'a daily rrule with BYDAY needs an INTERVAL that is not a multiple of 7; use FREQ=WEEKLY'
+  }
+  if (!matchesAtLeastYearly(opts)) return 'rrule matches less than once a year; use FREQ=YEARLY for rare dates'
+  return null
+}
+const tooFrequent = (opts: RuleOpts) => unsafeReason(opts) !== null
+
+// Move an open-ended rule's DTSTART forward by whole periods to just before `before`.
+// The occurrences from there on are identical: hours, days and weeks are fixed lengths
+// in the floating domain, and the Gregorian calendar repeats exactly every 400 years.
+// COUNT rules can't move (they count from DTSTART); COUNT <= 1000 bounds them instead.
+function fastForward(opts: RuleOpts, before: Date): void {
+  const start = opts.dtstart
+  if (!start || opts.count != null || start >= before) return
+  const interval = opts.interval ?? 1
+  const stepMs =
+    opts.freq === RRule.HOURLY ? 3_600_000 * interval
+    : opts.freq === RRule.DAILY ? DAY_MS * interval
+    : opts.freq === RRule.WEEKLY ? 7 * DAY_MS * interval
+    : 0
+  if (stepMs) {
+    const steps = Math.floor((before.getTime() - start.getTime()) / stepMs) - 1
+    if (steps > 0) opts.dtstart = new Date(start.getTime() + steps * stepMs)
+    return
+  }
+  const cycleYears = 400 * interval
+  const cycles = Math.floor((before.getUTCFullYear() - start.getUTCFullYear()) / cycleYears) - 1
+  if (cycles > 0) {
+    const moved = new Date(start)
+    moved.setUTCFullYear(start.getUTCFullYear() + cycles * cycleYears)
+    opts.dtstart = moved
+  }
+}
 
 const stripPrefix = (rrule: string) => rrule.replace(/^RRULE:/i, '').trim()
 const underCap = (_d: Date, i: number) => i < MAX_OCCURRENCES
@@ -73,7 +146,9 @@ const underCap = (_d: Date, i: number) => i < MAX_OCCURRENCES
 // Absolute instant → floating Date (UTC fields hold the local wall-clock in tz).
 function toFloating(instant: Date, tz: string): Date {
   const dt = DateTime.fromJSDate(instant, { zone: tz })
-  return new Date(Date.UTC(dt.year, dt.month - 1, dt.day, dt.hour, dt.minute, dt.second))
+  const floating = new Date(Date.UTC(2000, dt.month - 1, dt.day, dt.hour, dt.minute, dt.second))
+  floating.setUTCFullYear(dt.year) // Date.UTC reads years 0-99 as 1900-1999
+  return floating
 }
 
 // Floating Date → absolute instant (read the UTC fields as wall-clock in tz).
@@ -111,12 +186,13 @@ export function expand(master: MasterEvent, overrides: OverrideRow[], windowStar
     const endFloat = toFloating(master.recurrenceEndAt, tz)
     opts.until = opts.until && opts.until < endFloat ? opts.until : endFloat
   }
-  const rule = new RRule(opts)
+  const floatStart = toFloating(windowStart, tz)
+  fastForward(opts, floatStart)
 
   // Walk the pattern across the window (floating), then re-localize each slot.
   const floats = tooFrequent(opts)
     ? []
-    : rule.between(toFloating(windowStart, tz), toFloating(windowEnd, tz), true, underCap)
+    : new RRule(opts).between(floatStart, toFloating(windowEnd, tz), true, underCap)
   const slots = floats.map((f) => fromFloating(f, tz))
 
   const overrideBy = new Map(overrides.map((o) => [o.originalStart.getTime(), o]))
@@ -169,8 +245,8 @@ export function rruleProblem(rrule: string): string | null {
   } catch {
     return INVALID_RRULE
   }
-  if (opts.freq === undefined || opts.freq === null) return INVALID_RRULE
-  if (tooFrequent(opts)) return 'rrule repeats too often; at most hourly, or 4 times an hour with BYMINUTE'
+  const unsafe = unsafeReason(opts)
+  if (unsafe) return unsafe
   if (opts.count != null && opts.count > MAX_COUNT) return `rrule COUNT must be ${MAX_COUNT} or less`
   if (opts.interval != null && (opts.interval < 1 || opts.interval > MAX_INTERVAL)) {
     return `rrule INTERVAL must be between 1 and ${MAX_INTERVAL}`
@@ -224,6 +300,7 @@ export function slotsBetween(rrule: string, dtstart: Date, tz: string, from: Dat
   const opts = RRule.parseString(stripPrefix(rrule))
   if (tooFrequent(opts)) return []
   opts.dtstart = toFloating(dtstart, tz)
+  fastForward(opts, toFloating(from, tz))
   // `to` is exclusive — a period's end boundary is the next period's start, and counting
   // it in both would report a period as filled by an occurrence belonging to the next one.
   return new RRule(opts)

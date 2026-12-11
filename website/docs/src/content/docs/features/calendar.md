@@ -179,8 +179,9 @@ plan B when a workplace won't approve calendar OAuth access.
   the feed form being used to probe the server's own network.
 - **Feed links are only shown to admins.** A published calendar link is a secret for
   whoever's calendar it is, so other members see the feed's name but not its URL.
-- A repeat rule that fires more than once an hour, or more than 1,000 times, is
-  ignored: the event shows once, and the feed's error line says so.
+- A repeat rule that fires more than once an hour or more than 1,000 times, or an hourly,
+  daily or weekly rule that matches less than once a year, is ignored: the event shows
+  once, and the feed's error line says so.
 
 ## Settings
 - **Settings → Calendars** — connect Google or Outlook, add calendar feeds, set

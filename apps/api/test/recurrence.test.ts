@@ -2,6 +2,7 @@
 // overrides (move/cancel), DST correctness, the recurrence_end_at clamp, and the
 // open-ended-rule horizon guard.
 import { describe, it, expect } from 'vitest'
+import { RRule } from 'rrule'
 import { expand, isValidRrule, rruleProblem, MAX_OCCURRENCES, type MasterEvent, type OverrideRow } from '../src/modules/calendar/recurrence'
 
 const CHI = 'America/Chicago'
@@ -197,5 +198,74 @@ describe('rrule limits', () => {
     const occ = expand(master({ rrule: 'FREQ=HOURLY', timezone: 'UTC' }), [], new Date('2026-01-01T00:00:00Z'), new Date('2036-01-01T00:00:00Z'))
     expect(occ).toHaveLength(MAX_OCCURRENCES)
     expect(Date.now() - t0).toBeLessThan(1000)
+  })
+})
+
+// Expansion cost must not depend on how long ago a series started (lore review of M-01):
+// rrule.js walks every slot from DTSTART, so an open-ended rule starting in year 100 used
+// to block for ~30s per tick. And a rule that can never match walks on to year 9999.
+describe('rrule expansion cost is bounded', () => {
+  const DEC = [new Date('2026-12-01T00:00:00Z'), new Date('2026-12-31T23:59:59Z')] as const
+  // The oracle is rrule.js itself, walking from the true DTSTART with nothing skipped.
+  const oracle = (rule: string, start: string, from = DEC[0], to = DEC[1]) => {
+    const o = RRule.parseString(rule)
+    o.dtstart = new Date(start)
+    return new RRule(o).between(from, to, true).map((d) => d.toISOString())
+  }
+  const got = (rule: string, start: string, from = DEC[0], to = DEC[1]) =>
+    expand(master({ rrule: rule, startsAt: new Date(start), endsAt: null, timezone: 'UTC' }), [], from, to)
+      .map((o) => o.originalStart.toISOString())
+
+  it('expands an hourly rule that started in year 100 quickly', () => {
+    const t0 = Date.now()
+    const occ = got('FREQ=HOURLY;BYMINUTE=0,15,30,45', '0100-01-01T00:00:00Z', DEC[0], new Date('2026-12-02T00:00:00Z'))
+    expect(Date.now() - t0).toBeLessThan(500)
+    expect(occ).toHaveLength(97)
+    expect(occ[0]).toBe('2026-12-01T00:00:00.000Z')
+    expect(occ[1]).toBe('2026-12-01T00:15:00.000Z')
+  })
+
+  it.each([
+    ['FREQ=DAILY;INTERVAL=3', '2016-03-02T09:30:00Z'],
+    ['FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH', '2019-01-03T18:00:00Z'],
+    ['FREQ=HOURLY;INTERVAL=5', '1990-07-01T02:00:00Z'],
+    ['FREQ=MONTHLY', '0400-01-31T12:00:00Z'],
+    ['FREQ=MONTHLY;BYDAY=-1FR', '0123-05-01T08:00:00Z'],
+    ['FREQ=MONTHLY;INTERVAL=7;BYMONTHDAY=1,15', '1066-10-14T00:00:00Z'],
+    ['FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=25', '0104-12-25T00:00:00Z'],
+    ['FREQ=DAILY;UNTIL=20261210T000000Z', '0100-01-01T07:00:00Z'],
+  ])('%s from %s matches a plain rrule walk', (rule, start) => {
+    expect(got(rule, start)).toEqual(oracle(rule, start))
+  })
+
+  it('keeps wall-clock time across DST for a weekly series begun years ago', () => {
+    const occ = expand(master({ startsAt: new Date('2019-01-08T15:00:00Z') }), [],
+      new Date('2026-06-01T00:00:00Z'), new Date('2026-06-30T00:00:00Z'))
+    expect(occ.map((o) => o.startsAt.toISOString().slice(0, 10))).toEqual(['2026-06-02', '2026-06-09', '2026-06-16', '2026-06-23'])
+    expect(occ.map((o) => localTime(o.startsAt))).toEqual(['09:00', '09:00', '09:00', '09:00'])
+  })
+
+  it.each([
+    ['FREQ=HOURLY;BYSETPOS=2'],
+    ['FREQ=DAILY;BYSETPOS=2'],
+    ['FREQ=HOURLY;INTERVAL=2;BYHOUR=5'],
+    ['FREQ=DAILY;INTERVAL=7;BYDAY=MO'],
+    ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30'],
+    ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29'],
+  ])('refuses %s, which rarely or never matches', (rule) => {
+    expect(rruleProblem(rule)).not.toBeNull()
+    const t0 = Date.now()
+    expect(got(rule, '2026-01-06T06:00:00Z')).toEqual([])
+    expect(Date.now() - t0).toBeLessThan(500)
+  })
+
+  it.each([
+    ['FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1'],
+    ['FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29'],
+    ['FREQ=WEEKLY;BYMONTH=6;BYDAY=MO'],
+    ['FREQ=HOURLY;BYHOUR=9,10,11,12;BYDAY=MO,TU,WE,TH,FR'],
+    ['FREQ=DAILY;INTERVAL=2;BYDAY=SA,SU'],
+  ])('still allows %s', (rule) => {
+    expect(rruleProblem(rule)).toBeNull()
   })
 })
