@@ -12,6 +12,13 @@ import { InvalidReferenceError } from '../../platform/household-refs'
 import { createEvent, type EventRow } from '../events/events'
 import { firstSlotOnOrAfter, isValidRrule, slotsBetween } from '../calendar/recurrence'
 import { type Tenant } from '../households/households'
+import { daysBetween } from '../../platform/validate'
+
+// Every caller (REST, MCP, Weekly Planning) goes through these, so the bounds live here:
+// the attention horizon is tiled day by day, and a skip far out is never a real period.
+export const MAX_ATTENTION_DAYS = 731
+export const MAX_SKIP_DAYS = 366 * 5
+const utcToday = () => new Date().toISOString().slice(0, 10)
 
 export type SatisfiedBy = 'completion' | 'scheduling'
 
@@ -901,6 +908,9 @@ export async function skipPeriod(
   periodStart: string,
   personId: string | null
 ): Promise<boolean> {
+  if (daysBetween(utcToday(), periodStart) > MAX_SKIP_DAYS) {
+    throw new InvalidReferenceError('periodStart must be within five years of today')
+  }
   const existing = await readOne(householdId, id)
   if (!existing) return false
   if (existing.satisfiedBy !== 'scheduling') {
@@ -966,6 +976,9 @@ export type AttentionItem =
 // out they look. Deliberately no lower bound: an overdue filter should keep surfacing
 // however long it has been overdue, which is the entire point of a maintenance register.
 export async function listAttention(householdId: string, horizon: string): Promise<AttentionItem[]> {
+  if (daysBetween(utcToday(), horizon) > MAX_ATTENTION_DAYS) {
+    throw new InvalidReferenceError('to must be within two years of today')
+  }
   const to = horizon
   const out: AttentionItem[] = []
 

@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { startMcpHarness, json, type McpHarness } from './helpers/mcp'
+import { startMcpHarness, bearer, json, type McpHarness } from './helpers/mcp'
 
 let h: McpHarness
 let kevin = ''
@@ -75,6 +75,23 @@ describe('M-17: rhythm series are bounded', () => {
     expect((await h.call('GET', '/api/rhythms/attention?to=9999-12-31', kevin)).statusCode).toBe(400)
     const id = json(await h.call('POST', '/api/rhythms', kevin, rhythm({ title: 'Filters' }))).rhythm.id
     expect((await h.call('POST', `/api/rhythms/${id}/skip`, kevin, { periodStart: '9999-01-01' })).statusCode).toBe(400)
+  })
+
+  it('the MCP rhythm tools get the same bounds as the REST routes', async () => {
+    const far = await h.tool(bearer(kevin), 'list_rhythm_attention', { to: '9999-12-31' })
+    expect(far.isError).toBe(true)
+    const id = json(await h.call('POST', '/api/rhythms', kevin, rhythm({ title: 'Smoke alarms' }))).rhythm.id
+    const skip = await h.tool(bearer(kevin), 'skip_rhythm_period', { rhythmId: id, periodStart: '9999-01-01' })
+    expect(skip.isError).toBe(true)
+  })
+
+  it("a far-future planning week is capped, so the tasks board can't walk the rhythms out to year 9999", async () => {
+    expect((await h.call('PATCH', '/api/household/modules', kevin, { weeklyPlanning: true })).statusCode).toBe(200)
+    const res = await h.call('GET', '/api/weekly-planning/tasks?weekStart=9999-12-26', kevin)
+    expect(res.statusCode).toBe(200)
+    const weekStart = json(res).weekStart as string
+    const twoYears = new Date(Date.now() + 2 * 366 * 86_400_000).toISOString().slice(0, 10)
+    expect(weekStart <= twoYears).toBe(true)
   })
 })
 

@@ -12,6 +12,8 @@ import {
   scheduleRhythm,
   updateRhythm,
   deleteRhythm,
+  MAX_ATTENTION_DAYS,
+  MAX_SKIP_DAYS,
 } from './rhythms'
 import { presentEvent } from '../events/events'
 import { daysBetween, isIsoDate } from '../../platform/validate'
@@ -38,7 +40,7 @@ export function registerRhythmRoutes(api: Api): void {
     const to = String(req.query?.to ?? '')
     if (!isIsoDate(to)) return badRequest(res, 'to is required as YYYY-MM-DD')
     // The horizon is tiled day by day, so it stays within two years of today.
-    if (daysBetween(new Date().toISOString().slice(0, 10), to) > 731) return badRequest(res, 'to must be within two years of today')
+    if (daysBetween(new Date().toISOString().slice(0, 10), to) > MAX_ATTENTION_DAYS) return badRequest(res, 'to must be within two years of today')
     // `from` is optional: the horizon is the only bound listAttention uses, so requiring
     // it would mean demanding a value we then discard. Still checked when supplied, so a
     // caller sending a window learns it's malformed instead of being quietly ignored.
@@ -120,7 +122,7 @@ export function registerRhythmRoutes(api: Api): void {
     const body = (req.body ?? {}) as { periodStart?: unknown }
     const periodStart = typeof body.periodStart === 'string' ? body.periodStart : ''
     if (!isIsoDate(periodStart)) return badRequest(res, 'periodStart is required as YYYY-MM-DD')
-    if (daysBetween(new Date().toISOString().slice(0, 10), periodStart) > 366 * 5) {
+    if (daysBetween(new Date().toISOString().slice(0, 10), periodStart) > MAX_SKIP_DAYS) {
       return badRequest(res, 'periodStart must be within five years of today')
     }
     try {
