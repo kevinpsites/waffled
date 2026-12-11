@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   integration you don't want to renew every year. It is never the default: a key still
   expires after 90 days unless you pick a date (up to a year out) or tick the box, and only
   admins can create keys. The key list shows "Never expires" for these keys. If the person
-  who made one stops being an admin, their never-expiring keys are revoked.
+  who made one stops being an admin, their never-expiring keys are revoked, and removing a
+  member's login now revokes all of their API keys.
 
 ### Changed
 

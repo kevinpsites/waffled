@@ -213,6 +213,26 @@ describe('who may mint a key, and for how long', () => {
     expect((await keyCall('GET', '/api/lists', dated)).statusCode).toBe(200)
   })
 
+  it('revokes every key of a member whose login is removed', async () => {
+    const { query } = await import('../src/platform/db')
+    const p = await query<{ id: string }>(
+      `insert into persons (household_id, name, member_type, is_admin) values ($1,'Cal','adult',true) returning id`,
+      [householdId]
+    )
+    await query(
+      `insert into identities (household_id, person_id, provider, auth0_user_id, email_verified) values ($1,$2,'password','dev|keys-cal',true)`,
+      [householdId, p.rows[0].id]
+    )
+    const cal = mint('dev|keys-cal')
+    const never = JSON.parse((await call('POST', '/api/api-keys', cal, { name: 'cal-forever', scopes: ['lists:read'], neverExpires: true })).body).key
+    const dated = JSON.parse((await call('POST', '/api/api-keys', cal, { name: 'cal-dated', scopes: ['lists:read'] })).body).key
+    expect((await keyCall('GET', '/api/lists', never)).statusCode).toBe(200)
+
+    expect((await call('DELETE', `/api/persons/${p.rows[0].id}/login`, kevin)).statusCode).toBe(200)
+    expect((await keyCall('GET', '/api/lists', never)).statusCode).toBe(401)
+    expect((await keyCall('GET', '/api/lists', dated)).statusCode).toBe(401)
+  })
+
   it('leaves keys minted before the change (no expiry) working', async () => {
     const res = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'legacy', scopes: ['lists:read'] })).body)
     const { query } = await import('../src/platform/db')

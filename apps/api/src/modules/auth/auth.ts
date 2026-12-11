@@ -473,6 +473,7 @@ async function removePersonLogin(personId: string): Promise<void> {
     await client.query(`update persons set account_id = null where id = $1`, [personId])
     await client.query(`update identities set deleted_at = now() where person_id = $1 and deleted_at is null`, [personId])
     await client.query(`update refresh_tokens set revoked_at = now() where person_id = $1 and revoked_at is null`, [personId])
+    await client.query(`update api_keys set revoked_at = now() where person_id = $1 and revoked_at is null`, [personId])
     if (accountId) {
       // Drop the account only when no other active membership references it.
       const others = await client.query(
