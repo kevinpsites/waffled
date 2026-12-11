@@ -1,5 +1,6 @@
 // Members (persons) CRUD, always scoped to the caller's household.
 import createAPI, { type Request, type Response } from 'lambda-api'
+import { isUsableTimezone } from '../../platform/timezone'
 import { query } from '../../platform/db'
 import { presentPerson, presentHousehold, type PersonRow, type HouseholdRow } from '../households/households'
 import { tenantRoute, adminRoute } from '../../platform/route-guards'
@@ -321,6 +322,9 @@ export function registerPersonRoutes(api: Api): void {
     const patch = (req.body ?? {}) as Record<string, unknown>
     if (patch.weekStart !== undefined && !WEEK_STARTS.has(String(patch.weekStart))) {
       return res.status(400).json({ error: 'BadRequest', message: 'weekStart must be sunday|monday' })
+    }
+    if (patch.timezone !== undefined && !(await isUsableTimezone(patch.timezone))) {
+      return res.status(400).json({ error: 'BadRequest', message: 'timezone must be an IANA timezone such as America/Chicago' })
     }
     if (!Object.keys(HOUSEHOLD_COLUMNS).some((f) => f in patch)) {
       return res.status(400).json({ error: 'BadRequest', message: 'no updatable fields provided' })

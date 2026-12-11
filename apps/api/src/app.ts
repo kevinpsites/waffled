@@ -1,5 +1,6 @@
 // The shared lambda-api app: one routes file, two entrypoints (server.ts, lambda.ts).
 import { randomUUID } from 'node:crypto'
+import { isUsableTimezone } from './platform/timezone'
 import createAPI, { type Request, type Response, type NextFunction } from 'lambda-api'
 import { config } from './platform/config'
 import { requireAuth } from './platform/auth'
@@ -210,6 +211,9 @@ api.post('/api/households', async (req: Request, res: Response) => {
   }
   if (body.person.colorHex != null && !HEX_COLOR.test(String(body.person.colorHex))) {
     return res.status(400).json({ error: 'BadRequest', message: 'person.colorHex must be a #RRGGBB hex color' })
+  }
+  if (!(await isUsableTimezone(body.timezone))) {
+    return res.status(400).json({ error: 'BadRequest', message: 'timezone must be an IANA timezone such as America/Chicago' })
   }
 
   const ar = await query<{ account_id: string | null }>(

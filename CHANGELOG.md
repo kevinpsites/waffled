@@ -60,6 +60,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   proof, so undoing a chore only ever deletes its own photo. The chore form hides the reward
   field for members who can't set one.
 
+- **One bad entry can't break a shared screen.** A goal with a blank or unknown habit period,
+  goal type or tracking mode is now refused instead of saved, and a goal saved that way before
+  this update no longer stops the Goals tab loading for the whole family (it is logged for the
+  operator instead). Rhythms refuse a cadence over 10 years or a start date more than 50 years
+  back, and their look-ahead and skip dates are bounded. Recipes and saved meals created
+  through the app now have the same size limits as the AI assistant's tools (100 ingredients,
+  100 steps, 20 tags, 12 dishes a meal), the "heads up" digest covers at most 31 days, and a
+  household timezone must be one the server recognises; an unrecognised one stored earlier is
+  reset to UTC on upgrade.
+
 - **A repeat rule can no longer take the server down.** Events (and chores and rhythms)
   refuse rules that repeat every second or minute (including `BYMINUTE`/`BYSECOND` lists
   that fire more than 4 times an hour), or that set `COUNT` above 1,000 or an

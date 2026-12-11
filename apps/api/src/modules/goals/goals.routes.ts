@@ -64,9 +64,15 @@ function goalShapeError(body: any, goalType?: string | null): string | null {
   if (body.deadline != null && body.deadline !== '' && !(typeof body.deadline === 'string' && isIsoDate(body.deadline))) {
     return 'deadline must be a YYYY-MM-DD date'
   }
-  if (body.habitPeriod != null && body.habitPeriod !== '' && !HABIT_PERIODS.has(String(body.habitPeriod))) {
+  // A present enum must be a known value — a blank string would be stored and break
+  // every read that computes a period from it.
+  if (body.habitPeriod != null && !(typeof body.habitPeriod === 'string' && HABIT_PERIODS.has(body.habitPeriod))) {
     return 'habitPeriod must be day, week, or month'
   }
+  if (body.goalType !== undefined && !GOAL_TYPES.has(String(body.goalType))) return 'invalid goalType'
+  if (body.trackingMode !== undefined && !TRACKING_MODES.has(String(body.trackingMode))) return 'invalid trackingMode'
+  if (body.participantMode != null && !PARTICIPANT_MODES.has(String(body.participantMode))) return 'invalid participantMode'
+  if (body.targetBasis != null && !TARGET_BASES.has(String(body.targetBasis))) return 'invalid targetBasis'
   if (body.habitTargetPerPeriod != null) {
     const n = Number(body.habitTargetPerPeriod)
     if (!Number.isInteger(n) || n <= 0) return 'habitTargetPerPeriod must be a positive whole number'
@@ -221,18 +227,6 @@ export function registerGoalRoutes(api: Api): void {
       goalType?: string; trackingMode?: string; participantMode?: string; targetBasis?: string
       healthMetric?: unknown; healthDailyTarget?: unknown
       goalListId?: string | null; participantIds?: string[]
-    }
-    if (body.goalType && !GOAL_TYPES.has(body.goalType)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'invalid goalType' })
-    }
-    if (body.trackingMode && !TRACKING_MODES.has(body.trackingMode)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'invalid trackingMode' })
-    }
-    if (body.participantMode && !PARTICIPANT_MODES.has(body.participantMode)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'invalid participantMode' })
-    }
-    if (body.targetBasis && !TARGET_BASES.has(body.targetBasis)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'invalid targetBasis' })
     }
     // Validate against the EFFECTIVE type: the body's goalType when it's re-sent
     // (both web + iOS do), else the stored type — so a PATCH that changes only the

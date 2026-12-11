@@ -6,6 +6,7 @@ import { rankCandidates } from '../../capture/candidate-match'
 import { defineTool, ToolInputError } from '../registry'
 import { capped, DATE_SCHEMA, ID_SCHEMA, isUuid, optBool, optDate, optEnum, optNumber, optString, optUuid, reqString, reqUuid, truncNote } from '../args'
 import { DATA_NOTE, DESTRUCTIVE, READ, WRITE } from './shared'
+import { MAX_INGREDIENTS, MAX_MEAL_DISHES, MAX_STEPS, MAX_TAGS } from '../../meals/recipe-limits'
 
 const DEFAULT_RECIPES = 10
 const MAX_RECIPES = 25
@@ -89,7 +90,6 @@ defineTool({
   },
 })
 
-const MAX_MEAL_DISHES = 12
 
 function presentMealForAgent(m: Awaited<ReturnType<typeof presentMeal>>) {
   return {
@@ -175,9 +175,6 @@ defineTool({
   },
 })
 
-const MAX_INGREDIENTS = 100
-const MAX_STEPS = 100
-const MAX_TAGS = 20
 
 function optWholeNumber(args: Record<string, unknown>, key: string, min: number, max: number): number | undefined {
   const v = optNumber(args, key)

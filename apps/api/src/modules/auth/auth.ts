@@ -4,6 +4,7 @@
 // changes, and PowerSync still exchanges it for its own RS256 token. OIDC (backend-
 // mediated) layers on later as another way to mint the same session.
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto'
+import { isUsableTimezone } from '../../platform/timezone'
 import jwt from 'jsonwebtoken'
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { config } from '../../platform/config'
@@ -133,6 +134,9 @@ export function registerAuthRoutes(api: Api): void {
     }
     if (password.length < 8) {
       return res.status(400).json({ error: 'BadRequest', message: 'password must be at least 8 characters' })
+    }
+    if (!(await isUsableTimezone(timezone))) {
+      return res.status(400).json({ error: 'BadRequest', message: 'timezone must be an IANA timezone such as America/Chicago' })
     }
     // The first admin's color is a member color like any other — validate it here
     // too, not just on /api/persons.

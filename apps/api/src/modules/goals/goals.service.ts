@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { PoolClient, QueryResultRow } from 'pg'
 import { query, withTransaction, rollback, type Rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
+import { log } from '../../platform/logger'
 import type { CreateGoalListInput, UpdateGoalListInput, CreateGoalInput, UpdateGoalInput } from './goals.types'
 
 export const GOAL_TYPES = new Set(['count', 'total', 'habit', 'checklist'])
@@ -281,8 +282,9 @@ const PARTICIPANTS_SUBQUERY = `coalesce((
 // iOS `Cal.weekStart` — not Postgres's `date_trunc('week')`, which is always Monday. The
 // default household is a *sunday* one, so Monday truncation puts Sunday's completion in
 // the week that was ending. `extract(dow)` is 0=Sunday..6=Saturday; subtracting the
-// household's start day (mod 7, kept positive) walks back to it. Day and month fall
-// through to date_trunc.
+// household's start day (mod 7, kept positive) walks back to it. Day and month use
+// date_trunc; any other stored value (only possible in rows that predate the route check)
+// gives null, so that one goal shows no period progress instead of failing the whole read.
 //
 // EXPORTED, and parameterised on the households alias, so the Weekly Planning goals step
 // measures "last week" on this exact clock instead of spelling the rule again (its query
@@ -292,7 +294,8 @@ export const periodStartSQL = (hh = 'h') => `case
     (now() at time zone ${hh}.timezone)::date
       - ((extract(dow from (now() at time zone ${hh}.timezone))::int
           - case when ${hh}.week_start = 'monday' then 1 else 0 end + 7) % 7)
-  else date_trunc(g.habit_period, (now() at time zone ${hh}.timezone))::date
+  when g.habit_period = 'day' then date_trunc('day', (now() at time zone ${hh}.timezone))::date
+  when g.habit_period = 'month' then date_trunc('month', (now() at time zone ${hh}.timezone))::date
 end`
 
 const PERIOD_START_SQL = periodStartSQL('h')
@@ -372,7 +375,14 @@ interface GoalRow extends QueryResultRow {
   week_target?: { weekStart: string; target: number; done: number; current: boolean } | null
 }
 
+// Logged once per goal per process, so an operator can find and repair the row.
+const warnedBadPeriod = new Set<string>()
+
 function mapGoal(g: GoalRow) {
+  if (g.habit_period != null && !HABIT_PERIODS.has(g.habit_period) && !warnedBadPeriod.has(g.id)) {
+    warnedBadPeriod.add(g.id)
+    log.warn('goal has an unknown habit_period; its period progress reads as empty', { goalId: g.id, habitPeriod: g.habit_period })
+  }
   return {
     id: g.id,
     goalListId: g.goal_list_id,

@@ -1,6 +1,7 @@
 // Meals & recipes — data access + business logic (incl. AI "Plan my week").
 // Routes live in meals.routes.ts; shared types in meals.types.ts.
 import type { PoolClient, QueryResultRow } from 'pg'
+import { recipeSizeError } from './recipe-limits'
 import { query, rollback, withTransaction } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { completeJson } from '../../platform/llm'
@@ -87,6 +88,8 @@ async function insertSteps(
 // The checks POST /api/recipes and the create_recipe tool share.
 export async function createRecipeFromInput(tenant: Tenant, body: Partial<CreateRecipeInput>): Promise<RecipeRow> {
   if (typeof body.title !== 'string' || !body.title.trim()) throw badRequest('title is required')
+  const sizeError = recipeSizeError(body)
+  if (sizeError) throw badRequest(sizeError)
   if (body.storageKey != null && !mediaKeyBelongsToHousehold(body.storageKey, tenant.householdId)) {
     throw badRequest('invalid uploaded image key')
   }

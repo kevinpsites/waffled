@@ -10,7 +10,7 @@ import { query } from '../../platform/db'
 import { tenantRoute } from '../../platform/route-guards'
 import { completeJson } from '../../platform/llm'
 import { rangeEvents, getEventById, type EventRow } from '../events/events'
-import { isIsoDate, isUuid } from '../../platform/validate'
+import { daysBetween, isIsoDate, isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -236,6 +236,7 @@ export function registerCalendarAiRoutes(api: Api): void {
       to = d.toISOString().slice(0, 10)
     }
     if (from > to) [from, to] = [to, from]
+    if (daysBetween(from, to) > 31) return res.status(400).json({ error: 'BadRequest', message: 'the range can span at most 31 days' })
     return weekHeadsUp(tenant.householdId, from, to, tenant.personId ?? null)
   }))
 
