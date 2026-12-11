@@ -2,7 +2,7 @@
 // same validation, household scope and module gate; booking also needs calendar:write.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { startMcpHarness, bearer, keyed, json, type McpHarness } from './helpers/mcp'
-import { localYmd } from '../src/modules/capture/tz'
+import { localYmd, zonedToUtc } from '../src/modules/capture/tz'
 
 const TZ = 'America/Chicago'
 const UNKNOWN = '11111111-2222-4333-8444-555555555555'
@@ -236,5 +236,93 @@ describe('scopes', () => {
     const key = await h.mintKey(kevin, 'chores only', ['chores:read'])
     const names = await listed(keyed(key))
     for (const t of RHYTHM_TOOLS) expect(names, t).not.toContain(t)
+  })
+})
+
+describe("times are read in the household's zone (America/Chicago)", () => {
+  const startsOf = async (id: string) =>
+    (await h.sql<{ starts_at: Date; ends_at: Date | null; all_day: boolean }>(`select starts_at, ends_at, all_day from events where id = $1`, [id]))[0]
+
+  it('book_rhythm reads a time without an offset as household-local', async () => {
+    const id = await makeRhythm({ title: 'Piano tuning', satisfiedBy: 'scheduling', every: '1 year', startsOn: today })
+    const day = addDays(today, 7)
+    const res = await h.tool(bearer(kevin), 'book_rhythm', { rhythmId: id, startsAt: `${day}T19:00`, endsAt: `${day}T20:00` })
+    ok(res)
+    const row = await startsOf(res.structuredContent.event.id)
+    expect(row.starts_at.toISOString()).toBe(zonedToUtc(`${day}T19:00`, TZ))
+    expect(row.ends_at?.toISOString()).toBe(zonedToUtc(`${day}T20:00`, TZ))
+  })
+
+  it('an all-day booking lands on the day asked for, locally', async () => {
+    const id = await makeRhythm({ title: 'Window washing', satisfiedBy: 'scheduling', every: '1 year', startsOn: today })
+    const day = addDays(today, 8)
+    const res = await h.tool(bearer(kevin), 'book_rhythm', { rhythmId: id, startsAt: day, allDay: true })
+    ok(res)
+    const row = await startsOf(res.structuredContent.event.id)
+    expect(row.all_day).toBe(true)
+    expect(localYmd(row.starts_at, TZ)).toBe(day)
+  })
+
+  it('periodStart is checked against the local booking time', async () => {
+    const id = await makeRhythm({ title: 'Book club', satisfiedBy: 'scheduling', every: '1 month', startsOn: today, bookWithin: '7 days' })
+    // 11pm local on the window's last day is past midnight UTC, but still inside the window.
+    const last = addDays(today, 6)
+    ok(await h.tool(bearer(kevin), 'book_rhythm', { rhythmId: id, startsAt: `${last}T23:00`, periodStart: today }))
+  })
+
+  it('create_rhythm nextDueAt and complete_rhythm completedAt without an offset are local too', async () => {
+    const due = addDays(today, 3)
+    const made = await h.tool(bearer(kevin), 'create_rhythm', { title: 'Smoke detectors', satisfiedBy: 'completion', every: '6 months', nextDueAt: `${due}T09:00` })
+    ok(made)
+    expect(made.structuredContent.rhythm.nextDueAt).toBe(zonedToUtc(`${due}T09:00`, TZ))
+    const id = made.structuredContent.rhythm.id
+    ok(await h.tool(bearer(kevin), 'update_rhythm', { rhythmId: id, nextDueAt: `${due}T10:00` }))
+    expect((await h.tool(bearer(kevin), 'get_rhythm', { rhythmId: id })).structuredContent.rhythm.nextDueAt).toBe(zonedToUtc(`${due}T10:00`, TZ))
+    const yesterday = addDays(today, -1)
+    ok(await h.tool(bearer(kevin), 'complete_rhythm', { rhythmId: id, completedAt: `${yesterday}T08:00` }))
+    const [c] = await h.sql<{ completed_at: Date }>(`select completed_at from rhythm_completions where rhythm_id = $1`, [id])
+    expect(c.completed_at.toISOString()).toBe(zonedToUtc(`${yesterday}T08:00`, TZ))
+    expect((await h.tool(bearer(kevin), 'complete_rhythm', { rhythmId: id, completedAt: 'last tuesday' })).isError).toBe(true)
+  })
+})
+
+describe('household scope, denials and bad input', () => {
+  it("another household's rhythm reads and writes as not found", async () => {
+    const [other] = await h.sql<{ id: string }>(`insert into households (name, timezone) values ('Other','UTC') returning id`)
+    const [theirs] = await h.sql<{ id: string }>(
+      `insert into rhythms (household_id, title, satisfied_by, every, next_due_at) values ($1, 'Their rhythm', 'completion', '1 month', now()) returning id`,
+      [other.id])
+    for (const [tool, args] of [
+      ['get_rhythm', {}], ['update_rhythm', { title: 'Hijack' }], ['complete_rhythm', {}], ['delete_rhythm', {}],
+      ['skip_rhythm_period', { periodStart: today }], ['book_rhythm', { startsAt: `${today}T10:00` }],
+    ] as const) {
+      const res = await h.tool(bearer(kevin), tool, { rhythmId: theirs.id, ...args })
+      expect(res.isError, tool).toBe(true)
+    }
+    const [row] = await h.sql<{ title: string; deleted_at: Date | null }>(`select title, deleted_at from rhythms where id = $1`, [theirs.id])
+    expect(row).toEqual({ title: 'Their rhythm', deleted_at: null })
+  })
+
+  it('delete_rhythm needs rhythms:write and a real id', async () => {
+    const id = await makeRhythm({ title: 'Keep me', satisfiedBy: 'completion', every: '1 month', nextDueAt: `${today}T12:00:00Z` })
+    const key = await h.mintKey(kevin, 'rhythms read only', ['rhythms:read'])
+    const res = await h.tool(keyed(key), 'delete_rhythm', { rhythmId: id })
+    expect(res.isError).toBe(true)
+    expect(res.content[0].text).toMatch(/rhythms:write/)
+    expect(await lastAudit()).toMatchObject({ tool: 'delete_rhythm', outcome: 'denied' })
+    expect((await h.tool(bearer(kevin), 'delete_rhythm', { rhythmId: 'nope' })).isError).toBe(true)
+    expect((await h.tool(bearer(kevin), 'delete_rhythm', {})).isError).toBe(true)
+  })
+})
+
+describe('third review: date-only rhythm times', () => {
+  it('nextDueAt and completedAt accept a plain date as the start of that local day', async () => {
+    const due = addDays(today, 5)
+    const made = await h.tool(bearer(kevin), 'create_rhythm', { title: 'Gutters', satisfiedBy: 'completion', every: '6 months', nextDueAt: due })
+    ok(made)
+    expect(made.structuredContent.rhythm.nextDueAt).toBe(zonedToUtc(`${due}T00:00`, TZ))
+    const res = await h.tool(bearer(kevin), 'complete_rhythm', { rhythmId: made.structuredContent.rhythm.id, completedAt: 'soon' })
+    expect(res.isError).toBe(true)
+    expect(res.content[0].text).not.toMatch(/allDay/)
   })
 })

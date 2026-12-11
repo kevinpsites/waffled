@@ -187,22 +187,24 @@ capability (any member manages rhythms), so the tools add none.
 | `delete_rhythm` | `rhythms:write` | `deleteRhythm` (soft); destructive |
 | `complete_rhythm` | `rhythms:write` | `completeRhythm` (`POST …/complete`) |
 | `skip_rhythm_period` | `rhythms:write` | `skipPeriod` (`POST …/skip`) |
-| `book_rhythm` | `rhythms:write` + `calendar:write` | `scheduleRhythm` (`POST …/schedule`): a real event linked to the rhythm |
+| `book_rhythm` | `rhythms:write` + `calendar:write` | `scheduleRhythm` (`POST …/schedule`): a real event linked to the rhythm; times are read like `add_event`'s (`eventInstant`, household-local without an offset, all-day by date) |
 
 **Weekly planning** (`tools/planning.ts`, `tools/planning-steps.ts`, module `weeklyPlanning`).
 The session record is planning's own (`planning:*`). A step read that shows another
 module's rows also needs that module's read scope, the way `get_today`'s sections do, and a
 step write into another module declares that module's write scope in `alsoNeeds` (now a
 list), so `planning:write` reaches no further than the grant. A write that answers with a step's
-view (kids, connection) needs that step's read scopes too. The routes check no
+view (kids, connection) needs that step's read scopes too. Every step write that names a session refuses a saved
+one (reopen it with `go_to_planning_step`) and one for a past week; `go_to_planning_step` won't
+reopen a past week. `nextDueAt` and `completedAt` without an offset are household-local, as event times are; a plain date means the start of that local day. The routes check no
 capability beyond the shopping trip's `chore.manage`, which the tool repeats.
 
 | Tool | Scope (+ also needs) | Service (route) |
 |---|---|---|
 | `get_weekly_plan(weekStart?)` | `planning:read` | `getView`: session, steps in catalog order with `available` and `status` |
-| `get_planning_step(step, sessionId?)` | `planning:read` + the step's module reads | each step's read: `getLooseEnds` (items from a module the grant lacks are left out and named in `omitted`), the week's events, `getHorizon`, `getFamilyNightBoard`, `getConnectionBoard` / `getConnectionSlots(people)`, `getGoalsStepView`, `mealsStepView`, `getTasksBoard`, `getKidsStepView`, `getRecap` |
-| `start_planning_session` | `planning:write` | `startSession` (idempotent per week) |
-| `finish_planning_step(sessionId, status)` | `planning:write` | the kiosk's primary / Skip: `settleStep` (status only, so it can't overwrite data the step's own writes stored), then `currentStep` = the next available step, or `completeSession` after the last |
+| `get_planning_step(step, sessionId?)` | `planning:read` + the step's module reads | each step's read: `getLooseEnds` (items from a module the grant lacks are left out and named in `omitted`), the week's events, `getHorizon`, `getFamilyNightBoard` (+ `calendar:read`), `getConnectionBoard` / `getConnectionSlots(people)`, `getGoalsStepView`, `mealsStepView`, `getTasksBoard`, `getKidsStepView`, `getRecap` |
+| `start_planning_session` | `planning:write` | `startSession` (idempotent per week; the audit names a created session only when this call created it) |
+| `finish_planning_step(sessionId, status)` | `planning:write` | the kiosk's primary / Skip: `settleStep` (status only, so it can't overwrite data the step's own writes stored), then `currentStep` = the next available step, or `completeSession` after the last; refused on a saved session (`go_to_planning_step` reopens it) |
 | `go_to_planning_step` | `planning:write` | the agenda jump (`patchSession`); reopens a completed session |
 | `discard_planning_session` | `planning:write` | `deleteSession`; destructive |
 | `route_loose_end` | `planning:write` | `routeLooseEnd`; the routes it returns leave out kinds the grant can't read |
@@ -210,7 +212,7 @@ capability beyond the shopping trip's `chore.manage`, which the tool repeats.
 | `park_planning_note`, `update_planning_note` | `planning:write` | `parkItem`, `updateParkedItem` |
 | `link_connection_event` | `planning:write` + `calendar:read` | `writeConnectionLinks`, merging one pairing's link (keyed as the kiosk keys it) |
 | `set_goal_focus`, `set_goal_week_target` | `planning:write` + `goals:write` | `setGroupFocus`, `setWeekTarget` |
-| `fill_empty_dinners`, `undo_filled_dinners` | `planning:write` + `meals:write` | `fillEmptyDinners`, `undoFilledDinners`; undo is destructive |
+| `fill_empty_dinners`, `undo_filled_dinners` | `planning:write` + `meals:write` | `fillEmptyDinners`, `undoFilledDinners`; at most 14 cards; undo is destructive |
 | `set_shopping_trip` | `planning:write` + `meals:read` + `chores:write` | `setShoppingTrip`; destructive (`dueOn: null` removes the trip chore) |
 | `answer_kid_week`, `repeat_kids_last_week` | `planning:write` + the kids read scopes | `answerKid`, `repeatLastWeek` |
 

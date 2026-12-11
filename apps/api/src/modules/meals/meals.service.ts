@@ -818,7 +818,6 @@ export async function planMealSlot(tenant: Tenant, body: PlanSlotBody): Promise<
   return entry
 }
 
-// Soft-clear a slot in the active plan. Returns true if a row was cleared.
 // Unplan a slot (DELETE /api/meals/plan and the unplan_meal tool): drop its calendar event
 // and prep reminder first, then clear it. False when nothing was planned there.
 export async function unplanMealSlot(tenant: Tenant, date: string, mealType: string): Promise<boolean> {
@@ -833,6 +832,7 @@ export async function unplanMealSlot(tenant: Tenant, date: string, mealType: str
   return clearEntry(tenant, date, mealType)
 }
 
+// Soft-clear a slot in the active plan. Returns true if a row was cleared.
 export async function clearEntry(tenant: Tenant, date: string, mealType: string): Promise<boolean> {
   const { rowCount } = await query(
     `update meal_plan_entries set deleted_at = now()

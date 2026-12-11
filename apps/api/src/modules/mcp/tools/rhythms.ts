@@ -15,9 +15,11 @@ import {
   type RhythmWithPeriod,
 } from '../../rhythms/rhythms'
 import { presentEvent } from '../../events/events'
+import { eventInstant } from './calendar'
+import { zonedToUtc } from '../../capture/tz'
 import { todayDate } from '../../chores/chores.service'
 import { defineTool, ToolInputError } from '../registry'
-import { capped, clip, DATE_SCHEMA, ID_SCHEMA, optBool, optDate, optString, optUuid, reqString, reqUuid, truncNote } from '../args'
+import { capped, clip, DATE_SCHEMA, ID_SCHEMA, isIsoDate, optBool, optDate, optString, optUuid, reqString, reqUuid, truncNote } from '../args'
 import { DATA_NOTE, DESTRUCTIVE, READ, WRITE } from './shared'
 
 const MAX_RHYTHMS = 200
@@ -58,8 +60,20 @@ function presentAttention(a: AttentionItem) {
 
 const notFound = () => new ToolInputError('rhythm not found')
 
+// A timestamp argument, a time without an offset read as household-local (as add_event does).
+function optInstant(args: Record<string, unknown>, key: string, tz: string): string | undefined {
+  const v = optString(args, key, 40)
+  if (v === undefined) return undefined
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v) && isIsoDate(v)) return zonedToUtc(`${v}T00:00`, tz)
+  const day = v.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) || !isIsoDate(day)) {
+    throw new ToolInputError(`${key} must be a date (YYYY-MM-DD) or a date and time like 2026-11-20T15:30`)
+  }
+  return eventInstant(v, false, tz, key)
+}
+
 const INTERVAL = { type: 'string', description: "A Postgres interval such as '3 months', '2 weeks' or '10 days'" }
-const TIMESTAMP = { type: 'string', description: 'ISO 8601 timestamp with an offset' }
+const TIMESTAMP = { type: 'string', description: "YYYY-MM-DDTHH:MM in the household's timezone, or with an offset" }
 
 defineTool({
   name: 'list_rhythms',
@@ -150,7 +164,7 @@ defineTool({
     required: ['title', 'satisfiedBy', 'every'],
     additionalProperties: false,
   },
-  run: async (tenant, args) => {
+  run: async (tenant, args, ctx) => {
     const rhythm = await createRhythm(tenant, {
       title: reqString(args, 'title', 200),
       satisfiedBy: reqString(args, 'satisfiedBy', 20),
@@ -158,7 +172,7 @@ defineTool({
       emoji: optString(args, 'emoji', 16),
       notes: optString(args, 'notes', 2000),
       personId: optUuid(args, 'personId'),
-      nextDueAt: optString(args, 'nextDueAt', 40),
+      nextDueAt: optInstant(args, 'nextDueAt', ctx.timezone),
       leadTime: optString(args, 'leadTime', 50),
       startsOn: optDate(args, 'startsOn'),
       bookWithin: optString(args, 'bookWithin', 50),
@@ -197,7 +211,7 @@ defineTool({
     required: ['rhythmId'],
     additionalProperties: false,
   },
-  run: async (tenant, args) => {
+  run: async (tenant, args, ctx) => {
     const id = reqUuid(args, 'rhythmId')
     const fields: Record<string, unknown> = {
       title: args.title === undefined ? undefined : reqString(args, 'title', 200),
@@ -208,7 +222,7 @@ defineTool({
       leadTime: optString(args, 'leadTime', 50),
       bookWithin: optString(args, 'bookWithin', 50),
       isActive: optBool(args, 'isActive'),
-      nextDueAt: optString(args, 'nextDueAt', 40),
+      nextDueAt: optInstant(args, 'nextDueAt', ctx.timezone),
     }
     for (const key of CLEARABLE) if (args[key] === null) fields[key] = null
     const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined))
@@ -257,9 +271,9 @@ defineTool({
     required: ['rhythmId'],
     additionalProperties: false,
   },
-  run: async (tenant, args) => {
+  run: async (tenant, args, ctx) => {
     const id = reqUuid(args, 'rhythmId')
-    const rhythm = await completeRhythm(tenant.householdId, id, tenant.personId ?? null, optString(args, 'completedAt', 40) ?? null, optString(args, 'notes', 2000) ?? null)
+    const rhythm = await completeRhythm(tenant.householdId, id, tenant.personId ?? null, optInstant(args, 'completedAt', ctx.timezone) ?? null, optString(args, 'notes', 2000) ?? null)
     if (!rhythm) throw notFound()
     const next = rhythm.nextDueAt ? `; next due ${rhythm.nextDueAt.slice(0, 10)}` : ''
     return { data: { rhythm: presentRhythm(rhythm) }, summary: `Completed "${rhythm.title}"${next}.` }
@@ -295,7 +309,7 @@ defineTool({
 defineTool({
   name: 'book_rhythm',
   description:
-    'Book a period of a scheduling rhythm: puts a real calendar event, linked to the rhythm, on the calendar. startsAt (and optional endsAt) are ISO timestamps; a time without an offset is household-local. title defaults to the rhythm title. Pass periodStart to make sure the booking lands in the period you mean.' +
+    "Book a period of a scheduling rhythm: puts a real calendar event, linked to the rhythm, on the calendar. startsAt/endsAt are YYYY-MM-DDTHH:MM in the household's timezone (or include an offset); for allDay give just dates, endsAt being the last day. title defaults to the rhythm title. Pass periodStart to make sure the booking lands in the period you mean." +
     DATA_NOTE,
   scope: 'rhythms:write',
   module: 'rhythms',
@@ -314,12 +328,14 @@ defineTool({
     required: ['rhythmId', 'startsAt'],
     additionalProperties: false,
   },
-  run: async (tenant, args) => {
+  run: async (tenant, args, ctx) => {
     const id = reqUuid(args, 'rhythmId')
+    const allDay = optBool(args, 'allDay') ?? false
+    const endsRaw = optString(args, 'endsAt', 40)
     const event = await scheduleRhythm(tenant, id, {
-      startsAt: reqString(args, 'startsAt', 40),
-      endsAt: optString(args, 'endsAt', 40),
-      allDay: optBool(args, 'allDay'),
+      startsAt: eventInstant(reqString(args, 'startsAt', 40), allDay, ctx.timezone, 'startsAt'),
+      endsAt: endsRaw ? eventInstant(endsRaw, allDay, ctx.timezone, 'endsAt') : undefined,
+      allDay,
       title: optString(args, 'title', 200),
       periodStart: optDate(args, 'periodStart'),
     })

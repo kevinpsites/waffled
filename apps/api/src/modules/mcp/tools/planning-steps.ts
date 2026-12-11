@@ -11,8 +11,9 @@ import { getEventById } from '../../events/events'
 import { requireCapability } from '../../../platform/permissions'
 import { assertPersonInHousehold } from '../../../platform/household-refs'
 import { defineTool, ToolInputError } from '../registry'
+import type { Tenant } from '../../households/households'
 import { DATE_SCHEMA, ID_SCHEMA, isIsoDate, isUuid, optEnum, optString, optUuid, reqString, reqUuid } from '../args'
-import { failWith, looseEndVisible, needScope, requireSession, requireStepReads, STEP_KEYS } from './planning'
+import { failWith, looseEndVisible, needScope, requireOpenSession, requireStepReads, STEP_KEYS } from './planning'
 import { DATA_NOTE, DESTRUCTIVE, WRITE } from './shared'
 
 const SESSION_ID = { ...ID_SCHEMA, description: 'The session id from get_weekly_plan or start_planning_session' }
@@ -20,6 +21,11 @@ const MODULE = 'weeklyPlanning' as const
 const LOOSE_END_KINDS = ['chore', 'list', 'rhythm', 'parked'] as const
 
 // ── Step 1 · Loose ends ─────────────────────────────────────────────────────────
+
+// An optional sessionId (a note's routing trail) must name an open session too.
+async function openSessionId(tenant: Tenant, id: string | undefined): Promise<string | undefined> {
+  return id ? (await requireOpenSession(tenant, id)).id : undefined
+}
 
 defineTool({
   name: 'route_loose_end',
@@ -46,7 +52,7 @@ defineTool({
     if (!kind) throw new ToolInputError('kind is required')
     const to = args.to === null ? null : reqString(args, 'to', 40)
     const r = await routeLooseEnd(tenant, {
-      sessionId: reqUuid(args, 'sessionId'),
+      sessionId: (await requireOpenSession(tenant, reqUuid(args, 'sessionId'))).id,
       kind,
       id: reqUuid(args, 'id'),
       to,
@@ -88,7 +94,7 @@ defineTool({
     if (!action) throw new ToolInputError('action is required: done or drop')
     const scope = RESOLVE_SCOPE[kind]
     if (scope) needScope(ctx, scope)
-    const r = await resolveLooseEnd(tenant, { kind, id: reqUuid(args, 'id'), action, sessionId: optUuid(args, 'sessionId') })
+    const r = await resolveLooseEnd(tenant, { kind, id: reqUuid(args, 'id'), action, sessionId: await openSessionId(tenant, optUuid(args, 'sessionId')) })
     if (!r.ok) failWith(r)
     return { data: { kind: r.kind, id: r.id, action: r.action }, summary: action === 'drop' ? 'Note dropped.' : `Marked the ${kind} done.` }
   },
@@ -116,7 +122,7 @@ defineTool({
     const r = await parkItem(tenant, {
       note: reqString(args, 'note', 500),
       stepKey: optString(args, 'stepKey', 40),
-      sessionId: optUuid(args, 'sessionId'),
+      sessionId: await openSessionId(tenant, optUuid(args, 'sessionId')),
     })
     if (!r.ok) failWith(r)
     return { data: { item: r.item }, summary: `Parked "${r.item.note}".`, createdId: r.item.id }
@@ -144,7 +150,7 @@ defineTool({
   },
   run: async (tenant, args) => {
     const noteId = reqUuid(args, 'noteId')
-    const input: Record<string, unknown> = { sessionId: optUuid(args, 'sessionId') }
+    const input: Record<string, unknown> = { sessionId: await openSessionId(tenant, optUuid(args, 'sessionId')) }
     if (args.note !== undefined) input.note = reqString(args, 'note', 500)
     if (args.stepKey !== undefined) input.stepKey = args.stepKey === null ? null : reqString(args, 'stepKey', 40)
     if (!('note' in input) && !('stepKey' in input)) throw new ToolInputError('pass note and/or stepKey')
@@ -176,7 +182,7 @@ defineTool({
   },
   run: async (tenant, args, ctx) => {
     requireStepReads(ctx, 'connection')
-    const session = await requireSession(tenant, reqUuid(args, 'sessionId'))
+    const session = await requireOpenSession(tenant, reqUuid(args, 'sessionId'))
     const ids = args.personIds
     if (!Array.isArray(ids) || ids.length < 2 || !ids.every(isUuid)) throw new ToolInputError('personIds must list the two or more members of a pairing')
     const eventId = args.eventId === null ? null : reqUuid(args, 'eventId')
@@ -218,7 +224,7 @@ defineTool({
     additionalProperties: false,
   },
   run: async (tenant, args) => {
-    const sessionId = reqUuid(args, 'sessionId')
+    const sessionId = (await requireOpenSession(tenant, reqUuid(args, 'sessionId'))).id
     const listId = reqUuid(args, 'listId')
     const goalId = args.goalId === null ? null : reqUuid(args, 'goalId')
     const r = await setGroupFocus(tenant, sessionId, listId, goalId)
@@ -247,7 +253,7 @@ defineTool({
     additionalProperties: false,
   },
   run: async (tenant, args) => {
-    const sessionId = reqUuid(args, 'sessionId')
+    const sessionId = (await requireOpenSession(tenant, reqUuid(args, 'sessionId'))).id
     const goalId = reqUuid(args, 'goalId')
     const t = args.target
     if (t !== null && (typeof t !== 'number' || !Number.isFinite(t) || t <= 0)) throw new ToolInputError('target must be a positive number, or null to clear')
@@ -258,6 +264,8 @@ defineTool({
 })
 
 // ── Step 7 · Meals ──────────────────────────────────────────────────────────────
+
+const MAX_CARDS = 14
 
 defineTool({
   name: 'fill_empty_dinners',
@@ -274,9 +282,10 @@ defineTool({
       sessionId: SESSION_ID,
       cards: {
         type: 'array',
+        maxItems: MAX_CARDS,
         items: {
           type: 'object',
-          properties: { date: DATE_SCHEMA, title: { type: 'string' }, recipeId: ID_SCHEMA, mealId: ID_SCHEMA },
+          properties: { date: DATE_SCHEMA, title: { type: 'string', maxLength: 200 }, recipeId: ID_SCHEMA, mealId: ID_SCHEMA },
           required: ['date'],
         },
       },
@@ -285,9 +294,13 @@ defineTool({
     additionalProperties: false,
   },
   run: async (tenant, args) => {
-    const session = await requireSession(tenant, reqUuid(args, 'sessionId'))
+    const session = await requireOpenSession(tenant, reqUuid(args, 'sessionId'))
     let cards = null
     if (args.cards !== undefined) {
+      if (Array.isArray(args.cards) && args.cards.length > MAX_CARDS) throw new ToolInputError(`at most ${MAX_CARDS} cards`)
+      if (Array.isArray(args.cards) && args.cards.some((c) => typeof c?.title === 'string' && c.title.length > 200)) {
+        throw new ToolInputError('a card title is at most 200 characters')
+      }
       cards = parsePlanCards(args.cards)
       if (!cards) throw new ToolInputError('cards must be a list of { date, title | recipeId | mealId }')
     }
@@ -316,7 +329,7 @@ defineTool({
     additionalProperties: false,
   },
   run: async (tenant, args) => {
-    const session = await requireSession(tenant, reqUuid(args, 'sessionId'))
+    const session = await requireOpenSession(tenant, reqUuid(args, 'sessionId'))
     const claims = parseFilledNights(args.filled)
     if (!claims.length) throw new ToolInputError('filled must be the list fill_empty_dinners returned')
     const r = await undoFilledDinners(tenant, session.weekStart, claims)
@@ -345,7 +358,7 @@ defineTool({
     additionalProperties: false,
   },
   run: async (tenant, args) => {
-    const session = await requireSession(tenant, reqUuid(args, 'sessionId'))
+    const session = await requireOpenSession(tenant, reqUuid(args, 'sessionId'))
     const dueOn = args.dueOn === null ? null : reqString(args, 'dueOn', 10)
     if (dueOn !== null && !isIsoDate(dueOn)) throw new ToolInputError('dueOn must be a date as YYYY-MM-DD, or null')
     const dueTime = optString(args, 'dueTime', 5) ?? null
@@ -388,7 +401,7 @@ defineTool({
   run: async (tenant, args, ctx) => {
     requireStepReads(ctx, 'kids')
     if (args.focus === undefined && args.forward === undefined) throw new ToolInputError('pass focus and/or forward')
-    const r = await answerKid(tenant, { sessionId: reqUuid(args, 'sessionId'), personId: reqUuid(args, 'personId'), focus: args.focus, forward: args.forward })
+    const r = await answerKid(tenant, { sessionId: (await requireOpenSession(tenant, reqUuid(args, 'sessionId'))).id, personId: reqUuid(args, 'personId'), focus: args.focus, forward: args.forward })
     if (!r.ok) failWith(r)
     const card = r.view.kids.find((k) => k.personId === args.personId)
     return { data: { ...r.view }, summary: `Saved ${card?.name ?? 'the'}'s week.` }
@@ -409,7 +422,7 @@ defineTool({
   },
   run: async (tenant, args, ctx) => {
     requireStepReads(ctx, 'kids')
-    const r = await repeatLastWeek(tenant, reqUuid(args, 'sessionId'))
+    const r = await repeatLastWeek(tenant, (await requireOpenSession(tenant, reqUuid(args, 'sessionId'))).id)
     if (!r.ok) failWith({ status: r.status, message: 'planning session not found' })
     return { data: { ...r.view }, summary: "Copied last week's answers that still apply." }
   },

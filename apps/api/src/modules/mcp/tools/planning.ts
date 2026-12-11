@@ -4,6 +4,7 @@
 import {
   completeSession,
   deleteSession,
+  earliestWeekStart,
   getSessionById,
   getView,
   patchSession,
@@ -41,6 +42,19 @@ export async function requireSession(tenant: Tenant, sessionId: string): Promise
   const session = await getSessionById(tenant.householdId, sessionId)
   if (!session) throw new ToolInputError('planning session not found')
   return session
+}
+
+// A session the step writes may still change: active, and not for a week already past
+// (the floor resolveWeekStart applies to every wire-supplied week).
+export async function requireOpenSession(tenant: Tenant, sessionId: string): Promise<Session> {
+  const session = await requireSession(tenant, sessionId)
+  if (session.status !== 'active') throw new ToolInputError('this planning session is saved and not active; reopen it with go_to_planning_step first')
+  await refusePastWeek(tenant, session)
+  return session
+}
+
+export async function refusePastWeek(tenant: Tenant, session: Session): Promise<void> {
+  if (session.weekStart < (await earliestWeekStart(tenant.householdId))) throw new ToolInputError('this planning session is for a past week')
 }
 
 export function needScope(ctx: ToolContext, scope: string): void {
@@ -108,6 +122,7 @@ defineTool({
 // The read scopes a step's view draws on, each only while its module is on.
 const STEP_READS: Record<string, { scope: string; module?: ModuleKey }[]> = {
   calendar: [{ scope: 'calendar:read' }],
+  familyNight: [{ scope: 'calendar:read' }],
   connection: [{ scope: 'calendar:read' }],
   goals: [{ scope: 'goals:read', module: 'goals' }],
   meals: [{ scope: 'meals:read', module: 'meals' }],
@@ -236,9 +251,16 @@ defineTool({
     additionalProperties: false,
   },
   run: async (tenant, args) => {
-    const session = await startSession(tenant, optDate(args, 'weekStart'))
+    const weekStart = optDate(args, 'weekStart')
+    const existed = (await getView(tenant.householdId, weekStart)).session
+    const session = await startSession(tenant, weekStart)
     const state = await sessionState(tenant, session)
-    return { data: state, summary: `Planning the week of ${session.weekStart}; current step: ${session.currentStep ?? 'none'}.`, createdId: session.id }
+    const created = !existed || existed.id !== session.id
+    return {
+      data: { ...state, created },
+      summary: `${created ? 'Started planning' : 'Resumed planning'} the week of ${session.weekStart}; current step: ${session.currentStep ?? 'none'}.`,
+      ...(created ? { createdId: session.id } : {}),
+    }
   },
 })
 
@@ -265,7 +287,7 @@ defineTool({
     const status = optEnum(args, 'status', ['done', 'skipped'] as const)
     if (!status) throw new ToolInputError('status is required: done or skipped')
     const asked = optEnum(args, 'step', STEP_KEYS)
-    const session = await requireSession(tenant, sessionId)
+    const session = await requireOpenSession(tenant, sessionId)
     const steps = await resolveSteps(tenant.householdId, session.id)
     const key = asked ?? session.currentStep ?? steps.find((s) => s.available)?.key
     if (!key) throw new ToolInputError('this household has no planning steps turned on')
@@ -303,6 +325,7 @@ defineTool({
     const key = optEnum(args, 'step', STEP_KEYS)
     if (!key) throw new ToolInputError('step is required')
     const session = await requireSession(tenant, sessionId)
+    await refusePastWeek(tenant, session)
     const step = availableStep(await resolveSteps(tenant.householdId, session.id), key)
     const patch = session.status === 'completed' ? { currentStep: key, status: 'active' as const } : { currentStep: key }
     const updated = (await patchSession(tenant.householdId, session.id, patch)) ?? session

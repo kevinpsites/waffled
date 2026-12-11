@@ -395,3 +395,173 @@ describe("writes don't show more than the step's read would", () => {
     expect(row).toMatchObject({ status: 'done', data: { links: { 'a-b': 'x' } } })
   })
 })
+
+describe('second review: session state, bounds and scope', () => {
+  it('finish_planning_step refuses a completed session and points to go_to_planning_step', async () => {
+    const s = await freshSession()
+    ok(await h.tool(bearer(kevin), 'go_to_planning_step', { sessionId: s.id, step: 'recap' }))
+    ok(await h.tool(bearer(kevin), 'finish_planning_step', { sessionId: s.id, status: 'done' }))
+    refused(await h.tool(bearer(kevin), 'finish_planning_step', { sessionId: s.id, status: 'done' }), /go_to_planning_step/)
+  })
+
+  it('the meals-step writes refuse a completed session and a past week', async () => {
+    const s = await freshSession()
+    const date = addDays(s.weekStart, 1)
+    ok(await h.tool(bearer(kevin), 'go_to_planning_step', { sessionId: s.id, step: 'recap' }))
+    ok(await h.tool(bearer(kevin), 'finish_planning_step', { sessionId: s.id, status: 'done' }))
+    refused(await h.tool(bearer(kevin), 'fill_empty_dinners', { sessionId: s.id, cards: [{ date, title: 'Pizza' }] }), /go_to_planning_step|not active/)
+    refused(await h.tool(bearer(kevin), 'set_shopping_trip', { sessionId: s.id, dueOn: date }), /go_to_planning_step|not active/)
+
+    const past = addDays(s.weekStart, -28)
+    const [old] = await h.sql<{ id: string }>(
+      `insert into planning_sessions (household_id, week_start, current_step) values ($1, $2, 'meals') returning id`, [h.householdId, past])
+    refused(await h.tool(bearer(kevin), 'fill_empty_dinners', { sessionId: old.id, cards: [{ date: addDays(past, 1), title: 'Pizza' }] }), /past week/)
+    refused(await h.tool(bearer(kevin), 'undo_filled_dinners', { sessionId: old.id, filled: [{ date: addDays(past, 1), entryId: UNKNOWN }] }), /past week/)
+    refused(await h.tool(bearer(kevin), 'set_shopping_trip', { sessionId: old.id, dueOn: addDays(past, 1) }), /past week/)
+    const planned = await h.sql(`select id from meal_plan_entries where household_id = $1 and date = $2 and deleted_at is null`, [h.householdId, addDays(past, 1)])
+    expect(planned).toEqual([])
+  })
+
+  it('caps dinner cards at 14 and a title at 200 characters', async () => {
+    const s = await freshSession()
+    const cards = Array.from({ length: 15 }, (_, i) => ({ date: addDays(s.weekStart, i % 7), title: `Dish ${i}` }))
+    refused(await h.tool(bearer(kevin), 'fill_empty_dinners', { sessionId: s.id, cards }), /14/)
+    refused(await h.tool(bearer(kevin), 'fill_empty_dinners', { sessionId: s.id, cards: [{ date: s.weekStart, title: 'x'.repeat(201) }] }), /200/)
+  })
+
+  it('the family night step needs calendar:read', async () => {
+    await setModule('familyNight', true)
+    try {
+      const key = await h.mintKey(kevin, 'planning read fn', ['planning:read'])
+      refused(await h.tool(keyed(key), 'get_planning_step', { step: 'familyNight' }), /calendar:read/)
+    } finally {
+      await setModule('familyNight', false)
+    }
+  })
+
+  it('start_planning_session audits created only when it creates one', async () => {
+    const s = await freshSession()
+    const again = await h.tool(bearer(kevin), 'start_planning_session', {})
+    ok(again)
+    expect(again.structuredContent).toMatchObject({ created: false, session: { id: s.id } })
+    const rows = await h.sql<{ target_ids: Record<string, unknown> }>(
+      `select target_ids from mcp_audit where household_id = $1 and tool = 'start_planning_session' and target_ids->>'created' = $2`,
+      [h.householdId, s.id])
+    expect(rows).toHaveLength(1)
+  })
+})
+
+describe("second review: another household's ids", () => {
+  let other = ''
+  beforeAll(async () => {
+    other = (await h.sql<{ id: string }>(`insert into households (name, timezone) values ('Other','UTC') returning id`))[0].id
+  })
+
+  it('a session, a parked note and a goal list from another household are not found', async () => {
+    const [theirSession] = await h.sql<{ id: string }>(
+      `insert into planning_sessions (household_id, week_start, current_step) values ($1, current_date, 'looseEnds') returning id`, [other])
+    for (const [tool, args] of [
+      ['finish_planning_step', { status: 'done' }], ['go_to_planning_step', { step: 'meals' }], ['discard_planning_session', {}],
+      ['repeat_kids_last_week', {}], ['fill_empty_dinners', {}], ['get_planning_step', { step: 'recap' }],
+    ] as const) {
+      refused(await h.tool(bearer(kevin), tool, { sessionId: theirSession.id, ...args }), /not found/i)
+    }
+    expect(await h.sql(`select id from planning_sessions where id = $1`, [theirSession.id])).toHaveLength(1)
+
+    const [theirNote] = await h.sql<{ id: string }>(
+      `insert into planning_parked_items (household_id, note) values ($1, 'Their note') returning id`, [other])
+    expect((await h.tool(bearer(kevin), 'update_planning_note', { noteId: theirNote.id, note: 'Hijacked' })).isError).toBe(true)
+    expect((await h.tool(bearer(kevin), 'resolve_loose_end', { kind: 'parked', id: theirNote.id, action: 'drop' })).isError).toBe(true)
+    expect((await h.sql<{ note: string; status: string }>(`select note, status from planning_parked_items where id = $1`, [theirNote.id]))[0])
+      .toEqual({ note: 'Their note', status: 'open' })
+
+    const [theirList] = await h.sql<{ id: string }>(`insert into goal_lists (household_id, name) values ($1, 'Their goals') returning id`, [other])
+    const s = await freshSession()
+    refused(await h.tool(bearer(kevin), 'set_goal_focus', { sessionId: s.id, listId: theirList.id, goalId: null }), /not found/i)
+  })
+})
+
+describe('second review: disabled modules, denials and bad input', () => {
+  it('the goals-step tools go with the goals module, the shopping trip with chores', async () => {
+    await setModule('goals', false)
+    try {
+      const names = await listed(bearer(kevin))
+      expect(names).not.toContain('set_goal_focus')
+      expect(names).not.toContain('set_goal_week_target')
+      refused(await h.tool(bearer(kevin), 'set_goal_week_target', { sessionId: UNKNOWN, goalId: UNKNOWN, target: 1 }), /goals module is not enabled/)
+    } finally {
+      await setModule('goals', true)
+    }
+    await setModule('chores', false)
+    try {
+      expect(await listed(bearer(kevin))).not.toContain('set_shopping_trip')
+      refused(await h.tool(bearer(kevin), 'set_shopping_trip', { sessionId: UNKNOWN, dueOn: null }), /chores module is not enabled/)
+    } finally {
+      await setModule('chores', true)
+    }
+  })
+
+  it('the session and note writes need planning:write and valid ids', async () => {
+    const s = await freshSession()
+    const note = (await h.tool(bearer(kevin), 'park_planning_note', { note: 'Denial check' })).structuredContent.item
+    const key = await h.mintKey(kevin, 'planning read only', ['planning:read'])
+    for (const [tool, args] of [
+      ['go_to_planning_step', { sessionId: s.id, step: 'meals' }],
+      ['discard_planning_session', { sessionId: s.id }],
+      ['update_planning_note', { noteId: note.id, note: 'x' }],
+      ['repeat_kids_last_week', { sessionId: s.id }],
+    ] as const) {
+      refused(await h.tool(keyed(key), tool, args), /planning:write/)
+    }
+    const write = await h.mintKey(kevin, 'planning write no meals', ['planning:write'])
+    refused(await h.tool(keyed(write), 'undo_filled_dinners', { sessionId: s.id, filled: [{ date: s.weekStart, entryId: UNKNOWN }] }), /meals:write/)
+
+    for (const [tool, args] of [
+      ['go_to_planning_step', { sessionId: 'nope', step: 'meals' }],
+      ['go_to_planning_step', { sessionId: s.id }],
+      ['discard_planning_session', { sessionId: 'nope' }],
+      ['discard_planning_session', {}],
+      ['update_planning_note', { noteId: note.id }],
+      ['update_planning_note', { noteId: note.id, note: 'x'.repeat(501) }],
+      ['repeat_kids_last_week', { sessionId: 'nope' }],
+      ['undo_filled_dinners', { sessionId: s.id, filled: 'all' }],
+      ['undo_filled_dinners', { sessionId: s.id }],
+    ] as const) {
+      expect((await h.tool(bearer(kevin), tool, args)).isError, `${tool} ${JSON.stringify(args)}`).toBe(true)
+    }
+    expect(await h.sql(`select id from planning_sessions where id = $1`, [s.id])).toHaveLength(1)
+  })
+})
+
+describe('third review: a saved or past session is closed to step writes', () => {
+  it('every session-bound step write refuses a saved session', async () => {
+    const s = await freshSession()
+    ok(await h.tool(bearer(kevin), 'go_to_planning_step', { sessionId: s.id, step: 'recap' }))
+    ok(await h.tool(bearer(kevin), 'finish_planning_step', { sessionId: s.id, status: 'done' }))
+    for (const [tool, args] of [
+      ['set_goal_focus', { listId: UNKNOWN, goalId: null }],
+      ['set_goal_week_target', { goalId: UNKNOWN, target: 1 }],
+      ['answer_kid_week', { personId: wally.id, focus: null }],
+      ['repeat_kids_last_week', {}],
+      ['link_connection_event', { personIds: [h.ownerId, wally.id], eventId: UNKNOWN }],
+      ['route_loose_end', { kind: 'parked', id: UNKNOWN, to: 'meals', title: 'x' }],
+      ['park_planning_note', { note: 'late note' }],
+    ] as const) {
+      refused(await h.tool(bearer(kevin), tool, { sessionId: s.id, ...args }), /go_to_planning_step/)
+    }
+  })
+
+  it('a past week can be neither reopened nor finished', async () => {
+    const s = await freshSession()
+    const past = addDays(s.weekStart, -49)
+    const [active] = await h.sql<{ id: string }>(
+      `insert into planning_sessions (household_id, week_start, current_step) values ($1, $2, 'recap') returning id`, [h.householdId, past])
+    refused(await h.tool(bearer(kevin), 'finish_planning_step', { sessionId: active.id, status: 'done' }), /past week/)
+    refused(await h.tool(bearer(kevin), 'set_goal_week_target', { sessionId: active.id, goalId: UNKNOWN, target: 1 }), /past week/)
+    const [saved] = await h.sql<{ id: string }>(
+      `insert into planning_sessions (household_id, week_start, current_step, status, completed_at) values ($1, $2, 'recap', 'completed', now()) returning id`,
+      [h.householdId, addDays(past, -7)])
+    refused(await h.tool(bearer(kevin), 'go_to_planning_step', { sessionId: saved.id, step: 'meals' }), /past week/)
+    expect((await h.sql<{ status: string }>(`select status from planning_sessions where id = $1`, [saved.id]))[0].status).toBe('completed')
+  })
+})
