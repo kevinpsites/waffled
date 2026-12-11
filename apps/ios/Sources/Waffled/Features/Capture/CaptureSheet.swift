@@ -492,7 +492,7 @@ struct CaptureSheet: View {
             return detail
         case "task":
             let who = evPerson ?? "Up for grabs"
-            let reward = taskStars > 0 ? " · \(taskStars) \(rewardLabel.lowercased())" : ""
+            let reward = taskStars > 0 && sync.can("chore.manage") ? " · \(taskStars) \(rewardLabel.lowercased())" : ""
             return who + reward
         case "grocery":
             return editQty.isEmpty ? "Adds to the grocery list" : "\(editQty) · grocery list"
@@ -557,10 +557,13 @@ struct CaptureSheet: View {
             eventRepeatFields
         case "task":
             personChips(allowNone: true, noneLabel: "Up for grabs", icon: "🙌")
-            HStack(spacing: 10) {
-                Text(rewardLabel).font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink2)
-                stepper($taskStars)
-                if sync.currencies.count > 1 { currencyMenu }
+            // Setting a reward takes chore.manage; for anyone else the chore is saved without one.
+            if sync.can("chore.manage") {
+                HStack(spacing: 10) {
+                    Text(rewardLabel).font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink2)
+                    stepper($taskStars)
+                    if sync.currencies.count > 1 { currencyMenu }
+                }
             }
         case "grocery":
             TextField("quantity (optional, e.g. 2 lbs)", text: $editQty)
@@ -1104,7 +1107,7 @@ struct CaptureSheet: View {
                 ok = await sync.commitGrocery(name: name, quantity: qty)
             case "task":
                 ok = await sync.commitTask(title: name, personName: evPerson,
-                                           stars: taskStars > 0 ? taskStars : nil,
+                                           stars: taskStars > 0 && sync.can("chore.manage") ? taskStars : nil,
                                            rewardCurrency: taskCurrency, rrule: taskRrule)
             case "meal":
                 // The meals API wants a bare calendar day (YYYY-MM-DD). isoDF is a full
