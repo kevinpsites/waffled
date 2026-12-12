@@ -50,7 +50,7 @@ xcodegen generate               # regenerate Waffled.xcodeproj after any file/ym
 open Waffled.xcodeproj             # or build from the CLI:
 
 xcodebuild -project Waffled.xcodeproj -scheme Waffled \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build
 ```
 
 Whenever you **add or remove a Swift file**, re-run `xcodegen generate` (sources
@@ -64,7 +64,7 @@ shape, hex parsing. SwiftUI views are exercised manually on the sim.
 
 ```bash
 xcodebuild test -project Waffled.xcodeproj -scheme Waffled \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 ```
 
 ### Vendored PowerSync SDK (temporary)
