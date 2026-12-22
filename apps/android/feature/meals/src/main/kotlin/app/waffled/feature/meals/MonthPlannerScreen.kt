@@ -92,10 +92,11 @@ internal fun MonthPlannerScreen(
     val month by model.month.collectAsStateWithLifecycle()
     val message by model.message.collectAsStateWithLifecycle()
     val busyPick by model.busyPick.collectAsStateWithLifecycle()
-    val layout = remember(entries, month, model.windowStart, model.todayYmd) { model.layout(entries) }
+    val today by model.day.collectAsStateWithLifecycle()
+    val layout = remember(entries, month, model.windowStart, model.todayYmd, today) { model.layout(entries) }
 
     val reload: suspend () -> Unit = { model.reloadIfAllowed(); model.loadGrocery() }
-    PlanAutoReload(model, host.refreshBus, reload)
+    PlanAutoReload(model, host, reload)
 
     val step: (Int) -> Unit = { scope.launch { model.step(it) } }
     val back: () -> Unit = { scope.launch { model.jumpToThisMonth() } }
@@ -162,9 +163,11 @@ internal fun MonthPlannerScreen(
         moveTargets = { model.moveTargets(it.date) },
     )
     if (state.planning) {
+        // Fixed while the sheet is open, as in the week.
+        val planned = remember { model.monthStart }
         PlanMonthSheet(
-            monthStart = MealsFormat.ymd(model.monthStart),
-            monthLabel = model.monthLabel,
+            monthStart = MealsFormat.ymd(planned),
+            monthLabel = MealsFormat.monthLabel(planned),
             familySize = host.familySize,
             libraryRecipes = host.libraryRecipes,
             householdWeekStart = host.householdWeekStart,

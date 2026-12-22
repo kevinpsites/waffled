@@ -63,10 +63,18 @@ abstract class PlanBoardModel(
      */
     private val gate = MealPlanSwap.Gate()
     private var newestLoad = 0
+
+    /** The day and window the newest load asked for. */
+    private var loadedFor: String? = null
     private val stale = StaleSlots()
 
     /** Slot writes waiting for their turn, aimed at the plan as the screen showed it. */
     private var waitingWrites = 0
+
+    private val _day = MutableStateFlow("")
+
+    /** The household's day as of the last [reloadIfStale]: what a screen observes to redraw past midnight. */
+    val day: StateFlow<String> = _day.asStateFlow()
 
     val todayYmd: String get() = MealsFormat.ymd(today())
 
@@ -102,6 +110,7 @@ abstract class PlanBoardModel(
     suspend fun load() {
         val start = windowStart
         val ticket = ++newestLoad
+        loadedFor = clock
         val asOf = stale.now
         _loading.value = true
         try {
@@ -127,6 +136,17 @@ abstract class PlanBoardModel(
     open suspend fun reloadIfAllowed() {
         if (gate.shouldReloadNow()) load()
     }
+
+    /**
+     * [reload] when the day or the household's week start has changed since the last load left.
+     * Both come from providers, so nothing else tells a screen that stays open.
+     */
+    suspend fun reloadIfStale(reload: suspend () -> Unit) {
+        _day.value = todayYmd
+        if (loadedFor != clock) reload()
+    }
+
+    private val clock: String get() = "$todayYmd|$windowStart"
 
     // ---- a slot's writes -------------------------------------------------------
 

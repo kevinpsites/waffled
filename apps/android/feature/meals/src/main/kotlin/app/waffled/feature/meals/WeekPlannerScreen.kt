@@ -84,9 +84,10 @@ internal fun WeekPlannerScreen(
     val busyPick by model.busyPick.collectAsStateWithLifecycle()
     val rerolling by model.rerolling.collectAsStateWithLifecycle()
     val grocery by model.grocery.collectAsStateWithLifecycle()
-    val layout = remember(entries, extraRows, offset, model.windowStart, model.todayYmd) { model.layout(entries, extraRows) }
+    val today by model.day.collectAsStateWithLifecycle()
+    val layout = remember(entries, extraRows, offset, model.windowStart, model.todayYmd, today) { model.layout(entries, extraRows) }
 
-    PlanAutoReload(model, host.refreshBus, model::reloadIfAllowed)
+    PlanAutoReload(model, host, model::reloadIfAllowed)
 
     val step: (Int) -> Unit = { scope.launch { model.step(it) } }
     val back: () -> Unit = { scope.launch { model.jumpToThisWeek() } }
@@ -188,9 +189,11 @@ internal fun WeekPlannerScreen(
         moveTargets = { model.moveTargets(it.date, it.mealType) },
     )
     if (state.planning) {
+        // Fixed while the sheet is open: a week rolling over underneath must not drop the draft.
+        val week = remember { model.weekDays }
         PlanWeekSheet(
-            start = model.windowStart,
-            weekDays = model.weekDays,
+            start = MealsFormat.ymd(week.first()),
+            weekDays = week,
             familySize = host.familySize,
             libraryRecipes = host.libraryRecipes,
             householdWeekStart = host.householdWeekStart,
