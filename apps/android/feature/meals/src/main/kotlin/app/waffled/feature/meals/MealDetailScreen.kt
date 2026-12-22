@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +48,7 @@ import app.waffled.core.network.RefreshDomain
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import app.waffled.core.design.RecipeGradient
@@ -119,6 +121,26 @@ class MealDetailModel(
         refreshBus?.bump(RefreshDomain.Lists)
     }
 
+    private val _openingDish = MutableStateFlow<String?>(null)
+
+    /** The recipe whose method is being read after "Cook". */
+    val openingDish: StateFlow<String?> = _openingDish.asStateFlow()
+
+    /** Cook one dish. [start] reads its method and starts cooking; false when it has no steps. */
+    suspend fun cookDish(dish: MealDishDTO, start: suspend (MealDishDTO) -> Boolean) {
+        if (_openingDish.value != null) return
+        _openingDish.value = dish.recipeId
+        try {
+            if (!start(dish)) _message.value = "That recipe has no method steps to cook yet."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _message.value = "Couldn’t open that recipe. Try again."
+        } finally {
+            _openingDish.value = null
+        }
+    }
+
     /** Copy the plate onto a night. False keeps the sheet open: nothing was scheduled. */
     suspend fun schedule(date: String, mealType: String): Boolean {
         val ok = runCatching { api.slotWrites.withLock { api.scheduleMeal(_meal.value.id, date, mealType) } }.isSuccess
@@ -165,7 +187,8 @@ fun MealDetailScreen(
     onOpenRecipe: (String) -> Unit,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    onCookDish: ((MealDishDTO) -> Unit)? = null,
+    /** Read a dish's method and start cooking it; false when it has no steps. Null hides "Cook". */
+    onCookDish: (suspend (MealDishDTO) -> Boolean)? = null,
     /** Cook the whole plate at once. Null hides the button. */
     onCookMeal: ((MealDTO) -> Unit)? = null,
     /** Open the meal builder on this plate. Null hides "Edit meal". */
@@ -185,6 +208,7 @@ fun MealDetailScreen(
     val scope = rememberCoroutineScope()
     val meal by model.meal.collectAsStateWithLifecycle()
     val loading by model.loading.collectAsStateWithLifecycle()
+    val openingDish by model.openingDish.collectAsStateWithLifecycle()
     val message by model.message.collectAsStateWithLifecycle()
 
     LaunchedEffect(meal.id) { model.reload() }
@@ -285,8 +309,9 @@ fun MealDetailScreen(
                         items(dishes.size, key = { "$role-${dishes[it].recipeId}" }) { index ->
                             PlateDishRow(
                                 dish = dishes[index],
+                                opening = openingDish == dishes[index].recipeId,
                                 onOpen = { onOpenRecipe(dishes[index].recipeId) },
-                                onCook = onCookDish?.let { cook -> { cook(dishes[index]) } },
+                                onCook = onCookDish?.let { cook -> { scope.launch { model.cookDish(dishes[index], cook) } } },
                             )
                         }
                     }
@@ -355,8 +380,8 @@ private fun PlateShopping(meal: MealDTO) {
 }
 
 @Composable
-private fun PlateDishRow(dish: MealDishDTO, onOpen: () -> Unit, onCook: (() -> Unit)?) {
-    WaffledCard(padding = 12.dp) {
+private fun PlateDishRow(dish: MealDishDTO, opening: Boolean, onOpen: () -> Unit, onCook: (() -> Unit)?) {
+    WaffledCard(Modifier.alpha(if (opening) 0.5f else 1f), padding = 12.dp) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onOpen),
             horizontalArrangement = Arrangement.spacedBy(11.dp),

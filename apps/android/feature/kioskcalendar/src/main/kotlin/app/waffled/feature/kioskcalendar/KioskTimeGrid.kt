@@ -28,8 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,14 +45,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.WF
+import app.waffled.core.design.rememberNow
 import app.waffled.feature.calendar.CalendarApi
 import app.waffled.feature.calendar.CountdownFormat
 import app.waffled.feature.calendar.EventRow
 import app.waffled.feature.calendar.EventStyle
 import app.waffled.core.model.RhythmMark
 import app.waffled.feature.calendar.TimeLanes
-import kotlinx.coroutines.delay
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -411,12 +408,7 @@ private fun EventBlock(
 /** The live "now" rule: a dot at the gutter edge and a line across the columns, every minute. */
 @Composable
 private fun NowLine(zone: ZoneId) {
-    val now by produceState(Instant.now()) {
-        while (true) {
-            delay(60_000)
-            value = Instant.now()
-        }
-    }
+    val now = rememberNow()
     // iOS paints a literal red here; `danger` is the token for it.
     val red = WF.colors.danger
     Box(

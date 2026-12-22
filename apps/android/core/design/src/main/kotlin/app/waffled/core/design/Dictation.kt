@@ -1,11 +1,19 @@
-package app.waffled.feature.capture
+package app.waffled.core.design
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,10 +23,12 @@ import kotlinx.coroutines.flow.asStateFlow
  * `Dictation` (SFSpeechRecognizer). Streams a running transcript into [transcript]; the
  * caller mirrors it into its text field.
  *
- * The RECORD_AUDIO runtime grant is the caller's job (the sheet requests it before
- * [start]). Must be created and driven on the main thread, as SpeechRecognizer requires.
+ * [rememberDictation] makes one that asks for the microphone itself; [start] alone needs
+ * RECORD_AUDIO already granted. Must be created and driven on the main thread, as SpeechRecognizer requires.
  */
 class Dictation(private val context: Context) {
+
+    internal var askForMicrophone: () -> Unit = {}
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
@@ -36,12 +46,25 @@ class Dictation(private val context: Context) {
         _unavailable.value = true
     }
 
+    /** Starts or stops, asking for the microphone the first time. */
+    fun toggle() {
+        val granted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        when {
+            _isListening.value -> stop()
+            granted -> start()
+            else -> askForMicrophone()
+        }
+    }
+
     fun start() {
         if (_isListening.value) return
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             markUnavailable()
             return
         }
+        // The last session may still be finishing, and its words would land in this one. Not on a
+        // new recognizer: cancelling before it connects reports an error.
+        recognizer?.cancel()
         val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(context).also {
             it.setRecognitionListener(listener)
             recognizer = it
@@ -61,6 +84,12 @@ class Dictation(private val context: Context) {
         if (!_isListening.value) return
         _isListening.value = false
         recognizer?.stopListening()
+    }
+
+    /** Stops and drops what is still being worked out; after [stop] a last transcript can arrive. */
+    fun cancel() {
+        _isListening.value = false
+        recognizer?.cancel()
     }
 
     /** Release the recognizer — call when the sheet leaves composition. */
@@ -96,3 +125,20 @@ class Dictation(private val context: Context) {
         }
     }
 }
+
+/** A [Dictation] that lives as long as the caller and asks for the microphone when first used. */
+@Composable
+fun rememberDictation(): Dictation {
+    val context = LocalContext.current.applicationContext
+    val dictation = remember { Dictation(context) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) dictation.start() else dictation.markUnavailable()
+    }
+    dictation.askForMicrophone = { permission.launch(Manifest.permission.RECORD_AUDIO) }
+    DisposableEffect(dictation) { onDispose { dictation.destroy() } }
+    return dictation
+}
+
+/** What was [typed] before dictating, with what was [heard] after it. */
+fun dictatedAfter(typed: String, heard: String): String =
+    listOf(typed.trim(), heard.trim()).filter { it.isNotEmpty() }.joinToString(" ")

@@ -171,4 +171,5 @@ class CountdownsModel(
     }
 }
 
-private const val UPLOAD_GRACE_MS = 3_000L
+/** Roughly how long a queued event takes to reach the server. */
+internal const val UPLOAD_GRACE_MS = 3_000L

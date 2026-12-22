@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.WF
+import app.waffled.core.design.rememberNow
 import app.waffled.core.design.WaffledIcons
 import app.waffled.core.design.colorFromHex
 import app.waffled.core.model.HouseholdWeekStart
@@ -53,7 +54,6 @@ import app.waffled.feature.calendar.CalendarApi
 import app.waffled.feature.calendar.CountdownCard
 import app.waffled.feature.calendar.EventCard
 import app.waffled.feature.calendar.EventRow
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -85,8 +85,7 @@ internal fun KioskAgenda(
         val countdownDays = countdownsByDate.filterValues { it.isNotEmpty() }.keys
         KioskCalendar.agendaDays(eventDays, countdownDays, today)
     }
-    // One clock read per data change, not one per row.
-    val now = remember(byDay) { Instant.now() }
+    val now = rememberNow()
 
     val month: @Composable () -> Unit = { MiniMonth(miniAnchor, weekStart, byDay, today, onStepMini, onPickDay) }
     val week: @Composable () -> Unit = {

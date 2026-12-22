@@ -32,6 +32,7 @@ dependencies {
     // module (see WaffledImages) because no feature module owns :app.
     api(libs.kotlinx.coroutines.android)
     api(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.activity.compose)
     api(libs.coil.compose)
     api(libs.coil.network.okhttp)
 

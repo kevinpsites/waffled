@@ -7,7 +7,14 @@ import app.waffled.core.testing.ApiTestHarness
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -601,5 +608,101 @@ class ListDetailModelTest {
         assertEquals(1, m.weekOffset)
         // An offset with no week would mislabel the current one.
         assertEquals(0, ListDetailModel(grocery(), api, bus, openWeekOffset = 1).weekOffset)
+    }
+
+    // ---- coming back, and leaving with something typed ----
+
+    @Test
+    fun `a load the screen left is not a failure and still shows as loading`() = runBlocking {
+        val m = model()
+        val job = launch(Dispatchers.Default) { m.refresh() }
+        harness.takeRequest()
+        job.cancelAndJoin()
+        assertFalse(m.errorState.value)
+        assertTrue(m.loadingState.value, "an empty list must not claim there is nothing here")
+    }
+
+    @Test
+    fun `coming back refreshes in place`() = runBlocking {
+        harness.enqueueJson(twoItems)
+        val m = model()
+        m.refresh()
+        assertFalse(m.loadingState.value)
+
+        val job = launch(Dispatchers.Default) { m.refresh() }
+        harness.takeRequest()
+        harness.takeRequest()
+        assertFalse(m.loadingState.value, "rows stay up with no spinner")
+        harness.enqueueJson("""{"items":[]}""")
+        job.join()
+        assertEquals(0, m.items.size)
+    }
+
+    @Test
+    fun `a refresh that raced a write is dropped`() = runBlocking {
+        harness.enqueueJson(twoItems)
+        val m = ListDetailModel(custom(), api, bus, writes = this)
+        m.refresh()
+        harness.takeRequest()
+
+        val gate = CompletableDeferred<Unit>()
+        m.write { gate.await() }
+        yield()
+        harness.enqueueJson("""{"items":[]}""")
+        m.refresh()
+        assertEquals(2, m.items.size, "the server answered before the write reached it")
+        gate.complete(Unit)
+        yield()
+        harness.enqueueJson("""{"items":[]}""")
+        m.refresh()
+        assertEquals(0, m.items.size)
+    }
+
+    @Test
+    fun `leaving saves a typed item once`() = runBlocking {
+        harness.enqueueJson("""{"item":{"id":"i9","name":"Milk","checked":false}}""", 201)
+        harness.enqueueJson(twoItems)
+        val m = ListDetailModel(custom(), api, bus, writes = CoroutineScope(coroutineContext + Job()))
+        m.draft = AddDraft(" Milk ", "2", "Food")
+        m.leave()
+        m.leave()
+        assertEquals(AddDraft(section = "Food"), m.draft, "the section stays for the next item")
+        withTimeout(5_000) { while (harness.server.requestCount < 2) delay(10) }
+        assertContains(harness.takeRequest().body.readUtf8(), "Milk")
+        assertEquals("GET", harness.takeRequest().method)
+        delay(50)
+        assertEquals(2, harness.server.requestCount)
+    }
+
+    @Test
+    fun `an inline edit is saved on leaving, on moving to another row, and only once`() = runBlocking {
+        harness.enqueueJson(twoItems)
+        val m = ListDetailModel(custom(), api, bus, writes = CoroutineScope(coroutineContext + Job()))
+        m.load()
+        harness.takeRequest()
+        m.startEdit(m.items[0])
+        assertEquals(ItemEdit("i1", "Tent pegs", "8"), m.editing)
+        m.changeEdit("Long pegs", "10")
+        harness.enqueueNoContent()
+        m.startEdit(m.items[1])
+        assertEquals("i2", m.editing?.id)
+        m.leave() // nothing changed in the second row, so nothing is sent
+        m.leave()
+        withTimeout(5_000) { while (harness.server.requestCount < 2) delay(10) }
+        assertContains(harness.takeRequest().body.readUtf8(), "Long pegs")
+        delay(50)
+        assertEquals(2, harness.server.requestCount)
+        assertEquals("Long pegs", m.items[0].name)
+    }
+
+    @Test
+    fun `an item typed into a list that was deleted goes nowhere`() = runBlocking {
+        harness.enqueueNoContent()
+        val m = model()
+        m.draft = AddDraft("Milk")
+        assertTrue(m.deleteList())
+        m.leave()
+        delay(50)
+        assertEquals(1, harness.server.requestCount)
     }
 }

@@ -52,6 +52,10 @@ object KioskCalendar {
 
     fun jumpToToday(today: LocalDate): Position = Position(today, today)
 
+    /** Where a page last on [opened]'s "today" goes when the day turns; one that was moved stays put. */
+    fun follow(pos: Position, opened: LocalDate, today: LocalDate): Position =
+        if (pos == jumpToToday(opened)) jumpToToday(today) else pos
+
     private fun fmt(day: LocalDate, pattern: String, locale: Locale): String =
         DateTimeFormatter.ofPattern(pattern, locale).format(day)
 

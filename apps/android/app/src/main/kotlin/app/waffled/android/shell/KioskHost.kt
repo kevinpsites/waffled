@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
 import app.waffled.android.today.TodayGoalPick
+import app.waffled.core.design.rememberToday
 import app.waffled.core.model.WaffledModule
 import app.waffled.feature.family.canApprove
 import app.waffled.feature.goals.GoalLogHost
@@ -28,7 +29,6 @@ import app.waffled.feature.kiosk.KioskPage
 import app.waffled.feature.kiosk.KioskPageContent
 import app.waffled.feature.kiosk.KioskRoot
 import app.waffled.feature.calendar.EventDetailSheet
-import app.waffled.feature.calendar.EventEditSheet
 import app.waffled.feature.calendar.EventRow
 import app.waffled.feature.kioskcalendar.KioskCalendarPage
 import app.waffled.feature.kiosktoday.KioskTodayScreen
@@ -39,7 +39,6 @@ import app.waffled.feature.planning.PlanningTodayCard
 import app.waffled.feature.recipes.RecipeSummary
 import kotlinx.coroutines.launch
 import app.waffled.feature.today.TodayGoalPickerSheet
-import java.time.LocalDate
 
 /**
  * The tablet shell — `feature:kiosk`'s rail + pages, every page supplied here. Each page
@@ -71,6 +70,7 @@ fun KioskHost(container: AppContainer, shell: ShellViewModel, actions: ShellActi
                 api = container.calendarApi,
                 kioskApi = container.kioskCalendarApi,
                 writer = container.syncManager,
+                refreshBus = container.refreshBus,
                 openEventId = shell.pendingEventId,
                 onOpenEventConsumed = { shell.pendingEventId = null },
             )
@@ -162,7 +162,6 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
     var pinnedGoalId by remember { mutableStateOf(container.devicePrefs.kioskGoalId) }
     var logging by remember { mutableStateOf<String?>(null) }
     var openRow by remember { mutableStateOf<EventRow?>(null) }
-    var editRow by remember { mutableStateOf<EventRow?>(null) }
     var showApprovals by rememberSaveable { mutableStateOf(false) }
     var showReview by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -251,36 +250,14 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
     openRow?.let { row ->
         EventDetailSheet(
             api = container.calendarApi,
-            row = row,
+            opened = row,
             zone = zone,
             members = members,
-            sameDay = rowsByDay[row.day].orEmpty(),
+            rows = rowsByDay,
             writer = sync,
-            onDeleted = {
-                openRow = null
-                scope.launch { container.countdownsModel.loadAfterQueuedWrite() }
-            },
+            refreshBus = container.refreshBus,
+            onChanged = { scope.launch { container.countdownsModel.loadAfterQueuedWrite() } },
             onDismiss = { openRow = null },
-            onEdit = {
-                editRow = row
-                openRow = null
-            },
-        )
-    }
-
-    editRow?.let { row ->
-        EventEditSheet(
-            api = container.calendarApi,
-            zone = zone,
-            members = members,
-            event = row.event,
-            initialDate = row.day,
-            writer = sync,
-            onDismiss = { editRow = null },
-            onSaved = {
-                editRow = null
-                scope.launch { container.countdownsModel.loadAfterQueuedWrite() }
-            },
         )
     }
 
@@ -308,7 +285,7 @@ private fun KioskFamilyPage(container: AppContainer, actions: ShellActions) {
     KioskFamilyView(
         model = container.kioskFamilyModel,
         members = members,
-        todayEvents = eventsByDay[LocalDate.now(zone)].orEmpty(),
+        todayEvents = eventsByDay[rememberToday(zone)].orEmpty(),
         zone = zone,
         choresEnabled = modules.isOn(WaffledModule.Chores),
         onOpenPerson = { actions.push(AppRoute.Person(it)) },

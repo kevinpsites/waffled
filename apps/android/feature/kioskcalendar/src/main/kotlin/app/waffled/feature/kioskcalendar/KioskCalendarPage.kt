@@ -30,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -50,10 +49,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.network.RefreshBus
 import app.waffled.core.sync.EventWriter
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.SegmentedRow
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WF
+import app.waffled.core.design.rememberToday
 import app.waffled.core.model.Person
 import app.waffled.feature.calendar.CalendarApi
 import app.waffled.feature.calendar.CalendarModel
@@ -64,7 +66,6 @@ import app.waffled.feature.calendar.EventEditSheet
 import app.waffled.feature.calendar.EventRow
 import app.waffled.feature.calendar.HorizontalSwipe
 import app.waffled.feature.calendar.PeopleColumns
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -92,6 +93,7 @@ fun KioskCalendarPage(
     onOpenEventConsumed: () -> Unit = {},
     /** Saves plain events offline; null always asks the server. */
     writer: EventWriter? = null,
+    refreshBus: RefreshBus? = null,
 ) {
     val rows by model.rowsByDay.collectAsStateWithLifecycle()
     val members by model.members.collectAsStateWithLifecycle()
@@ -103,23 +105,29 @@ fun KioskCalendarPage(
     val scope = rememberCoroutineScope()
 
     var mode by rememberSaveable { mutableStateOf(Mode.Month) }
-    var pos by remember { mutableStateOf(KioskCalendar.jumpToToday(LocalDate.now())) }
-    var miniAnchor by remember { mutableStateOf(LocalDate.now()) }
+    val today = rememberToday(zone)
+    var openedOn by remember { mutableStateOf(today) }
+    var pos by remember { mutableStateOf(KioskCalendar.jumpToToday(today)) }
+    var miniAnchor by remember { mutableStateOf(today) }
     var filterPerson by rememberSaveable { mutableStateOf<String?>(null) }
     var detailRow by remember { mutableStateOf<EventRow?>(null) }
-    var editing by remember { mutableStateOf<EditTarget?>(null) }
+    // The day an event is being added to.
+    var editing by remember { mutableStateOf<LocalDate?>(null) }
     var editingCountdown by remember { mutableStateOf<CalendarApi.Countdown?>(null) }
     var headsUp by remember { mutableStateOf<KioskCalendarApi.HeadsUp?>(null) }
 
-    LaunchedEffect(Unit) {
+    // "Today" moves when the household zone lands after first composition, and at midnight on
+    // a wall display. Follow it, unless someone has paged somewhere else.
+    LaunchedEffect(today) {
+        pos = KioskCalendar.follow(pos, openedOn, today)
+        if (miniAnchor == openedOn) miniAnchor = today
+        openedOn = today
+    }
+
+    // The server counts a countdown's days left, so a new day needs a new list.
+    OnReturn(today) {
         model.refresh(api)
         countdowns.load()
-    }
-    // The household zone lands after first composition; "today" is only right once it has.
-    LaunchedEffect(zone) {
-        val today = model.today()
-        pos = KioskCalendar.jumpToToday(today)
-        miniAnchor = today
     }
 
     LaunchedEffect(openEventId, rows) {
@@ -130,14 +138,6 @@ fun KioskCalendarPage(
         onOpenEventConsumed()
     }
 
-    // Ticks, because a wall display runs across midnight and every "today" read must follow.
-    val today by produceState(model.today(), zone) {
-        value = model.today()
-        while (true) {
-            delay(60_000)
-            value = model.today()
-        }
-    }
     val visible = remember(rows, filterPerson) { model.filtered(filterPerson, rows) }
     val openCountdown: (CalendarApi.Countdown) -> Unit = { c ->
         when (val target = KioskCalendar.route(c, rows)) {
@@ -146,6 +146,8 @@ fun KioskCalendarPage(
             KioskCalendar.CountdownTarget.None -> Unit
         }
     }
+    // Countdowns are REST, so they don't hear an event's countdown flag move.
+    val reloadCountdowns: () -> Unit = { scope.launch { countdowns.loadAfterQueuedWrite() } }
     val step: (Int) -> Unit = { n -> pos = KioskCalendar.step(mode, pos, n) }
 
     Column(
@@ -161,7 +163,7 @@ fun KioskCalendarPage(
             onStep = step,
             onToday = { pos = KioskCalendar.jumpToToday(today) },
             onMode = { mode = it },
-            onAdd = { editing = EditTarget.New(pos.selectedDay) },
+            onAdd = { editing = pos.selectedDay },
             onFilter = { filterPerson = it },
             modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 18.dp, bottom = 12.dp),
         )
@@ -195,7 +197,7 @@ fun KioskCalendarPage(
                             rows = visible[pos.selectedDay].orEmpty(),
                             countdowns = countdownItems[pos.selectedDay.toString()].orEmpty(),
                             sleeps = sleeps,
-                            onAdd = { editing = EditTarget.New(pos.selectedDay) },
+                            onAdd = { editing = pos.selectedDay },
                             onOpenEvent = { detailRow = it },
                             onOpenCountdown = openCountdown,
                             modifier = m,
@@ -300,39 +302,30 @@ fun KioskCalendarPage(
     detailRow?.let { row ->
         EventDetailSheet(
             api = api,
-            row = row,
+            opened = row,
             zone = zone,
             members = members,
-            sameDay = rows[row.day].orEmpty(),
+            rows = rows,
             writer = writer,
-            onDeleted = {
-                detailRow = null
-                scope.launch { countdowns.loadAfterQueuedWrite() }
-            },
+            refreshBus = refreshBus,
+            onChanged = reloadCountdowns,
             onDismiss = { detailRow = null },
-            onEdit = {
-                editing = EditTarget.Edit(row)
-                detailRow = null
-            },
         )
     }
 
-    editing?.let { target ->
+    editing?.let { day ->
         EventEditSheet(
             api = api,
             zone = zone,
             members = members,
-            event = (target as? EditTarget.Edit)?.row?.event,
+            event = null,
             writer = writer,
-            initialDate = when (target) {
-                is EditTarget.New -> target.day
-                is EditTarget.Edit -> target.row.day
-            },
+            refreshBus = refreshBus,
+            initialDate = day,
             onDismiss = { editing = null },
             onSaved = {
                 editing = null
-                // Countdowns are REST, so they don't hear an event's countdown flag move.
-                scope.launch { countdowns.loadAfterQueuedWrite() }
+                reloadCountdowns()
             },
         )
     }
@@ -363,11 +356,6 @@ private fun PanelLayout(main: @Composable (Modifier) -> Unit, panel: @Composable
             }
         }
     }
-}
-
-private sealed interface EditTarget {
-    data class New(val day: LocalDate) : EditTarget
-    data class Edit(val row: EventRow) : EditTarget
 }
 
 @Composable

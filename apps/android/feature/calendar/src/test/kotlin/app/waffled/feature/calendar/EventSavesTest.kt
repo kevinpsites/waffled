@@ -1,5 +1,7 @@
 package app.waffled.feature.calendar
 
+import app.waffled.core.network.RefreshBus
+import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledHttp
 import app.waffled.core.sync.EventWrite
 import app.waffled.core.sync.EventWriter
@@ -178,5 +180,48 @@ class EventSavesTest {
         assertEquals(listOf(EditScope.This, EditScope.Following), EditScope.choices(deleting = true, allowSingle = true))
         assertEquals(EditScope.entries, EditScope.choices(deleting = false, allowSingle = true))
         assertEquals(listOf(EditScope.Following, EditScope.All), EditScope.choices(deleting = false, allowSingle = false))
+    }
+
+    // ---- goals re-read after an event that counts toward one ----
+
+    private suspend fun goalBumps(work: suspend (EventSaves) -> Unit): Int {
+        val bus = RefreshBus()
+        work(EventSaves(api, FakeWriter(), denver, bus))
+        return bus.revisionOf(RefreshDomain.Goals)
+    }
+
+    @Test
+    fun savingAGoalLinkedOrRepeatingEventRefreshesGoals() = runTest {
+        val linked = EventDraft.seed(single.copy(goalId = "g1"), june16, denver)
+        harness.enqueueNoContent()
+        assertEquals(1, goalBumps { it.save(linked, null, null) })
+        harness.enqueueNoContent()
+        assertEquals(1, goalBumps { it.save(linked.copy(goalId = null), null, null) }, "unlinking changes the goal too")
+        harness.enqueueJson("""{"event":{"id":"new"}}""", 201)
+        assertEquals(1, goalBumps { it.save(newDraft.copy(goalId = "g1"), null, null) })
+        assertEquals(0, goalBumps { it.save(newDraft, null, null) })
+        assertEquals(0, goalBumps { it.save(EventDraft.seed(single, june16, denver), null, null) })
+    }
+
+    @Test
+    fun aFailedSaveLeavesGoalsAlone() = runTest {
+        harness.enqueueJson("""{"error":"nope"}""", 500)
+        val bus = RefreshBus()
+        val draft = EventDraft.seed(single.copy(goalId = "g1"), june16, denver)
+        runCatching { EventSaves(api, null, denver, bus).save(draft, null, null) }
+        assertEquals(0, bus.revisionOf(RefreshDomain.Goals))
+    }
+
+    @Test
+    fun deletingAnOccurrenceRefreshesGoals() = runTest {
+        harness.enqueueNoContent()
+        assertEquals(1, goalBumps { it.delete(occurrence, EditScope.This) })
+    }
+
+    /** The mirror's delete is still uploading when it returns, so goals are read again after it. */
+    @Test
+    fun deletingALinkedEventRefreshesGoalsOnceTheUploadHasHadTime() = runTest {
+        assertEquals(2, goalBumps { it.delete(single.copy(goalId = "g1"), null); it.refreshGoalsAfterUpload(single.copy(goalId = "g1")) })
+        assertEquals(0, goalBumps { it.delete(single, null); it.refreshGoalsAfterUpload(single) })
     }
 }

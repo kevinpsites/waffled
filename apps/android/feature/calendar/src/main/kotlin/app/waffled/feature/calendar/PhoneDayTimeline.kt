@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -27,8 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
+import app.waffled.core.design.rememberNow
 import app.waffled.core.design.WaffledStatusBadge
 import app.waffled.core.model.WaffledDates
 import kotlinx.coroutines.delay
@@ -276,12 +274,7 @@ private fun TimeGrid(
         }
 
         if (isToday) {
-            val now by produceState(Instant.now(), day) {
-                while (true) {
-                    delay(60_000)
-                    value = Instant.now()
-                }
-            }
+            val now = rememberNow()
             val t = now.atZone(zone)
             val hour = t.hour + t.minute / 60f
             if (hour >= hours.first && hour <= hours.last) {

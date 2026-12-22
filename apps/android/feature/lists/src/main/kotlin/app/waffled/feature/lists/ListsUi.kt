@@ -46,7 +46,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.WF
+import app.waffled.core.network.RefreshBus
+import app.waffled.core.network.RefreshDomain
 import app.waffled.core.design.colorFromHex
 import app.waffled.core.design.wfChip
 import app.waffled.core.design.wfField
@@ -350,4 +353,11 @@ fun ListRowTag(text: String, modifier: Modifier = Modifier) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
+}
+
+/** Moves when any screen writes to a list. */
+@Composable
+internal fun listsRevision(bus: RefreshBus?): Int {
+    val revisions = bus?.state?.collectAsStateWithLifecycle()
+    return revisions?.value?.get(RefreshDomain.Lists) ?: 0
 }

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.AICaptureBar
 import app.waffled.core.design.SectionLabel
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.WaffledEmojiTile
@@ -85,7 +86,7 @@ fun ListsIndexScreen(
     var creating by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ListSummary?>(null) }
 
-    LaunchedEffect(Unit) { model.load() }
+    OnReturn(model, listsRevision(model.refreshBus)) { model.refresh() }
 
     Column(modifier.fillMaxSize()) {
         WaffledPageBar("Lists", onBack) {
