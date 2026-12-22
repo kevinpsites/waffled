@@ -251,6 +251,43 @@ class ChoresModelTest {
         assertFalse(model.isStale())
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a read already under way does not un-tick a chore just ticked`() = runTest {
+        enqueueDay(instanceJson("a"))
+        val model = model()
+        model.load()
+        val saved = java.util.concurrent.CountDownLatch(1)
+        harness.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                val reply = okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json")
+                if (request.method == "GET") return reply.setBody("""{"instances":[${instanceJson("a")}]}""")
+                saved.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                return reply.setResponseCode(500).setBody("{}")
+            }
+        }
+
+        val tick = launch(UnconfinedTestDispatcher(testScheduler)) { model.toggle(model.rows.single()) }
+        model.load()
+        assertEquals("done", model.rows.single().status)
+
+        saved.countDown()
+        tick.join()
+        assertEquals("pending", model.rows.single().status, "refused, so it goes back")
+    }
+
+    @Test
+    fun `a first load that fails is a failure, not an empty day`() = runTest {
+        harness.enqueueError(500, "ServerError")
+        val model = model()
+
+        model.load()
+
+        assertNull(model.state.value.value)
+        assertTrue(model.error)
+        assertTrue(model.loaded)
+    }
+
     // ---- columns -----------------------------------------------------------------
 
     @Test

@@ -174,6 +174,8 @@ class ChoresModel(
     private val _loading = MutableStateFlow(false)
     private val _error = MutableStateFlow(false)
     private val _proofError = MutableStateFlow<String?>(null)
+    /** Statuses shown ahead of the server, by chore. */
+    private val unsaved = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val toggling = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** Moves on with each load, so only the newest one lands. */
@@ -253,8 +255,11 @@ class ChoresModel(
             // the fetch FAILED — keep what we had so a flaky network never blanks the
             // board, but still mark it loaded so we don't sit on a spinner forever.
             // Another day's rows are the exception: they would be wrong under this date.
-            val rows = fetched.getOrNull()?.let { toRows(it, day) }
-            domain.apply(rows ?: emptyList<ChoreRow>().takeIf { shownDay != day })
+            val rows = fetched.getOrNull()?.let { read ->
+                // A read can predate a tick still being saved, so the tick stays on screen.
+                toRows(read.map { i -> unsaved[i.id]?.let { i.copy(status = it) } ?: i }, day)
+            }
+            domain.apply(rows ?: emptyList<ChoreRow>().takeIf { shownDay != null && shownDay != day })
             shownDay = day
             _error.value = fetched.isFailure
         } finally {
@@ -323,11 +328,13 @@ class ChoresModel(
             row.instance.requiresApproval -> ChoresApi.STATUS_AWAITING
             else -> ChoresApi.STATUS_DONE
         }
+        unsaved[row.id] = next
         setStatus(row.id, next)
 
         val sent = runCatching {
             if (isComplete) api.uncomplete(row.id) else api.complete(row.id)
         }
+        unsaved.remove(row.id)
         if (sent.isFailure) {
             // Put the row back the way it was; the server never accepted the change.
             setStatus(row.id, previous)

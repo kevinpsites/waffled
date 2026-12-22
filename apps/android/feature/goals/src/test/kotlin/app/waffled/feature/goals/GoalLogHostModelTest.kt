@@ -171,4 +171,28 @@ class GoalLogHostModelTest {
         assertTrue(m.current.error)
         assertEquals(0, bus.revisionOf(RefreshDomain.Goals))
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `the reload after one step does not un-tick the next one`() = runTest {
+        val inner = checklistServer()
+        val second = java.util.concurrent.CountDownLatch(1)
+        harness.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                if (request.method == "GET") return inner.dispatch(request)
+                if ("s2" in request.path.orEmpty()) second.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                return okhttp3.mockwebserver.MockResponse().setResponseCode(204)
+            }
+        }
+        val m = GoalLogHostModel(api, "g1", bus)
+        m.load(meId = null)
+
+        val slow = launch(UnconfinedTestDispatcher(testScheduler)) { m.tickStep("s2", done = true, meId = null) }
+        m.tickStep("s1", done = true, meId = null)
+
+        // The server still says neither is done, and only s2 is unanswered.
+        assertEquals(listOf(false, true), m.current.detail?.steps?.map { it.done })
+        second.countDown()
+        slow.join()
+    }
 }
