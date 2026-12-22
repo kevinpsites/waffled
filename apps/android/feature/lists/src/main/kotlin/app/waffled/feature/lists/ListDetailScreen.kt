@@ -9,12 +9,14 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,14 +24,17 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -89,14 +94,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * One list's items — the phone layout of iOS `ListDetailView`.
+ * One list's items — the port of iOS `ListDetailView`.
  *
  * Works for any list. Grocery additionally gets the board: a week switcher, the
  * aisle / store / meal grouping toggle, per-row meal dots, the pantry-staples panel and
  * the pantry badges.
  *
- * **Scope:** the tablet/kiosk two-column layout (`kioskBody` on iOS) is Phase 4 and is
- * deliberately absent, as are the iOS test-rig deep links.
+ * On a tablet ([kiosk]) the items keep the main column and grocery's meals and pantry
+ * staples move to a panel on the right. The iOS test-rig deep links are deliberately absent.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,6 +120,7 @@ fun ListDetailScreen(
     onOpenMeal: ((id: String, name: String) -> Unit)? = null,
     /** The bar the add field must clear. A page root sits in the tablet shell, which has none. */
     bottomBarHeight: Dp = if (onBack == null) 0.dp else WF.spacing.tabBarHeight,
+    kiosk: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val list by model.listState.collectAsStateWithLifecycle()
@@ -197,8 +203,60 @@ fun ListDetailScreen(
     val completed = remember(items, query, settling) { model.completed }
     val sectionSuggestions = remember(items, list) { model.sectionSuggestions }
 
-    Column(modifier.fillMaxSize()) {
+    val showGroceryExtras = model.isGrocery && !searchActive
+    val mealsPanel: (@Composable () -> Unit)? = if (
+        showGroceryExtras &&
+        (board.meals.isNotEmpty() || board.unscheduled.isNotEmpty() || board.unscheduledMeals.isNotEmpty())
+    ) {
+        {
+            MealsRecapPanel(
+                board = board,
+                title = MealsRecap.title(model.weekOffset, board.weekStart),
+                canStartOver = canStartOver,
+                rebuilding = rebuilding,
+                onOpenRecipe = onOpenRecipe,
+                onOpenMeal = onOpenMeal,
+                onRebuild = { scope.launch { model.rebuild() } },
+                onStartOver = { scope.launch { model.startOver() } },
+                onRemoveRecipe = { scope.launch { model.removeRecipe(it) } },
+                onRemoveMeal = { scope.launch { model.removeMeal(it) } },
+            )
+        }
+    } else {
+        null
+    }
+    val staplesPanel: (@Composable () -> Unit)? = if (showGroceryExtras && board.staples.isNotEmpty()) {
+        {
+            PantryStaplesPanel(
+                staples = board.staples,
+                onEdit = { editingStaples = true },
+                onAdd = { name ->
+                    scope.launch {
+                        val aisle = model.addStaple(name)
+                        toast = "Added $name" + (aisle?.let { " to $it" } ?: "")
+                    }
+                },
+            )
+        }
+    } else {
+        null
+    }
+
+    ListPanes(
+        modifier = modifier,
+        kiosk = kiosk,
+        side = if (kiosk && (mealsPanel != null || staplesPanel != null)) {
+            {
+                mealsPanel?.invoke()
+                staplesPanel?.invoke()
+            }
+        } else {
+            null
+        },
+    ) {
         ListDetailAppBar(
+            // A page root sits under the tablet's list picker, which already names the list.
+            showTitle = !kiosk || onBack != null,
             list = list,
             shareText = shareText,
             shareMarkdown = shareMarkdown,
@@ -292,27 +350,7 @@ fun ListDetailScreen(
                         item { WaffledLoading() }
                     }
 
-                    // The meals recap sits above the rows on a phone (iOS puts it in a side
-                    // panel on tablet, which is Phase 4). Hidden while searching so the
-                    // matching rows stand out.
-                    if (model.isGrocery && !searchActive &&
-                        (board.meals.isNotEmpty() || board.unscheduled.isNotEmpty() || board.unscheduledMeals.isNotEmpty())
-                    ) {
-                        item {
-                            MealsRecapPanel(
-                                board = board,
-                                title = MealsRecap.title(model.weekOffset, board.weekStart),
-                                canStartOver = canStartOver,
-                                rebuilding = rebuilding,
-                                onOpenRecipe = onOpenRecipe,
-                                onOpenMeal = onOpenMeal,
-                                onRebuild = { scope.launch { model.rebuild() } },
-                                onStartOver = { scope.launch { model.startOver() } },
-                                onRemoveRecipe = { scope.launch { model.removeRecipe(it) } },
-                                onRemoveMeal = { scope.launch { model.removeMeal(it) } },
-                            )
-                        }
-                    }
+                    if (!kiosk && mealsPanel != null) item { mealsPanel() }
 
                     for ((section, mealGroup) in groups) {
                         val id = section?.id ?: mealGroup!!.id
@@ -410,20 +448,7 @@ fun ListDetailScreen(
                         }
                     }
 
-                    if (model.isGrocery && !searchActive && board.staples.isNotEmpty()) {
-                        item(key = "staples") {
-                            PantryStaplesPanel(
-                                staples = board.staples,
-                                onEdit = { editingStaples = true },
-                                onAdd = { name ->
-                                    scope.launch {
-                                        val aisle = model.addStaple(name)
-                                        toast = "Added $name" + (aisle?.let { " to $it" } ?: "")
-                                    }
-                                },
-                            )
-                        }
-                    }
+                    if (!kiosk && staplesPanel != null) item(key = "staples") { staplesPanel() }
                 }
             }
 
@@ -567,6 +592,36 @@ fun ListDetailScreen(
     }
 }
 
+/**
+ * The items column, with [side] beside it when there is one.
+ *
+ * In portrait the tablet's bar sits below this page, so part of the keyboard and navigation
+ * insets is already behind it; recalculating keeps the add field from rising by both.
+ */
+@Composable
+private fun ListPanes(
+    kiosk: Boolean,
+    side: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+    items: @Composable ColumnScope.() -> Unit,
+) {
+    Row(modifier.fillMaxSize().then(if (kiosk) Modifier.recalculateWindowInsets() else Modifier)) {
+        Column(Modifier.weight(1f).fillMaxHeight(), content = items)
+        if (side != null) {
+            Box(Modifier.width(1.dp).fillMaxHeight().background(WF.colors.hair))
+            Column(
+                Modifier
+                    .width(340.dp)
+                    .fillMaxHeight()
+                    .background(WF.colors.panel.copy(alpha = 0.3f))
+                    .verticalScroll(rememberScrollState())
+                    // The panels bring their own side margins.
+                    .padding(vertical = 10.dp),
+            ) { side() }
+        }
+    }
+}
+
 private fun Set<String>.toggled(id: String): Set<String> = if (id in this) this - id else this + id
 
 private const val POLL_INTERVAL_MS = 20_000L
@@ -595,6 +650,7 @@ internal fun groceryWeekLabel(offset: Int, serverWeekStart: String): String = wh
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ListDetailAppBar(
+    showTitle: Boolean,
     list: ListSummary,
     shareText: String,
     shareMarkdown: String,
@@ -609,7 +665,32 @@ private fun ListDetailAppBar(
     onUseTemplate: () -> Unit,
     onMoveToLists: () -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
+    val menuButton: @Composable () -> Unit = {
+        ListActionsMenu(
+            list = list,
+            shareText = shareText,
+            shareMarkdown = shareMarkdown,
+            onShare = onShare,
+            onCopy = onCopy,
+            onCopied = onCopied,
+            onSelect = onSelect,
+            onEditList = onEditList,
+            onDelete = onDelete,
+            onConvert = onConvert,
+            onUseTemplate = onUseTemplate,
+            onMoveToLists = onMoveToLists,
+        )
+    }
+    if (!showTitle) {
+        // Grocery's one action is sharing, so with nothing to share the strip goes too.
+        if (!list.isGrocery || shareText.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
+                horizontalArrangement = Arrangement.End,
+            ) { menuButton() }
+        }
+        return
+    }
     TopAppBar(
         title = {
             Text(
@@ -630,45 +711,62 @@ private fun ListDetailAppBar(
                 )
             }
         },
-        actions = {
-            Box {
-                Icon(
-                    // Grocery is auto-built, so it has no rename/template/delete actions —
-                    // but it still shares, and it is the list people actually share, so it
-                    // gets the share glyph rather than an overflow with one item in it.
-                    imageVector = if (list.isGrocery) Icons.Filled.Share else Icons.Filled.MoreVert,
-                    contentDescription = if (list.isGrocery) "Share list" else "List actions",
-                    tint = WF.colors.ink,
-                    modifier = Modifier.padding(end = 12.dp).clickable { menu = true },
-                )
-                ListRowMenu(
-                    expanded = menu,
-                    onDismiss = { menu = false },
-                    items = buildList {
-                        if (shareText.isNotEmpty()) {
-                            add(MenuAction("Share list", Icons.Filled.Share, onClick = { onShare(list.name, shareText) }))
-                            // Beside Share rather than replacing it: the share sheet hands
-                            // the list to a person, this hands it to a document.
-                            add(MenuAction("Copy as Markdown", Icons.Filled.ContentCopy, onClick = { onCopy(shareMarkdown); onCopied() }))
-                        }
-                        if (!list.isGrocery) {
-                            add(MenuAction("Select items to edit", Icons.Filled.Checklist, onSelect))
-                            add(MenuAction("Edit list", Icons.Filled.Edit, onEditList))
-                            if (list.isTemplate) {
-                                add(MenuAction("Use template", Icons.Filled.Checklist, onUseTemplate))
-                                add(MenuAction("Move to Lists", Icons.AutoMirrored.Filled.Undo, onMoveToLists))
-                                add(MenuAction("Delete template", Icons.Filled.Delete, onDelete, destructive = true))
-                            } else {
-                                add(MenuAction("Save as template", Icons.Filled.ContentCopy, onConvert))
-                                add(MenuAction("Delete list", Icons.Filled.Delete, onDelete, destructive = true))
-                            }
-                        }
-                    },
-                )
-            }
-        },
+        actions = { menuButton() },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = WF.colors.canvas),
     )
+}
+
+@Composable
+private fun ListActionsMenu(
+    list: ListSummary,
+    shareText: String,
+    shareMarkdown: String,
+    onShare: (String, String) -> Unit,
+    onCopy: (String) -> Unit,
+    onCopied: () -> Unit,
+    onSelect: () -> Unit,
+    onEditList: () -> Unit,
+    onDelete: () -> Unit,
+    onConvert: () -> Unit,
+    onUseTemplate: () -> Unit,
+    onMoveToLists: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Icon(
+            // Grocery is auto-built, so it has no rename/template/delete actions —
+            // but it still shares, and it is the list people actually share, so it
+            // gets the share glyph rather than an overflow with one item in it.
+            imageVector = if (list.isGrocery) Icons.Filled.Share else Icons.Filled.MoreVert,
+            contentDescription = if (list.isGrocery) "Share list" else "List actions",
+            tint = WF.colors.ink,
+            modifier = Modifier.padding(end = 12.dp).clickable { menu = true },
+        )
+        ListRowMenu(
+            expanded = menu,
+            onDismiss = { menu = false },
+            items = buildList {
+                if (shareText.isNotEmpty()) {
+                    add(MenuAction("Share list", Icons.Filled.Share, onClick = { onShare(list.name, shareText) }))
+                    // Beside Share rather than replacing it: the share sheet hands
+                    // the list to a person, this hands it to a document.
+                    add(MenuAction("Copy as Markdown", Icons.Filled.ContentCopy, onClick = { onCopy(shareMarkdown); onCopied() }))
+                }
+                if (!list.isGrocery) {
+                    add(MenuAction("Select items to edit", Icons.Filled.Checklist, onSelect))
+                    add(MenuAction("Edit list", Icons.Filled.Edit, onEditList))
+                    if (list.isTemplate) {
+                        add(MenuAction("Use template", Icons.Filled.Checklist, onUseTemplate))
+                        add(MenuAction("Move to Lists", Icons.AutoMirrored.Filled.Undo, onMoveToLists))
+                        add(MenuAction("Delete template", Icons.Filled.Delete, onDelete, destructive = true))
+                    } else {
+                        add(MenuAction("Save as template", Icons.Filled.ContentCopy, onConvert))
+                        add(MenuAction("Delete list", Icons.Filled.Delete, onDelete, destructive = true))
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable

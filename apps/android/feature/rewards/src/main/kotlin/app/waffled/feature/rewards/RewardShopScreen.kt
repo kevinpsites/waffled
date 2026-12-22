@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -65,8 +68,6 @@ import kotlinx.coroutines.launch
  * jar's fill, each tile's "N more to unlock". They are four presentations, not four
  * balances — which is why nothing here does its own bookkeeping and the only arithmetic
  * is [RewardsMath] over what the server sent.
- *
- * **Scope:** phone layout only. The `embedded` iPad/kiosk variant is a later phase.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,6 +79,8 @@ fun RewardShopScreen(
     maySpend: Boolean,
     onEdit: (RewardsApi.Reward) -> Unit,
     modifier: Modifier = Modifier,
+    /** No tab bar floats over a tablet's page, so only the system bar needs clearing. */
+    kiosk: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
 
@@ -115,20 +118,10 @@ fun RewardShopScreen(
     val walletKey = saving?.currency ?: model.defaultCurrencyKey
     val walletCurrency = model.currency(walletKey)
 
-    /** Categories that actually hold a reward — only those earn a filter chip. */
-    val presentCategories = remember(rewards) {
-        val used = rewards.map { ShopCategory.of(it.category) }.toSet()
-        ShopCategory.entries.filter { it in used }
-    }
-    // A chip whose category emptied out must not keep filtering. Derived, not assigned,
-    // so this never writes state mid-composition.
-    val activeCategory = category?.takeIf { key -> presentCategories.any { it.key == key } }
-    val sections = remember(rewards, activeCategory) {
-        presentCategories
-            .filter { activeCategory == null || it.key == activeCategory }
-            .map { cat -> cat to rewards.filter { ShopCategory.of(it.category) == cat } }
-            .filter { it.second.isNotEmpty() }
-    }
+    val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val presentCategories = remember(rewards) { ShopSections.categories(rewards) }
+    val activeCategory = ShopSections.active(category, rewards)
+    val sections = remember(rewards, activeCategory) { ShopSections.of(rewards, activeCategory) }
 
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -151,8 +144,8 @@ fun RewardShopScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 12.dp,
-                // Content scrolls UNDER the tab bar.
-                bottom = WF.spacing.tabBarClearance,
+                // On a phone, content scrolls UNDER the tab bar.
+                bottom = if (kiosk) 32.dp + navigationBar else WF.spacing.tabBarClearance,
             ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

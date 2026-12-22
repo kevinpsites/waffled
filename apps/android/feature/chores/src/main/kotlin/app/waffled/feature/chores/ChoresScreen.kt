@@ -11,19 +11,24 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
@@ -59,6 +64,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +72,8 @@ import app.waffled.core.design.ApprovalActionPair
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.DisclosureChevron
 import app.waffled.core.design.DismissibleErrorBanner
+import app.waffled.core.design.KioskHeaderButton
+import app.waffled.core.design.KioskPageHeader
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.WaffledEmptyState
@@ -78,7 +86,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The chores board — the phone layout of iOS `ChoresView`.
+ * The chores board — the port of iOS `ChoresView`.
  *
  * A day stepper over a stack of per-person column cards, plus an "Up for grabs" column
  * anyone can claim from. Tick to complete; tap an up-for-grabs chore to say who did it;
@@ -86,7 +94,8 @@ import kotlinx.coroutines.withContext
  * the board loads over REST on appear, on pull-to-refresh, on every day step, and after
  * every write.
  *
- * **Scope:** phone only. The iPad/kiosk Kanban board is a later phase.
+ * On a tablet ([kiosk]) the columns sit side by side and chores drag between them; see
+ * [ChoreBoard].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,6 +106,7 @@ fun ChoresScreen(
     /** The signed-in person; null on a shared device nobody has claimed. */
     viewer: Person?,
     modifier: Modifier = Modifier,
+    kiosk: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -171,6 +181,47 @@ fun ChoresScreen(
         proofTarget = ProofTarget(row, claimFor)
     }
 
+    fun tick(row: ChoreRow, isGrabs: Boolean) {
+        when {
+            isGrabs -> claiming = if (claiming == row.id) null else row.id
+            // A photo-required chore must capture one before it can finish — open the
+            // picker instead of ticking.
+            row.needsPhotoToFinish -> startProof(row)
+            else -> scope.launch { model.toggle(row) }
+        }
+    }
+
+    fun claim(row: ChoreRow, personId: String) {
+        claiming = null
+        if (row.requiresPhoto) {
+            startProof(row, claimFor = personId)
+        } else {
+            scope.launch { model.claimComplete(row.id, personId) }
+        }
+    }
+
+    fun openEditor(row: ChoreRow) {
+        if (permissions.canEditChores) editor = ChoreEditorTarget.Edit(row)
+    }
+
+    fun openMove(row: ChoreRow) {
+        if (permissions.canReassign(row.status)) moving = row
+    }
+
+    fun addTo(column: ChoreColumn) {
+        editor = ChoreEditorTarget.New(personId = if (column.isGrabs) null else column.id)
+    }
+
+    fun rowCoin(row: ChoreRow): String? =
+        "${model.currencySymbol(row.rewardCurrency)} ${row.rewardAmount}".takeIf { row.rewardAmount > 0 }
+
+    fun refresh() {
+        scope.launch {
+            model.load()
+            model.loadAwaiting()
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (rows.isEmpty()) model.load()
         model.loadCurrencies()
@@ -187,7 +238,94 @@ fun ChoresScreen(
         }
     }
 
-    Box(
+    if (kiosk) {
+        Column(
+            modifier.fillMaxSize().background(WF.colors.canvas).padding(start = 20.dp, end = 20.dp, top = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            KioskPageHeader("Chores", "Tick one off — or drag a chore to whoever did it.") {
+                KioskHeaderButton(Icons.Filled.Add, "New chore") { editor = ChoreEditorTarget.New(personId = null) }
+            }
+            proofError?.let { message ->
+                Box(Modifier.widthIn(max = 760.dp)) {
+                    DismissibleErrorBanner(message = message, onDismiss = { model.dismissProofError() })
+                }
+            }
+            if (showApprovals) {
+                // Capped: a long queue scrolls instead of pushing the board off the page.
+                Box(Modifier.widthIn(max = 760.dp).heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                    ApprovalsCard(
+                        rows = awaiting,
+                        members = members,
+                        coinFor = { row -> coinLabel(row, model) },
+                        onOpenProof = { reviewing = it },
+                        onApprove = { row -> scope.launch { model.approve(row.id) } },
+                        onReject = { row -> scope.launch { model.reject(row.id) } },
+                        kiosk = true,
+                    )
+                }
+            }
+            Box(Modifier.widthIn(max = 440.dp)) {
+                DateNav(
+                    meta = meta,
+                    onPrevious = { scope.launch { model.shift(-1) } },
+                    onNext = { scope.launch { model.shift(1) } },
+                    onToday = { scope.launch { model.goToday() } },
+                )
+            }
+            when {
+                rows.isEmpty() && !snapshot.loaded -> WaffledLoading(top = 32.dp)
+
+                rows.isEmpty() && failed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    WaffledEmptyState(emoji = "😕", title = "Couldn’t load chores", top = 32.dp)
+                    TextButton(onClick = ::refresh) {
+                        Text("Try again", style = WF.type.label, color = WF.colors.primary)
+                    }
+                }
+
+                else -> PullToRefreshBox(
+                    isRefreshing = loading && rows.isNotEmpty(),
+                    onRefresh = ::refresh,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                    ChoreBoard(
+                        columns = columns,
+                        canDropOn = { ChoreDrop.accepts(it, members) },
+                        onDrop = { choreId, columnId ->
+                            ChoreDrop.resolve(choreId, columnId, model.rows, members, permissions)
+                                ?.let { scope.launch { model.move(it) } }
+                        },
+                    ) { column, isDropTarget ->
+                        ChoreBoardColumn(
+                            column = column,
+                            isDropTarget = isDropTarget,
+                            canAdd = permissions.canAddTo(column.isGrabs),
+                            onAdd = { addTo(column) },
+                        ) { row ->
+                            ChoreRowItem(
+                                row = row,
+                                isGrabs = column.isGrabs,
+                                permissions = permissions,
+                                claimCandidates = claimCandidates,
+                                coin = rowCoin(row),
+                                isClaiming = claiming == row.id,
+                                onTick = { tick(row, column.isGrabs) },
+                                onClaim = { personId -> claim(row, personId) },
+                                onCancelClaim = { claiming = null },
+                                onOpen = { openEditor(row) },
+                                onMove = { openMove(row) },
+                                onOpenProof = { reviewing = row },
+                                onApprove = { scope.launch { model.approve(row.id) } },
+                                onReject = { scope.launch { model.reject(row.id) } },
+                                kiosk = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    } else Box(
         modifier
             .fillMaxSize()
             .background(WF.colors.canvas),
@@ -223,12 +361,7 @@ fun ChoresScreen(
                 // Only a REFRESH spins here; the first load already draws WaffledLoading,
                 // and two spinners at once reads as a stutter.
                 isRefreshing = loading && rows.isNotEmpty(),
-                onRefresh = {
-                    scope.launch {
-                        model.load()
-                        model.loadAwaiting()
-                    }
-                },
+                onRefresh = ::refresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(
@@ -303,10 +436,7 @@ fun ChoresScreen(
                             isCollapsed = column.id in collapsed,
                             claimingId = claiming,
                             isToday = meta.isToday,
-                            coinFor = { row ->
-                                "${model.currencySymbol(row.rewardCurrency)} ${row.rewardAmount}"
-                                    .takeIf { row.rewardAmount > 0 }
-                            },
+                            coinFor = ::rowCoin,
                             onToggleCollapsed = {
                                 collapsed = if (column.id in collapsed) {
                                     collapsed - column.id
@@ -314,39 +444,15 @@ fun ChoresScreen(
                                     collapsed + column.id
                                 }
                             },
-                            onTick = { row ->
-                                when {
-                                    column.isGrabs ->
-                                        claiming = if (claiming == row.id) null else row.id
-                                    // A photo-required chore must capture one before it can
-                                    // finish — open the picker instead of ticking.
-                                    row.needsPhotoToFinish -> startProof(row)
-                                    else -> scope.launch { model.toggle(row) }
-                                }
-                            },
-                            onClaim = { row, personId ->
-                                claiming = null
-                                if (row.requiresPhoto) {
-                                    startProof(row, claimFor = personId)
-                                } else {
-                                    scope.launch { model.claimComplete(row.id, personId) }
-                                }
-                            },
+                            onTick = { row -> tick(row, column.isGrabs) },
+                            onClaim = ::claim,
                             onCancelClaim = { claiming = null },
-                            onOpenRow = { row ->
-                                if (permissions.canEditChores) editor = ChoreEditorTarget.Edit(row)
-                            },
-                            onMoveRow = { row ->
-                                if (permissions.canReassign(row.status)) moving = row
-                            },
+                            onOpenRow = ::openEditor,
+                            onMoveRow = ::openMove,
                             onOpenProof = { reviewing = it },
                             onApprove = { row -> scope.launch { model.approve(row.id) } },
                             onReject = { row -> scope.launch { model.reject(row.id) } },
-                            onAdd = {
-                                editor = ChoreEditorTarget.New(
-                                    personId = if (column.isGrabs) null else column.id,
-                                )
-                            },
+                            onAdd = { addTo(column) },
                         )
                     }
                 }
@@ -401,9 +507,7 @@ fun ChoresScreen(
             members = members,
             onPick = { personId ->
                 moving = null
-                scope.launch {
-                    if (personId == null) model.unassign(row.id) else model.assign(row.id, personId)
-                }
+                scope.launch { model.move(ChoreMove(row.id, personId)) }
             },
             onDismiss = { moving = null },
         )
@@ -559,6 +663,8 @@ private fun ApprovalsCard(
     onOpenProof: (ChoreRow) -> Unit,
     onApprove: (ChoreRow) -> Unit,
     onReject: (ChoreRow) -> Unit,
+    /** One line per chore, with the buttons at its end. */
+    kiosk: Boolean = false,
 ) {
     WaffledCard(padding = 14.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.lg)) {
@@ -576,6 +682,14 @@ private fun ApprovalsCard(
             }
             rows.forEachIndexed { index, row ->
                 if (index > 0) HairlineDivider()
+                val decision: @Composable () -> Unit = {
+                    ApprovalActionPair(
+                        denyLabel = "Not yet",
+                        isKiosk = kiosk,
+                        onDeny = { onReject(row) },
+                        onApprove = { onApprove(row) },
+                    )
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.md)) {
                     Row(
                         Modifier.fillMaxWidth(),
@@ -586,7 +700,7 @@ private fun ApprovalsCard(
                         AvatarFromHex(
                             colorHex = member?.colorHex,
                             emoji = member?.displayEmoji ?: "🙂",
-                            size = 36.dp,
+                            size = if (kiosk) 34.dp else 36.dp,
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
@@ -611,13 +725,9 @@ private fun ApprovalsCard(
                             }
                         }
                         ChoreProofThumb(row = row, onTap = { onOpenProof(row) })
+                        if (kiosk) decision()
                     }
-                    ApprovalActionPair(
-                        denyLabel = "Not yet",
-                        isKiosk = false,
-                        onDeny = { onReject(row) },
-                        onApprove = { onApprove(row) },
-                    )
+                    if (!kiosk) decision()
                 }
             }
         }
@@ -669,18 +779,7 @@ private fun ChoreColumnCard(
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (column.isGrabs) {
-                Box(
-                    Modifier
-                        .size(30.dp)
-                        .background(WF.colors.gold.copy(alpha = 0.15f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("🙌", style = TextStyle(fontSize = 16.sp))
-                }
-            } else {
-                AvatarFromHex(colorHex = column.colorHex, emoji = column.emoji ?: "🙂", size = 30.dp)
-            }
+            ColumnAvatar(column, size = 30.dp)
             Text(
                 text = column.name,
                 modifier = Modifier.weight(1f),
@@ -689,23 +788,7 @@ private fun ChoreColumnCard(
                 style = WF.type.cardTitle,
                 color = WF.colors.ink,
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = if (column.allDone) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                    contentDescription = null,
-                    // `success` is the finished-work colour across the app.
-                    tint = if (column.allDone) WF.colors.success else WF.colors.ink3,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = "${column.done}/${column.items.size}",
-                    style = WF.type.micro,
-                    color = WF.colors.ink2,
-                )
-            }
+            ColumnTally(column)
             DisclosureChevron(isOpen = !isCollapsed)
         }
 
@@ -755,28 +838,71 @@ private fun ChoreColumnCard(
 
         // Assigning work to someone else is manage-only; anyone may add to Up for grabs.
         if (permissions.canAddTo(column.isGrabs)) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onAdd)
-                    .padding(top = WF.spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = null,
-                    tint = WF.colors.ink3,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text("Add chore", style = WF.type.bodySmall, color = WF.colors.ink3)
-            }
+            AddChoreRow(onAdd, topPadding = WF.spacing.sm)
         }
     }
 }
 
 @Composable
-private fun ChoreRowItem(
+internal fun ColumnAvatar(column: ChoreColumn, size: Dp) {
+    if (column.isGrabs) {
+        Box(
+            Modifier
+                .size(size)
+                .background(WF.colors.gold.copy(alpha = 0.15f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("🙌", style = TextStyle(fontSize = 16.sp))
+        }
+    } else {
+        AvatarFromHex(colorHex = column.colorHex, emoji = column.emoji ?: "🙂", size = size)
+    }
+}
+
+/** "2/5" done, with a filled check once the column is finished. */
+@Composable
+internal fun ColumnTally(column: ChoreColumn) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (column.allDone) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+            contentDescription = null,
+            // `success` is the finished-work colour across the app.
+            tint = if (column.allDone) WF.colors.success else WF.colors.ink3,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = "${column.done}/${column.items.size}",
+            style = WF.type.micro,
+            color = WF.colors.ink2,
+        )
+    }
+}
+
+@Composable
+internal fun AddChoreRow(onAdd: () -> Unit, topPadding: Dp) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onAdd)
+            .padding(top = topPadding),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Add,
+            contentDescription = null,
+            tint = WF.colors.ink3,
+            modifier = Modifier.size(14.dp),
+        )
+        Text("Add chore", style = WF.type.bodySmall, color = WF.colors.ink3)
+    }
+}
+
+@Composable
+internal fun ChoreRowItem(
     row: ChoreRow,
     isGrabs: Boolean,
     permissions: ChorePermissions,
@@ -791,15 +917,21 @@ private fun ChoreRowItem(
     onOpenProof: () -> Unit,
     onApprove: () -> Unit,
     onReject: () -> Unit,
+    /** On the tablet board the row itself drags, so it draws no move button. */
+    kiosk: Boolean = false,
 ) {
     val canDecide = permissions.canDecide(row.status)
+    val canReassign = permissions.canReassign(row.status)
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
                 // Tapping the row edits the chore — a manage-only act, so without the
                 // capability the tap is a no-op rather than a dead end.
-                .clickable(onClick = onOpen)
+                .then(
+                    if (kiosk && canReassign) Modifier.choreDragHandle(row, onOpen, onMove)
+                    else Modifier.clickable(onClick = onOpen),
+                )
                 .padding(top = 9.dp, bottom = if (canDecide) 4.dp else 9.dp),
             horizontalArrangement = Arrangement.spacedBy(11.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -813,6 +945,7 @@ private fun ChoreRowItem(
                 ) {
                     Text(
                         text = row.emoji?.let { "$it ${row.title}" } ?: row.title,
+                        modifier = if (kiosk) Modifier.weight(1f, fill = false) else Modifier,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
@@ -825,42 +958,23 @@ private fun ChoreRowItem(
                     if (row.streak >= 2) {
                         Text("🔥 ${row.streak}", style = WF.type.micro, color = WF.colors.ink2)
                     }
-                    if (!row.isDone && !row.isAwaiting) {
-                        // A carried-forward one-off gets a loud pill; a not-yet-due one
-                        // gets a calm hint. Both are precomputed on the row.
-                        row.overdueLabel?.let {
-                            WaffledStatusBadge(
-                                text = "overdue · $it",
-                                color = WF.colors.primaryD,
-                                size = 10.5.sp,
-                                weight = FontWeight.Black,
-                            )
-                        } ?: row.upcomingLabel?.let {
-                            WaffledStatusBadge(
-                                text = it,
-                                color = WF.colors.ink3,
-                                size = 10.5.sp,
-                                weight = FontWeight.Black,
-                            )
-                        }
-                    }
+                    if (!kiosk) DueBadge(row)
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    coin?.let { Text(it, style = WF.type.micro, color = WF.colors.ink3) }
-                    row.dueTimeLabel?.let {
-                        Text("🕒 $it", style = WF.type.micro, color = WF.colors.ink3)
+                if (kiosk) {
+                    // A board column is too narrow for the due badge beside the title.
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RowFacts(row, coin)
+                        DueBadge(row)
                     }
-                    if (row.isAwaiting) {
-                        WaffledStatusBadge(
-                            text = "Needs OK",
-                            color = WF.colors.primary,
-                            size = 10.sp,
-                            weight = FontWeight.Black,
-                        )
-                    }
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) { RowFacts(row, coin) }
                 }
             }
 
@@ -870,12 +984,9 @@ private fun ChoreRowItem(
                 ChoreProofThumb(row = row, onTap = onOpenProof)
             }
 
-            if (permissions.canReassign(row.status)) {
-                // Reassignment is a MENU, not a drag. iOS drags a row between side-by-side
-                // columns; on a phone the columns are stacked and collapsible, so a drag
-                // would mean auto-scrolling the list under the finger. A picker does the
-                // same job with one tap, and Compose's drag-and-drop APIs are still
-                // experimental.
+            if (canReassign && !kiosk) {
+                // A menu, not a drag: the phone's columns are stacked, so a drag would mean
+                // scrolling the list under the finger.
                 Icon(
                     imageVector = Icons.Filled.SwapHoriz,
                     contentDescription = "Move to someone else",
@@ -889,7 +1000,9 @@ private fun ChoreRowItem(
 
         // Approve / Not yet sit on their own line beneath the row, so the row above stays
         // tick · title · photo instead of cramming until the labels wrap.
-        if (canDecide) {
+        if (canDecide && kiosk) {
+            ColumnDecision(onReject, onApprove, Modifier.padding(bottom = 9.dp))
+        } else if (canDecide) {
             ApprovalActionPair(
                 denyLabel = "Not yet",
                 isKiosk = false,
@@ -900,8 +1013,49 @@ private fun ChoreRowItem(
         }
 
         if (isGrabs && isClaiming) {
-            ClaimPicker(members = claimCandidates, onPick = onClaim, onCancel = onCancelClaim)
+            ClaimPicker(members = claimCandidates, onPick = onClaim, onCancel = onCancelClaim, kiosk = kiosk)
         }
+    }
+}
+
+/**
+ * A carried-forward one-off gets a loud pill; a not-yet-due one gets a calm hint. Both
+ * labels are precomputed on the row.
+ */
+@Composable
+private fun DueBadge(row: ChoreRow) {
+    if (row.isDone || row.isAwaiting) return
+    row.overdueLabel?.let {
+        WaffledStatusBadge(
+            text = "overdue · $it",
+            color = WF.colors.primaryD,
+            size = 10.5.sp,
+            weight = FontWeight.Black,
+        )
+    } ?: row.upcomingLabel?.let {
+        WaffledStatusBadge(
+            text = it,
+            color = WF.colors.ink3,
+            size = 10.5.sp,
+            weight = FontWeight.Black,
+        )
+    }
+}
+
+/** The line under a chore's title: its reward, its time, and whether it waits on a parent. */
+@Composable
+private fun RowFacts(row: ChoreRow, coin: String?) {
+    coin?.let { Text(it, style = WF.type.micro, color = WF.colors.ink3) }
+    row.dueTimeLabel?.let {
+        Text("🕒 $it", style = WF.type.micro, color = WF.colors.ink3)
+    }
+    if (row.isAwaiting) {
+        WaffledStatusBadge(
+            text = "Needs OK",
+            color = WF.colors.primary,
+            size = 10.sp,
+            weight = FontWeight.Black,
+        )
     }
 }
 
@@ -947,23 +1101,18 @@ private fun ChoreTick(row: ChoreRow, isGrabs: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** "Who did it?" — the inline avatar row under an up-for-grabs chore. */
+/** "Who did it?" — the inline avatars under an up-for-grabs chore. */
 @Composable
 private fun ClaimPicker(
     members: List<Person>,
     onPick: (String) -> Unit,
     onCancel: () -> Unit,
+    /** Faces go below the question and wrap, so a whole family fits a board column. */
+    kiosk: Boolean,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = WF.spacing.sm, horizontal = WF.spacing.xxs),
-        horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("Who did it?", style = WF.type.micro, color = WF.colors.ink2)
+    val faces: @Composable () -> Unit = {
         members.forEach { member ->
-            Box(Modifier.clickable { onPick(member.id) }) {
+            Box(Modifier.clickable(onClickLabel = member.name) { onPick(member.id) }) {
                 AvatarFromHex(
                     colorHex = member.colorHex,
                     emoji = member.displayEmoji,
@@ -971,15 +1120,36 @@ private fun ClaimPicker(
                 )
             }
         }
-        Spacer(Modifier.weight(1f))
-        Icon(
-            imageVector = Icons.Filled.Close,
-            contentDescription = "Cancel",
-            tint = WF.colors.ink3,
-            modifier = Modifier
-                .size(18.dp)
-                .clickable(onClick = onCancel),
-        )
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = WF.spacing.sm, horizontal = WF.spacing.xxs),
+        verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Who did it?", style = WF.type.micro, color = WF.colors.ink2)
+            if (!kiosk) faces()
+            Spacer(Modifier.weight(1f))
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = "Cancel",
+                tint = WF.colors.ink3,
+                modifier = Modifier
+                    .size(18.dp)
+                    .clickable(onClick = onCancel),
+            )
+        }
+        if (kiosk) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+            ) { faces() }
+        }
     }
 }
 
@@ -988,7 +1158,8 @@ private fun ClaimPicker(
 // ---------------------------------------------------------------------------
 
 /**
- * "Move this chore" — the phone's answer to iOS's drag between columns. Manage-gated by
+ * "Move this chore" — the phone's answer to the board's drag between columns, and the
+ * tablet's for anyone who can't drag. Manage-gated by
  * the caller; picking "Up for grabs" unassigns.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1065,6 +1236,6 @@ private fun MoveTargetRow(
 
 /** The hairline between rows — Material3's divider, tinted with the shared hairline. */
 @Composable
-private fun HairlineDivider() {
+internal fun HairlineDivider() {
     HorizontalDivider(thickness = 1.dp, color = WF.colors.hair)
 }

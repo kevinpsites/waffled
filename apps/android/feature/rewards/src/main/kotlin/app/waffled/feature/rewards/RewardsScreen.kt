@@ -44,11 +44,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.design.ApprovalActionPair
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.DisclosureChevron
+import app.waffled.core.design.KioskPageHeader
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
@@ -60,7 +63,7 @@ import app.waffled.core.model.Person
 import kotlinx.coroutines.launch
 
 /**
- * The Rewards tab — the phone port of iOS `RewardsView`.
+ * The Rewards tab — the port of iOS `RewardsView`.
  *
  * The tab **is** the shop: a person-tab strip on top (like the calendar filters), the
  * selected person's shop below, and the parent actions in the header — approvals, spot
@@ -69,9 +72,6 @@ import kotlinx.coroutines.launch
  * Rewards is a **sub-flag of chores**, not a module of its own: the caller must have
  * checked [RewardsAccess.isVisible] before routing here. That gate needs both the chores
  * module and the household's `chores.rewards` flag.
- *
- * **Scope:** phone layout only — the kiosk header and the pushed (non-embedded) shop are
- * a later phase.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,6 +80,7 @@ fun RewardsScreen(
     /** The signed-in person — the source of every capability gate on this screen. */
     me: Person?,
     modifier: Modifier = Modifier,
+    kiosk: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val snapshot by model.state.collectAsStateWithLifecycle()
@@ -123,6 +124,7 @@ fun RewardsScreen(
             onApprovals = { showApprovals = true },
             onAward = { showAward = true },
             onManage = { showManage = true },
+            kiosk = kiosk,
         )
 
         if (people.isNotEmpty()) {
@@ -141,6 +143,7 @@ fun RewardsScreen(
                 canManage = canManage,
                 maySpend = RewardsAccess.maySpend(me, walletOwnerId = activePerson),
                 onEdit = { editing = EditorTarget.Edit(it) },
+                kiosk = kiosk,
             )
 
             loading && !model.loaded -> WaffledLoading(top = 60.dp)
@@ -199,6 +202,7 @@ fun RewardsScreen(
         ApprovalsSheet(
             model = model,
             onDismiss = { showApprovals = false },
+            kiosk = kiosk,
         )
     }
 }
@@ -219,7 +223,19 @@ private fun RewardsHeader(
     onApprovals: () -> Unit,
     onAward: () -> Unit,
     onManage: () -> Unit,
+    kiosk: Boolean,
 ) {
+    val actions: @Composable () -> Unit = {
+        RewardsActions(pendingCount, canApprove, canGrant, canManage, onApprovals, onAward, onManage)
+    }
+    if (kiosk) {
+        KioskPageHeader(
+            "Rewards",
+            "Spend stars on what your family loves.",
+            Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 4.dp),
+        ) { actions() }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -233,6 +249,21 @@ private fun RewardsHeader(
             style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
             color = WF.colors.ink,
         )
+        actions()
+    }
+}
+
+@Composable
+private fun RewardsActions(
+    pendingCount: Int,
+    canApprove: Boolean,
+    canGrant: Boolean,
+    canManage: Boolean,
+    onApprovals: () -> Unit,
+    onAward: () -> Unit,
+    onManage: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         // An approver with an empty queue gets no bell — a badge-less bell that opens an
         // empty sheet is the kind of dead control this repo has audited out before.
         if (canApprove && pendingCount > 0) {
@@ -460,17 +491,13 @@ private fun CatalogRow(
     }
 }
 
-/**
- * The approvals queue — every pending redemption, with Deny/Approve.
- *
- * `isKiosk = false`: this is the phone layout, so [app.waffled.core.design.ApprovalActionPair]
- * draws its full-width pair rather than the tablet's inline capsules.
- */
+/** The approvals queue — every pending redemption, with Deny/Approve. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ApprovalsSheet(
     model: RewardsModel,
     onDismiss: () -> Unit,
+    kiosk: Boolean,
 ) {
     val scope = rememberCoroutineScope()
     val pending = model.economy.pending
@@ -525,6 +552,7 @@ private fun ApprovalsSheet(
                                 colorHex = model.currency(redemption.currency)?.color,
                                 onDeny = { scope.launch { model.deny(redemption.id) } },
                                 onApprove = { scope.launch { model.approve(redemption.id) } },
+                                kiosk = kiosk,
                             )
                         }
                     }
@@ -541,16 +569,21 @@ private fun ApprovalRow(
     colorHex: String?,
     onDeny: () -> Unit,
     onApprove: () -> Unit,
+    /** One line, with the buttons at its end. */
+    kiosk: Boolean,
 ) {
+    val decision: @Composable () -> Unit = {
+        ApprovalActionPair(denyLabel = "Deny", isKiosk = kiosk, onDeny = onDeny, onApprove = onApprove)
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (kiosk) 12.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AvatarFromHex(
                 colorHex = redemption.personColor,
                 emoji = redemption.personAvatar ?: "🙂",
-                size = 36.dp,
+                size = if (kiosk) 34.dp else 36.dp,
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -567,16 +600,14 @@ private fun ApprovalRow(
                         style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                         color = WF.colors.ink,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (kiosk) Modifier.weight(1f, fill = false) else Modifier,
                     )
                     CoinChip(symbol = symbol, colorHex = colorHex, amount = redemption.cost)
                 }
             }
+            if (kiosk) decision()
         }
-        app.waffled.core.design.ApprovalActionPair(
-            denyLabel = "Deny",
-            isKiosk = false,
-            onDeny = onDeny,
-            onApprove = onApprove,
-        )
+        if (!kiosk) decision()
     }
 }

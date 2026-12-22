@@ -318,6 +318,11 @@ class ChoresModel(
         write { api.assign(id, null) }
     }
 
+    /** Carry out a move, whether it came from the Move sheet or a drop on the board. */
+    suspend fun move(move: ChoreMove) {
+        if (move.personId == null) unassign(move.choreId) else assign(move.choreId, move.personId)
+    }
+
     /** Claim an up-for-grabs chore for a person and mark it done in one motion. */
     suspend fun claimComplete(id: String, personId: String) {
         write {

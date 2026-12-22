@@ -6,15 +6,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.DismissibleErrorBanner
+import app.waffled.core.design.KioskHeaderButton
+import app.waffled.core.design.KioskPageHeader
 import app.waffled.core.design.Pill
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.SegmentedRow
@@ -64,7 +72,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * The Goals tab — the phone port of the iOS `GoalsView`.
+ * The Goals tab — the port of the iOS `GoalsView`.
  *
  * The membership model from the web kiosk folded onto one screen: a horizontal list picker
  * (Family / each person) on top, an All/Shared/Each filter, the featured "spotlight" hero,
@@ -74,7 +82,7 @@ import kotlinx.coroutines.launch
  * Online-only — goals are not a synced table, so this refetches rather than watching a
  * local mirror.
  *
- * **Scope:** phone layout only; the kiosk grid is a later phase.
+ * On a tablet ([kiosk]) the goal cards sit in columns under the shared page header.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,10 +96,12 @@ fun GoalsScreen(
     modifier: Modifier = Modifier,
     /** The household's zone, so the Log sheet's "today" is the household's, not the device's. */
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    kiosk: Boolean = false,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val canManage = GoalsAccess.canManage(me)
+    val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     var logging by remember { mutableStateOf<GoalsApi.Goal?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -121,7 +131,7 @@ fun GoalsScreen(
             .fillMaxSize()
             .background(WF.colors.canvas),
     ) {
-        Row(
+        if (!kiosk) Row(
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
@@ -165,10 +175,19 @@ fun GoalsScreen(
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = WF.spacing.xxl)
-                    // Screens scroll UNDER the tab bar.
-                    .padding(bottom = WF.spacing.tabBarClearance),
+                    // On a phone, screens scroll UNDER the tab bar.
+                    .padding(
+                        top = if (kiosk) 8.dp else 0.dp,
+                        bottom = if (kiosk) 24.dp + navigationBar else WF.spacing.tabBarClearance,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
             ) {
+                if (kiosk) {
+                    KioskPageHeader("Goals", "Log progress and keep your streaks going.") {
+                        if (canManage) KioskHeaderButton(Icons.Filled.Add, "New goal") { creating = true }
+                    }
+                }
+
                 if (state.error) {
                     DismissibleErrorBanner(
                         message = "Couldn't reach the server. Pull to refresh to try again.",
@@ -206,7 +225,7 @@ fun GoalsScreen(
 
                 if (state.pinned.isNotEmpty()) {
                     SectionLabel("Pinned")
-                    state.pinned.forEach { g ->
+                    GoalCards(state.pinned, kiosk) { g ->
                         GoalCard(
                             goal = g,
                             pinned = true,
@@ -219,7 +238,7 @@ fun GoalsScreen(
 
                 if (state.more.isNotEmpty()) {
                     SectionLabel("More ${state.selectedList?.name.orEmpty()} goals · A–Z")
-                    state.more.forEach { g ->
+                    GoalCards(state.more, kiosk) { g ->
                         GoalCard(
                             goal = g,
                             pinned = false,
@@ -574,6 +593,33 @@ private fun ContributionRow(participant: GoalsApi.Participant, unit: String?, fr
             textAlign = TextAlign.End,
             modifier = Modifier.width(66.dp),
         )
+    }
+}
+
+/**
+ * One band's cards: a stack on a phone, columns on a tablet. Not a lazy grid, because the
+ * page around it scrolls and a nested one would have no height to lay out in.
+ */
+@Composable
+private fun GoalCards(goals: List<GoalsApi.Goal>, kiosk: Boolean, card: @Composable (GoalsApi.Goal) -> Unit) {
+    if (!kiosk) {
+        goals.forEach { card(it) }
+        return
+    }
+    val gap = 14.dp
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = with(GridCells.Adaptive(300.dp)) {
+            LocalDensity.current.run { calculateCrossAxisCellSizes(constraints.maxWidth, gap.roundToPx()).size }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            goals.chunked(columns).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    line.forEach { goal -> Box(Modifier.weight(1f)) { card(goal) } }
+                    // Keeps a short last line in its columns instead of stretching it.
+                    repeat(columns - line.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
     }
 }
 

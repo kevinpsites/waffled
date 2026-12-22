@@ -292,6 +292,7 @@ private fun KioskListsPage(container: AppContainer, actions: ShellActions) {
         detail = { summary ->
             val model = remember(summary.id) { ListDetailModel(summary, container.listsApi, container.refreshBus) }
             ListDetailScreen(
+                kiosk = true,
                 model = model,
                 onBack = null,
                 members = members,

@@ -299,6 +299,23 @@ class ChoresModelTest {
     }
 
     @Test
+    fun `moving a chore sends the new person, or none for up for grabs`() = runTest {
+        for ((target, sent) in listOf("p2" to "\"p2\"", null to "null")) {
+            enqueueDay(instanceJson("a", personId = "p1"))
+            val model = model()
+            model.load()
+            harness.takeRequest()
+
+            harness.enqueueJson("{}")
+            enqueueDay(instanceJson("a", personId = target))
+            model.move(ChoreMove("a", target))
+
+            assertTrue("\"personId\":$sent" in harness.takeRequest().body.readUtf8())
+            harness.takeRequest()
+        }
+    }
+
+    @Test
     fun `unassigning a chore that is already up for grabs is a no-op`() = runTest {
         enqueueDay(instanceJson("a"))
         val model = model()

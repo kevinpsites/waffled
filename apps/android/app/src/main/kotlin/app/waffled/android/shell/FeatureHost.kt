@@ -235,6 +235,7 @@ fun RouteHost(
     when (route) {
         AppRoute.Goals -> withBack {
             GoalsScreen(
+                kiosk = actions.isKiosk,
                 model = container.goalsModel,
                 me = viewer,
                 members = members,
@@ -308,6 +309,7 @@ fun RouteHost(
 
         AppRoute.Chores -> withBack {
             ChoresScreen(
+                kiosk = actions.isKiosk,
                 model = container.choresModel,
                 members = members,
                 viewer = viewer,
@@ -317,6 +319,7 @@ fun RouteHost(
 
         AppRoute.Rewards -> withBack {
             RewardsScreen(
+                kiosk = actions.isKiosk,
                 model = container.rewardsModel,
                 me = viewer,
                 modifier = if (showBack) Modifier else modifier,
@@ -336,6 +339,7 @@ fun RouteHost(
                 ListDetailModel(route.list, container.listsApi, container.refreshBus)
             }
             ListDetailScreen(
+                kiosk = actions.isKiosk,
                 model = model,
                 onBack = actions.pop,
                 bottomBarHeight = if (actions.isKiosk) 0.dp else WF.spacing.tabBarHeight,
@@ -405,6 +409,7 @@ fun RouteHost(
         AppRoute.Photos -> {
             val motion by container.devicePrefs.screensaverMotion.collectAsStateWithLifecycle()
             PhotosScreen(
+                kiosk = actions.isKiosk,
                 model = container.photosModel,
                 modifier = modifier,
                 onBack = if (showBack) actions.pop else null,

@@ -9,26 +9,34 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,14 +52,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.design.KioskHeaderButton
+import app.waffled.core.design.KioskPageHeader
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledLoading
@@ -60,11 +74,12 @@ import app.waffled.core.design.wfShadow1
 import kotlinx.coroutines.launch
 
 /**
- * The family photo wall — the phone layout of iOS `PhotosView`.
+ * The family photo wall — the port of iOS `PhotosView`.
  *
- * A 2-column grid under a title bar, an album filter, multi-select bulk move/delete, and
- * the add + detail sheets. Photos are not a PowerSync table, so the wall loads over REST
- * on first appear, on pull-to-refresh, and after every mutation.
+ * A grid under a title (two columns on a phone, as many as fit when [kiosk]), an album
+ * filter, multi-select bulk move/delete, and the add + detail sheets. Photos are not a
+ * PowerSync table, so the wall loads over REST on first appear, on pull-to-refresh, and
+ * after every mutation.
  *
  * [slideshow] is the full-screen play-through of the photos on the wall. It is the kiosk
  * module's screensaver, so `app` passes it in; without it the Play control is absent.
@@ -76,6 +91,7 @@ fun PhotosScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     slideshow: (@Composable (photos: List<PhotosApi.Photo>, onClose: () -> Unit) -> Unit)? = null,
+    kiosk: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val snapshot by model.state.collectAsStateWithLifecycle()
@@ -116,24 +132,41 @@ fun PhotosScreen(
     Box(
         modifier
             .fillMaxSize()
+            // In portrait the kiosk's own bar already covers the navigation bar.
+            .then(if (kiosk) Modifier.recalculateWindowInsets() else Modifier)
             .background(WF.colors.canvas),
     ) {
+        val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bar = PhotosBar(
+            selecting = selecting,
+            allSelected = allSelected,
+            canSelectAll = shown.isNotEmpty(),
+            canSelect = rows.isNotEmpty(),
+            onCancelSelection = ::exitSelection,
+            onToggleSelectAll = {
+                selection = if (allSelected) emptySet() else shown.map { it.id }.toSet()
+            },
+            onEnterSelection = { selecting = true; selection = emptySet() },
+            onAdd = { showAdd = true },
+            onBack = onBack,
+            canPlay = shown.isNotEmpty(),
+            onPlay = slideshow?.let { { playing = true } },
+        )
+        val spacing = if (kiosk) 14.dp else 12.dp
         Column(Modifier.fillMaxSize()) {
-            PhotosTopBar(
-                selecting = selecting,
-                allSelected = allSelected,
-                canSelectAll = shown.isNotEmpty(),
-                canSelect = rows.isNotEmpty(),
-                onCancelSelection = ::exitSelection,
-                onToggleSelectAll = {
-                    selection = if (allSelected) emptySet() else shown.map { it.id }.toSet()
-                },
-                onEnterSelection = { selecting = true; selection = emptySet() },
-                onAdd = { showAdd = true },
-                onBack = onBack,
-                canPlay = shown.isNotEmpty(),
-                onPlay = slideshow?.let { { playing = true } },
-            )
+            if (kiosk) {
+                PhotosKioskHeader(bar, Modifier.padding(horizontal = 28.dp).padding(top = 20.dp, bottom = 14.dp))
+                if (albums.isNotEmpty()) {
+                    AlbumFilter(
+                        albums = albums,
+                        selected = activeAlbum,
+                        onSelect = { selectedAlbum = it },
+                        modifier = Modifier.padding(horizontal = 28.dp).padding(bottom = 14.dp),
+                    )
+                }
+            } else {
+                PhotosTopBar(bar)
+            }
 
             PullToRefreshBox(
                 // Only a REFRESH spins here. The first load already renders
@@ -143,19 +176,19 @@ fun PhotosScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
+                    // Three columns on a portrait tablet, four in landscape.
+                    columns = if (kiosk) GridCells.Adaptive(210.dp) else GridCells.Fixed(2),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 12.dp,
+                    contentPadding = if (kiosk) {
+                        PaddingValues(start = 28.dp, end = 28.dp, bottom = 24.dp + navigationBar)
+                    } else {
                         // Content scrolls UNDER the tab bar.
-                        bottom = WF.spacing.tabBarClearance,
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = WF.spacing.tabBarClearance)
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(spacing),
+                    verticalArrangement = Arrangement.spacedBy(spacing),
                 ) {
-                    if (albums.isNotEmpty()) {
+                    if (albums.isNotEmpty() && !kiosk) {
                         item(span = { GridItemSpanFull }) {
                             AlbumFilter(
                                 albums = albums,
@@ -189,6 +222,7 @@ fun PhotosScreen(
                         else -> items(shown, key = { it.id }) { row ->
                             PhotoTile(
                                 row = row,
+                                height = if (kiosk) 220.dp else 150.dp,
                                 selecting = selecting,
                                 selected = row.id in selection,
                                 modifier = Modifier.clickable {
@@ -215,7 +249,15 @@ fun PhotosScreen(
                 busy = busy,
                 onMove = { showMove = true },
                 onDelete = { showDelete = true },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = if (kiosk) 28.dp else 16.dp)
+                    // The tab bar is 64dp PLUS the navigation-bar inset, so iOS's flat 94pt
+                    // would leave this untappable under 3-button navigation.
+                    .then(
+                        if (kiosk) Modifier.navigationBarsPadding().padding(bottom = 18.dp)
+                        else Modifier.padding(bottom = WF.spacing.tabBarClearance),
+                    ),
             )
         }
     }
@@ -317,21 +359,55 @@ private val androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.GridItem
 // Top bar
 // ---------------------------------------------------------------------------
 
-/** The one bar on this screen: [onBack] and [onPlay] draw only when the caller supplies them. */
+/** What the title bar offers, on either layout. Back and Play draw only when they are supplied. */
+private class PhotosBar(
+    val selecting: Boolean,
+    val allSelected: Boolean,
+    val canSelectAll: Boolean,
+    val canSelect: Boolean,
+    val onCancelSelection: () -> Unit,
+    val onToggleSelectAll: () -> Unit,
+    val onEnterSelection: () -> Unit,
+    val onAdd: () -> Unit,
+    val onBack: (() -> Unit)?,
+    val canPlay: Boolean,
+    val onPlay: (() -> Unit)?,
+)
+
 @Composable
-private fun PhotosTopBar(
-    selecting: Boolean,
-    allSelected: Boolean,
-    canSelectAll: Boolean,
-    canSelect: Boolean,
-    onCancelSelection: () -> Unit,
-    onToggleSelectAll: () -> Unit,
-    onEnterSelection: () -> Unit,
-    onAdd: () -> Unit,
-    onBack: (() -> Unit)?,
-    canPlay: Boolean,
-    onPlay: (() -> Unit)?,
-) {
+private fun PhotosKioskHeader(bar: PhotosBar, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        bar.onBack?.let { BarIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back", WF.colors.ink, onClick = it) }
+        KioskPageHeader("Photos", "Your family's moments, all in one place.", Modifier.weight(1f)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (bar.selecting) {
+                    val label = if (bar.allSelected) "Deselect all" else "Select all"
+                    HeaderPill(Icons.Filled.Checklist, label, bar.canSelectAll, bar.onToggleSelectAll)
+                    HeaderPill(Icons.Filled.Close, "Cancel", onClick = bar.onCancelSelection)
+                } else {
+                    bar.onPlay?.let { HeaderPill(Icons.Filled.PlayArrow, "Play", bar.canPlay, it) }
+                    HeaderPill(Icons.Outlined.CheckCircle, "Select", bar.canSelect, bar.onEnterSelection)
+                    HeaderPill(Icons.Filled.Add, "Add photos", onClick = bar.onAdd)
+                }
+            }
+        }
+    }
+}
+
+/** The shared header button, faded and inert while there is nothing for it to act on. */
+@Composable
+private fun HeaderPill(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    if (enabled) {
+        KioskHeaderButton(icon, label, onClick)
+    } else {
+        Box(Modifier.alpha(0.5f).clearAndSetSemantics { contentDescription = label; disabled() }) {
+            KioskHeaderButton(icon, label) {}
+        }
+    }
+}
+
+@Composable
+private fun PhotosTopBar(bar: PhotosBar) {
     Box(
         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(min = 40.dp),
         contentAlignment = Alignment.Center,
@@ -342,27 +418,27 @@ private fun PhotosTopBar(
             color = WF.colors.ink,
         )
         Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-            if (selecting) {
-                BarText("Cancel", onClick = onCancelSelection)
+            if (bar.selecting) {
+                BarText("Cancel", onClick = bar.onCancelSelection)
             } else {
-                onBack?.let { BarIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back", WF.colors.ink, onClick = it) }
-                onPlay?.let {
+                bar.onBack?.let { BarIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back", WF.colors.ink, onClick = it) }
+                bar.onPlay?.let {
                     BarIcon(
                         Icons.Filled.PlayArrow,
                         "Play",
-                        if (canPlay) WF.colors.primary else WF.colors.ink3,
-                        enabled = canPlay,
+                        if (bar.canPlay) WF.colors.primary else WF.colors.ink3,
+                        enabled = bar.canPlay,
                         onClick = it,
                     )
                 }
             }
         }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-            if (selecting) {
-                BarText(if (allSelected) "Deselect All" else "Select All", enabled = canSelectAll, onClick = onToggleSelectAll)
+            if (bar.selecting) {
+                BarText(if (bar.allSelected) "Deselect All" else "Select All", enabled = bar.canSelectAll, onClick = bar.onToggleSelectAll)
             } else {
-                BarText("Select", enabled = canSelect, onClick = onEnterSelection)
-                BarIcon(Icons.Filled.Add, "Add", WF.colors.primary, onClick = onAdd)
+                BarText("Select", enabled = bar.canSelect, onClick = bar.onEnterSelection)
+                BarIcon(Icons.Filled.Add, "Add", WF.colors.primary, onClick = bar.onAdd)
             }
         }
     }
@@ -447,11 +523,6 @@ private fun SelectionBar(
     val enabled = count > 0 && !busy
     Row(
         modifier = modifier
-            .padding(horizontal = 16.dp)
-            // The tab bar is 64dp PLUS the navigation-bar inset, so iOS's flat 94pt
-            // would leave this untappable under 3-button navigation. Use the token that
-            // exists for exactly this clearance.
-            .padding(bottom = WF.spacing.tabBarClearance)
             .fillMaxWidth()
             .wfShadow1(shape)
             .background(WF.colors.card, shape)
