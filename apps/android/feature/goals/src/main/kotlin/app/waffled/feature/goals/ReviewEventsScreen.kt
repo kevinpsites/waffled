@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -86,8 +88,6 @@ import kotlinx.coroutines.launch
  *
  * Every write is idempotent on (event, occurrence, goal) server-side; the busy guard in
  * [ReviewEventsModel] is what stops a double-tap needing that dedupe in the first place.
- *
- * **Scope:** phone layout only.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,6 +98,8 @@ fun ReviewEventsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
+    /** No tab bar floats over a tablet's page or sheet. */
+    kiosk: Boolean = false,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
@@ -110,7 +112,8 @@ fun ReviewEventsScreen(
     Column(
         modifier
             .fillMaxSize()
-            .background(WF.colors.canvas),
+            .background(WF.colors.canvas)
+            .then(if (kiosk) Modifier.recalculateWindowInsets().navigationBarsPadding() else Modifier),
     ) {
         Row(
             Modifier
@@ -138,7 +141,7 @@ fun ReviewEventsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = WF.spacing.xxl)
-                .padding(bottom = WF.spacing.tabBarClearance),
+                .padding(bottom = if (kiosk) 24.dp else WF.spacing.tabBarClearance),
             verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
         ) {
             Text(
