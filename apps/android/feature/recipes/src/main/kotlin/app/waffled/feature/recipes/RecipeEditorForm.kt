@@ -12,7 +12,23 @@ data class IngredientRun(val section: String, val uids: List<String>, val hasHea
  */
 @Immutable
 data class SectionPin(val first: String, val next: String? = null) {
-    /** The pin once [uid], a row of [run], is deleted or moved away. */
+    /**
+     * The pin once [uid] has been moved by [delta]. [before] is the runs it was moved in and
+     * [rows] the order now; each anchor becomes whichever row now leads its section.
+     */
+    fun moved(uid: String, delta: Int, before: List<IngredientRun>, rows: List<EditIngredient>): SectionPin? {
+        val order = rows.map { it.uid }
+        // The row it swapped places with, whose section it is now in.
+        val neighbour = order.getOrNull(order.indexOf(uid) - delta) ?: return this
+        fun anchor(old: String): String? {
+            val members = before.firstOrNull { it.uids.first() == old }?.uids?.toSet() ?: return null
+            val now = if (neighbour in members) members + uid else members - uid
+            return order.firstOrNull { it in now }
+        }
+        return anchor(first)?.let { SectionPin(it, next?.let(::anchor)) }
+    }
+
+    /** The pin once [uid], a row of [run], is deleted. */
     fun without(uid: String, run: IngredientRun): SectionPin? = when (uid) {
         first -> run.uids.firstOrNull { it != uid }?.let { copy(first = it) }
         next -> copy(next = null)

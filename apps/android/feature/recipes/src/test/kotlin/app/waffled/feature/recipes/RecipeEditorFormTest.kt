@@ -51,6 +51,21 @@ class RecipeEditorFormTest {
         }
     }
 
+    /** a | b, c (Sauce) | d (Slaw), with Sauce's heading pinned. */
+    @Test
+    fun movingARowKeepsAPinnedSectionWhole() {
+        fun after(uid: String, delta: Int): List<List<String>> {
+            val runs = IngredientSections.runs(rows, SectionPin("b", "d"))
+            val moved = IngredientSections.moved(rows, uid, delta)
+            return IngredientSections.runs(moved, SectionPin("b", "d").moved(uid, delta, runs, moved)).map { it.uids }
+        }
+        assertEquals(listOf(listOf("a"), listOf("c", "b"), listOf("d")), after("c", -1))
+        assertEquals(listOf(listOf("a"), listOf("c", "b"), listOf("d")), after("b", 1))
+        assertEquals(listOf(listOf("b", "a"), listOf("c"), listOf("d")), after("b", -1))
+        assertEquals(listOf(listOf("b", "a", "c"), listOf("d")), after("a", 1))
+        assertEquals(listOf(listOf("a"), listOf("b"), listOf("d", "c")), after("c", 1))
+    }
+
     @Test
     fun deletingTheFirstRowOfAnUnnamedSectionKeepsItsHeading() {
         val run = IngredientRun("", listOf("b", "c"), hasHeader = true)

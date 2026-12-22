@@ -409,10 +409,9 @@ fun RecipeEditorScreen(
                             key(id) {
                                 val i = draft.ingredients.indexOfFirst { it.uid == id }
                                 val move = { delta: Int ->
-                                    pinned = pinned?.without(id, run)
-                                    draft = draft.copy(
-                                        ingredients = IngredientSections.moved(draft.ingredients, id, delta),
-                                    )
+                                    val rows = IngredientSections.moved(draft.ingredients, id, delta)
+                                    pinned = pinned?.moved(id, delta, runs, rows)
+                                    draft = draft.copy(ingredients = rows)
                                 }
                                 IngredientRowView(
                                     ingredient = draft.ingredients[i],
