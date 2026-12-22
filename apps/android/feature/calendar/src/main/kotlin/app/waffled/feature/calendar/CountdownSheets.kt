@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.model.EmojiInput
 import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledFieldCard
@@ -45,9 +46,6 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-
-/** An emoji field holds at most one glyph plus a variation selector. */
-private const val MAX_EMOJI_LENGTH = 2
 
 private const val SAVED_BUT_STALE =
     "Saved, but this screen couldn't refresh. It will catch up on the next successful refresh."
@@ -181,7 +179,7 @@ private fun CountdownSheet(
                         value = draft.emoji,
                         // Capped rather than validated: an emoji field that rejects input is
                         // maddening, and one that swallows a whole sentence is worse.
-                        onValueChange = { draft = draft.copy(emoji = it.take(MAX_EMOJI_LENGTH)) },
+                        onValueChange = { draft = draft.copy(emoji = EmojiInput.clamp(it)) },
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = { Text("🏖️") },
                         singleLine = true,

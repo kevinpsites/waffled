@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.waffled.core.model.EmojiInput
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.FamilyColor
 import app.waffled.core.design.WF
@@ -84,7 +84,7 @@ fun GoalListCreateSheet(
                 value = emoji,
                 // Two characters is enough for any emoji, including a joined pair; more
                 // is a paste accident, not a choice.
-                onValueChange = { emoji = it.take(2) },
+                onValueChange = { emoji = EmojiInput.clamp(it) },
                 label = "Emoji",
                 placeholder = "💑",
                 modifier = Modifier.width(84.dp),
@@ -123,16 +123,9 @@ fun GoalListCreateSheet(
                 Text("Private", style = WF.type.label, color = WF.colors.ink)
                 Text("Only these members see it", style = WF.type.caption, color = WF.colors.ink3)
             }
-            Switch(
+            WaffledSwitch(
                 checked = isPrivate,
                 onCheckedChange = { isPrivate = it },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = FamilyColor.Person3.solid,
-                    uncheckedThumbColor = WF.colors.card,
-                    uncheckedTrackColor = WF.colors.panel,
-                    uncheckedBorderColor = WF.colors.hair,
-                ),
             )
         }
 

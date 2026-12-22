@@ -26,8 +26,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -50,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.model.EmojiInput
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WeekdayToggleChip
@@ -254,7 +254,7 @@ fun ChoreEditSheet(
                         value = draft.emoji,
                         // Two characters is enough for any emoji, including a surrogate
                         // pair — more is a paste accident.
-                        onValueChange = { draft = draft.copy(emoji = it.take(2)) },
+                        onValueChange = { draft = draft.copy(emoji = EmojiInput.clamp(it)) },
                         placeholder = "🐶",
                         centered = true,
                     )
@@ -689,15 +689,9 @@ private fun ToggleField(
             Text(title, style = WF.type.fieldTitle, color = WF.colors.ink)
             Text(subtitle, style = WF.type.caption, color = WF.colors.ink3)
         }
-        Switch(
+        WaffledSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                // `success` rather than `primary`: an "on" switch reads as a good state,
-                // and coral is this app's alert/brand accent.
-                checkedTrackColor = WF.colors.success,
-                checkedThumbColor = WF.colors.card,
-            ),
         )
     }
 }

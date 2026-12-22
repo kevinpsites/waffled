@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.model.EmojiInput
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
@@ -254,7 +255,7 @@ fun RecipeEditorScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     WaffledTextField(
                         value = draft.emoji,
-                        onValueChange = { draft = draft.copy(emoji = it.take(2)) },
+                        onValueChange = { draft = draft.copy(emoji = EmojiInput.clamp(it)) },
                         label = "EMOJI",
                         placeholder = "🌮",
                         modifier = Modifier.width(84.dp),

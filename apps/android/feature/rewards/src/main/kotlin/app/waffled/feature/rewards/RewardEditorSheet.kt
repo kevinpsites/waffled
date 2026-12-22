@@ -22,8 +22,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -44,6 +42,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.model.EmojiInput
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
@@ -134,7 +134,7 @@ fun RewardEditorSheet(
                     // Two code points is enough for a flag or a ZWJ-free emoji; more is
                     // almost always a paste that would overflow the tile.
                     value = emoji,
-                    onValueChange = { emoji = it.take(2) },
+                    onValueChange = { emoji = EmojiInput.clamp(it) },
                     placeholder = "🎁",
                     modifier = Modifier.size(70.dp),
                     fontSize = 30.sp,
@@ -227,13 +227,9 @@ fun RewardEditorSheet(
                             color = WF.colors.ink,
                         )
                         Spacer(Modifier.weight(1f))
-                        Switch(
+                        WaffledSwitch(
                             checked = requiresApproval,
                             onCheckedChange = { requiresApproval = it },
-                            colors = SwitchDefaults.colors(
-                                checkedTrackColor = WF.colors.primary,
-                                checkedThumbColor = WF.colors.onMedia,
-                            ),
                         )
                     }
                     Text(
