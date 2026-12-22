@@ -34,6 +34,7 @@ class TodayListModel(
     private val _loaded = MutableStateFlow(false)
     private val _failed = MutableStateFlow(false)
     private val _done = MutableStateFlow<Set<String>>(emptySet())
+    private val saved = mutableSetOf<String>()
     private val _pick = MutableStateFlow(pinStore.pinnedListId())
 
     val loadedState: StateFlow<Boolean> = _loaded.asStateFlow()
@@ -108,6 +109,7 @@ class TodayListModel(
         _done.value = _done.value + item.id
         return try {
             api.patchItem(item.id, checked = true)
+            saved += item.id
             refreshBus?.bump(RefreshDomain.Lists)
             true
         } catch (e: CancellationException) {
@@ -118,10 +120,14 @@ class TodayListModel(
         }
     }
 
-    /** Ticks clear only once fresh rows land, or a ticked row would flash back meanwhile. */
+    /**
+     * A tick clears once rows read after its save have landed. Any sooner, and a row that is
+     * still saving, or still loading, would flash back.
+     */
     private suspend fun loadItems() {
-        val ticked = _done.value
+        val landed = saved.toSet()
         _items.value = active?.let { api.items(it.id) }.orEmpty()
-        _done.value = _done.value - ticked
+        _done.value = _done.value - landed
+        saved -= landed
     }
 }

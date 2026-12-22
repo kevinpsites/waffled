@@ -1,5 +1,7 @@
 package app.waffled.feature.lists
 
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.CountDownLatch
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledHttp
@@ -281,5 +283,38 @@ class TodayListModelTest {
 
         assertEquals(emptyList(), whileLoading)
         assertTrue(m.open.isEmpty())
+    }
+
+    /** A reload can land between two quick ticks; the one still saving must not reappear. */
+    @Test
+    fun `a reload keeps a tick whose save has not finished`() = runTest {
+        harness.enqueueJson(index)
+        harness.enqueueJson(items)
+        val m = TodayListModel(api, FakePin())
+        m.load()
+        val row = m.open.first()
+
+        val saving = CompletableDeferred<Unit>()
+        val slow = harness.server
+        val release = CountDownLatch(1)
+        slow.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "PATCH") {
+                    saving.complete(Unit)
+                    release.await(5, TimeUnit.SECONDS)
+                    return MockResponse().setResponseCode(204)
+                }
+                return MockResponse().setHeader("Content-Type", "application/json")
+                    .setBody(if (request.path == "/api/lists") index else items)
+            }
+        }
+        val tick = launch { m.check(row) }
+        saving.await()
+        m.load()
+        val afterReload = m.open.map { it.id }
+        release.countDown()
+        tick.join()
+
+        assertFalse(row.id in afterReload)
     }
 }
