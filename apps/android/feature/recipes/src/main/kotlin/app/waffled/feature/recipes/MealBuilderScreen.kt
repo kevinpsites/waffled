@@ -221,7 +221,7 @@ fun MealBuilderScreen(
                         actions = actions,
                         focusName = start !is MealBuilderStart.Editing,
                         onCommitName = { send { model.commitRename() } },
-                        onAddFixed = { onAddDish(it.plateRole) },
+                        onAddFixed = { focus.clearFocus(); onAddDish(it.plateRole) },
                         onAddPool = { newPoolRole = it },
                         onReorder = { ids -> send { model.moveSlots(ids) } },
                         below = sidePanels.takeIf { panels && !beside },
