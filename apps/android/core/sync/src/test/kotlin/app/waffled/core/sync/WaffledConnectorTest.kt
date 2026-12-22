@@ -1,6 +1,8 @@
 package app.waffled.core.sync
 
 import app.waffled.core.network.WaffledApiException
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import kotlin.test.Test
@@ -108,5 +110,29 @@ class WaffledConnectorTest {
             assertFailsWith<WaffledApiException> { connector.drain(queue::next) }
             assertTrue(queue.all.none { it.completed }, "status $status must stay queued")
         }
+    }
+
+    /** PowerSync retries a failed upload once, then waits for another write or a reconnect. */
+    @Test
+    fun aFailedUploadIsRetriedUntilTheServerIsBack() = runTest {
+        var failures = 6
+        val backend = Backend { if (failures-- > 0) WaffledApiException(502, "restarting") else null }
+        val queue = Queue("a", "b")
+
+        WaffledConnector(backend).drainWithRetry(queue::next)
+
+        assertEquals(listOf("a", "b"), backend.uploaded)
+        // 2 + 4 + 8 + 15 + 15 + 15: quick for a blip, never far behind a server that is back.
+        assertEquals(59_000L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun disconnectingEndsTheRetries() = runTest {
+        val queue = Queue("a")
+        val upload = launch { WaffledConnector(Backend { IOException("offline") }).drainWithRetry(queue::next) }
+        testScheduler.advanceTimeBy(60_000)
+        assertTrue(upload.isActive)
+        upload.cancelAndJoin()
+        assertTrue(queue.all.none { it.completed })
     }
 }

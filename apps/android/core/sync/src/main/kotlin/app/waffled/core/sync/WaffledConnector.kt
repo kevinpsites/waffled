@@ -4,6 +4,8 @@ import app.waffled.core.network.WaffledApiException
 import com.powersync.PowerSyncDatabase
 import com.powersync.connectors.PowerSyncBackendConnector
 import com.powersync.connectors.PowerSyncCredentials
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,7 +67,7 @@ class WaffledConnector(
     val lastRejection: StateFlow<UploadRejection?> = _lastRejection.asStateFlow()
 
     override suspend fun uploadData(database: PowerSyncDatabase) {
-        drain {
+        drainWithRetry {
             database.getNextCrudTransaction()?.let { tx ->
                 object : CrudBatch {
                     override val ops = tx.crud.map { entry ->
@@ -82,11 +84,30 @@ class WaffledConnector(
         }
     }
 
+    /**
+     * [drain], retried here because PowerSync does not: after a failure it waits for the
+     * next local write or a reconnect, so an API restart under a live sync socket would
+     * leave writes queued for minutes. Disconnecting cancels the wait.
+     */
+    internal suspend fun drainWithRetry(next: suspend () -> CrudBatch?) {
+        var wait = FIRST_RETRY_MS
+        while (true) {
+            try {
+                return drain(next)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(MAX_RETRY_MS)
+            }
+        }
+    }
+
     internal suspend fun drain(next: suspend () -> CrudBatch?) {
         while (true) {
             val tx = next() ?: break
-            // Throw on failure so PowerSync KEEPS the queue and retries — that is what
-            // makes offline writes safe. The one exception is a refusal that can never
+            // Throw on failure so the transaction stays queued: that is what makes offline
+            // writes safe. The one exception is a refusal that can never
             // succeed: retrying it would wedge every write behind it.
             try {
                 backend.uploadCrud(tx.ops)
@@ -110,6 +131,8 @@ class WaffledConnector(
 
     private companion object {
         val RETRYABLE_4XX = setOf(401, 408, 429)
+        const val FIRST_RETRY_MS = 2_000L
+        const val MAX_RETRY_MS = 15_000L
     }
 }
 
