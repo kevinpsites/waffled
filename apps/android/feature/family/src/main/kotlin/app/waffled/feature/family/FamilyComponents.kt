@@ -75,7 +75,7 @@ internal fun SpotlightCard(
 /**
  * The "this may not be the whole picture" line above a REST-backed surface. iOS draws
  * `RestStateNotice`; `core:design` has no twin yet, so this is the minimal version: one
- * line plus a Retry.
+ * line plus a Retry. Public because the tablet's Today draws it under the approvals bar.
  *
  * TODO(RestState): swap for the shared notice once RestState lands, which can also say
  * offline vs. sign-in-required.

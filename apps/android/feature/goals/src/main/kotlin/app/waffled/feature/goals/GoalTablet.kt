@@ -67,10 +67,13 @@ internal object GoalTabletLayout {
         if (draft.hasRewards) draft.milestones.filter { it.threshold.isNotBlank() }.take(4) else emptyList()
 }
 
-/** Holds the goal editor: a full page on a tablet, so its two panes have room; a sheet on a phone. */
+/**
+ * Holds [GoalCreateSheet]: a full page on a tablet, so its two panes have room; a sheet on a
+ * phone. Public because Weekly Planning opens the same editor.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun GoalEditorHost(kiosk: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+fun GoalEditorHost(kiosk: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     if (!kiosk) {
         ModalBottomSheet(
             onDismissRequest = onDismiss,
