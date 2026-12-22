@@ -103,6 +103,8 @@ interface CookStateStore {
     fun save(state: CookPersistedState?)
 }
 
+private const val STALE_MS = 12 * 60 * 60 * 1000L
+
 /** The snapshot written after every mutation. Timers carry absolute instants. */
 @Serializable
 data class CookPersistedState(
@@ -128,10 +130,6 @@ data class CookPersistedState(
 
     /** Is this timer still counting towards its alert? Not once paused, removed or ringing on screen. */
     fun awaits(timerId: String): Boolean = timers.any { it.id == timerId && it.running && !it.firing }
-
-    private companion object {
-        const val STALE_MS = 12 * 60 * 60 * 1000L
-    }
 }
 
 /** An in-memory store — the default, and what the tests drive. */

@@ -893,4 +893,10 @@ class CookSessionStoreTest {
         clock.millis += 10 * 60_000
         assertEquals(listOf(later.id), rearm())
     }
+
+    /** The JVM lets a private companion through; Android throws when the cook is saved. */
+    @Test
+    fun `the saved cook's serializer is reachable on Android`() {
+        assertTrue(java.lang.reflect.Modifier.isPublic(CookPersistedState::class.java.getDeclaredField("Companion").modifiers))
+    }
 }
