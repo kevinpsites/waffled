@@ -273,6 +273,10 @@ class MealTemplateTest {
     }
 
     @Test
+    fun schedulingNamesTheDay() =
+        assertEquals("Scheduled for Friday dinner.", MealTemplate.scheduledMessage("2026-12-04", "dinner"))
+
+    @Test
     fun theInheritsLineReadsTagsThenHistory() {
         val m = shrimpTemplate()
         assertEquals("Seafood · Fried · Rice dishes · Cooked 8 times · last Nov 18", MealTemplate.inheritsLine(m, today))

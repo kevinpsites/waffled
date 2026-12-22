@@ -8,6 +8,7 @@ import app.waffled.core.food.RecipePairingDTO
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -20,6 +21,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The builder's slot writes: the model half of `apps/ios/Tests/MealTemplateTests.swift`, and the edges around it. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class MealBuilderSlotsTest {
 
     /** Answers every write with [after] and records it as one readable line. */
@@ -237,6 +239,78 @@ class MealBuilderSlotsTest {
         model.moveSlots(listOf("r1", "gone", "s3"))
         model.moveSlots(listOf("r1", "r2", "s3"))
         assertTrue(server.calls.isEmpty())
+    }
+
+    /** Quick taps on Pick each count from what is on screen, not from the last reply. */
+    @Test
+    fun poolControlsPaintAtOnce() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val model = builder(SlotServer(full).apply { this.gate = gate })
+        val job = launch { model.updatePool(model.slots[2], PoolSlotPatch(pickCount = 3, avoidLastPick = false, role = SlotRole.Extra)) }
+        runCurrent()
+        assertEquals(3, model.slots[2].pickCount)
+        assertFalse(model.slots[2].avoidLastPick)
+        assertEquals(SlotRole.Extra, model.slots[2].role)
+        gate.complete(Unit)
+        job.join()
+        assertEquals(1, model.slots[2].pickCount)
+    }
+
+    @Test
+    fun aRefusedPoolControlGoesBack() = runTest {
+        val model = builder(SlotServer(full).apply { failOn = "patchPool" })
+        model.updatePool(model.slots[2], PoolSlotPatch(pickCount = 3))
+        assertEquals(1, model.slots[2].pickCount)
+        assertEquals(MealBuilderModel.WRITE_FAILED, model.message)
+    }
+
+    @Test
+    fun aSavedPoolControlStaysWhenTheRereadFails() = runTest {
+        val model = builder(SlotServer(full).apply { failOn = "fetch" })
+        model.updatePool(model.slots[2], PoolSlotPatch(pickCount = 3))
+        assertEquals(3, model.slots[2].pickCount)
+        assertNull(model.message)
+    }
+
+    // ---- coming back to a builder ----------------------------------------------
+
+    /** The host's model can be rebuilt (a rotation, a page opened on top); the meal is on the server. */
+    @Test
+    fun aRebuiltBuilderPicksUpItsMeal() = runTest {
+        val server = SlotServer(full)
+        val model = builder(server, existing = null)
+        model.resume("m1", typedName = "Half typed")
+        assertEquals(listOf("r1", "r2", "s3"), model.ids)
+        assertEquals("Half typed", model.name)
+        model.commitRename()
+        assertEquals(listOf("fetch", "update"), server.calls)
+    }
+
+    /** A host may rebuild the model from the meal it first opened, which is stale by now. */
+    @Test
+    fun resumingRefreshesTheMealItWasOpenedWith() = runTest {
+        val server = SlotServer(full)
+        val model = builder(server, existing = full.copy(slots = emptyList()))
+        model.resume("m1", typedName = "")
+        assertEquals(listOf("r1", "r2", "s3"), model.ids)
+    }
+
+    @Test
+    fun resumingIgnoresAnotherMeal() = runTest {
+        val server = SlotServer(full)
+        builder(server, fixedOnly).resume("other", typedName = "x")
+        assertTrue(server.calls.isEmpty())
+    }
+
+    /** Offline on return: writes still go to the same meal rather than a second one. */
+    @Test
+    fun aResumeThatCannotLoadStillKnowsItsMeal() = runTest {
+        val server = SlotServer(full).apply { failOn = "fetch" }
+        val model = builder(server, existing = null)
+        model.resume("m1", typedName = "")
+        server.calls.clear()
+        model.addFixed("r9", SlotRole.Side)
+        assertEquals(listOf("add r9 side"), server.calls)
     }
 
     // ---- extras ----------------------------------------------------------------

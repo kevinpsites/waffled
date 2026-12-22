@@ -13,6 +13,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
 
 // The meal builder's derivation and request logic, the twin of iOS's `MealTemplate.swift`.
 // A meal is ONE ordered list of slots: fixed dishes and "pick N from a pool" slots.
@@ -216,6 +218,12 @@ object MealTemplate {
         i.status != "cooked" -> "Planned"
         i.taste != null -> "✓ Cooked · Taste ${i.taste}"
         else -> "✓ Cooked"
+    }
+
+    /** "Scheduled for Friday dinner." */
+    fun scheduledMessage(ymd: String, mealType: String): String {
+        val day = LocalDate.parse(ymd).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
+        return "Scheduled for $day $mealType."
     }
 
     /** "Seafood · Fried · Cooked 8 times · last Nov 18". */

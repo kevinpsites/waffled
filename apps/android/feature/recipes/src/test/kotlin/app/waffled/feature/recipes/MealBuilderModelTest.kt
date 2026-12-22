@@ -283,18 +283,6 @@ class MealBuilderModelTest {
         )
     }
 
-    /** A drop writes the role AND the plate's whole new order. */
-    @Test
-    fun applyingADropWritesBothTheRoleAndTheOrder() = runTest {
-        val server = FakePlateServer()
-        val m = MealBuilderModel(server)
-        m.addRecipe("a", PlateRoles.main)
-        m.addRecipe("b", PlateRoles.side)
-        m.apply(PlateReorder.Move("a", PlateRoles.side, listOf("b", "a")))
-        assertEquals("a" to CookAssignment.Unchanged, server.patched.last())
-        assertEquals(listOf(listOf("b", "a")), server.reordered)
-    }
-
     /** Removing a dish takes it off the plate the screen repaints from. */
     @Test
     fun removingADishTakesItOffThePlate() = runTest {
@@ -404,7 +392,7 @@ class MealBuilderModelTest {
         assertEquals("Taco Night", m.name)
         assertEquals(8, m.servings)
         assertTrue(m.isSaved)
-        assertEquals(listOf("r1"), m.groups.first().dishes.map { it.recipeId })
+        assertEquals(listOf("r1"), m.state.value.slots.map { it.id })
     }
 
     /** Blurring the name field without editing it must not PATCH. */
