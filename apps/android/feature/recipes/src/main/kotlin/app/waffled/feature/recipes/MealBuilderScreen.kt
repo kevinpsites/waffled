@@ -418,11 +418,11 @@ private fun SlotList(
             SwipeToRemove(
                 onRemove = { actions.onRemove(slot) },
                 enabled = reorder.draggingKey == null,
+                shape = RoundedCornerShape(WF.radius.md),
                 modifier = Modifier
                     // The dragged row is placed by the finger; animating it too would fight that.
                     .then(if (reorder.draggingKey == key) Modifier else Modifier.animateItem())
-                    .reorderItem(reorder, key)
-                    .clip(RoundedCornerShape(WF.radius.md)),
+                    .reorderItem(reorder, key),
             ) {
                 SlotRow(
                     slot = slot,

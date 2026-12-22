@@ -1,11 +1,9 @@
 package app.waffled.feature.recipes
 
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.SwipeToDismissBoxState
-import androidx.compose.material3.SwipeToDismissBox
+import app.waffled.core.design.SwipeActionsRow
+import app.waffled.core.design.SwipeAction
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -77,37 +75,24 @@ internal class SlotActions(
     val onEditPool: (TemplateSlot) -> Unit,
 )
 
-/**
- * Swipe a row to the left to remove it; TalkBack has the row's own button or menu. The row
- * comes back at once, since the removal may still be refused.
- */
+/** Swipe a row to the left for its Remove button; TalkBack has the row's own button or menu. */
 @Composable
-internal fun SwipeToRemove(onRemove: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) {
-    // Not saveable: a removed row that is added again would come back swiped away.
-    val swipe = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled) { it * 0.4f } }
-    val scope = rememberCoroutineScope()
-    SwipeToDismissBox(
-        state = swipe,
+internal fun SwipeToRemove(
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = RectangleShape,
+    content: @Composable () -> Unit,
+) {
+    SwipeActionsRow(
         modifier = modifier,
-        enableDismissFromStartToEnd = false,
-        gesturesEnabled = enabled,
-        onDismiss = {
-            onRemove()
-            scope.launch { swipe.reset() }
-        },
-        backgroundContent = {
-            if (swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
-                Row(
-                    Modifier.fillMaxSize().background(WF.colors.danger).padding(end = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Delete, null, Modifier.size(20.dp), tint = WF.colors.onMedia)
-                    Text("Remove", style = WF.type.label, color = WF.colors.onMedia)
-                }
-            }
-        },
-    ) { content() }
+        trailing = listOf(SwipeAction("Remove", Icons.Filled.Delete, WF.colors.danger, onRemove)),
+        enabled = enabled,
+        shape = shape,
+        gap = if (shape == RectangleShape) 0.dp else 8.dp,
+    ) {
+        Box(Modifier.clip(shape)) { content() }
+    }
 }
 
 /**
