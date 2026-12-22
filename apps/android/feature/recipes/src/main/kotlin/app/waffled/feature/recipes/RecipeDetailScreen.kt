@@ -382,7 +382,10 @@ fun RecipeDetailScreen(
                         OnHandBannerRow(model.banner()) { pickingGrocery = true }
                     }
                     if (state.steps.isNotEmpty()) {
-                        MethodCard(state.steps, model::noteFor) { stepNoteFor = it }
+                        val notes = remember(r, state.steps) {
+                            state.steps.associate { it.stepNumber to model.noteFor(it.stepNumber) }
+                        }
+                        MethodCard(state.steps, notes) { stepNoteFor = it }
                     }
                     NotesCard(
                         notes = r.notes,
@@ -687,7 +690,8 @@ private fun OnHandBannerRow(copy: OnHandBanner.Copy, onAdd: () -> Unit) {
 @Composable
 private fun MethodCard(
     steps: List<RecipeStepDTO>,
-    noteFor: (Int) -> String?,
+    /** By step number. A value, so a saved note redraws the card. */
+    notes: Map<Int, String?>,
     onEditNote: (Int) -> Unit,
 ) {
     WaffledCard {
@@ -738,11 +742,11 @@ private fun MethodCard(
                                 }
                             }
                         }
-                        noteFor(step.stepNumber)?.let {
+                        notes[step.stepNumber]?.let {
                             Text("📝 $it", style = TextStyle(fontSize = 13.sp), color = WF.colors.ink2)
                         }
                         Text(
-                            text = if (noteFor(step.stepNumber) == null) "＋ Add note" else "Edit note",
+                            text = if (notes[step.stepNumber] == null) "＋ Add note" else "Edit note",
                             modifier = Modifier.clickable { onEditNote(step.stepNumber) },
                             style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                             color = WF.colors.ai,
