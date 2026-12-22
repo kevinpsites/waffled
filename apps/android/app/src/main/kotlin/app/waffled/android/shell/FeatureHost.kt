@@ -52,6 +52,8 @@ import app.waffled.feature.pantry.CookHooks
 import app.waffled.feature.pantry.PantryApi
 import app.waffled.feature.pantry.PantryModuleGate
 import app.waffled.feature.pantry.PantryScreen
+import app.waffled.feature.pantry.PlannedLeftovers
+import app.waffled.feature.pantry.PlannedNight
 import app.waffled.feature.photos.PhotosScreen
 import app.waffled.feature.recipes.MealBuilderModel
 import app.waffled.feature.recipes.MealBuilderApi
@@ -380,6 +382,7 @@ fun RouteHost(
             var covered by remember { mutableStateOf(false) }
             var planWeek by remember { mutableStateOf<List<String>?>(null) }
             var leftover by remember { mutableStateOf<String?>(null) }
+            val revisions by container.refreshBus.state.collectAsStateWithLifecycle()
             Column(modifier.fillMaxSize()) {
                 when {
                     covered -> Unit
@@ -402,6 +405,11 @@ fun RouteHost(
                             onOpenProteinLibrary = { actions.push(AppRoute.RecipesLibrary(protein = it)) },
                             onPlanWeek = if (modules.isOn(WaffledModule.Meals)) ({ names -> planWeek = names }) else null,
                             onPlanLeftover = if (modules.isOn(WaffledModule.Meals)) ({ row -> leftover = row.item.name }) else null,
+                            loadPlanned = { from ->
+                                container.mealsApi.mealsWeek(from.toString(), PlannedLeftovers.DAYS)
+                                    .map { PlannedNight(it.title, LocalDate.parse(it.date)) }
+                            },
+                            planRevision = revisions[app.waffled.core.network.RefreshDomain.Meals] ?: 0,
                             onAddToGroceryList = { name ->
                                 container.listsApi.addGroceryItem(name)
                                 container.refreshBus.bump(app.waffled.core.network.RefreshDomain.Lists)

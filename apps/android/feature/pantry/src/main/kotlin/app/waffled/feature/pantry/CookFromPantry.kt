@@ -38,9 +38,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledStatusBadge
+import app.waffled.core.design.rememberToday
+import app.waffled.core.network.RestFetch
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 /**
  * The cross-module seams "Cook from your pantry" needs.
@@ -63,6 +67,10 @@ data class CookHooks(
     val onPlanWeek: ((useUpNames: List<String>) -> Unit)? = null,
     /** Open whatever meal-slot picker Meals owns, for a ready-to-eat pantry item. */
     val onPlanLeftover: ((PantryRow) -> Unit)? = null,
+    /** What is on the meal plan for [PlannedLeftovers.DAYS] days from a date. Throws when it can't be read. */
+    val loadPlanned: (suspend (from: LocalDate) -> List<PlannedNight>)? = null,
+    /** Moves when the meal plan changes, so the planned marks are read again. */
+    val planRevision: Int = 0,
     /** Add a name to the grocery list (a Lists route). */
     val onAddToGroceryList: (suspend (name: String) -> Unit)? = null,
 )
@@ -189,6 +197,12 @@ fun CookFromPantrySheet(
     val loose = remember(rows, mainNames) {
         model.onHand.filter { !it.isMeal && it.isSoon && it.name !in mainNames }
     }
+    val today = rememberToday(model.zone)
+    var planned by remember { mutableStateOf(PlannedLeftovers()) }
+    OnReturn(today, hooks.planRevision) {
+        val load = hooks.loadPlanned ?: return@OnReturn
+        RestFetch.result { load(today) }.onSuccess { planned = PlannedLeftovers(it, today) }
+    }
     val useSoonNames = remember(rows) { model.onHand.filter { it.isSoon }.map { it.name } }
 
     ModalBottomSheet(
@@ -223,7 +237,11 @@ fun CookFromPantrySheet(
                                     model.consume(listOf(row.id to PantryApi.MODE_USED_UP))
                                 }
                             },
-                            onPlan = hooks.onPlanLeftover?.let { plan -> { plan(row) } },
+                            planned = planned.label(row.name),
+                            onPlan = hooks.onPlanLeftover?.let { plan ->
+                                // Already on the plan: nothing left to do here but go back to it.
+                                { if (planned.label(row.name) != null) onDismiss() else plan(row) }
+                            },
                         )
                     }
                 }
@@ -287,7 +305,7 @@ fun CookFromPantrySheet(
                 cookable.mains.isEmpty() && loose.isEmpty()
             ) {
                 Text(
-                    "Nothing to cook from just yet. Add what's on hand.",
+                    "Nothing to cook from just yet. Add what’s on hand.",
                     Modifier.fillMaxWidth().padding(vertical = 30.dp),
                     style = WF.type.body,
                     color = WF.colors.ink3,
@@ -372,7 +390,7 @@ private fun CookCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun LeftoverCard(row: PantryRow, onAteIt: () -> Unit, onPlan: (() -> Unit)?) {
+private fun LeftoverCard(row: PantryRow, planned: String?, onAteIt: () -> Unit, onPlan: (() -> Unit)?) {
     // A frozen leftover needs reheating; a fridge one doesn't. The section name is the
     // only clue we have, and it is the same clue the cook has.
     val fromFreezer = row.item.location.contains("freez", ignoreCase = true)
@@ -400,7 +418,7 @@ private fun LeftoverCard(row: PantryRow, onAteIt: () -> Unit, onPlan: (() -> Uni
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 CookPill("Ate it", filled = false, onClick = onAteIt)
-                onPlan?.let { CookPill("Plan", filled = false, onClick = it) }
+                onPlan?.let { CookPill(planned ?: "Plan", filled = planned != null, onClick = it) }
             }
         }
     }

@@ -139,7 +139,7 @@ class PantryModel(
     /** Public so the editor and scan sheets can issue writes against one slice. */
     val api: PantryApi,
     private val baseUrl: String,
-    private val zone: ZoneId = ZoneId.systemDefault(),
+    val zone: ZoneId = ZoneId.systemDefault(),
     private val refreshBus: RefreshBus? = null,
     private val clock: () -> LocalDate = { LocalDate.now(zone) },
 ) {
