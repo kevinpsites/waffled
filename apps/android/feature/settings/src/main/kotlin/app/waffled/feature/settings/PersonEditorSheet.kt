@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -91,7 +92,10 @@ private fun GeneralForm(
 
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         EmojiBox(emoji) { emoji = PeopleRules.capEmoji(it) }
-        WaffledTextField(name, { name = it }, Modifier.weight(1f), placeholder = "Name")
+        // The field merges the ambient text style, which is how it takes a weight.
+        ProvideTextStyle(TextStyle(fontWeight = FontWeight.SemiBold)) {
+            WaffledTextField(name, { name = it }, Modifier.weight(1f), placeholder = "Name", fill = WF.colors.panel)
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -199,10 +203,12 @@ private fun SignInForm(api: SettingsApi, editing: SettingsApi.Member, onDone: ()
             BodyNote(PeopleRules.loginStatus(hasLogin, hasPassword), 12.5f, WF.colors.ink3)
             WaffledTextField(
                 email, { email = it }, placeholder = "Email",
+                fill = WF.colors.panel,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
             )
             WaffledTextField(
                 password, { password = it },
+                fill = WF.colors.panel,
                 placeholder = if (hasPassword) "New password (leave blank to keep)" else "Password (optional — blank invites SSO)",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 visualTransformation = PasswordVisualTransformation(),
@@ -266,6 +272,7 @@ private fun SignInForm(api: SettingsApi, editing: SettingsApi.Member, onDone: ()
             )
             WaffledTextField(
                 pin, { pin = PeopleRules.sanitizePin(it) }, placeholder = "4–8 digits",
+                fill = WF.colors.panel,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 visualTransformation = PasswordVisualTransformation(),
             )

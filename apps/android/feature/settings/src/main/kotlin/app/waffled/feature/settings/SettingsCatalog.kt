@@ -101,7 +101,7 @@ object SettingsCatalog {
         Spec(SettingsPanelId.DISPLAY, "🖥️", "Display & Kiosk", "Screensaver & idle", SettingsSection.Family, adminOnly = true),
         Spec(SettingsPanelId.APPEARANCE, "🌗", "Appearance", "Light, dark or match system", SettingsSection.System, builtIn = true),
         Spec(SettingsPanelId.AI, "✨", "AI & Capture", "Provider & model", SettingsSection.System, adminOnly = true),
-        Spec(SettingsPanelId.PERMISSIONS, "🔐", "Permissions", "Health Connect & device access", SettingsSection.System, builtIn = true),
+        Spec(SettingsPanelId.PERMISSIONS, "🔐", "Permissions", "Notifications, camera & microphone", SettingsSection.System, builtIn = true),
         Spec(SettingsPanelId.ABOUT, "ℹ️", "About", "Version & server", SettingsSection.About, builtIn = true),
     )
 

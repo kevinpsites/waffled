@@ -63,17 +63,25 @@ internal fun AppearanceSettingsScreen(
                 themeStore.pref = ThemePref.Dark
             }
         }
-        WaffledCard(Modifier.padding(top = 4.dp), padding = 14.dp, radius = WF.radius.md) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        WaffledCard(Modifier.padding(top = 4.dp), padding = 0.dp, radius = WF.radius.md) {
+            val matchSystem = pref == ThemePref.System
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(WF.radius.md))
+                    // Turning it off pins whatever is currently on screen — same as web.
+                    .switchRow(matchSystem, { on ->
+                        themeStore.pref = if (on) ThemePref.System else if (resolvedDark) ThemePref.Dark else ThemePref.Light
+                    })
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 WaffledEmojiTile("🌗")
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Match system", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink)
                     Text("Follow your device's light/dark setting automatically.", style = TextStyle(fontSize = 12.5.sp), color = WF.colors.ink3)
                 }
-                // Turning it off pins whatever is currently on screen — same as web.
-                SettingsSwitch(pref == ThemePref.System, { on ->
-                    themeStore.pref = if (on) ThemePref.System else if (resolvedDark) ThemePref.Dark else ThemePref.Light
-                })
+                SettingsSwitch(matchSystem, null)
             }
         }
         Text(

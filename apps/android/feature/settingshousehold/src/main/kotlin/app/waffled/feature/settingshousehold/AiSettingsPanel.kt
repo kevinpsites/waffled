@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -94,6 +95,7 @@ fun AiSettingsPanel(api: SettingsHouseholdApi, modifier: Modifier = Modifier) {
                             value = model,
                             onValueChange = { model = it; saved = false },
                             placeholder = cfg.defaultModels[provider] ?: "default",
+                            fill = WF.colors.panel,
                         )
                         Caption("Overrides the server default for this provider.")
                     }
@@ -153,6 +155,7 @@ private fun ProviderCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.6f)
             .clip(shape)
             .background(WF.colors.card)
             .border(1.dp, if (selected) WF.colors.primary.copy(alpha = 0.4f) else WF.colors.hair, shape)

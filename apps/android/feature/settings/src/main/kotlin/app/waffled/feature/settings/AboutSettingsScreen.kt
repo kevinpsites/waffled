@@ -1,5 +1,6 @@
 package app.waffled.feature.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -82,7 +85,18 @@ internal fun AboutSettingsScreen(
     SettingsPage("About", onBack, modifier) {
         WaffledCard {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                WaffledEmojiTile("🧇", size = 30.dp, frame = 56.dp, background = WF.colors.card, cornerRadius = 14.dp)
+                val mark = host.appMark
+                if (mark == null) {
+                    WaffledEmojiTile("🧇", size = 30.dp, frame = 56.dp, background = WF.colors.card, cornerRadius = 14.dp)
+                } else {
+                    val shape = RoundedCornerShape(14.dp)
+                    Box(
+                        Modifier.size(56.dp).background(WF.colors.card, shape).border(1.dp, WF.colors.hair, shape).padding(6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(painterResource(mark), contentDescription = null, modifier = Modifier.fillMaxSize())
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("Waffled", style = WF.type.serif(22.sp), color = WF.colors.ink)
                     Text(
@@ -114,6 +128,7 @@ internal fun AboutSettingsScreen(
                     onValueChange = { address = it; serverError = null },
                     placeholder = host.server.defaultUrl,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                    fill = WF.colors.panel,
                 )
                 liveWarning?.let { IconLine(Icons.Filled.Warning, WF.colors.warn, it, size = 12.5f) }
                 serverError?.let { FormMessage(it, WF.colors.primaryD) }

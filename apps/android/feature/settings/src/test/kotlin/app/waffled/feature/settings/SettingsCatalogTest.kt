@@ -51,6 +51,13 @@ class SettingsCatalogTest {
     }
 
     @Test
+    fun `the permissions row names the permissions the app asks for`() {
+        val row = SettingsCatalog.rows(isAdmin = false, isModuleOn = allOff, extras = emptyList())
+            .single { it.id == SettingsPanelId.PERMISSIONS }
+        assertEquals("Notifications, camera & microphone", row.subtitle)
+    }
+
+    @Test
     fun `module-gated rows follow their module`() {
         val onlyPantry: (String) -> Boolean = { it == "pantry" }
         val rows = ids(SettingsCatalog.rows(isAdmin = true, isModuleOn = onlyPantry, extras = emptyList()))

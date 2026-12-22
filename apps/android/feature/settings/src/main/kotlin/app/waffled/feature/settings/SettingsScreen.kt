@@ -1,6 +1,7 @@
 package app.waffled.feature.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,6 +55,8 @@ class SettingsHost(
     val appBuild: String,
     /** Show the Health Connect row on Permissions once Health Connect is wired up. */
     val healthConnectAvailable: Boolean = false,
+    /** The Waffled mark for About; it is an `app` resource. Null shows the waffle emoji. */
+    @DrawableRes val appMark: Int? = null,
 )
 
 /**

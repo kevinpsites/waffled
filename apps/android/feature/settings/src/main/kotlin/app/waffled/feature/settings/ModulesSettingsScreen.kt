@@ -111,7 +111,11 @@ private fun ModuleToggleRow(
     onChange: (Boolean) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(12.dp).padding(start = if (indented) 8.dp else 0.dp),
+        Modifier
+            .fillMaxWidth()
+            .switchRow(isOn, onChange, enabled)
+            .padding(12.dp)
+            .padding(start = if (indented) 8.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -120,6 +124,6 @@ private fun ModuleToggleRow(
             Text(title, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink)
             Text(subtitle, style = TextStyle(fontSize = 12.sp), color = WF.colors.ink3)
         }
-        SettingsSwitch(isOn, onChange, enabled)
+        SettingsSwitch(isOn, null, enabled)
     }
 }

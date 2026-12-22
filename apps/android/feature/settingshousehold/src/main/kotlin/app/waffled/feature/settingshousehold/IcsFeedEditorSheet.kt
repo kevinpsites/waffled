@@ -107,7 +107,7 @@ fun IcsFeedEditorSheet(
             Modifier
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp),
+                .padding(top = 14.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             WaffledTextField(
@@ -120,9 +120,10 @@ fun IcsFeedEditorSheet(
                     capitalization = KeyboardCapitalization.None,
                     autoCorrectEnabled = false,
                 ),
+                fill = WF.colors.panel,
             )
             Caption("Paste the “secret address in iCal format” / “subscribe” link from the calendar you want to follow.")
-            WaffledTextField(value = name, onValueChange = { name = it }, label = "Name (optional)", placeholder = "US Holidays")
+            WaffledTextField(value = name, onValueChange = { name = it }, label = "Name (optional)", placeholder = "US Holidays", fill = WF.colors.panel)
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Belongs to", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink2)
@@ -165,7 +166,7 @@ internal fun SheetHeader(
     ) {
         Box(Modifier.weight(1f)) {
             leading?.let { (label, action) ->
-                Text(label, Modifier.clickable(onClick = action), style = TextStyle(fontSize = 16.sp), color = WF.colors.ink2)
+                Text(label, Modifier.clickable(onClick = action), style = TextStyle(fontSize = 16.sp), color = WF.colors.primary)
             }
         }
         Text(

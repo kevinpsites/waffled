@@ -2,7 +2,6 @@ package app.waffled.feature.settingshousehold
 
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -30,10 +30,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,6 +46,7 @@ import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.SegmentedRow
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledLoading
+import app.waffled.core.design.wfDashedBorder
 import app.waffled.core.model.WaffledDates
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -53,9 +57,20 @@ import kotlinx.coroutines.launch
  * the wall display; the iPad-only "This iPad" section has no Android counterpart.
  *
  * Edits auto-save after a short pause, mirroring the iOS debounced save.
+ *
+ * [preview] draws the screensaver full-screen for the config on screen, saved or not; it is
+ * the kiosk module's, so `app` supplies it. [slowZoom] is a per-device preference, likewise
+ * held by `app`. Either control is absent when its value isn't supplied.
  */
 @Composable
-fun DisplayKioskSettingsPanel(api: SettingsHouseholdApi, isParent: Boolean, modifier: Modifier = Modifier) {
+fun DisplayKioskSettingsPanel(
+    api: SettingsHouseholdApi,
+    isParent: Boolean,
+    modifier: Modifier = Modifier,
+    preview: (@Composable (config: SettingsHouseholdApi.DisplayConfig, onDismiss: () -> Unit) -> Unit)? = null,
+    slowZoom: Boolean? = null,
+    onSlowZoom: (Boolean) -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     var cfg by remember { mutableStateOf<SettingsHouseholdApi.DisplayConfig?>(null) }
     var loadFailed by remember { mutableStateOf(false) }
@@ -65,6 +80,7 @@ fun DisplayKioskSettingsPanel(api: SettingsHouseholdApi, isParent: Boolean, modi
     var devices by remember { mutableStateOf<List<SettingsHouseholdApi.KioskDevice>>(emptyList()) }
     var confirmRevoke by remember { mutableStateOf<String?>(null) }
     var showPair by remember { mutableStateOf(false) }
+    var previewing by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
 
     suspend fun loadDevices() { devices = runCatchingIo { api.kioskDevices() } ?: emptyList() }
@@ -104,7 +120,11 @@ fun DisplayKioskSettingsPanel(api: SettingsHouseholdApi, isParent: Boolean, modi
             if (savedFlash) Text("✓ Saved", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = WF.colors.success)
         }
         Caption(
-            "These control the family display — a wall tablet or a browser signed in as a kiosk. Changes apply to every display in your home.",
+            buildAnnotatedString {
+                append("These control the ")
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("family display") }
+                append(" — a wall tablet or a browser signed in as a kiosk. Changes apply to every display in your home.")
+            },
             color = WF.colors.ink2, size = 13f,
         )
         val c = cfg
@@ -126,7 +146,13 @@ fun DisplayKioskSettingsPanel(api: SettingsHouseholdApi, isParent: Boolean, modi
                         RowLabel("Only a parent can change these", "Ask an adult in your household to update the display.", Modifier.padding(vertical = 14.dp))
                     }
                 }
-                ScreensaverCard(c, albums, isParent, ::edit)
+                ScreensaverCard(
+                    c, albums, isParent,
+                    onPreview = preview?.let { { previewing = true } },
+                    slowZoom = slowZoom,
+                    onSlowZoom = onSlowZoom,
+                    edit = ::edit,
+                )
                 SettingsCard {
                     SettingsMenuRow(
                         "Return to Today when idle",
@@ -167,6 +193,8 @@ fun DisplayKioskSettingsPanel(api: SettingsHouseholdApi, isParent: Boolean, modi
         }
     }
 
+    if (previewing) cfg?.let { preview?.invoke(it) { previewing = false } }
+
     if (showPair) {
         PairKioskSheet(api, onPaired = { loadDevices() }, onDismiss = {
             showPair = false
@@ -185,6 +213,9 @@ private fun ScreensaverCard(
     c: SettingsHouseholdApi.DisplayConfig,
     albums: List<String>,
     enabled: Boolean,
+    onPreview: (() -> Unit)?,
+    slowZoom: Boolean?,
+    onSlowZoom: (Boolean) -> Unit,
     edit: ((SettingsHouseholdApi.DisplayConfig) -> SettingsHouseholdApi.DisplayConfig) -> Unit,
 ) {
     val contents = listOf("photos", "clock", "off")
@@ -205,6 +236,7 @@ private fun ScreensaverCard(
                 { i -> edit { it.copy(content = contents[i]) } },
                 Modifier.alpha(if (enabled) 1f else 0.6f),
             )
+            onPreview?.let { PreviewButton(enabled = enabled && c.content != "off", onClick = it) }
         }
         HairDivider()
         ToggleRow("Return to profile picker afterward", "When a paired kiosk wakes, drop to the profile picker.", c.returnToPicker, enabled) { v ->
@@ -240,7 +272,35 @@ private fun ScreensaverCard(
             )
             HairDivider()
             ToggleRow("Shuffle photos", "Play them in a random order.", c.photoShuffle, enabled) { v -> edit { it.copy(photoShuffle = v) } }
+            if (slowZoom != null) {
+                HairDivider()
+                ToggleRow(
+                    "Slow zoom on photos",
+                    "A gentle Ken-Burns drift, instead of letting each photo sit still. Saved on this device.",
+                    slowZoom, enabled, onSlowZoom,
+                )
+            }
         }
+    }
+}
+
+/** See it right now — full-screen, tap to dismiss. */
+@Composable
+private fun PreviewButton(enabled: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(WF.radius.pill)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.5f)
+            .clip(shape)
+            .background(WF.colors.primary.copy(alpha = 0.1f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.PlayArrow, null, tint = WF.colors.primary, modifier = Modifier.size(16.dp))
+        Text("Preview", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = WF.colors.primary)
     }
 }
 
@@ -287,14 +347,13 @@ private fun KioskDevicesSection(
                 }
             }
         }
-        // iOS draws a dashed hairline here; a solid one keeps us on the shared border token.
         val shape = RoundedCornerShape(WF.radius.md)
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
                 .background(WF.colors.card2)
-                .border(1.dp, WF.colors.hair, shape)
+                .wfDashedBorder(WF.colors.hair, WF.radius.md, 1.dp)
                 .clickable(onClick = onPair)
                 .padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),

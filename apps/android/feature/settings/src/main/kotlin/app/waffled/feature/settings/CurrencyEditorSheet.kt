@@ -3,7 +3,7 @@ package app.waffled.feature.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Text
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +12,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
@@ -42,7 +44,13 @@ internal fun CurrencyEditorSheet(
     SettingsSheet(title = if (editing == null) "New currency" else "Edit currency", onDismiss = onDismiss) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             EmojiBox(symbol) { symbol = CurrencyRules.capSymbol(it) }
-            WaffledTextField(label, { label = it }, Modifier.weight(1f), placeholder = "Stars, Family Dollars…")
+            ProvideTextStyle(TextStyle(fontWeight = FontWeight.SemiBold)) {
+                WaffledTextField(
+                    label, { label = it }, Modifier.weight(1f),
+                    placeholder = "Stars, Family Dollars…",
+                    fill = WF.colors.panel,
+                )
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             SectionLabel("Color")

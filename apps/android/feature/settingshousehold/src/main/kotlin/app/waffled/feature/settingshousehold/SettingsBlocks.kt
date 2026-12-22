@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -45,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -119,7 +122,11 @@ internal fun RowLabel(title: String, sub: String, modifier: Modifier = Modifier)
 }
 
 @Composable
-internal fun Caption(text: String, modifier: Modifier = Modifier, color: Color = WF.colors.ink3, size: Float = 12f) {
+internal fun Caption(text: String, modifier: Modifier = Modifier, color: Color = WF.colors.ink3, size: Float = 12f) =
+    Caption(AnnotatedString(text), modifier, color, size)
+
+@Composable
+internal fun Caption(text: AnnotatedString, modifier: Modifier = Modifier, color: Color = WF.colors.ink3, size: Float = 12f) {
     Text(text, modifier = modifier, style = TextStyle(fontSize = size.sp), color = color)
 }
 
@@ -202,7 +209,7 @@ internal fun SettingRow(
 }
 
 @Composable
-internal fun WFSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
+internal fun WFSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: Boolean = true) {
     WaffledSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
@@ -214,12 +221,16 @@ internal fun WFSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enab
 @Composable
 internal fun ToggleRow(title: String, sub: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+        // The row is the target; a switch with its own callback reserves 48dp of height.
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowLabel(title, sub, Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
-        WFSwitch(checked, onChange, enabled)
+        WFSwitch(checked, null, enabled)
     }
 }
 

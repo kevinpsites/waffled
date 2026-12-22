@@ -36,7 +36,13 @@ internal fun DevicePermissionsScreen(healthAvailable: Boolean, onBack: () -> Uni
     }
 
     SettingsPage("Permissions", onBack, modifier, spacing = 22.dp) {
-        BodyNote("These are permissions you grant on this device. Android only lets you change them in system Settings — tap Open on any of them to jump straight to Waffled's settings page.")
+        BodyNote(
+            boldParts(
+                "These are permissions you grant ", "on this device",
+                ". Android only lets you change them in system Settings — tap ", "Open",
+                " on any of them to jump straight to Waffled's settings page.",
+            ),
+        )
         Column(Modifier.fillMaxWidth().settingsBox().padding(horizontal = 18.dp)) {
             if (healthAvailable) {
                 PermissionRow("❤️", "Health Connect", "Auto-fill step, flight & exercise goals from your phone & watch.", openAppSettings)

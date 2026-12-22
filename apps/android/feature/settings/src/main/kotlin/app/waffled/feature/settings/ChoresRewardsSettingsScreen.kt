@@ -38,13 +38,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.SectionLabel
@@ -221,12 +218,6 @@ internal fun ChoresRewardsSettingsScreen(
 }
 
 private class CurrencyEditorTarget(val currency: SettingsApi.Currency?)
-
-private fun boldParts(vararg parts: String) = buildAnnotatedString {
-    parts.forEachIndexed { i, p ->
-        if (i % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(p) } else append(p)
-    }
-}
 
 /** A warm boxed tray binding one group together and apart from the next. */
 @Composable

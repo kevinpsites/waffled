@@ -23,6 +23,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -176,7 +177,7 @@ private fun TimeField(hhmm: String, enabled: Boolean, onChange: (String) -> Unit
             .clickable(enabled = enabled) { open = true }
             .padding(horizontal = 14.dp, vertical = 11.dp),
         style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-        color = if (enabled) WF.colors.primary else WF.colors.ink3,
+        color = if (enabled) WF.colors.ink else WF.colors.ink3,
     )
     if (open) {
         val minutes = FamilyNightFormat.minutes(hhmm)
@@ -246,13 +247,16 @@ private fun AgendaCard(
                         enabled = isAdmin,
                         modifier = Modifier.width(56.dp),
                     )
-                    WaffledTextField(
-                        value = part.label,
-                        onValueChange = { v -> model.updatePart(part.id) { it.copy(label = v) } },
-                        placeholder = "Label",
-                        enabled = isAdmin,
-                        modifier = Modifier.weight(1f),
-                    )
+                    // The field merges the ambient text style, which is how it takes a weight.
+                    ProvideTextStyle(TextStyle(fontWeight = FontWeight.SemiBold)) {
+                        WaffledTextField(
+                            value = part.label,
+                            onValueChange = { v -> model.updatePart(part.id) { it.copy(label = v) } },
+                            placeholder = "Label",
+                            enabled = isAdmin,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     WaffledSwitch(
                         checked = part.rotates,
                         onCheckedChange = { on -> model.updatePart(part.id) { it.copy(rotates = on) } },

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -37,9 +38,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,7 +54,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmojiTile
-import app.waffled.core.design.colorFromHex
 
 /** The ink3 "Soon" capsule on rows that aren't built yet. */
 @Composable
@@ -195,9 +200,16 @@ internal fun SettingsIcon(emoji: String) {
     WaffledEmojiTile(emoji = emoji, size = 20.dp, frame = 40.dp, cornerRadius = 11.dp)
 }
 
+/**
+ * Makes the whole row the switch's target. Its [SettingsSwitch] then takes a null callback,
+ * which also drops Material's 48dp minimum height and keeps the row as compact as iOS.
+ */
+internal fun Modifier.switchRow(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true): Modifier =
+    toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+
 /** The brand switch: native Material3, coral when on (matches iOS `.tint(WF.primary)`). */
 @Composable
-internal fun SettingsSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
+internal fun SettingsSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: Boolean = true) {
     WaffledSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
@@ -215,12 +227,15 @@ internal fun LabeledSwitch(
     enabled: Boolean = true,
     titleSize: Float = 15f,
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().switchRow(checked, onCheckedChange, enabled),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(title, style = TextStyle(fontSize = titleSize.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink)
             if (subtitle != null) Text(subtitle, style = TextStyle(fontSize = 12.sp), color = WF.colors.ink3)
         }
-        SettingsSwitch(checked, onCheckedChange, enabled)
+        SettingsSwitch(checked, null, enabled)
     }
 }
 
@@ -302,35 +317,6 @@ internal fun ConfirmTextButton(
     )
 }
 
-/**
- * The eight-swatch colour row with the current one ringed. iOS adds a ninth native
- * colour-wheel well; Android has no native picker and `core:design` has no component
- * for one, so a non-preset colour is shown ringed in a ninth, read-only swatch.
- */
-@Composable
-internal fun ColorSwatchPicker(hex: String, onPick: (String) -> Unit, size: Dp = 30.dp) {
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        WaffledSwatch.all.forEach { s -> Swatch(s, selected = s.equals(hex, ignoreCase = true), size = size) { onPick(s) } }
-        if (!WaffledSwatch.isPreset(hex) && colorFromHex(hex) != null) {
-            Swatch(hex, selected = true, size = size) {}
-        }
-        Spacer(Modifier.width(0.dp))
-    }
-}
-
-@Composable
-private fun Swatch(hex: String, selected: Boolean, size: Dp, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(size + 6.dp)
-            .border(2.5.dp, if (selected) WF.colors.ink else Color.Transparent, CircleShape)
-            .padding(3.dp)
-            .clip(CircleShape)
-            .background(colorFromHex(hex) ?: WF.colors.ink3)
-            .clickable(onClick = onClick),
-    )
-}
-
 /** Inline error / note text under a form. */
 @Composable
 internal fun FormMessage(text: String, color: Color, size: Float = 12.5f) {
@@ -338,10 +324,21 @@ internal fun FormMessage(text: String, color: Color, size: Float = 12.5f) {
 }
 
 @Composable
-internal fun BodyNote(text: String, size: Float = 13f, color: Color = WF.colors.ink2) {
+internal fun BodyNote(text: String, size: Float = 13f, color: Color = WF.colors.ink2) =
+    BodyNote(AnnotatedString(text), size, color)
+
+@Composable
+internal fun BodyNote(text: AnnotatedString, size: Float = 13f, color: Color = WF.colors.ink2) {
     Text(text, style = TextStyle(fontSize = size.sp), color = color)
 }
 
 /** Spacer helper for the Column-with-spacing pages that need one extra gap. */
 @Composable
 internal fun Gap(height: Dp) = Spacer(Modifier.height(height))
+
+/** Prose with every second part bold: `boldParts("Saved ", "on this device", " only.")`. */
+internal fun boldParts(vararg parts: String) = buildAnnotatedString {
+    parts.forEachIndexed { i, p ->
+        if (i % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(p) } else append(p)
+    }
+}
