@@ -390,6 +390,11 @@ class CaptureModelMutateTest {
         assertEquals("log", r.service.last("resolve")["verb"])
         assertEquals("c1", r.s.mutateChosenId)
         assertEquals("+20 minutes", r.s.mutateArgsSummary)
+        fun logged(unit: String, n: Double) =
+            r.s.copy(draft = r.s.draft.copy(mutateArgs = mapOf(unit to JsonPrimitive(n)))).mutateArgsSummary
+        assertEquals("+1 hour", logged("hours", 1.0))
+        assertEquals("+1.5 hours", logged("hours", 1.5))
+        assertEquals("+1 minute", logged("minutes", 1.0))
 
         r.model.commit()
         advanceUntilIdle()

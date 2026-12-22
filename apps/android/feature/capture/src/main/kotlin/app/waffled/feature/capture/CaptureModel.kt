@@ -254,8 +254,8 @@ data class CaptureUiState(
                     )
                     if (parts.isEmpty()) "" else "→ " + parts.joinToString(" · ")
                 }
-                "log" -> num("hours")?.let { "+${trimNumber(it)} hours" }
-                    ?: num("minutes")?.let { "+${trimNumber(it)} minutes" }
+                "log" -> num("hours")?.let { "+${trimNumber(it)} ${if (it == 1.0) "hour" else "hours"}" }
+                    ?: num("minutes")?.let { "+${trimNumber(it)} ${if (it == 1.0) "minute" else "minutes"}" }
                     ?: num("amount")?.let { "+${trimNumber(it)}" }
                     ?: ""
                 "reassign" -> str("personName")?.let { "→ $it" } ?: ""

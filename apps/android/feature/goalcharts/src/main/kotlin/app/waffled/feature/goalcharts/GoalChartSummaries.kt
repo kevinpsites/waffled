@@ -5,6 +5,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToLong
 
@@ -57,16 +58,25 @@ internal fun amountText(value: Double): String {
 internal fun axisText(value: Double): String =
     if (value >= 1000) String.format(Locale.getDefault(), "%,d", value.roundToLong()) else amountText(value)
 
-/** `"12 pages"`, or just `"12"` when the goal has no unit. */
+/** `"12 pages"`, `"1 page"`, or just `"12"` when the goal has no unit. */
 internal fun amount(value: Double, unit: String): String =
-    if (unit.isBlank()) amountText(value) else "${amountText(value)} $unit"
+    if (unit.isBlank()) amountText(value) else "${amountText(value)} ${unitLabel(unit, value)}"
+
+/** "1 hour" but "2 hours". The goals module, which this one cannot see, has the same rule. */
+private fun unitLabel(unit: String, amount: Double): String {
+    val u = unit.trim()
+    val isOne = abs(amount - 1) < 0.001
+    return if (isOne && u.length > 1 && u.endsWith("s")) u.dropLast(1) else u
+}
+
+internal fun activeDaysLabel(count: Int): String = if (count == 1) "active day" else "active days"
 
 /** An amount with its sign always shown: "+5", "-0.3". */
 private fun signedAmount(value: Double): String = (if (value >= 0) "+" else "") + amountText(value)
 
 /** "+99 pages vs pace", or null when there is no deadline to pace against. */
 internal fun paceBadgeText(stats: GoalChartStats): String? = paceDelta(stats)?.let { delta ->
-    listOf(signedAmount(delta), stats.unit, "vs pace").filter { it.isNotBlank() }.joinToString(" ")
+    listOf(signedAmount(delta), unitLabel(stats.unit, abs(delta)), "vs pace").filter { it.isNotBlank() }.joinToString(" ")
 }
 
 /** Off a whole-number pace: a badge counting hundredths of a page reads as noise. */
@@ -99,12 +109,12 @@ fun monthSummary(stats: GoalChartStats, month: YearMonth, unit: String): String 
     if (total <= 0.0) return "Calendar heatmap for $label. Nothing logged yet."
     val best = cells.filter { it.logged }.maxByOrNull { it.value }
     val active = cells.count { it.logged }
-    return "Calendar heatmap for $label. ${amount(total, unit)} across $active days" +
+    return "Calendar heatmap for $label. ${amount(total, unit)} across $active ${activeDaysLabel(active)}" +
         (best?.let { ", best day ${amountText(it.value)} on ${monthDay(it.day)}" } ?: "") + "."
 }
 
 fun yearSummary(stats: GoalChartStats): String =
-    "Contribution grid for ${stats.today.year}. ${stats.activeDays} active days, " +
+    "Contribution grid for ${stats.today.year}. ${stats.activeDays} ${activeDaysLabel(stats.activeDays)}, " +
         "current streak ${stats.currentStreak}, longest streak ${stats.longestStreak}."
 
 fun yearRingSummary(stats: GoalChartStats, unit: String): String {

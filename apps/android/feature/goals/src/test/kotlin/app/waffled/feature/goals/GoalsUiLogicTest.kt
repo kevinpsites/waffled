@@ -299,6 +299,9 @@ class GoalsUiLogicTest {
 
     @Test
     fun theMoreHeadingDoesNotSayGoalsTwice() {
+        assertEquals("1 goal", goalCountLabel(1))
+        assertEquals("0 goals", goalCountLabel(0))
+        assertEquals("7 goals", goalCountLabel(7))
         assertEquals("More Jerry goals · A–Z", moreGoalsHeading("Jerry"))
         assertEquals("More Family Goals · A–Z", moreGoalsHeading("Family Goals"))
         assertEquals("More goals · A–Z", moreGoalsHeading(null))

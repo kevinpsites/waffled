@@ -161,7 +161,7 @@ fun GoalCreateSheet(
                     )
                 }
                 if (allowNewGroup && lockedGroupId == null) {
-                    NewGroupChip(onCreateList)
+                    NewGroupChip(onCreateList, Modifier.align(Alignment.CenterVertically))
                 }
             }
         }

@@ -100,7 +100,7 @@ fun YearGridView(
     ) {
         ChartHeader(
             title = "The whole year",
-            subtitle = "$activeCount active days · every square is a day",
+            subtitle = "$activeCount ${activeDaysLabel(activeCount)} · every square is a day",
         )
 
         Row(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
@@ -165,7 +165,7 @@ fun YearGridView(
         val stats = listOf<@Composable () -> Unit>(
             { StatColumn("🔥 ${chart.stats.currentStreak}", "current streak", WF.colors.primary) },
             { StatColumn("${chart.stats.longestStreak}", "longest streak") },
-            { StatColumn("$activeCount", "active days") },
+            { StatColumn("$activeCount", activeDaysLabel(activeCount)) },
             { StatColumn("${percentOf(activeCount, daySpan)}%", "of days") },
         )
         // Four across only where the labels fit on one line each.
