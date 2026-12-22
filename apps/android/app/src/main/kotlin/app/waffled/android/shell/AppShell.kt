@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -158,7 +159,12 @@ fun AppShell(
             .fillMaxSize()
             .background(WF.colors.canvas),
     ) {
-        Box(Modifier.fillMaxSize().statusBarsPadding()) {
+        // Full-screen editors, like the iOS covers: their own footer sits where the bar would be.
+        val coversTabBar = nav.top is AppRoute.MealBuilder || nav.top is AppRoute.RecipeEditor
+        Box(
+            Modifier.fillMaxSize().statusBarsPadding()
+                .then(if (coversTabBar) Modifier.navigationBarsPadding() else Modifier),
+        ) {
             val stack = nav.stackOf(nav.tab)
             val top = nav.top
             // Each tab root and each pushed screen gets its own saveable-state slot, so the
@@ -173,7 +179,7 @@ fun AppShell(
             }
         }
 
-        WaffledTabBar(
+        if (!coversTabBar) WaffledTabBar(
             tabs = tabs,
             selected = tabs.firstOrNull { it.id == nav.tab } ?: tabs.first(),
             onSelect = { actions.selectTab(it.id) },
@@ -202,7 +208,11 @@ fun AppShell(
                 pantryOn = modules.isOn(WaffledModule.Pantry),
                 rewardsOn = rewardsOn,
             ),
-            onDismiss = { capture = null },
+            // A captured event can be a countdown, and the capture path has no countdown signal.
+            onDismiss = {
+                capture = null
+                container.bumpCountdowns()
+            },
             autoDictate = dictate,
         )
     }

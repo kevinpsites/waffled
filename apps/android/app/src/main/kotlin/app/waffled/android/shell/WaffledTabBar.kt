@@ -62,7 +62,7 @@ fun WaffledTabBar(
                 .fillMaxWidth()
                 .background(WF.colors.card)
                 .navigationBarsPadding()
-                .height(64.dp)
+                .height(WF.spacing.tabBarHeight)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

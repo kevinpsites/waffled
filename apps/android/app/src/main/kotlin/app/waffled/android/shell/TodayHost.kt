@@ -68,7 +68,7 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
             CountdownsCard(
                 model = container.countdownsModel,
                 onOpenEvent = actions.openEvent,
-                refreshKey = countdownsRev,
+                refreshKey = surfaceRev to countdownsRev,
             )
         },
         TodayCards.FAMILY_NIGHT to {

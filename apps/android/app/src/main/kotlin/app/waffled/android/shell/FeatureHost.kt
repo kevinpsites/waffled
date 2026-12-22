@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -93,7 +94,9 @@ fun TabRoot(
                 model = container.calendarModel,
                 countdowns = container.countdownsModel,
                 api = container.calendarApi,
-                modifier = modifier.padding(bottom = WF.spacing.tabBarClearance),
+                // Month and Week don't scroll, so they end at the bar instead of running under it.
+                modifier = modifier.navigationBarsPadding().padding(bottom = WF.spacing.tabBarHeight),
+                bottomClearance = 40.dp,
                 mealsEnabled = modules.isOn(WaffledModule.Meals),
                 openEventId = shell.pendingEventId,
                 onOpenEventConsumed = { shell.pendingEventId = null },
@@ -144,7 +147,7 @@ internal fun MealsHost(container: AppContainer, actions: ShellActions, modifier:
             )
         },
         recipesTab = { LibraryHost(container, actions, protein = null, newOnly = false) },
-        modifier = modifier.padding(bottom = if (actions.isKiosk) 0.dp else WF.spacing.tabBarClearance),
+        modifier = modifier,
         refreshBus = container.refreshBus,
     )
 }
@@ -190,7 +193,6 @@ fun RouteHost(
     val zone by container.syncManager.householdZone.collectAsStateWithLifecycle()
     val surfaceRev by container.surfaceRev.collectAsStateWithLifecycle()
     val clearance = if (actions.isKiosk) 0.dp else WF.spacing.tabBarClearance
-    val bottom = Modifier.padding(bottom = clearance)
 
     @Composable
     fun withBack(content: @Composable () -> Unit) {
@@ -211,7 +213,7 @@ fun RouteHost(
                 me = viewer,
                 members = members,
                 onOpenGoal = { actions.push(AppRoute.Goal(it)) },
-                modifier = (if (showBack) Modifier else modifier).then(bottom),
+                modifier = if (showBack) Modifier else modifier,
                 zone = zone,
             )
         }
@@ -226,7 +228,7 @@ fun RouteHost(
                 model = model,
                 me = viewer,
                 onBack = actions.pop,
-                modifier = modifier.then(bottom),
+                modifier = modifier,
                 householdWeekStart = weekStart,
                 dataView = { series, firstDay ->
                     GoalDataViewSwitcher(
@@ -247,7 +249,7 @@ fun RouteHost(
                 model = model,
                 members = members,
                 onBack = actions.pop,
-                modifier = modifier.then(bottom),
+                modifier = modifier,
                 zone = zone,
             )
         }
@@ -257,7 +259,7 @@ fun RouteHost(
                 model = container.choresModel,
                 members = members,
                 viewer = viewer,
-                modifier = (if (showBack) Modifier else modifier).then(bottom),
+                modifier = if (showBack) Modifier else modifier,
             )
         }
 
@@ -265,7 +267,7 @@ fun RouteHost(
             RewardsScreen(
                 model = container.rewardsModel,
                 me = viewer,
-                modifier = (if (showBack) Modifier else modifier).then(bottom),
+                modifier = if (showBack) Modifier else modifier,
             )
         }
 
@@ -273,7 +275,7 @@ fun RouteHost(
             ListsIndexScreen(
                 model = container.listsModel,
                 onOpen = { actions.push(AppRoute.ListDetail(it)) },
-                modifier = (if (showBack) Modifier else modifier).then(bottom),
+                modifier = if (showBack) Modifier else modifier,
             )
         }
 
@@ -284,7 +286,7 @@ fun RouteHost(
             ListDetailScreen(
                 model = model,
                 onBack = actions.pop,
-                modifier = modifier.then(bottom),
+                modifier = modifier,
                 onShare = { subject, text -> shareText(context, subject, text) },
                 onCopy = { copyText(context, it) },
             )
@@ -296,7 +298,7 @@ fun RouteHost(
             PantryModuleGate(gate = modules) {
                 PantryScreen(
                     model = container.pantryModel(zone),
-                    modifier = (if (showBack) Modifier else modifier).then(bottom),
+                    modifier = if (showBack) Modifier else modifier,
                     mealsEnabled = modules.isOn(WaffledModule.Meals),
                     hooks = CookHooks(
                         onOpenRecipe = { id, title, emoji, startCooking ->
@@ -331,13 +333,13 @@ fun RouteHost(
             modifier = modifier,
             refreshKey = surfaceRev,
             bottomClearance = clearance,
-            footerClearance = if (actions.isKiosk) 0.dp else 64.dp,
+            footerClearance = if (actions.isKiosk) 0.dp else WF.spacing.tabBarHeight,
         )
 
         AppRoute.Photos -> withBack {
             PhotosScreen(
                 model = container.photosModel,
-                modifier = (if (showBack) Modifier else modifier).then(bottom),
+                modifier = if (showBack) Modifier else modifier,
             )
         }
 
@@ -413,7 +415,6 @@ fun RouteHost(
                     val known = container.recipesModel.state.value.recipes.firstOrNull { it.id == id }
                     actions.push(AppRoute.Recipe(known ?: Placeholders.recipe(id)))
                 },
-                modifier = bottom,
                 onCookDish = { dish ->
                     actions.push(
                         AppRoute.Recipe(Placeholders.recipe(dish.recipeId, dish.title.orEmpty(), dish.emoji), autoCook = true),
@@ -423,7 +424,7 @@ fun RouteHost(
         }
 
         is AppRoute.RecipesLibrary -> withBack {
-            LibraryHost(container, actions, route.protein, route.newOnly, bottom)
+            LibraryHost(container, actions, route.protein, route.newOnly)
         }
 
         is AppRoute.RecipeEditor -> RecipeEditorScreen(
