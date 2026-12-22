@@ -11,7 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -131,22 +136,22 @@ fun HorizonStepBody(props: PlanningStepProps) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             val canBack = ahead > 0 && !props.busy
-            Text(
-                "‹",
+            Icon(
+                Icons.Filled.ChevronLeft,
+                contentDescription = "Previous 4 weeks",
                 modifier = Modifier
-                    .clickable(enabled = canBack) { ahead = maxOf(0, ahead - 1) }
-                    .semantics { contentDescription = "Previous 4 weeks" },
-                style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Black),
-                color = if (ahead == 0) WF.colors.ink3.copy(alpha = 0.4f) else WF.colors.ink2,
+                    .size(24.dp)
+                    .clickable(enabled = canBack) { ahead = maxOf(0, ahead - 1) },
+                tint = if (ahead == 0) WF.colors.ink3.copy(alpha = 0.4f) else WF.colors.ink2,
             )
             Text(PlanningHorizonWindow.label(windowStart, Locale.US), style = WF.type.serif(20.sp), color = WF.colors.ink)
-            Text(
-                "›",
+            Icon(
+                Icons.Filled.ChevronRight,
+                contentDescription = "Next 4 weeks",
                 modifier = Modifier
-                    .clickable(enabled = !props.busy) { ahead += 1 }
-                    .semantics { contentDescription = "Next 4 weeks" },
-                style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Black),
-                color = WF.colors.ink2,
+                    .size(24.dp)
+                    .clickable(enabled = !props.busy) { ahead += 1 },
+                tint = WF.colors.ink2,
             )
         }
 

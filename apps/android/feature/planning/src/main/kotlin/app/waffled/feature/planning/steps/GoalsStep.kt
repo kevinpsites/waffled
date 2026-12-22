@@ -321,14 +321,21 @@ private fun GoalOption(item: PlanningGoalGoal, checked: Boolean, frozen: Boolean
         Text(g.emoji ?: goalCategoryEmoji(g.category), fontSize = 19.sp, modifier = Modifier.width(26.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(g.title, style = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     PlanningGoalsText.kindLabel(g),
                     style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
                     color = WF.colors.ink3,
                 )
                 item.pace?.let { pace ->
-                    Text("·", fontSize = 11.5.sp, color = WF.colors.ink3)
+                    Text(
+                        "·",
+                        style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                        color = WF.colors.ink3,
+                    )
                     Text(
                         pace.text,
                         style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),

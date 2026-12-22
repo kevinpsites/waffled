@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -503,7 +505,7 @@ private fun SessionFooter(
                         .semantics { contentDescription = "Park a note" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("📌", style = TextStyle(fontSize = 15.sp))
+                    Icon(Icons.Outlined.PushPin, contentDescription = null, tint = WF.colors.ink3, modifier = Modifier.size(17.dp))
                 }
             }
             if (props != null) PlanningStepFooterExtra(props)
@@ -776,15 +778,17 @@ private fun CapsuleButton(label: String, fill: Color, ink: Color, modifier: Modi
 
 /** The record's / agenda's quiet full-width action on `wfField` chrome. */
 @Composable
-private fun QuietWideButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
+private fun QuietWideButton(label: String, enabled: Boolean = true, icon: ImageVector? = null, onClick: () -> Unit) {
+    Row(
         Modifier
             .fillMaxWidth()
             .wfField()
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 12.dp),
-        contentAlignment = Alignment.Center,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        icon?.let { Icon(it, contentDescription = null, tint = WF.colors.ink2, modifier = Modifier.size(17.dp)) }
         Text(label, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink2)
     }
 }
@@ -792,7 +796,7 @@ private fun QuietWideButton(label: String, enabled: Boolean = true, onClick: () 
 /** The record, "Left for now" and the lobby are when a note for the NEXT session comes up. */
 @Composable
 private fun ParkBetweenButton(state: PlanningState, ui: ShellUi) {
-    QuietWideButton("📌  Park a note", enabled = !state.busy) { ui.parkingBetween = true }
+    QuietWideButton("Park a note", enabled = !state.busy, icon = Icons.Outlined.PushPin) { ui.parkingBetween = true }
 }
 
 @Composable

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -34,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -314,7 +316,10 @@ private fun ToggleRow(title: String, checked: Boolean, enabled: Boolean, label: 
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 11.dp, vertical = 11.dp),
+            // The row is the target; a switch with its own callback reserves 48dp of height.
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .semantics { contentDescription = label }
+            .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
@@ -324,7 +329,7 @@ private fun ToggleRow(title: String, checked: Boolean, enabled: Boolean, label: 
             style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
             color = WF.colors.ink,
         )
-        PlanningSwitch(checked, enabled, Modifier.semantics { contentDescription = label }, onChange)
+        WaffledSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

@@ -13,11 +13,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -313,7 +317,12 @@ private fun ChoiceButton(choice: LooseEndChoice, disabled: Boolean, onClick: () 
             Text(choice.hint, style = TextStyle(fontSize = 12.sp), color = if (choice.isPrimary) fg.copy(alpha = 0.75f) else WF.colors.ink3)
         }
         if (choice.act is LooseEndChoice.Act.Route) {
-            Text("→", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Black), color = if (choice.isPrimary) fg.copy(alpha = 0.8f) else WF.colors.ink3)
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = if (choice.isPrimary) fg.copy(alpha = 0.8f) else WF.colors.ink3,
+                modifier = Modifier.size(14.dp),
+            )
         }
     }
 }
