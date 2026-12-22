@@ -1,5 +1,7 @@
 package app.waffled.feature.lists
 
+import app.waffled.core.design.WaffledBarIcon
+import app.waffled.core.design.WaffledPageBar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -25,8 +26,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -72,6 +71,7 @@ fun ListsIndexScreen(
     modifier: Modifier = Modifier,
     /** Opens the capture sheet. Wave C owns that screen; until then the host decides. */
     onCapture: (dictate: Boolean) -> Unit = {},
+    onBack: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val lists by model.listsState.collectAsStateWithLifecycle()
@@ -85,20 +85,9 @@ fun ListsIndexScreen(
     LaunchedEffect(Unit) { model.load() }
 
     Column(modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text("Lists", style = WF.type.title, color = WF.colors.ink) },
-            actions = {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = "New list",
-                    tint = WF.colors.primary,
-                    modifier = Modifier
-                        .padding(end = 12.dp)
-                        .clickable { creating = true },
-                )
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = WF.colors.canvas),
-        )
+        WaffledPageBar("Lists", onBack) {
+            WaffledBarIcon(Icons.Filled.Add, "New list", WF.colors.primary) { creating = true }
+        }
 
         PullToRefreshBox(
             isRefreshing = loading && lists.isNotEmpty(),

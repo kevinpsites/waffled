@@ -234,6 +234,7 @@ fun WaffledPrimaryCTA(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .alpha(if (isDisabled) 0.5f else 1f)
             .background(if (isDisabled) WF.colors.ink3 else tint, shape)
             .clip(shape)
             .clickable(enabled = !blocked, onClick = onClick)

@@ -1,40 +1,27 @@
 package app.waffled.android.shell
 
 import android.widget.Toast
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
 import app.waffled.feature.calendar.EventEditSheet
 import app.waffled.core.design.WF
+import app.waffled.core.design.WaffledPageBar
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.model.WaffledModule
 import app.waffled.feature.calendar.CalendarScreen
@@ -220,6 +207,11 @@ fun RouteHost(
     val surfaceRev by container.surfaceRev.collectAsStateWithLifecycle()
     val clearance = if (actions.isKiosk) 0.dp else WF.spacing.tabBarClearance
 
+    // These pages draw their own bar on a phone; on a tablet their header has no Back.
+    val ownsBar = !actions.isKiosk
+    val barBack = if (showBack && ownsBar) actions.pop else null
+    val pageModifier = if (showBack && !ownsBar) Modifier else modifier
+
     @Composable
     fun withBack(content: @Composable () -> Unit) {
         if (!showBack) {
@@ -232,15 +224,21 @@ fun RouteHost(
         }
     }
 
+    @Composable
+    fun withOwnBar(content: @Composable () -> Unit) {
+        if (ownsBar) content() else withBack(content)
+    }
+
     when (route) {
-        AppRoute.Goals -> withBack {
+        AppRoute.Goals -> withOwnBar {
             GoalsScreen(
                 kiosk = actions.isKiosk,
                 model = container.goalsModel,
                 me = viewer,
                 members = members,
                 onOpenGoal = { actions.push(AppRoute.Goal(it)) },
-                modifier = if (showBack) Modifier else modifier,
+                modifier = pageModifier,
+                onBack = barBack,
                 zone = zone,
             )
         }
@@ -307,30 +305,33 @@ fun RouteHost(
             )
         }
 
-        AppRoute.Chores -> withBack {
+        AppRoute.Chores -> withOwnBar {
             ChoresScreen(
                 kiosk = actions.isKiosk,
                 model = container.choresModel,
                 members = members,
                 viewer = viewer,
-                modifier = if (showBack) Modifier else modifier,
+                modifier = pageModifier,
+                onBack = barBack,
             )
         }
 
-        AppRoute.Rewards -> withBack {
+        AppRoute.Rewards -> withOwnBar {
             RewardsScreen(
                 kiosk = actions.isKiosk,
                 model = container.rewardsModel,
                 me = viewer,
-                modifier = if (showBack) Modifier else modifier,
+                modifier = pageModifier,
+                onBack = barBack,
             )
         }
 
-        AppRoute.Lists -> withBack {
+        AppRoute.Lists -> withOwnBar {
             ListsIndexScreen(
                 model = container.listsModel,
                 onOpen = { actions.push(AppRoute.ListDetail(it)) },
-                modifier = if (showBack) Modifier else modifier,
+                modifier = pageModifier,
+                onBack = barBack,
             )
         }
 
@@ -359,7 +360,7 @@ fun RouteHost(
             var planWeek by remember { mutableStateOf<List<String>?>(null) }
             var leftover by remember { mutableStateOf<String?>(null) }
             Column(modifier.fillMaxSize()) {
-                if (showBack && !covered) BackRow(onBack = actions.pop)
+                if (showBack && !covered) BackRow(onBack = actions.pop, title = if (actions.isKiosk) null else "Pantry")
                 PantryModuleGate(gate = modules) {
                     PantryScreen(
                         kiosk = actions.isKiosk,
@@ -630,34 +631,7 @@ private fun chartEntry(e: GoalsApi.GoalDetail.LogEntry): GoalChartEntry? = runCa
 
 /** The shell's header for pushed screens that draw none: a back arrow and a centred title, as in Settings. */
 @Composable
-internal fun BackRow(onBack: () -> Unit, title: String? = null) {
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.align(Alignment.CenterStart).size(40.dp).clip(CircleShape).clickable(onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                tint = WF.colors.ink,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        title?.let {
-            Text(
-                it,
-                color = WF.colors.ink,
-                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 48.dp),
-            )
-        }
-    }
-}
+internal fun BackRow(onBack: () -> Unit, title: String? = null) = WaffledPageBar(title, onBack)
 
 /** One person's reward shop — `canManage` is load-bearing: without it a parent can't redeem in a kid's shop. */
 @Composable

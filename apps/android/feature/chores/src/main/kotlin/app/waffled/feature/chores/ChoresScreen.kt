@@ -1,5 +1,7 @@
 package app.waffled.feature.chores
 
+import app.waffled.core.design.WaffledBarIcon
+import app.waffled.core.design.WaffledPageBar
 import android.Manifest
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,8 +46,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -107,6 +106,7 @@ fun ChoresScreen(
     viewer: Person?,
     modifier: Modifier = Modifier,
     kiosk: Boolean = false,
+    onBack: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -213,7 +213,7 @@ fun ChoresScreen(
     }
 
     fun rowCoin(row: ChoreRow): String? =
-        "${model.currencySymbol(row.rewardCurrency)} ${row.rewardAmount}".takeIf { row.rewardAmount > 0 }
+        "${row.rewardAmount}${model.currencySymbol(row.rewardCurrency)}".takeIf { row.rewardAmount > 0 }
 
     fun refresh() {
         scope.launch {
@@ -331,31 +331,13 @@ fun ChoresScreen(
             .background(WF.colors.canvas),
     ) {
         Column(Modifier.fillMaxSize()) {
-            TopAppBar(
-                modifier = Modifier.statusBarsPadding(),
-                title = {
-                    Text(
-                        text = "Chores",
-                        style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.ink,
-                    )
-                },
-                actions = {
-                    // Always available: a new chore defaults to "Up for grabs", which is
-                    // the self-serve carve-out anyone may add to. The editor's Who chips
-                    // are what `chore.manage` gates.
-                    TextButton(onClick = { editor = ChoreEditorTarget.New(personId = null) }) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = null,
-                            tint = WF.colors.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text("New chore", style = WF.type.label, color = WF.colors.primary)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = WF.colors.canvas),
-            )
+            WaffledPageBar("Chores", onBack) {
+                // Open to everyone: a new chore starts "Up for grabs", which anyone may add.
+                // The editor's Who chips are what `chore.manage` gates.
+                WaffledBarIcon(Icons.Filled.Add, "New chore", WF.colors.primary) {
+                    editor = ChoreEditorTarget.New(personId = null)
+                }
+            }
 
             PullToRefreshBox(
                 // Only a REFRESH spins here; the first load already draws WaffledLoading,

@@ -1,5 +1,6 @@
 package app.waffled.feature.lists
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -1033,6 +1034,7 @@ private fun ListItemRow(
             .fillMaxWidth()
             .background(WF.colors.canvas)
             .then(if (selected != null) Modifier.selectable(selected = selected, onClick = onSelect) else Modifier)
+            .heightIn(min = 52.dp)
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

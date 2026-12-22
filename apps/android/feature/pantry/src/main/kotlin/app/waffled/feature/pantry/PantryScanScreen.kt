@@ -248,8 +248,9 @@ private fun ScanHeader(ready: Boolean, onClose: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent)))
             .statusBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+            .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 28.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(

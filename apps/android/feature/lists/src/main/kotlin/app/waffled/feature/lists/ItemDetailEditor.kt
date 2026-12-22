@@ -1,5 +1,8 @@
 package app.waffled.feature.lists
 
+import androidx.compose.foundation.clickable
+import app.waffled.core.design.colorFromHex
+import app.waffled.core.design.wfChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -222,10 +225,19 @@ private fun Field(label: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun AssigneeChip(label: String, person: Person?, selected: Boolean, onClick: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (person != null) {
-            AvatarFromHex(colorHex = person.colorHex, emoji = person.displayEmoji, size = 22.dp)
-        }
+    if (person == null) {
         ListChip(label = label, selected = selected, onClick = onClick)
+        return
+    }
+    Row(
+        Modifier
+            .wfChip(selected = selected, tint = colorFromHex(person.colorHex) ?: WF.colors.ink3)
+            .clickable(onClick = onClick)
+            .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        AvatarFromHex(colorHex = person.colorHex, emoji = person.displayEmoji, size = 22.dp)
+        Text(label, style = WF.type.label, color = if (selected) WF.colors.ink else WF.colors.ink2)
     }
 }

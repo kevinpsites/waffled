@@ -1,5 +1,7 @@
 package app.waffled.feature.goals
 
+import app.waffled.core.design.WaffledBarIcon
+import app.waffled.core.design.WaffledPageBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.rememberScrollState
@@ -97,6 +98,7 @@ fun GoalsScreen(
     /** The household's zone, so the Log sheet's "today" is the household's, not the device's. */
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     kiosk: Boolean = false,
+    onBack: (() -> Unit)? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -131,31 +133,9 @@ fun GoalsScreen(
             .fillMaxSize()
             .background(WF.colors.canvas),
     ) {
-        if (!kiosk) Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = WF.spacing.xxl, vertical = WF.spacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Goals", style = WF.type.hero, color = WF.colors.ink, modifier = Modifier.weight(1f))
-            if (canManage) {
-                Box(
-                    Modifier
-                        .size(36.dp)
-                        .background(WF.colors.primary, RoundedCornerShape(WF.radius.pill))
-                        .clip(RoundedCornerShape(WF.radius.pill))
-                        .clickable { creating = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = "New goal",
-                        // White on a saturated coral fill is the correct exception.
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+        if (!kiosk) {
+            WaffledPageBar("Goals", onBack) {
+                if (canManage) WaffledBarIcon(Icons.Filled.Add, "New goal", WF.colors.primary) { creating = true }
             }
         }
 

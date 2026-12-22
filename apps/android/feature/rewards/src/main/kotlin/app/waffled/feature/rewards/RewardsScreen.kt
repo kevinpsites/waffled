@@ -1,5 +1,7 @@
 package app.waffled.feature.rewards
 
+import androidx.compose.foundation.layout.offset
+import app.waffled.core.design.WaffledPageBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,6 +82,7 @@ fun RewardsScreen(
     me: Person?,
     modifier: Modifier = Modifier,
     kiosk: Boolean = false,
+    onBack: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val snapshot by model.state.collectAsStateWithLifecycle()
@@ -125,6 +127,7 @@ fun RewardsScreen(
             onAward = { showAward = true },
             onManage = { showManage = true },
             kiosk = kiosk,
+            onBack = onBack,
         )
 
         if (people.isNotEmpty()) {
@@ -224,6 +227,7 @@ private fun RewardsHeader(
     onAward: () -> Unit,
     onManage: () -> Unit,
     kiosk: Boolean,
+    onBack: (() -> Unit)?,
 ) {
     val actions: @Composable () -> Unit = {
         RewardsActions(pendingCount, canApprove, canGrant, canManage, onApprovals, onAward, onManage)
@@ -236,21 +240,7 @@ private fun RewardsHeader(
         ) { actions() }
         return
     }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "Rewards",
-            modifier = Modifier.weight(1f),
-            style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
-            color = WF.colors.ink,
-        )
-        actions()
-    }
+    WaffledPageBar("Rewards", onBack, sideRoom = 120.dp) { actions() }
 }
 
 @Composable
@@ -267,7 +257,7 @@ private fun RewardsActions(
         // An approver with an empty queue gets no bell — a badge-less bell that opens an
         // empty sheet is the kind of dead control this repo has audited out before.
         if (canApprove && pendingCount > 0) {
-            Box(Modifier.clickable(onClick = onApprovals).padding(8.dp)) {
+            Box(Modifier.clickable(onClick = onApprovals).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
                 Icon(
                     imageVector = Icons.Filled.NotificationsActive,
                     contentDescription = "$pendingCount waiting for approval",
@@ -277,7 +267,7 @@ private fun RewardsActions(
                 WaffledStatusBadge(
                     text = "$pendingCount",
                     color = WF.colors.primary,
-                    modifier = Modifier.align(Alignment.TopEnd),
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-7).dp),
                     size = 10.sp,
                     weight = FontWeight.Black,
                 )
@@ -347,7 +337,8 @@ private fun ManageRewardsSheet(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val economy = model.economy
+    val snapshot by model.state.collectAsStateWithLifecycle()
+    val economy = snapshot.value ?: RewardsEconomy()
     var showArchived by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -500,7 +491,8 @@ private fun ApprovalsSheet(
     kiosk: Boolean,
 ) {
     val scope = rememberCoroutineScope()
-    val pending = model.economy.pending
+    val snapshot by model.state.collectAsStateWithLifecycle()
+    val pending = snapshot.value?.pending.orEmpty()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

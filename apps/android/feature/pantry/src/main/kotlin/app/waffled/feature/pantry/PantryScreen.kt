@@ -198,6 +198,7 @@ fun PantryScreen(
             itemCount = counts.all,
             onScan = { scanning = true },
             onAdd = { editing = PantryEditorMode.Add },
+            title = kiosk,
         )
 
         if (kiosk) {
@@ -376,6 +377,8 @@ private fun HeadBar(
     itemCount: Int,
     onScan: () -> Unit,
     onAdd: () -> Unit,
+    /** A phone page has its title in the bar above. */
+    title: Boolean,
 ) {
     Column(
         Modifier
@@ -383,7 +386,7 @@ private fun HeadBar(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Pantry", style = WF.type.hero, color = WF.colors.ink)
+        if (title) Text("Pantry", style = WF.type.hero, color = WF.colors.ink)
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,

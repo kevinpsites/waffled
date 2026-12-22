@@ -1,5 +1,7 @@
 package app.waffled.core.design
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
@@ -23,8 +25,8 @@ fun WaffledSwitch(
         onCheckedChange = onCheckedChange,
         modifier = modifier,
         enabled = enabled,
-        // Any content keeps the thumb full-size while off.
-        thumbContent = {},
+        // Material shrinks an "off" thumb that has no content, and measures what it is given.
+        thumbContent = { Spacer(Modifier.size(SwitchDefaults.IconSize)) },
         colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White,
             checkedTrackColor = tint,

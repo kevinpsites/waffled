@@ -560,6 +560,8 @@ private fun RewardTile(
                 style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
                 color = WF.colors.ink,
                 maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = category.label.uppercase(),

@@ -1,5 +1,7 @@
 package app.waffled.feature.today
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -557,6 +559,10 @@ private fun StickyHeader(
             // Drawn after the cards, or they would cover its shadow.
             .zIndex(1f)
             .fillMaxWidth()
+            .drawWithContent {
+                // Clipped to below the top edge, or the shadow also draws a line above the header.
+                clipRect(top = 0f, bottom = size.height + 24.dp.toPx()) { this@drawWithContent.drawContent() }
+            }
             .shadow(lift, RectangleShape)
             .background(WF.colors.canvas)
             .statusBarsPadding()
