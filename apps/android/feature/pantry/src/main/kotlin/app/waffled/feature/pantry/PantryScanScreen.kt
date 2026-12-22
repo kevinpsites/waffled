@@ -207,7 +207,7 @@ fun PantryScanScreen(
             onDismiss = { typing = false },
             onSubmit = { code ->
                 typing = false
-                lookUp(code)
+                lookUp(BarcodeGate.typed(code))
             },
         )
     }

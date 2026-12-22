@@ -11,19 +11,26 @@ class BarcodeGate {
 
     /** The code to look up, or null to ignore this read. */
     fun accept(raw: String, isUpcA: Boolean, busy: Boolean, nowMs: Long): String? {
-        if (busy) return null
         val digits = raw.filter { it.isDigit() }
         if (digits.isEmpty()) return null
-        // iOS reports UPC-A as an EAN-13 with a leading zero, and the pantry matches a
-        // re-scan on the stored barcode, so both phones have to send the same digits.
-        val code = if (isUpcA && digits.length == 12) "0$digits" else digits
+        val code = if (isUpcA) typed(digits) else digits
+        if (busy) {
+            if (code == lastCode) lastAtMs = nowMs
+            return null
+        }
         if (code == lastCode && nowMs - lastAtMs < REPEAT_MS) return null
         lastCode = code
         lastAtMs = nowMs
         return code
     }
 
-    private companion object {
-        const val REPEAT_MS = 3_000L
+    companion object {
+        private const val REPEAT_MS = 3_000L
+
+        /**
+         * A 12-digit UPC-A as the EAN-13 iOS reports it as. The pantry matches on the stored
+         * barcode, so scanning, typing and both phones have to send the same digits.
+         */
+        fun typed(digits: String): String = if (digits.length == 12) "0$digits" else digits
     }
 }
