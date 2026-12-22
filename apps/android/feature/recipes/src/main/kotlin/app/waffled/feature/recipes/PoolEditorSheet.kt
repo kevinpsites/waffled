@@ -1,5 +1,11 @@
 package app.waffled.feature.recipes
 
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,10 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,12 +44,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.SearchPick
 import app.waffled.core.design.SearchPickRow
-import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledLoading
 import app.waffled.core.design.WaffledPageBar
 import app.waffled.core.design.WaffledPillSwitch
-import app.waffled.core.design.WaffledTextField
 import app.waffled.core.food.CollectionDTO
 import app.waffled.core.food.CookbookFilterOptions
 import app.waffled.core.food.MealPool
@@ -111,11 +113,16 @@ internal fun PoolEditorSheet(
     }
 
     CookbookPageDialog(onBack = onDismiss) {
-        WaffledPageBar("Shuffle a ${role.label.lowercase()}", onBack = null, sideRoom = 120.dp) {
-            CookbookBarAction("Cancel", onClick = onDismiss)
-            CookbookBarAction("Save", strong = true, enabled = pool != null) {
-                pool?.let(onSave)
-                onDismiss()
+        Box {
+            WaffledPageBar("Shuffle a ${role.label.lowercase()}", onBack = null, sideRoom = 84.dp) {
+                CookbookBarAction("Save", strong = true, enabled = pool != null) {
+                    pool?.let(onSave)
+                    onDismiss()
+                }
+            }
+            // The bar's own left slot only takes a back arrow.
+            Box(Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                CookbookBarAction("Cancel", onClick = onDismiss)
             }
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -129,12 +136,7 @@ internal fun PoolEditorSheet(
                     query = ""
                 }
                 source.search?.let { hint ->
-                    WaffledTextField(
-                        query, { query = it },
-                        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        placeholder = hint,
-                        fill = WF.colors.panel,
-                    )
+                    CookbookSearchField(query, hint, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), onText = { query = it })
                 }
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                     when (source) {
@@ -200,14 +202,32 @@ private fun <T> LazyListScope.choices(
     isChosen: (T) -> Boolean,
     onPick: (T) -> Unit,
 ) {
-    if (header != null) item("header") { SectionLabel(header, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp)) }
+    if (header != null) {
+        item("header") {
+            // Sentence case, unlike SectionLabel: it names the choice.
+            Text(
+                header,
+                Modifier.padding(start = 16.dp, top = 10.dp, bottom = 6.dp),
+                style = WF.type.size(13.sp, FontWeight.SemiBold),
+                color = WF.colors.ink3,
+            )
+        }
+    } else {
+        item("header") { Spacer(Modifier.height(8.dp)) }
+    }
     if (all == null) {
         item("loading") { WaffledLoading(top = 24.dp) }
         return
     }
     val shown = SearchPick.ordered(all, query, label, isPinned)
-    if (shown.isEmpty()) item("none") { QuietLine(if (all.isEmpty()) none else SearchPick.emptyText(noun, query)) }
-    items(shown, key = { "choice:" + key(it) }) { SearchPickRow(row(it), isChosen(it)) { onPick(it) } }
+    if (shown.isEmpty()) {
+        item("none") {
+            CardRow(first = true, last = true) { QuietLine(if (all.isEmpty()) none else SearchPick.emptyText(noun, query)) }
+        }
+    }
+    itemsIndexed(shown, key = { _, it -> "choice:" + key(it) }) { i, it ->
+        CardRow(i == 0, i == shown.lastIndex) { SearchPickRow(row(it), isChosen(it)) { onPick(it) } }
+    }
     if (footer != null) item("footer") { QuietLine(footer) }
 }
 
@@ -217,41 +237,62 @@ private fun LazyListScope.handPicked(
     onAdd: (() -> Unit)?,
     onRemove: (String) -> Unit,
 ) {
-    items(picked, key = { "pick:$it" }) { id ->
+    item("header") { Spacer(Modifier.height(8.dp)) }
+    itemsIndexed(picked, key = { _, id -> "pick:$id" }) { i, id ->
         val title = titles[id] ?: "Recipe"
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, Modifier.weight(1f), style = WF.type.size(16.sp), color = WF.colors.ink)
-            IconButton({ onRemove(id) }) {
-                Icon(Icons.Filled.Close, "Take $title out of the pool", Modifier.size(18.dp), tint = WF.colors.ink3)
+        CardRow(i == 0, last = onAdd == null && i == picked.lastIndex) {
+            SwipeToRemove(onRemove = { onRemove(id) }) {
+                Row(
+                    Modifier.fillMaxWidth().background(WF.colors.card).heightIn(min = 48.dp).padding(start = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(title, Modifier.weight(1f), style = WF.type.size(16.sp), color = WF.colors.ink)
+                    IconButton({ onRemove(id) }) {
+                        Icon(Icons.Filled.Close, "Take $title out of the pool", Modifier.size(18.dp), tint = WF.colors.ink3)
+                    }
+                }
             }
         }
     }
     if (onAdd != null) {
         item("add") {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(WF.radius.md))
-                    .background(WF.colors.card2)
-                    .clickable(role = Role.Button, onClick = onAdd)
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = WF.colors.primary)
-                Text("Add a recipe", style = WF.type.size(15.sp, FontWeight.SemiBold), color = WF.colors.ink2)
+            CardRow(first = picked.isEmpty(), last = true) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button, onClick = onAdd)
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.AddCircle, null, Modifier.size(20.dp), tint = WF.colors.primary)
+                    Text("Add a recipe", style = WF.type.size(16.sp), color = WF.colors.ink2)
+                }
             }
         }
     }
     item("hint") {
         QuietLine(
             if (picked.isEmpty()) "Add the recipes this slot can draw from."
-            else "Tap ✕ to take a recipe out of the pool.",
+            else "Swipe a recipe, or tap ✕, to take it out of the pool.",
         )
+    }
+}
+
+/** One lazy row of a white card: the card's corners at its ends, a hairline between rows. */
+@Composable
+private fun CardRow(first: Boolean, last: Boolean, content: @Composable () -> Unit) {
+    val top = if (first) WF.radius.md else 0.dp
+    val bottom = if (last) WF.radius.md else 0.dp
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
+            .background(WF.colors.card),
+    ) {
+        if (!first) HorizontalDivider(Modifier.padding(start = 16.dp), color = WF.colors.hair)
+        content()
     }
 }
 

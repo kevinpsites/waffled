@@ -67,6 +67,12 @@ class MirrorBoundary(
             return "$server|$sub|${household.orEmpty()}"
         }
 
+        /** Two principals on one server and in one household, whoever they are. Unknown is no. */
+        fun sameHousehold(a: String?, b: String?): Boolean {
+            fun place(principal: String?) = principal?.split('|')?.takeIf { it.size == 3 && it[2].isNotEmpty() }?.let { it[0] to it[2] }
+            return place(a) != null && place(a) == place(b)
+        }
+
         private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.content
     }
 }

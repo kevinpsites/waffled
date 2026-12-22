@@ -165,6 +165,7 @@ fun CookModeScreen(
                 onBack = { store.goBack() },
                 onDismiss = { store.dismissReturn() },
             )
+            ExactAlarmOffer(timerRunning = state.timers.any { it.running })
             LinearProgressIndicator(
                 progress = { if (session.steps.isEmpty()) 0f else (session.index + 1f) / session.steps.size },
                 color = WF.colors.primary,
@@ -278,6 +279,9 @@ private fun TimerRing(store: CookSessionStore, ringing: Boolean, onTick: () -> U
     // Stopped with the screen: a timer that comes due meanwhile belongs to its notification.
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            store.tick()
+            // Back from Settings, perhaps, where exact alarms were just allowed.
+            store.rescheduleTimers()
             while (true) {
                 store.tick()
                 if (store.timers.any { it.firing }) chime.start()
@@ -296,11 +300,50 @@ private fun TimerRing(store: CookSessionStore, ringing: Boolean, onTick: () -> U
         onDispose {
             lifecycle.removeObserver(observer)
             chime.stop()
-            // Minimised in mid-ring. Ending the cook has already dropped its timers.
+            // Covered in mid-ring by a kiosk's profile picker. Ending the cook drops its timers first.
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) store.onHidden()
         }
     }
 }
+
+/**
+ * Asked once, when a timer first runs on a phone that would let its alert slip. Either
+ * answer is remembered; timers work without it, only less punctually.
+ */
+@Composable
+private fun ExactAlarmOffer(timerRunning: Boolean) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("waffled.cook", Context.MODE_PRIVATE) }
+    var answered by remember { mutableStateOf(prefs.getBoolean(EXACT_ALARM_ANSWERED, false)) }
+    if (!timerRunning || answered) return
+    val settings = remember { CookTimerAlarm.exactAlarmSettings(context) } ?: return
+    fun answer() {
+        answered = true
+        prefs.edit().putBoolean(EXACT_ALARM_ANSWERED, true).apply()
+    }
+    Column(
+        Modifier
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .background(WF.colors.panel, RoundedCornerShape(WF.radius.md))
+            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 2.dp),
+    ) {
+        Text(
+            "Timers can ring a few minutes late when the screen is off. To ring on time, allow alarms for Waffled.",
+            style = WF.type.size(14.sp),
+            color = WF.colors.ink,
+        )
+        Row(Modifier.align(Alignment.End)) {
+            CookbookBarAction("Not now") { answer() }
+            CookbookBarAction("Allow alarms", strong = true) {
+                answer()
+                runCatching { context.startActivity(settings) }
+            }
+        }
+    }
+}
+
+private const val EXACT_ALARM_ANSWERED = "exactAlarmAnswered"
 
 /** The dish, its progress and its soonest running timer, so a simmering side still says so. */
 @Composable

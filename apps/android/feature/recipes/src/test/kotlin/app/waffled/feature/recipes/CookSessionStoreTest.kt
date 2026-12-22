@@ -789,4 +789,108 @@ class CookSessionStoreTest {
         revived.switchToDish("main")
         assertTrue(revived.isTicked("ing-BBQ Chicken"))
     }
+
+    // ---- coming back, and not coming back ----------------------------------------
+
+    private val hour = 3_600_000L
+
+    /** A reboot or an app update drops every alarm the phone held. */
+    @Test
+    fun restoringSchedulesTheTimersStillRunning() {
+        val first = plateStore()
+        val running = first.startTimer(600, stepIndex = 0, stepNumber = 1)!!
+        first.pauseTimer(first.startTimer(600, stepIndex = 1, stepNumber = 2)!!)
+        first.startTimer(5, stepIndex = 2, stepNumber = 3)
+        clock.millis += 60_000
+        alarm.scheduled.clear()
+
+        store().restore()
+        assertEquals(listOf(running.id), alarm.scheduled.map { it.first })
+    }
+
+    @Test
+    fun aCookLeftOverTwelveHoursAgoIsDropped() {
+        plateStore().startTimer(600, stepIndex = 0, stepNumber = 1)
+        clock.millis += 12 * hour + 1
+        alarm.cancelled.clear()
+
+        val revived = store().also { it.restore() }
+        assertNull(revived.session)
+        assertNull(persistence.load())
+        assertEquals(listOf("t1"), alarm.cancelled)
+    }
+
+    @Test
+    fun aCookTouchedWithinTwelveHoursComesBack() {
+        val first = plateStore()
+        clock.millis += 8 * hour
+        first.index = 1
+        clock.millis += 8 * hour
+        assertNotNull(store().also { it.restore() }.session)
+    }
+
+    /** Saved by a version with no timestamp: kept, and its twelve hours start now. */
+    @Test
+    fun aSavedCookWithoutATimeIsKeptOnceAndStamped() {
+        plateStore()
+        persistence.save(persistence.load()!!.copy(touchedAtMillis = null))
+        clock.millis += 100 * hour
+        assertNotNull(store().also { it.restore() }.session)
+        clock.millis += 12 * hour + 1
+        assertNull(store().also { it.restore() }.session)
+    }
+
+    @Test
+    fun anotherSessionNeverSeesThisCook() = runTest {
+        val s = plateStore()
+        val timer = s.startTimer(600, stepIndex = 0, stepNumber = 1)!!
+        s.forget()
+        assertNull(s.session)
+        assertTrue(s.timers.isEmpty())
+        assertNull(persistence.load())
+        assertTrue(timer.id in alarm.cancelled)
+        assertNull(s.pendingPantryReconcile.value)
+    }
+
+    /** Still loading its dishes when the account changed. */
+    @Test
+    fun aPlateStillLoadingDoesNotStartInTheNextSession() = runTest {
+        lateinit var s: CookSessionStore
+        val api = object : CookApi by CookFakes.Api() {
+            override suspend fun recipeDetail(id: String): RecipeDetailDTO {
+                s.forget()
+                return RecipeDetailDTO(RecipeSummary(id = id, title = "Tacos"), steps = listOf(step(1, "Fry")))
+            }
+        }
+        s = store(api)
+        s.startPlate(plateFixture(id = "m1", dishes = listOf(plateDish("r1", "Tacos"))))
+        assertNull(s.session)
+        s.openFromNotification(CookTimerLink("r1", 0, null))
+        assertNull(s.session)
+    }
+
+    /** Exact alarms were just allowed: the ones already set were not exact. */
+    @Test
+    fun reschedulingSetsEveryRunningTimerAgain() {
+        val s = plateStore()
+        val running = s.startTimer(600, stepIndex = 0, stepNumber = 1)!!
+        s.pauseTimer(s.startTimer(600, stepIndex = 1, stepNumber = 2)!!)
+        alarm.scheduled.clear()
+        s.rescheduleTimers()
+        assertEquals(listOf(running.id), alarm.scheduled.map { it.first })
+    }
+
+    /** After a reboot: what still counts down, and what came due just now with the phone off. */
+    @Test
+    fun aRebootRearmsRunningAndJustDueTimers() {
+        val s = plateStore()
+        val soon = s.startTimer(60, stepIndex = 0, stepNumber = 1)!!
+        val later = s.startTimer(3600, stepIndex = 1, stepNumber = 2)!!
+        s.pauseTimer(s.startTimer(600, stepIndex = 2, stepNumber = 3)!!)
+        fun rearm() = persistence.load()!!.timersToRearm(clock.millis).map { it.id }
+        clock.millis += 5 * 60_000
+        assertEquals(listOf(soon.id, later.id), rearm())
+        clock.millis += 10 * 60_000
+        assertEquals(listOf(later.id), rearm())
+    }
 }

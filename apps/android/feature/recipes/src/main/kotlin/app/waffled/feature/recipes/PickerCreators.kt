@@ -1,5 +1,14 @@
 package app.waffled.feature.recipes
 
+import androidx.compose.runtime.compositionLocalOf
+import app.waffled.core.model.Person
+
+/**
+ * Everyone in the household, for a Meal Builder opened inside a picker: pickers open from
+ * places that have no reason to know who can cook. The app provides it around the shell.
+ */
+val LocalHouseholdMembers = compositionLocalOf<List<Person>> { emptyList() }
+
 /** "New recipe" inside a picker: the editor, handing the saved recipe straight to the slot. */
 fun recipeCreator(recipes: RecipesModel): PickerCreator = { onMade, onCancel ->
     RecipeEditorScreen(

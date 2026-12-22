@@ -110,11 +110,28 @@ data class CookPersistedState(
     val timers: List<CookTimer> = emptyList(),
     /** Dishes already logged by a "Mark cooked" that failed part way. */
     val loggedDishIds: Set<String> = emptySet(),
+    /** When this was last written. Null when an older version wrote it. */
+    val touchedAtMillis: Long? = null,
 ) {
+    /** A cook nobody has touched for this long is over; it must not take over the app. */
+    fun isStale(nowMillis: Long): Boolean = touchedAtMillis != null && nowMillis - touchedAtMillis > STALE_MS
+
+    /**
+     * What to set again after a reboot or an app update, which both drop alarms: timers
+     * still counting, and any that came due only just now, while nothing could ring.
+     */
+    fun timersToRearm(nowMillis: Long): List<CookTimer> =
+        if (isStale(nowMillis)) emptyList()
+        else timers.filter { awaits(it.id) && it.fireAtMillis > nowMillis - CookTimerAlarm.RING_MS }
+
     fun without(timerId: String) = copy(timers = timers.filterNot { it.id == timerId })
 
     /** Is this timer still counting towards its alert? Not once paused, removed or ringing on screen. */
     fun awaits(timerId: String): Boolean = timers.any { it.id == timerId && it.running && !it.firing }
+
+    private companion object {
+        const val STALE_MS = 12 * 60 * 60 * 1000L
+    }
 }
 
 /** An in-memory store — the default, and what the tests drive. */
@@ -191,6 +208,9 @@ class CookSessionStore(
     private var loggedDishIds: Set<String> = emptySet()
     private var pantryCandidate: CookDish? = null
 
+    /** Which sign-in this is; a recipe still loading for an earlier one must not start. */
+    private var era = 0
+
     /** Ringing timers whose notification [tick] has already silenced. */
     private val silenced = mutableSetOf<String>()
 
@@ -252,17 +272,25 @@ class CookSessionStore(
      * Bring back whatever was cooking when the process died.
      *
      * Timers are recomputed from their absolute instants rather than resumed, so one that
-     * came due while the app was gone comes back already ringing.
+     * came due while the app was gone comes back already ringing, and the rest are
+     * scheduled again. A stale cook is dropped with its alerts.
      */
     fun restore() {
         val saved = persistence.load() ?: return
         if (saved.session == null) return
         val t = now()
+        if (saved.isStale(t)) {
+            for (timer in saved.timers) alarm.cancel(timer.id)
+            persistence.save(null)
+            return
+        }
         _state.value = State(
             session = saved.session.withVisitsInferred(),
             timers = saved.timers.map { if (it.hasElapsed(t)) it.copy(firing = true) else it },
         )
         loggedDishIds = saved.loggedDishIds
+        if (saved.touchedAtMillis == null) persist()
+        rescheduleTimers()
     }
 
     // ---- starting --------------------------------------------------------------
@@ -335,14 +363,18 @@ class CookSessionStore(
     suspend fun startPlate(meal: MealDTO, entryId: String? = null) {
         if (session?.plateId == meal.id) return takeOnNight(entryId)
         val plate = meal.withPoolPicks
+        val asked = era
         val s = CookSession.plate(plate, methods(plate), entryId) ?: return
+        if (era != asked) return
         start(s)
     }
 
     /** Same, given only the plate's id (a plate card, or a tapped timer notification). */
     suspend fun startPlate(mealId: String, entryId: String? = null) {
         if (session?.plateId == mealId) return takeOnNight(entryId)
+        val asked = era
         val meal = attempt { api.meal(mealId) } ?: return
+        if (era != asked) return
         startPlate(meal, entryId)
     }
 
@@ -442,6 +474,12 @@ class CookSessionStore(
         alarm.schedule(t, linkTo(t))
     }
 
+    /** Set every running timer's alert again, e.g. once exact alarms are allowed. */
+    fun rescheduleTimers() {
+        val t = now()
+        for (timer in timers) if (timer.running && !timer.firing && !timer.hasElapsed(t)) schedule(timer)
+    }
+
     private fun linkTo(t: CookTimer) = CookTimerLink(t.dishId, t.stepIndex, session?.plateId)
 
     /** Replace one timer in the flat list and re-sync its alert. */
@@ -509,6 +547,7 @@ class CookSessionStore(
             mutate { it.jump(link.dishId, link.stepIndex) }
             return
         }
+        val asked = era
         if (link.plateId != null) {
             startPlate(link.plateId)
             if (session?.contains(link.dishId) == true) {
@@ -517,6 +556,7 @@ class CookSessionStore(
             }
         }
         val d = attempt { api.recipeDetail(link.dishId) } ?: return
+        if (era != asked) return
         start(link.dishId, d.recipe.title, d.steps, d.ingredients)
         mutate { it.jump(link.dishId, link.stepIndex) }
     }
@@ -533,6 +573,13 @@ class CookSessionStore(
         _state.value = State()
         persist()
         if (changed) refreshBus?.bump(RefreshDomain.Meals)
+    }
+
+    /** The account or household changed: the cook ends, and nothing of it is left to see. */
+    fun forget() {
+        era++
+        end()
+        _pendingPantryReconcile.value = null
     }
 
     // ---- marking cooked --------------------------------------------------------
@@ -578,12 +625,13 @@ class CookSessionStore(
     suspend fun completeAfterLog() {
         if (!logged) return
         val dish = pantryCandidate
+        val asked = era
         end()
         if (dish == null) return
         // Closing Cook Mode ends the scope this runs in.
         withContext(NonCancellable) {
             val matches = attempt { api.pantryForRecipe(dish.id) }.orEmpty()
-            if (matches.isNotEmpty()) _pendingPantryReconcile.value = PantryReconcile(dish.id, dish.title, matches)
+            if (matches.isNotEmpty() && era == asked) _pendingPantryReconcile.value = PantryReconcile(dish.id, dish.title, matches)
         }
     }
 
@@ -612,6 +660,6 @@ class CookSessionStore(
     private fun persist() {
         val s = _state.value
         // A logged cook is over, even while its sheet is still closing.
-        persistence.save(if (s.session == null || logged) null else CookPersistedState(s.session, s.timers, loggedDishIds))
+        persistence.save(if (s.session == null || logged) null else CookPersistedState(s.session, s.timers, loggedDishIds, now()))
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,9 +40,6 @@ sealed interface LaunchRequest {
     /** A debug deep link: land on [tab] already pushed into [route]. */
     data class Route(val tab: String, val route: AppRoute) : LaunchRequest
 
-    /** A tapped cook-timer notification: Cook Mode is already resumed, just raise it. */
-    data object Cook : LaunchRequest
-
     /** A tapped event reminder: the Calendar (phone tab or tablet rail page) opens it. */
     data class Event(val eventId: String) : LaunchRequest
 }
@@ -70,7 +68,6 @@ fun AppShell(
     val shell: ShellViewModel = viewModel()
     remember(sessionScope) { shell.begin(sessionScope) }
     var nav by shell::nav
-    var cookShown by rememberSaveable { mutableStateOf(false) }
     // null = closed; otherwise whether the mic starts on open.
     var capture by rememberSaveable { mutableStateOf<Boolean?>(null) }
     // A screen inside a tab (the barcode scanner, a pantry item) is drawing edge to edge.
@@ -117,7 +114,6 @@ fun AppShell(
             is LaunchRequest.Route ->
                 if (isTablet) shell.kioskStacks = shell.kioskStacks.push(app.waffled.feature.kiosk.KioskNav.Today, launch.route)
                 else nav = nav.open(launch.tab, launch.route)
-            LaunchRequest.Cook -> cookShown = true
             is LaunchRequest.Event -> openEvent(launch.eventId)
             null -> return@LaunchedEffect
         }
@@ -131,10 +127,7 @@ fun AppShell(
             replaceTop = { nav = nav.replaceTop(it) },
             selectTab = { nav = nav.select(it) },
             cook = { start ->
-                scope.launch {
-                    container.cookStore.start()
-                    cookShown = true
-                }
+                scope.launch { container.cookStore.start() }
             },
             capture = { capture = it },
             signOut = container::signOut,
@@ -144,23 +137,16 @@ fun AppShell(
         )
     }
 
-    // Back leaves Cook Mode running (iOS minimises it the same way); the session ends only
-    // from Cook Mode's own ✕ / Finish.
-    BackHandler(enabled = !isTablet && !cookShown && nav.top != null) { actions.pop() }
-    BackHandler(enabled = cookShown && cook.session != null) { cookShown = false }
+    // On screen exactly while there is a session; only its own ✕ or finishing ends that.
+    val cooking = cook.session != null
+    BackHandler(enabled = !isTablet && !cooking && nav.top != null) { actions.pop() }
 
     // Cook Mode covers the shell, so TalkBack must not reach what is under it.
-    val behindCook = if (cookShown && cook.session != null) Modifier.clearAndSetSemantics {} else Modifier
+    val behindCook = if (cooking) Modifier.clearAndSetSemantics {} else Modifier
     if (isTablet) {
         Box(Modifier.fillMaxSize().background(WF.colors.canvas)) {
             Box(behindCook) { KioskHost(container, shell, actions, onCapture = { capture = false }) }
-            if (cookShown && cook.session != null) {
-                CookModeScreen(
-                    store = container.cookStore,
-                    modifier = Modifier.fillMaxSize().background(WF.colors.canvas),
-                    kiosk = true,
-                )
-            }
+            if (cooking) CookCover(container, kiosk = true, page = shell.kioskStacks)
         }
     } else Box(
         Modifier
@@ -195,12 +181,7 @@ fun AppShell(
             familyBadge = approvalBadgeCount(approvals, modules, rewardsOn, viewer),
         )
 
-        if (cookShown && cook.session != null) {
-            CookModeScreen(
-                store = container.cookStore,
-                modifier = Modifier.fillMaxSize().background(WF.colors.canvas),
-            )
-        }
+        if (cooking) CookCover(container, kiosk = false, page = nav)
     }
 
     val captureModel = rememberCaptureModel(container.captureApi, container.refreshBus, container.captureEventWriter)
@@ -232,4 +213,20 @@ fun AppShell(
 
     // App-wide: the "newer server available" modal can appear over any screen.
     ServerUpdateModal(container.settingsApi, container.updateDismissal)
+}
+
+/**
+ * Cook Mode over the whole shell. Back leaves the app rather than the cook, so it is still
+ * there on return and its timers ring from their notifications. The newest Back wins, so
+ * this one is set again whenever a [page] opens underneath (a tapped event reminder).
+ */
+@Composable
+private fun CookCover(container: AppContainer, kiosk: Boolean, page: Any) {
+    val activity = LocalActivity.current
+    key(page) { BackHandler { activity?.moveTaskToBack(true) } }
+    CookModeScreen(
+        store = container.cookStore,
+        modifier = Modifier.fillMaxSize().background(WF.colors.canvas),
+        kiosk = kiosk,
+    )
 }

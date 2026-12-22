@@ -75,7 +75,6 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.WaffledPageBar
@@ -411,29 +410,35 @@ private fun SlotList(
         items(shown, key = { SLOT + it.id }) { slot ->
             val key = SLOT + slot.id
             val at = shown.indexOf(slot)
-            SlotRow(
-                slot = slot,
-                dish = dishes[slot.recipeId],
-                members = members,
-                baseUrl = baseUrl,
-                collectionName = (slot.pool as? MealPool.Collection)?.let { collections[it.id] },
-                actions = actions,
+            SwipeToRemove(
+                onRemove = { actions.onRemove(slot) },
+                enabled = reorder.draggingKey == null,
                 modifier = Modifier
                     // The dragged row is placed by the finger; animating it too would fight that.
                     .then(if (reorder.draggingKey == key) Modifier else Modifier.animateItem())
-                    .reorderItem(reorder, key),
-                grip = Modifier.reorderHandle(reorder, key, longPress = false),
-                canMoveUp = at > 0,
-                canMoveDown = at < shown.lastIndex,
-                onNudge = { by ->
-                    // A lazy list holds on to its first row by key, so moving that row would scroll it.
-                    val first = list.layoutInfo.visibleItemsInfo.firstOrNull()?.key
-                    if (first == key || first == shown.getOrNull(at + by)?.let { SLOT + it.id }) {
-                        list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
-                    }
-                    MealTemplate.reorder(slots, at, at + by)?.let { onReorder(it.ids) }
-                },
-            )
+                    .reorderItem(reorder, key)
+                    .clip(RoundedCornerShape(WF.radius.md)),
+            ) {
+                SlotRow(
+                    slot = slot,
+                    dish = dishes[slot.recipeId],
+                    members = members,
+                    baseUrl = baseUrl,
+                    collectionName = (slot.pool as? MealPool.Collection)?.let { collections[it.id] },
+                    actions = actions,
+                    grip = Modifier.reorderHandle(reorder, key, longPress = false),
+                    canMoveUp = at > 0,
+                    canMoveDown = at < shown.lastIndex,
+                    onNudge = { by ->
+                        // A lazy list holds on to its first row by key, so moving that row would scroll it.
+                        val first = list.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+                        if (first == key || first == shown.getOrNull(at + by)?.let { SLOT + it.id }) {
+                            list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+                        }
+                        MealTemplate.reorder(slots, at, at + by)?.let { onReorder(it.ids) }
+                    },
+                )
+            }
         }
         item("add") { AddSlotRow(onAddFixed, onAddPool) }
         if (below != null) {

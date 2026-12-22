@@ -27,7 +27,8 @@ import android.provider.Settings
  *     inexact alarm may be several minutes late in Doze; the in-app ticker is unaffected,
  *     so this degrades to "the notification is late" rather than "the timer is wrong".
  *  2. **A high-importance channel that sounds like an alarm.** The alert repeats
- *     (`FLAG_INSISTENT`) until it is stopped, tapped or swiped away, on the alarm volume.
+ *     (`FLAG_INSISTENT`) until it is stopped, tapped or swiped away, or for [RING_MS], on
+ *     the alarm volume.
  *     A channel's sound and importance are fixed at creation, so the id carries a version
  *     suffix — bumping it is the only way to change either.
  *  3. **`POST_NOTIFICATIONS`.** A runtime permission on API 33+, requested by Cook Mode
@@ -90,11 +91,16 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
         const val CHANNEL_ID = "waffled.cook.timers.v2"
         private const val OLD_CHANNEL_ID = "waffled.cook.timers.v1"
 
+        /** How long an alert nobody answers keeps ringing. */
+        const val RING_MS = 10 * 60 * 1000L
+
         /** One id for every cook notification; the per-timer identity is the tag. */
         const val NOTIFICATION_ID = 4201
 
         internal const val EXTRA_NAME = "cookTimerName"
         internal const val ACTION_FIRE = "app.waffled.feature.recipes.COOK_TIMER"
+        internal const val ACTION_CLEARED = "app.waffled.feature.recipes.COOK_TIMER_CLEARED"
+        internal const val EXTRA_RUNG_AT = "cookTimerRungAt"
         internal const val ACTION_STOP = "app.waffled.feature.recipes.COOK_TIMER_STOP"
 
         /** The live session, when this process has one; without it Stop edits the saved session. */
@@ -106,6 +112,15 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
             // Also when a live store exists: it may not have read the saved session yet.
             val disk = SharedPrefsCookStateStore(context)
             disk.load()?.takeIf { s -> s.timers.any { it.id == timerId } }?.let { disk.save(it.without(timerId)) }
+        }
+
+        /** Set the saved cook's alerts again, when the phone has dropped them all. */
+        internal fun rearm(context: Context) {
+            val saved = SharedPrefsCookStateStore(context).load() ?: return
+            val alarm = CookTimerAlarm(context)
+            for (t in saved.timersToRearm(System.currentTimeMillis())) {
+                alarm.schedule(t, CookTimerLink(t.dishId, t.stepIndex, saved.session?.plateId))
+            }
         }
 
         /**
@@ -181,12 +196,13 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
             val name = fire.getStringExtra(EXTRA_NAME) ?: "Cook"
             val timerId = fire.getStringExtra(CookTimerLink.KEY_TIMER) ?: return false
             ensureChannel(context)
-            val stop = PendingIntent.getBroadcast(
+            fun answer(action: String) = PendingIntent.getBroadcast(
                 context,
                 requestCode(timerId),
                 Intent(context, CookTimerReceiver::class.java)
-                    .setAction(ACTION_STOP)
-                    .putExtra(CookTimerLink.KEY_TIMER, timerId),
+                    .setAction(action)
+                    .putExtra(CookTimerLink.KEY_TIMER, timerId)
+                    .putExtra(EXTRA_RUNG_AT, System.currentTimeMillis()),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val alert = Notification.Builder(context, CHANNEL_ID)
@@ -197,8 +213,9 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
-                .setDeleteIntent(stop)
-                .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+                .setTimeoutAfter(RING_MS)
+                .setDeleteIntent(answer(ACTION_CLEARED))
+                .addAction(Notification.Action.Builder(null, "Stop", answer(ACTION_STOP)).build())
                 .apply { openAppIntent(context, fire)?.let(::setContentIntent) }
                 .build()
             alert.flags = alert.flags or Notification.FLAG_INSISTENT
@@ -253,10 +270,34 @@ class CookTimerReceiver : BroadcastReceiver() {
         val timerId = intent.getStringExtra(CookTimerLink.KEY_TIMER) ?: return
         when (intent.action) {
             CookTimerAlarm.ACTION_STOP -> CookTimerAlarm.stopTimer(context, timerId)
+            // Android says "cleared" for a swipe and for its own timeout alike. Only a swipe is
+            // an answer: a timer that rang unheard is still up when the cook comes back.
+            CookTimerAlarm.ACTION_CLEARED -> {
+                val rungFor = System.currentTimeMillis() - intent.getLongExtra(CookTimerAlarm.EXTRA_RUNG_AT, 0)
+                if (rungFor < CookTimerAlarm.RING_MS) CookTimerAlarm.stopTimer(context, timerId)
+            }
             // Cook Mode may have taken this one over, or paused it, as the alarm came due.
             CookTimerAlarm.ACTION_FIRE ->
                 if (SharedPrefsCookStateStore(context).load()?.awaits(timerId) == true) CookTimerAlarm.post(context, intent)
         }
+    }
+}
+
+/**
+ * A reboot and an app update both drop scheduled alarms, and allowing exact alarms doesn't
+ * change the ones already set. In each case the saved cook's timers are set again.
+ */
+class CookTimerRearmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action in ACTIONS) CookTimerAlarm.rearm(context)
+    }
+
+    private companion object {
+        val ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+        )
     }
 }
 

@@ -1,5 +1,9 @@
 package app.waffled.feature.recipes
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.CoroutineStart
 import app.waffled.core.model.HouseholdWeekStart
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -183,8 +187,11 @@ fun RecipeScheduleSheet(
                             .clickable(enabled = savingDay == null) {
                                 savingDay = key
                                 failed = false
-                                scope.launch {
-                                    if (onSchedule(key, meal)) {
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    // Closing the sheet can't drop the write, only hearing about it.
+                                    val saved = withContext(NonCancellable) { onSchedule(key, meal) }
+                                    ensureActive()
+                                    if (saved) {
                                         onDismiss()
                                     } else {
                                         savingDay = null

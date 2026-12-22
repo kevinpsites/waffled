@@ -1,5 +1,11 @@
 package app.waffled.feature.recipes
 
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.SwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +78,39 @@ internal class SlotActions(
 )
 
 /**
+ * Swipe a row to the left to remove it; TalkBack has the row's own button or menu. The row
+ * comes back at once, since the removal may still be refused.
+ */
+@Composable
+internal fun SwipeToRemove(onRemove: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable () -> Unit) {
+    // Not saveable: a removed row that is added again would come back swiped away.
+    val swipe = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled) { it * 0.4f } }
+    val scope = rememberCoroutineScope()
+    SwipeToDismissBox(
+        state = swipe,
+        modifier = modifier,
+        enableDismissFromStartToEnd = false,
+        gesturesEnabled = enabled,
+        onDismiss = {
+            onRemove()
+            scope.launch { swipe.reset() }
+        },
+        backgroundContent = {
+            if (swipe.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
+                Row(
+                    Modifier.fillMaxSize().background(WF.colors.danger).padding(end = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Delete, null, Modifier.size(20.dp), tint = WF.colors.onMedia)
+                    Text("Remove", style = WF.type.label, color = WF.colors.onMedia)
+                }
+            }
+        },
+    ) { content() }
+}
+
+/**
  * One slot: its grip, its role (a menu) and the Fixed / Shuffle switch, then either the
  * recipe or the pool's controls.
  */
@@ -83,15 +122,13 @@ internal fun SlotRow(
     baseUrl: String,
     collectionName: String?,
     actions: SlotActions,
-    modifier: Modifier,
     grip: Modifier,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onNudge: (Int) -> Unit,
 ) = Column(
-    modifier
+    Modifier
         .fillMaxWidth()
-        .clip(RoundedCornerShape(WF.radius.md))
         .background(WF.colors.card)
         .padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
     verticalArrangement = Arrangement.spacedBy(4.dp),

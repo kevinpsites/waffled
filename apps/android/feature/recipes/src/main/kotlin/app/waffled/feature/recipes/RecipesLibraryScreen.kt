@@ -1,5 +1,6 @@
 package app.waffled.feature.recipes
 
+import app.waffled.core.model.RecipeRef
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.background
@@ -332,15 +333,32 @@ private fun PickerFullScreen(onDismiss: () -> Unit, content: @Composable () -> U
 @Composable
 internal fun PickerMealBuilder(library: RecipesModel, onCancel: () -> Unit, onUse: (MealDTO) -> Unit) {
     val scope = rememberCoroutineScope()
-    val builder = remember { MealBuilderModel(MealBuilderApi.live(library.api)) }
+    val builder = remember { MealBuilderModel(MealBuilderApi.live(library.api), refreshBus = library.refreshBus) }
     var addingTo by remember { mutableStateOf<PlateRole?>(null) }
+    var reading by remember { mutableStateOf<RecipeRef?>(null) }
     MealBuilderScreen(
         model = builder,
+        members = LocalHouseholdMembers.current,
         baseUrl = library.baseUrl,
         onDone = onCancel,
         onAddDish = { addingTo = it },
         onUse = onUse,
+        onOpenRecipe = { reading = it },
     )
+    // Over the picker, never a push: navigating would drop the draft behind it.
+    reading?.let { ref ->
+        val page = remember(ref.id) {
+            RecipeDetailModel(
+                api = library.api,
+                summary = library.recipes.firstOrNull { it.id == ref.id }
+                    ?: RecipeSummary(id = ref.id, title = ref.title.orEmpty(), emoji = ref.emoji),
+                baseUrl = library.baseUrl,
+                refreshBus = library.refreshBus,
+                library = library,
+            )
+        }
+        CookbookPageDialog(onBack = { reading = null }) { RecipeDetailScreen(model = page, onBack = { reading = null }) }
+    }
     addingTo?.let { role ->
         RecipePickerSheet(
             model = library,
