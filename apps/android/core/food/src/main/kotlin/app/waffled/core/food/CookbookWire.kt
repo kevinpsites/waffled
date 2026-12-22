@@ -138,6 +138,8 @@ internal object CookbookHeroSerializer : JsonContentPolymorphicSerializer<Cookbo
         }
 }
 
+internal object LenientFilterOptions : LenientSerializer<CookbookFilterOptions>(CookbookFilterOptions.serializer())
+
 internal object LenientHero : LenientSerializer<CookbookHero>(CookbookHeroSerializer)
 
 /** Every course, cuisine and tag in the household's whole library, for the filter menus. */
@@ -159,6 +161,7 @@ data class CookbookHome(
     val week: List<WeekEntryDTO> = emptyList(),
     val rows: List<CookbookRow> = emptyList(),
     val rowOptions: List<CookbookRowOption> = emptyList(),
+    @Serializable(with = LenientFilterOptions::class)
     val filterOptions: CookbookFilterOptions? = null,
 )
 
@@ -173,6 +176,7 @@ data class CookbookBrowseResult(
     val count: Int = 0,
     @Serializable(with = LossyListSerializer::class)
     val items: List<CookbookCard> = emptyList(),
+    @Serializable(with = LenientFilterOptions::class)
     val filterOptions: CookbookFilterOptions? = null,
 )
 

@@ -116,4 +116,10 @@ class FoodApiTest {
         assertEquals(listOf("p2", "p3"), out.pairings.map { it.id })
         assertEquals(listOf("r3"), out.suggestions.map { it.id })
     }
+
+    @Test
+    fun filterOptionsItCannotReadDoNotFailTheHome() = runTest {
+        harness.enqueueJson("""{"today":"2026-12-08","rows":[],"filterOptions":["surprise"]}""")
+        assertNull(api.cookbookHome(emptyList()).filterOptions)
+    }
 }
