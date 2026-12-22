@@ -217,7 +217,7 @@ fun GoalsScreen(
                 }
 
                 if (state.more.isNotEmpty()) {
-                    SectionLabel("More ${state.selectedList?.name.orEmpty()} goals · A–Z")
+                    SectionLabel(moreGoalsHeading(state.selectedList?.name))
                     GoalCards(state.more, kiosk) { g ->
                         GoalCard(
                             goal = g,
@@ -697,4 +697,11 @@ private fun GoalCard(
             )
         }
     }
+}
+
+/** The heading over the unpinned goals; a list may already be called "… Goals". */
+internal fun moreGoalsHeading(list: String?): String {
+    val name = list.orEmpty().trim()
+    val noun = if (name.endsWith("goals", ignoreCase = true)) "" else "goals"
+    return "More " + listOf(name, noun).filter { it.isNotEmpty() }.joinToString(" ") + " · A–Z"
 }

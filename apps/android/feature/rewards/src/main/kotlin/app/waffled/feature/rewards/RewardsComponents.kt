@@ -1,5 +1,7 @@
 package app.waffled.feature.rewards
 
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -170,11 +172,9 @@ fun SavingTowardCard(
     onRedeem: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // iOS persists this across launches with @AppStorage("waffled.savingJar"). Android
-    // has no shared key/value seam in core (only the theme-specific ThemePrefsStore), so
-    // the choice survives rotation and process death but not a cold start — see the
-    // report note.
-    var jar by rememberSaveable { mutableStateOf(false) }
+    // Per device, like iOS `waffled.savingJar`.
+    val prefs = LocalContext.current.getSharedPreferences("waffled.rewards", Context.MODE_PRIVATE)
+    var jar by rememberSaveable { mutableStateOf(prefs.getBoolean(JAR_KEY, false)) }
 
     when {
         saving != null -> SavingHero(
@@ -182,7 +182,10 @@ fun SavingTowardCard(
             tint = currencyTint(colorHex),
             symbol = symbol,
             jar = jar,
-            onJar = { jar = it },
+            onJar = {
+                jar = it
+                prefs.edit().putBoolean(JAR_KEY, it).apply()
+            },
             canRedeem = canRedeem,
             onChange = onChange,
             onRedeem = onRedeem,
@@ -493,3 +496,5 @@ internal fun RewardTextField(
         )
     }
 }
+
+private const val JAR_KEY = "savingJar"

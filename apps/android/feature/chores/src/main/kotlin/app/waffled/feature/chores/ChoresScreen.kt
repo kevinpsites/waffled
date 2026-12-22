@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -849,7 +850,7 @@ internal fun ColumnTally(column: ChoreColumn) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = if (column.allDone) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+            imageVector = if (column.allDone) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
             contentDescription = null,
             // `success` is the finished-work colour across the app.
             tint = if (column.allDone) WF.colors.success else WF.colors.ink3,

@@ -92,7 +92,7 @@ fun WaffledTabBar(
                 imageVector = WaffledIcons.Sparkles,
                 contentDescription = "Add anything",
                 tint = Color.White,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(30.dp),
             )
         }
     }

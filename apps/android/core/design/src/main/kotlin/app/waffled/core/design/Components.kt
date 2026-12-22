@@ -600,7 +600,7 @@ fun AICaptureBar(
             .border(1.dp, WF.colors.hair, shape)
             .clip(shape)
             .clickable(onClick = onTap)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .padding(start = 12.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -614,7 +614,7 @@ fun AICaptureBar(
                 imageVector = WaffledIcons.Sparkles,
                 contentDescription = null,
                 tint = Color.White,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
         Text(
@@ -623,14 +623,12 @@ fun AICaptureBar(
             style = TextStyle(fontSize = 16.sp),
             color = WF.colors.ink3,
         )
-        Icon(
-            imageVector = WaffledIcons.Mic,
-            contentDescription = "Dictate",
-            tint = WF.colors.ink3,
-            modifier = Modifier
-                .size(15.dp)
-                .clickable(onClick = onMic),
-        )
+        Box(
+            Modifier.size(42.dp).clip(CircleShape).clickable(onClick = onMic),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(WaffledIcons.Mic, contentDescription = "Dictate", Modifier.size(19.dp), tint = WF.colors.ink3)
+        }
     }
 }
 

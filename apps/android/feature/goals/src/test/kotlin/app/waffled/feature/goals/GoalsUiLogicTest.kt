@@ -295,4 +295,11 @@ class GoalsUiLogicTest {
         assertEquals("Schedule on the calendar", scheduleLabel("books"))
         assertEquals("Schedule on the calendar", scheduleLabel(null))
     }
+
+    @Test
+    fun theMoreHeadingDoesNotSayGoalsTwice() {
+        assertEquals("More Jerry goals · A–Z", moreGoalsHeading("Jerry"))
+        assertEquals("More Family Goals · A–Z", moreGoalsHeading("Family Goals"))
+        assertEquals("More goals · A–Z", moreGoalsHeading(null))
+    }
 }
