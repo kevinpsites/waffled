@@ -25,7 +25,8 @@ sealed interface AppRoute {
     data object Chores : AppRoute
     data object Rewards : AppRoute
     data object Lists : AppRoute
-    data class ListDetail(val list: ListSummary) : AppRoute
+    /** [weekStart] opens the grocery board on a planned week; [weekOffset] only labels it. */
+    data class ListDetail(val list: ListSummary, val weekStart: String? = null, val weekOffset: Int = 0) : AppRoute
     data object Pantry : AppRoute
     data object Photos : AppRoute
     data object Approvals : AppRoute

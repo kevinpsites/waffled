@@ -1,5 +1,10 @@
 package app.waffled.feature.lists
 
+import kotlinx.coroutines.CoroutineStart
+import app.waffled.core.design.reorderItem
+import app.waffled.core.design.reorderHandle
+import app.waffled.core.design.rememberReorderState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedVisibility
@@ -155,6 +160,8 @@ fun ListDetailScreen(
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
     var bulkEdit by remember { mutableStateOf(BulkEdit()) }
     var bulkSectionPrompt by remember { mutableStateOf(false) }
+    // The sections as they look mid-drag; null when nothing is being dragged.
+    var dragGroups by remember { mutableStateOf<List<ListSectionGroup>?>(null) }
     val rebuilding by model.rebuildingState.collectAsStateWithLifecycle()
 
     fun setSelecting(on: Boolean) {
@@ -168,8 +175,8 @@ fun ListDetailScreen(
     // The cross-device liveness poll: another family member's tick shows up without a
     // manual pull-to-refresh. Silent (no spinner), and skipped while a row is being
     // edited or rows are being picked so it can't clobber an in-progress change.
-    LaunchedEffect(list.id, editingId, selecting) {
-        while (editingId == null && !selecting) {
+    LaunchedEffect(list.id, editingId, selecting, dragGroups != null) {
+        while (editingId == null && !selecting && dragGroups == null) {
             delay(POLL_INTERVAL_MS)
             model.load(silent = true)
         }
@@ -203,6 +210,33 @@ fun ListDetailScreen(
                 else -> model.activeSections.map { it to null }
             }
         }
+    val sectioned = !model.isGrocery || mode == GroceryViewMode.Aisle
+    val shownGroups = dragGroups?.map { it to null } ?: groups
+    val listState = rememberLazyListState()
+    var draggedId by remember { mutableStateOf<String?>(null) }
+    val reorder = rememberReorderState(
+        list = listState,
+        canPass = { key -> key is String && (key.startsWith("h:") || key.startsWith("i:")) },
+        onDrop = {
+            val id = draggedId
+            val target = id?.let { ListReorder.sectionOf(dragGroups.orEmpty(), it) }
+            // Undispatched, so the item is in its new section before the drag view goes away.
+            if (target != null) scope.launch(start = CoroutineStart.UNDISPATCHED) { model.moveToSection(id, target.sectionValue) }
+            draggedId = null
+            dragGroups = null
+        },
+    ) { from, to ->
+        val id = (from as String).removePrefix("i:")
+        draggedId = id
+        dragGroups = ListReorder.dragged(dragGroups ?: groups.mapNotNull { it.first }, id, to as String)
+    }
+    val pickRoles = remember(board) { GroceryProvenance.pickRoles(board.meals) }
+    val provenance = remember(items, pickRoles) {
+        buildMap { items.forEach { item -> GroceryProvenance.line(item.sources, pickRoles)?.let { put(item.id, it) } } }
+    }
+    val countsLine = remember(items, board) {
+        if (model.isGrocery) GroceryProvenance.header(board.meals.size, items.count { it.checked }, items.size) else null
+    }
     val canStartOver = remember(items) { MealsRecap.canStartOver(items) }
     val completed = remember(items, query, settling) { model.completed }
     val sectionSuggestions = remember(items, list) { model.sectionSuggestions }
@@ -327,6 +361,15 @@ fun ListDetailScreen(
                 onStep = { scope.launch { model.stepWeek(it) } },
                 onThisWeek = { scope.launch { model.thisWeek() } },
             )
+            countsLine?.let {
+                Text(
+                    it,
+                    style = TextStyle(fontSize = 12.5.sp),
+                    color = WF.colors.ink3,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 4.dp),
+                )
+            }
         }
         if (model.isGrocery) {
             GroceryModeToggle(mode = mode, onMode = { mode = it })
@@ -339,6 +382,7 @@ fun ListDetailScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
@@ -356,7 +400,7 @@ fun ListDetailScreen(
 
                     if (!twoPane && mealsPanel != null) item { mealsPanel() }
 
-                    for ((section, mealGroup) in groups) {
+                    for ((section, mealGroup) in shownGroups) {
                         val id = section?.id ?: mealGroup!!.id
                         val open = id !in collapsed
                         item(key = "h:$id") {
@@ -382,13 +426,21 @@ fun ListDetailScreen(
                                 )
                             }
                         }
-                        if (!open) continue
-                        val rows = section?.items ?: mealGroup!!.items
+                        // A row dragged into a closed section stays drawn, or the drag would end there.
+                        val rows = (section?.items ?: mealGroup!!.items).filter { open || it.id == draggedId }
                         items(rows, key = { "i:${it.id}" }) { item ->
                             ListItemRow(
                                 item = item,
                                 isTemplate = list.isTemplate,
                                 showStoreTag = mode != GroceryViewMode.Store,
+                                provenance = provenance[item.id],
+                                modifier = Modifier
+                                    .reorderItem(reorder, "i:${item.id}")
+                                    .reorderHandle(
+                                        reorder,
+                                        "i:${item.id}",
+                                        enabled = sectioned && !selecting && editingId != item.id,
+                                    ),
                                 dots = if (model.isGrocery) model.dotColors(item) else emptyList(),
                                 editing = editingId == item.id,
                                 selected = if (selecting) item.id in selectedIds else null,
@@ -405,7 +457,7 @@ fun ListDetailScreen(
                                 onMoveToSection = { scope.launch { model.moveToSection(item.id, it) } },
                             )
                         }
-                        if (mealGroup?.isFullyCovered == true) {
+                        if (open && mealGroup?.isFullyCovered == true) {
                             item(key = "covered:$id") {
                                 Text(
                                     "Everything this plate needs is already on the list above.",
@@ -436,6 +488,7 @@ fun ListDetailScreen(
                                     item = item,
                                     isTemplate = list.isTemplate,
                                     showStoreTag = mode != GroceryViewMode.Store,
+                                    provenance = provenance[item.id],
                                     dots = emptyList(),
                                     editing = false,
                                     selected = if (selecting) item.id in selectedIds else null,
@@ -915,17 +968,19 @@ private fun MealHeaderRow(
     } ?: group.unscheduledMeal?.let { p ->
         MenuAction("Remove plate from list", Icons.Filled.Delete, { onRemoveMeal(p.mealId) }, destructive = true)
     }
-    Box {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(WF.colors.canvas)
+            .combinedClickable(
+                onClick = onToggle,
+                onLongClickLabel = remove?.label,
+                onLongClick = remove?.let { { menu = true } },
+            )
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .background(WF.colors.canvas)
-                .combinedClickable(
-                    onClick = onToggle,
-                    onLongClickLabel = remove?.label,
-                    onLongClick = remove?.let { { menu = true } },
-                )
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -959,6 +1014,17 @@ private fun MealHeaderRow(
                 }
             }
             Text("${group.items.size}", style = WF.type.micro, color = WF.colors.ink3)
+        }
+        // The night's dishes, its shuffled picks marked as this week's.
+        group.meal?.let(GroceryProvenance::dishLine)?.let {
+            Text(
+                it,
+                Modifier.padding(start = 16.dp),
+                style = TextStyle(fontSize = 12.sp),
+                color = WF.colors.ink3,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         ListRowMenu(expanded = menu, onDismiss = { menu = false }, items = listOfNotNull(remove))
     }
@@ -998,14 +1064,13 @@ private fun CompletedHeaderRow(count: Int, isOpen: Boolean, onToggle: () -> Unit
  * whole row toggles, and ticking, editing and the overflow are off.
  *
  * Tapping the circle ticks it off; tapping the body opens the inline editor (name plus a
- * quantity field on the right). A long-press opens the row's overflow — Details, Move to
- * section, Delete.
+ * quantity field on the right). A long-press drags it, across section headers too; the ⋮
+ * overflow has Details, Move to section and Delete.
  *
  * The overflow is a native `DropdownMenu` rather than a swipe. Material3's
  * `SwipeToDismissBox` offers one action per direction and dismisses the row wholesale,
  * which fits Delete but not Details or a section move; a bespoke multi-action swipe is
- * exactly the hand-rolled gesture the iOS port had to rework. See [ListReorder] for the
- * section rule this menu writes.
+ * exactly the hand-rolled gesture the iOS port had to rework.
  */
 @Composable
 private fun ListItemRow(
@@ -1023,6 +1088,8 @@ private fun ListItemRow(
     onDetails: () -> Unit,
     onDelete: () -> Unit,
     onMoveToSection: (String?) -> Unit,
+    provenance: GroceryProvenance.Line?,
+    modifier: Modifier = Modifier,
 ) {
     var menu by remember { mutableStateOf(false) }
     var sectionMenu by remember { mutableStateOf(false) }
@@ -1034,7 +1101,7 @@ private fun ListItemRow(
     val filled = selected ?: item.checked
 
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(WF.colors.canvas)
             .then(if (selected != null) Modifier.selectable(selected = selected, onClick = onSelect) else Modifier)
@@ -1118,6 +1185,20 @@ private fun ListItemRow(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                provenance?.let {
+                    Column {
+                        Text(it.text, style = TextStyle(fontSize = 12.5.sp), color = WF.colors.ink3)
+                        it.detail?.let { recipes ->
+                            Text(
+                                recipes,
+                                style = TextStyle(fontSize = 12.5.sp),
+                                color = WF.colors.ink3,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
                 // The pantry badge sits UNDER the name, not among the trailing chips: the
                 // row already carries meal dots, a store tag, a quantity and an avatar, and

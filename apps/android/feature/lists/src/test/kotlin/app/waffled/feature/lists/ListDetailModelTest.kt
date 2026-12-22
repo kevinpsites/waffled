@@ -590,4 +590,16 @@ class ListDetailModelTest {
         assertTrue(during)
         assertFalse(m.rebuildingState.value)
     }
+
+    @Test
+    fun `the plan opens the board on its own week`() = runTest {
+        harness.enqueueJson("""{"weekStart":"2026-08-23","meals":[],"items":[],"staples":[]}""")
+        harness.enqueueJson("""{"stores":[]}""")
+        val m = ListDetailModel(grocery(), api, bus, openWeekStart = "2026-08-23", openWeekOffset = 1)
+        m.load()
+        assertEquals("/api/lists/grocery/board?weekStart=2026-08-23", harness.takeRequest().path)
+        assertEquals(1, m.weekOffset)
+        // An offset with no week would mislabel the current one.
+        assertEquals(0, ListDetailModel(grocery(), api, bus, openWeekOffset = 1).weekOffset)
+    }
 }

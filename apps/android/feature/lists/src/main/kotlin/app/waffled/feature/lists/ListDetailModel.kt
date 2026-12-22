@@ -24,6 +24,9 @@ class ListDetailModel(
     /** Public so the staples sheet can issue its own writes against the same slice. */
     val api: ListsApi,
     private val refreshBus: RefreshBus? = null,
+    /** Opens the grocery board on a planned week; [openWeekOffset] only labels it. */
+    openWeekStart: String? = null,
+    openWeekOffset: Int = 0,
 ) {
     private val _list = MutableStateFlow(initialList)
 
@@ -80,11 +83,11 @@ class ListDetailModel(
     val isTemplate: Boolean get() = list.isTemplate
 
     /** Which week to request; null = the server's current week. */
-    var requestedWeekStart: String? = null
+    var requestedWeekStart: String? = openWeekStart
         private set
 
     /** Steps taken from the current week — for the LABEL only, never for the request. */
-    var weekOffset: Int = 0
+    var weekOffset: Int = if (openWeekStart == null) 0 else openWeekOffset
         private set
 
     /**
@@ -340,7 +343,7 @@ class ListDetailModel(
      * Move an item to a different section, PATCHing just its category. Optimistic;
      * reverts on failure.
      *
-     * This is what [ListReorder]'s rule resolves to — a null [section] clears the
+     * What both a drag and the row's menu write. A null [section] clears the
      * category rather than minting a literal "Items" one.
      */
     suspend fun moveToSection(id: String, section: String?) {

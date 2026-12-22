@@ -336,8 +336,8 @@ fun RouteHost(
         }
 
         is AppRoute.ListDetail -> {
-            val model = remember(route.list.id) {
-                ListDetailModel(route.list, container.listsApi, container.refreshBus)
+            val model = remember(route.list.id, route.weekStart) {
+                ListDetailModel(route.list, container.listsApi, container.refreshBus, route.weekStart, route.weekOffset)
             }
             ListDetailScreen(
                 kiosk = actions.isKiosk,

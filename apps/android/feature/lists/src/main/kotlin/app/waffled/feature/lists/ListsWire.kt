@@ -94,7 +94,18 @@ data class ListItemDTO(
      * quantities, so this FLAGS a row, it never filters one.
      */
     val pantry: PantryHit? = null,
+    /** Where a planned row comes from (board only); see [GroceryProvenance]. */
+    val sources: List<Source>? = null,
 ) {
+    @Serializable
+    data class Source(
+        val recipeId: String,
+        val title: String = "",
+        val mealTitle: String? = null,
+        /** The recipe is a night's shuffled pick rather than the meal's own dish. */
+        val pick: Boolean = false,
+    )
+
     @Serializable
     data class PantryHit(
         /** The pantry item's own name — matching is fuzzy, so it can differ from the row's. */
@@ -176,7 +187,10 @@ data class GroceryBoardDTO(
             val title: String? = null,
             val emoji: String? = null,
             val role: String = "",
-        )
+            val source: String? = null,
+        ) {
+            val isPick: Boolean get() = source == "pick"
+        }
     }
 
     /** A plate whose shopping is on the list but which isn't planned this week. */
