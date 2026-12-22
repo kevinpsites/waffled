@@ -286,11 +286,7 @@ fun GoalsScreen(
     }
 
     if (creating) {
-        ModalBottomSheet(
-            onDismissRequest = { creating = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = WF.colors.canvas,
-        ) {
+        GoalEditorHost(kiosk, onDismiss = { creating = false }) {
             GoalCreateSheet(
                 lists = state.lists,
                 initial = GoalDraft.new(defaultListId = state.selectedList?.id),
@@ -298,6 +294,7 @@ fun GoalsScreen(
                 onCreateList = { creatingList = true },
                 newGroupId = newGroupId,
                 loadGoals = { model.api.goalsIn(it) },
+                kiosk = kiosk,
                 onSubmit = { body, listId -> scope.launch { model.create(body, listId) } },
             )
         }

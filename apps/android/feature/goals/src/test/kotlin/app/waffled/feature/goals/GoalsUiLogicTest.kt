@@ -4,6 +4,7 @@ import app.waffled.core.model.Person
 import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -32,7 +33,7 @@ class GoalsUiLogicTest {
     fun aSoloGoalIsMineOrTheirs() {
         val mine = GoalsApi.Goal(id = "g", participants = listOf(participant("p1", "Kevin Sites")))
         assertEquals("My Goal", scopeLabel(mine, setOf("p1", "p2"), "p1"))
-        assertEquals("Kevin Sites's Goal", scopeLabel(mine, setOf("p1", "p2"), "p2"))
+        assertEquals("Kevin Sites’s Goal", scopeLabel(mine, setOf("p1", "p2"), "p2"))
     }
 
     @Test
@@ -301,5 +302,37 @@ class GoalsUiLogicTest {
         assertEquals("More Jerry goals · A–Z", moreGoalsHeading("Jerry"))
         assertEquals("More Family Goals · A–Z", moreGoalsHeading("Family Goals"))
         assertEquals("More goals · A–Z", moreGoalsHeading(null))
+    }
+
+    // ---- the tablet's layouts ----
+
+    @Test fun detailCardsPairOnlyOnAWidePage() {
+        assertTrue(GoalTabletLayout.pairsCards(1180f))
+        assertTrue(GoalTabletLayout.pairsCards(768f))
+        assertFalse(GoalTabletLayout.pairsCards(568f))
+    }
+
+    @Test fun theEditorShowsItsPreviewPaneOnlyWhereTheFormKeepsRoom() {
+        assertEquals(480f, GoalTabletLayout.previewPaneWidth(1280f))
+        assertEquals(400f, GoalTabletLayout.previewPaneWidth(1000f))
+        assertNull(GoalTabletLayout.previewPaneWidth(800f))
+        assertNull(GoalTabletLayout.previewPaneWidth(600f))
+    }
+
+    @Test fun theLargePreviewSaysWhereTheGoalWillLive() {
+        val draft = GoalDraft.new(defaultListId = null)
+        assertEquals("Lives in the goals list", GoalTabletLayout.previewPlacement(draft.withTier(GoalDraft.Tier.Normal)))
+        assertEquals("Pinned to the top of the goals list", GoalTabletLayout.previewPlacement(draft.withTier(GoalDraft.Tier.Pinned)))
+        assertEquals("The spotlight on the home screen", GoalTabletLayout.previewPlacement(draft.withTier(GoalDraft.Tier.Spotlight)))
+    }
+
+    @Test fun theLargePreviewTracksOnlyMilestonesWithANumber() {
+        val draft = GoalDraft.new(defaultListId = null)
+        val rungs = listOf("10", "", "30", "40", "50", "60").map { GoalDraft.MilestoneDraft("🎯", it, "") }
+        assertEquals(emptyList(), GoalTabletLayout.previewMilestones(draft.copy(milestones = rungs, hasRewards = false)))
+        assertEquals(
+            listOf("10", "30", "40", "50"),
+            GoalTabletLayout.previewMilestones(draft.copy(milestones = rungs, hasRewards = true)).map { it.threshold },
+        )
     }
 }

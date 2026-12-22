@@ -5,13 +5,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -68,8 +71,8 @@ import kotlinx.coroutines.launch
 
 /**
  * One goal's detail — the hero ring, the primary actions, the checklist steps, the data
- * view, the milestone ladder, the recent-activity log and delete. The phone port of the
- * iOS `GoalDetailView`.
+ * view, the milestone ladder, the recent-activity log and delete. The port of the iOS
+ * `GoalDetailView`; on a tablet ([kiosk]) the data view stands beside the history.
  *
  * ## The data-view slot
  *
@@ -87,8 +90,6 @@ import kotlinx.coroutines.launch
  * — so the integrator passes the real switcher and this module's own previews pass a
  * placeholder. The series is computed once per load in [GoalDetailModel], never in a
  * render pass.
- *
- * **Scope:** phone layout only.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,6 +110,7 @@ fun GoalDetailScreen(
     members: List<Person> = emptyList(),
     /** The host-supplied visualisation. Defaults to nothing at all. */
     dataView: @Composable (GoalSeries, HouseholdWeekStart) -> Unit = { _, _ -> },
+    kiosk: Boolean = false,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -186,6 +188,21 @@ fun GoalDetailScreen(
             )
         }
 
+        // The host's visualisation, fed the already-derived series.
+        val chart: @Composable () -> Unit = { dataView(state.series, householdWeekStart ?: HouseholdWeekStart.Sunday) }
+        val history: @Composable () -> Unit = {
+            if (!detail?.milestones.isNullOrEmpty()) {
+                MilestoneCard(milestones = detail.milestones, displayed = model.displayed)
+            }
+            RecentActivityCard(
+                entries = detail?.recent.orEmpty(),
+                unit = unit,
+                // A checklist's "entries" are step ticks, managed by the step rows above.
+                canEdit = !isChecklist,
+                onEdit = { editEntry = it },
+            )
+        }
+
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {
@@ -195,14 +212,16 @@ fun GoalDetailScreen(
                     refreshing = false
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (kiosk) Modifier.recalculateWindowInsets().navigationBarsPadding() else Modifier),
         ) {
             Column(
                 Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = WF.spacing.xxl)
-                    .padding(bottom = WF.spacing.tabBarClearance),
+                    .padding(bottom = if (kiosk) 24.dp else WF.spacing.tabBarClearance),
                 verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
             ) {
                 if (state.error) {
@@ -231,18 +250,34 @@ fun GoalDetailScreen(
                     model.displayed,
                     GoalDisplay.logWho(model.displayed, model.participants.map { it.personId }.toSet()),
                 )
-                PrimaryAction(
-                    label = if (habitDoneToday) "Done for today" else "Log progress",
-                    icon = if (habitDoneToday) Icons.Filled.CheckCircle else Icons.Filled.AddCircle,
-                    modifier = Modifier.alpha(if (habitDoneToday) 0.65f else 1f),
-                    onClick = { logging = true },
-                )
-
-                if (detail?.autoFromCalendar == true && onScheduleEvent != null) {
-                    SecondaryAction(
-                        label = scheduleLabel(unit),
-                        onClick = { onScheduleEvent(model.goal.id, model.participants.map { it.personId }) },
+                val logAction: @Composable (Modifier) -> Unit = { m ->
+                    PrimaryAction(
+                        label = if (habitDoneToday) "Done for today" else "Log progress",
+                        icon = if (habitDoneToday) Icons.Filled.CheckCircle else Icons.Filled.AddCircle,
+                        modifier = m.alpha(if (habitDoneToday) 0.65f else 1f),
+                        onClick = { logging = true },
                     )
+                }
+                val scheduleAction: (@Composable (Modifier) -> Unit)? =
+                    if (detail?.autoFromCalendar == true && onScheduleEvent != null) {
+                        { m ->
+                            SecondaryAction(
+                                label = scheduleLabel(unit),
+                                modifier = m,
+                                onClick = { onScheduleEvent(model.goal.id, model.participants.map { it.personId }) },
+                            )
+                        }
+                    } else {
+                        null
+                    }
+                if (kiosk) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        logAction(Modifier.weight(1f))
+                        scheduleAction?.invoke(Modifier.weight(1f))
+                    }
+                } else {
+                    logAction(Modifier)
+                    scheduleAction?.invoke(Modifier)
                 }
 
                 if (isChecklist && !detail?.steps.isNullOrEmpty()) {
@@ -254,20 +289,24 @@ fun GoalDetailScreen(
                     }
                 }
 
-                // The host's visualisation, fed the already-derived series.
-                dataView(state.series, householdWeekStart ?: HouseholdWeekStart.Sunday)
-
-                if (!detail?.milestones.isNullOrEmpty()) {
-                    MilestoneCard(milestones = detail.milestones, displayed = model.displayed)
+                if (kiosk) {
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        if (GoalTabletLayout.pairsCards(maxWidth.value)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                CardStack(Modifier.weight(1f), chart)
+                                CardStack(Modifier.weight(1f), history)
+                            }
+                        } else {
+                            CardStack(Modifier.fillMaxWidth()) {
+                                chart()
+                                history()
+                            }
+                        }
+                    }
+                } else {
+                    chart()
+                    history()
                 }
-
-                RecentActivityCard(
-                    entries = detail?.recent.orEmpty(),
-                    unit = unit,
-                    // A checklist's "entries" are step ticks, managed by the step rows above.
-                    canEdit = !isChecklist,
-                    onEdit = { editEntry = it },
-                )
 
                 if (state.loading && detail == null) WaffledLoading()
 
@@ -336,11 +375,7 @@ fun GoalDetailScreen(
     }
 
     if (editing && detail != null) {
-        ModalBottomSheet(
-            onDismissRequest = { editing = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = WF.colors.canvas,
-        ) {
+        GoalEditorHost(kiosk, onDismiss = { editing = false }) {
             GoalCreateSheet(
                 lists = state.lists,
                 initial = GoalDraft.from(detail),
@@ -349,6 +384,7 @@ fun GoalDetailScreen(
                 newGroupId = newGroupId,
                 loadGoals = { model.api.goalsIn(it) },
                 editingId = model.goal.id,
+                kiosk = kiosk,
                 onSubmit = { body, _ -> scope.launch { model.update(body) } },
             )
         }
@@ -514,10 +550,15 @@ private fun PrimaryAction(
 }
 
 @Composable
-private fun SecondaryAction(label: String, onClick: () -> Unit) {
+private fun CardStack(modifier: Modifier, content: @Composable () -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) { content() }
+}
+
+@Composable
+private fun SecondaryAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(WF.radius.md)
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(WF.colors.ai.copy(alpha = 0.08f), shape)
             .border(1.dp, WF.colors.ai.copy(alpha = 0.25f), shape)
