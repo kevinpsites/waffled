@@ -9,35 +9,45 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
@@ -48,260 +58,143 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
-import app.waffled.core.design.WaffledTextField
-import app.waffled.core.design.wfShadow1
+import app.waffled.core.design.WaffledPrimaryCTA
+import app.waffled.core.design.WaffledSecondaryCTA
+import app.waffled.core.design.wfDashedBorder
 import app.waffled.core.design.wfShadow3
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material3.HorizontalDivider
-import android.media.AudioAttributes
-import android.media.RingtoneManager
-import app.waffled.core.design.wfDashedBorder
 
 /**
- * Full-screen, step-by-step Cook Mode — the phone layout of iOS `CookModeView`.
+ * Full-screen, step-by-step Cook Mode, the twin of iOS `CookModeView`. [kiosk] is the
+ * tablet: bigger type, and the step's ingredients in a sidebar when there is room.
  *
- * Big type for across-the-kitchen reading, a progress bar, the step's ingredients, and a
- * finish button that marks the dish cooked. On a plate, a tab strip across its dishes,
- * each keeping its own place.
- *
- * Three things this screen owes the platform, all of which fail quietly if skipped:
- *
- *  1. **The screen stays awake.** iOS sets `isIdleTimerDisabled`; here it is
- *     `View.keepScreenOn`, in a [DisposableEffect] so it is released on the way out. No
- *     Activity cast, no new dependency.
- *  2. **Timers are wall-clock, not coroutines.** The ticker below only *reads* — it never
- *     owns the countdown. Every timer is an absolute instant persisted by
- *     [CookSessionStore], so a backgrounded (or killed) app comes back correct. The
- *     lifecycle observer re-ticks on resume because a timer can come due while away.
- *  3. **Leaving the screen does NOT cancel pending alerts.** This composable is torn down
- *     when the app is backgrounded too, and cancelling then would kill the very
- *     notification meant to reach the cook while they are away. Alerts are cancelled only
- *     on explicit action: pause, dismiss, or ✕.
- *
- * **Scope:** phone layout only. The iPad/kiosk split (ingredients in a fixed left sidebar,
- * 56pt instruction type) is not ported.
+ * Timers are wall-clock instants the store persists; the ticker here only reads them.
+ * Leaving the screen never cancels a pending alert, because this is also torn down when
+ * the app goes to the background, and that alert is what reaches the cook.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CookModeScreen(
     store: CookSessionStore,
     modifier: Modifier = Modifier,
+    kiosk: Boolean = false,
 ) {
     val state by store.state.collectAsStateWithLifecycle()
     val session = state.session ?: return
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
 
-    var showOverview by remember { mutableStateOf(false) }
+    var showOverview by rememberSaveable { mutableStateOf(false) }
+    var rating by rememberSaveable { mutableStateOf(false) }
     /** Bumped once a second purely to re-read the clock; the timers own their own truth. */
     var tickNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    val steps = session.steps
-    val step = steps.getOrNull(session.index)
-    val isLast = session.index >= steps.size - 1
     val firing = state.timers.firstOrNull { it.firing }
     val dockTimers = state.timers.filterNot { it.firing }
 
-    TimerChime(playing = firing != null)
     KeepScreenOn()
     RequestNotificationPermissionOnce()
+    TimerRing(store, ringing = firing != null) { tickNow = System.currentTimeMillis() }
+    LaunchedEffect(session.plateId, session.dishes.map { it.id }) { store.loadNotes() }
 
-    // One ticker drives every timer's countdown display and the fire detection. A whole
-    // second of drift is invisible on a kitchen timer, and the value is recomputed from
-    // the wall clock, so this never accumulates error.
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1000)
-            store.tick()
-            tickNow = System.currentTimeMillis()
-        }
-    }
-
-    // A timer can hit zero while the app is backgrounded — re-evaluate on return.
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                store.tick()
-                tickNow = System.currentTimeMillis()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    Box(modifier.fillMaxSize().background(WF.colors.canvas)) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(WF.colors.canvas)
+            // Covers whatever is behind it, for touch as well as sight.
+            .pointerInput(Unit) {},
+    ) {
         Column(
             Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .recalculateWindowInsets()
+                .navigationBarsPadding()
+                // Only the alarm can be answered while it rings.
+                .then(if (firing != null) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
             CookTopBar(
-                title = store.title,
+                title = session.title,
                 onClose = { store.end() },
                 onOverview = { showOverview = true },
             )
-
-            // The plate's dishes as a tab strip — only when there's more than one, since a
-            // lone tab is noise. Each tab badges that dish's running timers, so a side
-            // simmering on another tab still says so.
+            // A lone tab is noise.
             if (session.dishes.size > 1) {
-                Row(
-                    Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for (dish in session.dishes) {
-                        DishTab(
-                            title = dish.title,
-                            running = store.dishTimers(dish.id).size,
-                            isOn = dish.id == session.activeDishId,
-                            onClick = { store.switchToDish(dish.id) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
+                DishTabs(session, state.timers, tickNow, kiosk, onPick = store::switchToDish)
             }
-
             ReturnPill(
                 mark = session.pendingReturn,
                 title = session.pendingReturnTitle,
                 onBack = { store.goBack() },
                 onDismiss = { store.dismissReturn() },
             )
-
             LinearProgressIndicator(
-                progress = { if (steps.isEmpty()) 0f else (session.index + 1f) / steps.size },
+                progress = { if (session.steps.isEmpty()) 0f else (session.index + 1f) / session.steps.size },
                 color = WF.colors.primary,
                 trackColor = WF.colors.line,
                 drawStopIndicator = {},
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
             )
-
-            // The step column scrolls so a long instruction is never clipped, and leaves
-            // room for the floating dock.
-            Column(
-                Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 28.dp, vertical = 24.dp)
-                    .padding(bottom = if (dockTimers.isEmpty()) 0.dp else 96.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
-                Text(
-                    text = "STEP ${step?.stepNumber ?: (session.index + 1)} OF ${steps.size}",
-                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp),
-                    color = WF.colors.success,
-                )
-                Text(
-                    text = step?.instruction.orEmpty(),
-                    style = WF.type.serif(38.sp, FontWeight.SemiBold),
-                    color = WF.colors.ink,
-                )
-
-                val secs = step?.timerSeconds ?: 0
-                if (secs > 0) {
-                    StartTimerButton(secs) {
-                        store.startTimer(secs, session.index, step?.stepNumber ?: (session.index + 1))
-                    }
-                } else {
-                    // The step has no built-in timer — let the cook add one on the fly,
-                    // tied to this step through the same runtime path. Keyed on the index
-                    // so the control resets when navigating steps.
-                    key(session.index) {
-                        AddTimerControl { chosen ->
-                            store.startTimer(chosen, session.index, step?.stepNumber ?: (session.index + 1))
-                        }
-                    }
-                }
-
-                val stepIngredients = step?.ingredients.orEmpty()
-                if (stepIngredients.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for (ig in stepIngredients) {
-                            val tickKey = CookSession.ingredientKey(ig, session.ingredients)
-                            val on = session.isTicked(tickKey)
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(WF.radius.pill))
-                                    .background(WF.colors.success.copy(alpha = if (on) 0.05f else 0.12f))
-                                    .toggleable(value = on, role = Role.Checkbox) { store.toggleTick(tickKey) }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TickBox(on)
-                                Text(
-                                    text = CookSession.chipLabel(ig, session.ingredients),
-                                    style = TextStyle(
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        textDecoration = if (on) TextDecoration.LineThrough else null,
-                                    ),
-                                    color = WF.colors.success,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                step?.note?.let { note ->
-                    Text(
-                        text = "📝 $note",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(WF.colors.panel, RoundedCornerShape(WF.radius.md))
-                            .padding(14.dp),
-                        style = TextStyle(fontSize = 16.sp),
-                        color = WF.colors.ink2,
-                    )
-                }
-            }
-
+            StepPane(
+                store = store,
+                session = session,
+                note = state.lastNotes[session.activeDishId],
+                kiosk = kiosk,
+                dockRoom = if (dockTimers.isEmpty()) 0.dp else 96.dp,
+                modifier = Modifier.weight(1f),
+            )
             CookNavBar(
                 canGoBack = session.index > 0,
-                isLast = isLast,
+                action = session.primaryAction,
                 onBack = { store.index = session.index - 1 },
                 onNext = { store.index = session.index + 1 },
-                onFinish = { scope.launch { store.finish() } },
+                onNextDish = { store.finishDish() },
+                onMarkCooked = { rating = true },
             )
         }
 
-        // Pinned bottom-right and width-capped so it occupies one side rather than
-        // spanning the screen.
         if (dockTimers.isNotEmpty() && firing == null) {
             Column(
                 Modifier
                     .align(Alignment.BottomEnd)
+                    .recalculateWindowInsets()
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 92.dp)
@@ -309,15 +202,15 @@ fun CookModeScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (t in dockTimers) {
-                    TimerDockRow(
-                        timer = t,
-                        now = tickNow,
-                        onJump = { store.jump(t) },
-                        onTogglePause = {
-                            if (t.running) store.pauseTimer(t) else store.resumeTimer(t)
-                        },
-                        onDismiss = { store.removeTimer(t) },
-                    )
+                    key(t.id) {
+                        TimerDockRow(
+                            timer = t,
+                            now = tickNow,
+                            onJump = { store.jump(t) },
+                            onTogglePause = { if (t.running) store.pauseTimer(t) else store.resumeTimer(t) },
+                            onDismiss = { store.removeTimer(t) },
+                        )
+                    }
                 }
             }
         }
@@ -342,8 +235,8 @@ fun CookModeScreen(
             containerColor = WF.colors.canvas,
         ) {
             CookOverviewSheet(
-                title = session.activeDish?.title ?: store.title,
-                steps = steps,
+                title = session.activeDish?.title ?: session.title,
+                steps = session.steps,
                 ingredients = session.ingredients,
                 currentIndex = session.index,
                 isTicked = session::isTicked,
@@ -357,28 +250,262 @@ fun CookModeScreen(
             )
         }
     }
+
+    if (rating) {
+        RateAndNoteSheet(
+            title = session.title,
+            onSave = store::logCook,
+            onDismiss = {
+                rating = false
+                scope.launch { store.completeAfterLog() }
+            },
+        )
+    }
 }
 
-/** Loops the phone's alarm sound while a timer is ringing, until it is answered. */
+/**
+ * Who makes the noise. On screen it is the app's own looping chime; away from the screen
+ * it is the notification, which the phone keeps ringing even with the app asleep.
+ */
 @Composable
-private fun TimerChime(playing: Boolean) {
+private fun TimerRing(store: CookSessionStore, ringing: Boolean, onTick: () -> Unit) {
     val context = LocalContext.current
-    DisposableEffect(playing) {
-        val ringtone = if (playing) {
-            runCatching {
-                RingtoneManager.getRingtone(context, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
-            }.getOrNull()
-        } else {
-            null
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val chime = remember { CookChime(context.applicationContext) }
+    val tick by rememberUpdatedState(onTick)
+
+    // Stopped with the screen: a timer that comes due meanwhile belongs to its notification.
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                store.tick()
+                if (store.timers.any { it.firing }) chime.start()
+                tick()
+                delay(1000)
+            }
         }
-        ringtone?.audioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        // Below API 28 it plays through once: the platform cannot loop it there.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ringtone?.isLooping = true
-        runCatching { ringtone?.play() }
-        onDispose { ringtone?.stop() }
+    }
+    LaunchedEffect(ringing) { if (!ringing) chime.stop() }
+    DisposableEffect(lifecycle) {
+        // Not through state: nothing recomposes once the app is in the background.
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && store.onHidden()) chime.stop()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            chime.stop()
+            // Minimised in mid-ring. Ending the cook has already dropped its timers.
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) store.onHidden()
+        }
+    }
+}
+
+/** The dish, its progress and its soonest running timer, so a simmering side still says so. */
+@Composable
+private fun DishTabs(
+    session: CookSession,
+    timers: List<CookTimer>,
+    now: Long,
+    kiosk: Boolean,
+    onPick: (String) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .selectableGroup()
+            .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (dish in session.dishes) {
+            val on = dish.id == session.activeDishId
+            val soonest = CookSession.timers(timers, dish.id).filter { it.running && !it.firing }.minByOrNull { it.fireAtMillis }
+            val shape = RoundedCornerShape(WF.radius.md)
+            // `onInk`, never white: `ink` flips to a warm off-white in dark mode.
+            val tint = if (on) WF.colors.onInk else WF.colors.ink2
+            Column(
+                Modifier
+                    .clip(shape)
+                    .background(if (on) WF.colors.ink else WF.colors.panel)
+                    .selectable(selected = on, role = Role.Tab) { onPick(dish.id) }
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    dish.title,
+                    Modifier.widthIn(max = 260.dp),
+                    style = WF.type.size(if (kiosk) 16.sp else 14.sp, FontWeight.Bold),
+                    color = tint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(session.status(dish.id), style = WF.type.size(12.sp, FontWeight.Medium), color = tint.copy(alpha = 0.85f))
+                    if (soonest != null) {
+                        val timerTint = if (on) WF.colors.onInk else WF.colors.primaryD
+                        Icon(Icons.Filled.Timer, "Timer", Modifier.size(11.dp), tint = timerTint)
+                        Text(
+                            CookTimer.mmss(soonest.remaining(now)),
+                            style = WF.type.size(12.sp, FontWeight.Black).copy(fontFeatureSettings = "tnum"),
+                            color = timerTint,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Below this the sidebar would leave the instruction a few words a line. */
+private val SIDEBAR_ROOM = 840.dp
+
+/** The step, centred when short and scrolling when long. A sideways swipe turns the page. */
+@Composable
+private fun StepPane(
+    store: CookSessionStore,
+    session: CookSession,
+    note: LastCookNote?,
+    kiosk: Boolean,
+    dockRoom: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val step = session.steps.getOrNull(session.index)
+    val chips = step?.ingredients.orEmpty()
+    BoxWithConstraints(
+        modifier.fillMaxWidth().pointerInput(session.activeDishId) {
+            var from = Offset.Zero
+            var to = Offset.Zero
+            detectHorizontalDragGestures(
+                onDragStart = { from = it; to = it },
+                onDragEnd = {
+                    val by = CookSession.swipe(to.x - from.x, to.y - from.y, 44.dp.toPx())
+                    val next = store.index + by
+                    if (by != 0 && next in store.steps.indices) store.index = next
+                },
+            ) { change, _ -> to = change.position }
+        },
+    ) {
+        val sidebar = kiosk && chips.isNotEmpty() && maxWidth >= SIDEBAR_ROOM
+        val height = maxHeight
+        Row(Modifier.fillMaxSize()) {
+            if (sidebar) IngredientsSidebar(session, chips, onToggle = store::toggleTick)
+            // Its own scroll per step, so the next one starts at the top.
+            key(session.activeDishId, session.index) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = height)
+                        .padding(horizontal = if (kiosk) 56.dp else 28.dp, vertical = 24.dp)
+                        .padding(bottom = dockRoom),
+                    verticalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterVertically),
+                ) {
+                    val number = step?.stepNumber ?: (session.index + 1)
+                    Text(
+                        text = "STEP $number OF ${session.steps.size}",
+                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp),
+                        color = WF.colors.success,
+                    )
+                    Text(
+                        text = step?.instruction.orEmpty(),
+                        style = WF.type.serif(if (kiosk) 56.sp else 38.sp, FontWeight.SemiBold)
+                            .copy(lineHeight = if (kiosk) 66.sp else 46.sp),
+                        color = WF.colors.ink,
+                    )
+                    val secs = step?.timerSeconds ?: 0
+                    if (secs > 0) StartTimerButton(secs) { store.startTimer(secs, session.index, number) }
+                    else AddTimerControl { store.startTimer(it, session.index, number) }
+                    if (chips.isNotEmpty() && !sidebar) IngredientChips(session, chips, kiosk, store::toggleTick)
+                    step?.note?.let { StepNoteCard { Text("📝 $it", style = noteStyle(kiosk), color = WF.colors.ink2) } }
+                    if (session.index == 0 && note != null) {
+                        StepNoteCard {
+                            SectionLabel("Note from last time")
+                            Text("${note.dateLabel}: ${note.text}", style = noteStyle(kiosk), color = WF.colors.ink)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun noteStyle(kiosk: Boolean) = WF.type.size(if (kiosk) 19.sp else 16.sp)
+
+@Composable
+private fun StepNoteCard(content: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.fillMaxWidth().background(WF.colors.panel, RoundedCornerShape(WF.radius.md)).padding(14.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+    content = content,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IngredientChips(session: CookSession, chips: List<String>, kiosk: Boolean, onToggle: (String) -> Unit) = FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    for (chip in chips) {
+        val tickKey = CookSession.ingredientKey(chip, session.ingredients)
+        val on = session.isTicked(tickKey)
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(WF.radius.pill))
+                .background(WF.colors.success.copy(alpha = if (on) 0.05f else 0.12f))
+                .toggleable(value = on, role = Role.Checkbox) { onToggle(tickKey) }
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TickBox(on)
+            Text(
+                CookSession.chipLabel(chip, session.ingredients),
+                style = WF.type.size(if (kiosk) 18.sp else 15.sp, FontWeight.Medium)
+                    .copy(textDecoration = if (on) TextDecoration.LineThrough else null),
+                color = WF.colors.success,
+            )
+        }
+    }
+}
+
+/** The tablet's step ingredients: they stay put beside the big type, long names wrapping. */
+@Composable
+private fun IngredientsSidebar(session: CookSession, chips: List<String>, onToggle: (String) -> Unit) = Column(
+    Modifier
+        .width(300.dp)
+        .fillMaxHeight()
+        .background(WF.colors.panel)
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 24.dp, vertical = 28.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    SectionLabel("Ingredients", Modifier.padding(bottom = 4.dp))
+    for (chip in chips) {
+        val tickKey = CookSession.ingredientKey(chip, session.ingredients)
+        val on = session.isTicked(tickKey)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(WF.radius.sm))
+                .background(WF.colors.success.copy(alpha = if (on) 0.04f else 0.10f))
+                .toggleable(value = on, role = Role.Checkbox) { onToggle(tickKey) }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.padding(top = 2.dp)) { TickBox(on) }
+            Text(
+                CookSession.chipLabel(chip, session.ingredients),
+                Modifier.weight(1f),
+                style = WF.type.size(17.sp, FontWeight.Medium)
+                    .copy(textDecoration = if (on) TextDecoration.LineThrough else null),
+                color = if (on) WF.colors.ink3 else WF.colors.ink,
+            )
+        }
     }
 }
 
@@ -422,69 +549,28 @@ private fun hasNotificationPermission(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
 @Composable
-private fun CookTopBar(title: String, onClose: () -> Unit, onOverview: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Close,
-            contentDescription = "Leave cook mode",
-            tint = WF.colors.ink2,
-            modifier = Modifier.size(20.dp).clickable(onClick = onClose),
-        )
-        Text(
-            text = title,
-            modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-            color = WF.colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
-            contentDescription = "The whole recipe",
-            tint = WF.colors.ink2,
-            modifier = Modifier.size(20.dp).clickable(onClick = onOverview),
-        )
-    }
+private fun CookTopBar(title: String, onClose: () -> Unit, onOverview: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    BarGlyph(Icons.Filled.Close, "Leave cook mode", onClose)
+    Text(
+        text = title,
+        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+        color = WF.colors.ink,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+    )
+    BarGlyph(Icons.AutoMirrored.Filled.FormatListBulleted, "The whole recipe", onOverview)
 }
 
 @Composable
-private fun DishTab(title: String, running: Int, isOn: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(WF.radius.pill)
-    Row(
-        Modifier
-            .background(if (isOn) WF.colors.ink else WF.colors.panel, shape)
-            .clip(shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-            // `onInk`, never white: `ink` flips to a warm off-white in dark mode.
-            color = if (isOn) WF.colors.onInk else WF.colors.ink2,
-            maxLines = 1,
-        )
-        if (running > 0) {
-            Icon(
-                imageVector = Icons.Filled.Timer,
-                contentDescription = null,
-                tint = if (isOn) WF.colors.onInk else WF.colors.primaryD,
-                modifier = Modifier.size(12.dp),
-            )
-            Text(
-                text = "$running",
-                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Black),
-                color = if (isOn) WF.colors.onInk else WF.colors.primaryD,
-            )
-        }
-    }
-}
+private fun BarGlyph(icon: ImageVector, label: String, onClick: () -> Unit) = Box(
+    Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
+    contentAlignment = Alignment.Center,
+) { Icon(icon, label, Modifier.size(20.dp), tint = WF.colors.ink2) }
 
 /**
  * "Back to step 6 · Chicken" — where a fired timer pulled you off.
@@ -539,7 +625,7 @@ private fun ReturnPill(
             imageVector = Icons.Filled.Close,
             contentDescription = "Dismiss",
             tint = WF.colors.ink3,
-            modifier = Modifier.size(24.dp).clickable(onClick = onDismiss).padding(6.dp),
+            modifier = Modifier.size(36.dp).clickable(onClick = onDismiss).padding(12.dp),
         )
     }
 }
@@ -556,114 +642,87 @@ private fun StartTimerButton(secs: Int, onStart: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Timer, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(16.dp))
+        Icon(Icons.Filled.Timer, null, tint = Color.White, modifier = Modifier.size(16.dp))
         Text(
             text = "Start ${CookTimer.mmss(secs)}",
             style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
             // White is correct on a saturated coloured fill — the one case the `onInk`
             // rule allows it.
-            color = androidx.compose.ui.graphics.Color.White,
+            color = Color.White,
         )
     }
 }
 
 /**
- * On-the-spot timer for a step the author never gave one.
- *
- * Collapsed to a dashed "⏱ Add timer" pill; expands to minute + second fields and starts
- * a runtime-only timer through the same store path, so it lives in the dock, rings, and
- * stays tied to its step. Nothing is persisted to the step.
- *
- * iOS uses two wheel pickers. Compose has no wheel picker and `core:design` has no number
- * control, so this is [WaffledTextField] in number mode — reusing the shared field rather
- * than hand-rolling a stepper that would take forever to reach 45 seconds.
+ * On-the-spot timer for a step the author never gave one: a dashed "Add timer" pill that
+ * opens onto two wheels. It is tied to its step like any other, and never saved to it.
  */
 @Composable
 private fun AddTimerControl(onStart: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    var minutes by remember { mutableStateOf("") }
-    var seconds by remember { mutableStateOf("") }
-    val total = (minutes.toIntOrNull() ?: 0) * 60 + (seconds.toIntOrNull() ?: 0).coerceIn(0, 59)
+    var open by rememberSaveable { mutableStateOf(false) }
+    var minutes by rememberSaveable { mutableIntStateOf(0) }
+    var seconds by rememberSaveable { mutableIntStateOf(0) }
+    val total = minutes * 60 + seconds
+    fun reset() {
+        open = false
+        minutes = 0
+        seconds = 0
+    }
 
     if (!open) {
-        val shape = RoundedCornerShape(WF.radius.pill)
         Row(
             Modifier
                 .wfDashedBorder(WF.colors.primary.copy(alpha = 0.6f), WF.radius.pill, 2.dp)
-                .clip(shape)
-                .clickable { open = true }
+                .clip(CircleShape)
+                .clickable(role = Role.Button) { open = true }
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Filled.Timer, null, tint = WF.colors.primaryD, modifier = Modifier.size(16.dp))
-            Text(
-                text = "Add timer",
-                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
-                color = WF.colors.primaryD,
-            )
+            Text("Add timer", style = WF.type.size(17.sp, FontWeight.Bold), color = WF.colors.primaryD)
         }
         return
     }
 
     Column(
         Modifier
-            .fillMaxWidth()
             .background(WF.colors.card, RoundedCornerShape(WF.radius.md))
             .border(1.dp, WF.colors.hair, RoundedCornerShape(WF.radius.md))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            WaffledTextField(
-                value = minutes,
-                onValueChange = { minutes = it.filter(Char::isDigit).take(3) },
-                label = "MINUTES",
-                placeholder = "0",
-                modifier = Modifier.weight(1f),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                ),
-            )
-            WaffledTextField(
-                value = seconds,
-                onValueChange = { seconds = it.filter(Char::isDigit).take(2) },
-                label = "SECONDS",
-                placeholder = "0",
-                modifier = Modifier.weight(1f),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                ),
-            )
+            NumberWheel("Minutes", minutes, 0..600) { minutes = it }
+            NumberWheel("Seconds", seconds, 0..59) { seconds = it }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f)) {
-                app.waffled.core.design.WaffledPrimaryCTA(
-                    label = "Start ${CookTimer.mmss(total)}",
-                    onClick = {
-                        if (total > 0) {
-                            onStart(total)
-                            open = false
-                            minutes = ""
-                            seconds = ""
-                        }
-                    },
-                    isDisabled = total <= 0,
-                )
+            TimerPill(
+                "Start ${CookTimer.mmss(total)}",
+                // White is correct on a saturated coloured fill.
+                fill = if (total > 0) WF.colors.primary else WF.colors.ink3,
+                tint = Color.White,
+                enabled = total > 0,
+            ) {
+                onStart(total)
+                reset()
             }
-            Box(Modifier.weight(1f)) {
-                app.waffled.core.design.WaffledSecondaryCTA(
-                    label = "Cancel",
-                    onClick = {
-                        open = false
-                        minutes = ""
-                        seconds = ""
-                    },
-                )
-            }
+            TimerPill("Cancel", WF.colors.panel, WF.colors.ink2, onClick = ::reset)
         }
     }
 }
+
+@Composable
+private fun TimerPill(label: String, fill: Color, tint: Color, enabled: Boolean = true, onClick: () -> Unit) = Text(
+    label,
+    Modifier
+        .clip(CircleShape)
+        .background(fill)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .padding(horizontal = 18.dp, vertical = 12.dp),
+    style = WF.type.size(17.sp, FontWeight.Bold),
+    color = tint,
+)
 
 /** One row of the floating dock: tap the time to jump to its step, pause, or drop it. */
 @Composable
@@ -720,10 +779,10 @@ private fun TimerDockRow(
 
 @Composable
 private fun CircleButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit,
-    tint: androidx.compose.ui.graphics.Color,
+    tint: Color,
 ) {
     Box(
         Modifier
@@ -767,12 +826,12 @@ private fun AlarmOverlay(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Icon(Icons.Filled.Timer, null, tint = WF.colors.primary, modifier = Modifier.size(44.dp))
-            Text("Timer done", style = WF.type.serif(28.sp, FontWeight.Bold), color = WF.colors.ink)
+            Text("Timer done", Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, style = WF.type.serif(28.sp, FontWeight.Bold), color = WF.colors.ink)
             Text(
                 text = timer.displayName,
                 style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
                 color = WF.colors.ink2,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                textAlign = TextAlign.Center,
             )
             InkButton("Jump to ${timer.stepLabel}", onJump)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -807,8 +866,8 @@ private fun InkButton(label: String, onClick: () -> Unit) {
 @Composable
 private fun TintButton(
     label: String,
-    fill: androidx.compose.ui.graphics.Color,
-    fg: androidx.compose.ui.graphics.Color,
+    fill: Color,
+    fg: Color,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(WF.radius.md)
@@ -828,24 +887,21 @@ private fun TintButton(
 @Composable
 private fun CookNavBar(
     canGoBack: Boolean,
-    isLast: Boolean,
+    action: CookSession.PrimaryAction,
     onBack: () -> Unit,
     onNext: () -> Unit,
-    onFinish: () -> Unit,
+    onNextDish: () -> Unit,
+    onMarkCooked: () -> Unit,
+) = Row(
+    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.weight(1f)) {
-            app.waffled.core.design.WaffledSecondaryCTA("Back", onBack, isDisabled = !canGoBack)
-        }
-        Box(Modifier.weight(1f)) {
-            if (isLast) {
-                app.waffled.core.design.WaffledPrimaryCTA("✓ Finish & mark cooked", onFinish)
-            } else {
-                InkButton("Next", onNext)
-            }
+    Box(Modifier.weight(1f)) { WaffledSecondaryCTA("Back", onBack, isDisabled = !canGoBack) }
+    Box(Modifier.weight(1f)) {
+        when (action) {
+            CookSession.PrimaryAction.Next -> InkButton("Next", onNext)
+            CookSession.PrimaryAction.NextDish -> InkButton("Next dish", onNextDish)
+            CookSession.PrimaryAction.MarkCooked -> WaffledPrimaryCTA("Mark cooked", onMarkCooked)
         }
     }
 }
@@ -884,7 +940,7 @@ private fun CookOverviewSheet(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            app.waffled.core.design.SectionLabel("Steps")
+            SectionLabel("Steps")
             steps.forEachIndexed { i, st ->
                 val isCurrent = i == currentIndex
                 if (i > 0) HorizontalDivider(color = WF.colors.hair)
@@ -909,7 +965,7 @@ private fun CookOverviewSheet(
                             style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Black),
                             // White on the saturated success fill; the tinted one keeps
                             // the coloured text.
-                            color = if (isCurrent) androidx.compose.ui.graphics.Color.White else WF.colors.success,
+                            color = if (isCurrent) Color.White else WF.colors.success,
                         )
                     }
                     Text(
@@ -934,7 +990,7 @@ private fun CookOverviewSheet(
         if (ingredients.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    app.waffled.core.design.SectionLabel("Ingredients")
+                    SectionLabel("Ingredients")
                     Spacer(Modifier.weight(1f))
                     Text(
                         text = "$tickedCount of ${ingredients.size}",
@@ -959,7 +1015,7 @@ private fun CookOverviewSheet(
                             modifier = Modifier.widthIn(min = 70.dp),
                             style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textDecoration = strike),
                             color = if (on) WF.colors.ink3 else WF.colors.ink2,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                            textAlign = TextAlign.End,
                         )
                         Text(
                             text = CookSession.listName(ing),
@@ -983,7 +1039,7 @@ private fun TickBox(on: Boolean) {
             checkedColor = WF.colors.success,
             uncheckedColor = WF.colors.success,
             // White on the saturated success fill.
-            checkmarkColor = androidx.compose.ui.graphics.Color.White,
+            checkmarkColor = Color.White,
         ),
         modifier = Modifier.size(20.dp),
     )

@@ -1,34 +1,40 @@
 package app.waffled.feature.recipes
 
-import app.waffled.core.model.HouseholdWeekStart
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Inbox
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -39,25 +45,48 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
-import app.waffled.core.design.WaffledTextField
+import app.waffled.core.design.WaffledCard
+import app.waffled.core.design.WaffledPageBar
+import app.waffled.core.design.rememberReorderState
+import app.waffled.core.design.reorderHandle
+import app.waffled.core.design.reorderItem
+import app.waffled.core.food.MealPool
+import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.model.Person
-import app.waffled.core.network.MediaUrl
+import app.waffled.core.model.RecipeRef
+import java.time.LocalDate
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -66,7 +95,7 @@ sealed interface MealBuilderStart {
     /** A blank plate (the library's "New meal"). */
     data object Fresh : MealBuilderStart
 
-    /** Seeded with one recipe as the main ("Build a meal around this"). */
+    /** Seeded with one recipe in its course's role ("Build a meal around this"). */
     data class Around(val recipe: RecipeSummary) : MealBuilderStart
 
     /** Editing a plate that already exists. */
@@ -74,69 +103,54 @@ sealed interface MealBuilderStart {
 }
 
 /**
- * **Meal Builder** — compose a plate: a named, multi-recipe meal ("BBQ Sunday" = BBQ
- * Chicken (main) + Potato Salad + Coleslaw (sides) + Peach Cobbler (dessert)).
+ * **Meal Builder** — the meal template editor: one ordered list of slots, each a fixed
+ * recipe or a shuffle pool, over a pinned bar with the meal's stats and actions.
  *
- * Dishes are grouped by role in one flat run, the name is edited inline, and a pinned ink
- * bar carries the plate stats, the "Keep in library" toggle and the two actions.
- *
- * The plate is created **lazily** ([MealBuilderModel]): opening this screen posts nothing,
- * and every mutation answers with the whole plate, so the screen repaints from the
- * response rather than refetching.
- *
- * **Re-filing a dish is a row menu, not a drag.** Compose has no `.onMove` for a
- * `LazyColumn`, and hand-rolling drag-and-drop is the unbudgeted subproject that burned
- * iOS twice. The drop *rule* is fully ported and tested ([PlateReorder]) so the gesture
- * can be added later without re-deriving anything; the menu writes the same
- * `patchDish` + `reorder` pair a drop would.
+ * The meal is created **lazily** ([MealBuilderModel]): opening this screen posts nothing.
+ * A slot is dragged by its grip; a tap on the grip offers Move up and Move down.
  */
 @Composable
 fun MealBuilderScreen(
     model: MealBuilderModel,
     modifier: Modifier = Modifier,
     start: MealBuilderStart = MealBuilderStart.Fresh,
-    /** The household, for the per-dish cook picker. Empty ⇒ no cook control at all. */
+    /** The household, for each dish's cook picker. Empty means no cook control. */
     members: List<Person> = emptyList(),
     baseUrl: String = "",
     onDone: () -> Unit = {},
-    /**
-     * Open the recipe/plate picker for one role. The host supplies it (typically
-     * [RecipePickerSheet]) so this screen never owns a second library.
-     */
+    /** Open the recipe or saved-meal picker for one role; the host adds what it returns. */
     onAddDish: (PlateRole) -> Unit = {},
-    /**
-     * Cook the whole plate — every dish at once, each keeping its own place in its own
-     * method. The host hands this to `CookSessionStore.startPlate`; it is offered only
-     * once the plate exists server-side, because that is what Cook Mode fetches by.
-     */
+    /** Cook the whole meal. Called after [onDone], so Cook Mode isn't under this screen. */
     onCookPlate: ((MealDTO) -> Unit)? = null,
     /**
-     * Set when the builder was opened from inside a picker: the bar's Schedule and
-     * Add-to-list give way to "Use this meal", so the plate can't be scheduled here and
-     * again by the slot it is filling. Called with the plate once it is saved.
+     * Set when the builder was opened from inside a picker: the bar offers only "Use this
+     * meal", so the meal can't be planned here and again by the slot it is filling. Called
+     * once the meal is saved.
      */
     onUse: ((MealDTO) -> Unit)? = null,
     /** The household's `week_start`, so "This week" in the schedule sheet matches the planner. */
     householdWeekStart: HouseholdWeekStart? = null,
+    /** Open a slot's recipe page. Null leaves "Open recipe" out. */
+    onOpenRecipe: ((RecipeRef) -> Unit)? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    val name by model.nameState.collectAsStateWithLifecycle()
     val message by model.messageState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var scheduling by remember { mutableStateOf(false) }
-    var seeded by remember { mutableStateOf(false) }
+    val library = remember(model, baseUrl) { model.recipesApi?.let { RecipesModel(it, baseUrl) } }
+    val today = remember { LocalDate.now() }
 
-    // "Build a meal around this" opens with the recipe already chosen as the main. Adding
-    // it is what triggers the lazy create, so there is still exactly one path that
-    // creates a plate.
-    LaunchedEffect(start) {
-        if (seeded) return@LaunchedEffect
-        seeded = true
-        if (start is MealBuilderStart.Around) model.addRecipe(start.recipe.id, PlateRoles.main)
-    }
+    var scheduling by rememberSaveable { mutableStateOf(false) }
+    // Sheets name their slot by id, so they survive a rotation and outlive no slot.
+    var changing by rememberSaveable { mutableStateOf<String?>(null) }
+    var fixing by rememberSaveable { mutableStateOf<String?>(null) }
+    var fixingFromLibrary by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingPool by rememberSaveable { mutableStateOf<String?>(null) }
+    var newPoolRole by rememberSaveable { mutableStateOf<SlotRole?>(null) }
+    fun slot(id: String?) = state.slots.firstOrNull { it.id == id }
 
-    // The toast clears itself; leaving it up would make the next action's result
-    // ambiguous.
+    RestoreOrSeed(model, start)
+    LaunchedEffect(model) { model.loadPoolChoices() }
+    LaunchedEffect(state.meal?.id, MealTemplate.mainRecipeId(state.slots)) { model.loadExtras() }
     LaunchedEffect(message) {
         if (message != null) {
             delay(4000)
@@ -144,186 +158,98 @@ fun MealBuilderScreen(
         }
     }
 
-    val byId = remember(state.groups) {
-        state.groups.flatMap { it.dishes }.associateBy { it.recipeId }
+    // Undispatched, so the write is on its way before the screen goes.
+    fun send(write: suspend () -> Unit) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { write() }
     }
-    val rows = remember(state.groups) { PlateReorder.rows(state.groups) }
+    fun leave() {
+        send { model.commitRename() }
+        onDone()
+    }
+    BackHandler(onBack = ::leave)
+
+    val actions = SlotActions(
+        onRole = { s, role -> send { model.setRole(s, role) } },
+        onShuffle = { s, on ->
+            when {
+                on -> send { model.toShuffle(s) }
+                s.poolRecipes.isEmpty() -> fixingFromLibrary = s.id
+                else -> fixing = s.id
+            }
+        },
+        onAssignCook = { s, person -> s.recipeId?.let { send { model.assignCook(it, person) } } },
+        onOpen = onOpenRecipe?.let { open ->
+            { s: TemplateSlot -> s.recipeId?.let { open(RecipeRef(id = it, title = s.title ?: "Recipe", emoji = s.emoji)) } }
+        },
+        onChange = { s: TemplateSlot -> changing = s.id }.takeIf { library != null },
+        onRemove = { s -> send { model.removeSlot(s) } },
+        onPool = { s, patch -> send { model.updatePool(s, patch) } },
+        onEditPool = { editingPool = it.id },
+    )
 
     Box(modifier.fillMaxSize().background(WF.colors.canvas)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Build a meal",
-                    Modifier.weight(1f),
-                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
-                    color = WF.colors.ink,
-                )
-                state.meal?.takeIf { it.recipes.isNotEmpty() }?.let { meal ->
-                    onCookPlate?.let { cook ->
-                        Text(
-                            "👨‍🍳 Cook",
-                            Modifier
-                                .clickable { cook(meal) }
-                                .padding(end = 14.dp),
-                            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                            color = WF.colors.ink2,
-                        )
-                    }
-                }
-                Text(
-                    "Done",
-                    Modifier.clickable(onClick = onDone),
-                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                    color = WF.colors.primary,
-                )
+        Column(Modifier.fillMaxSize()) {
+            WaffledPageBar("Build a meal", onBack = null, sideRoom = 72.dp) {
+                Spacer(Modifier.weight(1f))
+                CookbookBarAction("Done", strong = true, onClick = ::leave)
             }
-
-            LazyColumn(
-                Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 16.dp, end = 16.dp, bottom = 16.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(WF.colors.card, RoundedCornerShape(WF.radius.md))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        // Committed on focus loss / Done, never per keystroke: a debounce
-                        // here would race the lazy create.
-                        WaffledTextField(
-                            value = name,
-                            onValueChange = { model.name = it },
-                            placeholder = MealBuilderModel.NEW_NAME,
-                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                                onDone = { scope.launch { model.commitRename() } },
-                            ),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-                            ),
-                        )
-                        Text(
-                            "Tap the name to rename this meal.",
-                            style = TextStyle(fontSize = 12.sp),
-                            color = WF.colors.ink3,
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val panels = state.suggestions.isNotEmpty() || state.instances.isNotEmpty()
+                val beside = panels && maxWidth >= SIDE_BY_SIDE
+                val sidePanels: @Composable () -> Unit = {
+                    if (state.suggestions.isNotEmpty()) {
+                        SuggestionsPanel(
+                            state.suggestions,
+                            onAddFixed = { id, role -> send { model.addFixed(id, role) } },
+                            onAddShuffle = { role, pool -> send { model.addPoolSlot(role, pool) } },
                         )
                     }
+                    if (state.instances.isNotEmpty()) InstancesPanel(state.instances, today)
                 }
-
-                // ONE flat run — a header row per role, then that role's dishes, then its
-                // ＋. `PlateReorder.rows` is the SINGLE definition of that order, so the
-                // view and any future drop handler cannot drift apart.
-                items(rows, key = { row ->
-                    when (row) {
-                        is PlateReorder.Row.Header -> "h:${row.role}"
-                        is PlateReorder.Row.Item -> "i:${row.id}"
-                    }
-                }) { row ->
-                    when (row) {
-                        is PlateReorder.Row.Header -> {
-                            val group = state.groups.first { it.role.key == row.role }
-                            Row(
-                                Modifier.padding(top = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                SectionLabel(group.role.label)
-                                if (group.dishes.isNotEmpty()) {
-                                    Text(
-                                        "${group.dishes.size}",
-                                        Modifier
-                                            .background(WF.colors.panel, RoundedCornerShape(WF.radius.pill))
-                                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Black),
-                                        color = WF.colors.ink3,
-                                    )
-                                }
-                            }
-                        }
-
-                        is PlateReorder.Row.Item -> when {
-                            row.id.startsWith("add:") -> {
-                                val role = PlateRoles.ordered.first { it.key == row.section }
-                                // The ＋ carries THIS group's role. Sending no role files
-                                // everything under the server default — the "I can't add
-                                // a main" bug the web shipped.
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .background(WF.colors.card2, RoundedCornerShape(WF.radius.md))
-                                        .clip(RoundedCornerShape(WF.radius.md))
-                                        .clickable { onAddDish(role) }
-                                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Add,
-                                        null,
-                                        tint = WF.colors.primary,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                    Text(
-                                        role.addLabel,
-                                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                                        color = WF.colors.ink2,
-                                    )
-                                }
-                            }
-
-                            row.id.startsWith("empty:") -> Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .background(WF.colors.card, RoundedCornerShape(WF.radius.md))
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    Icons.Filled.Inbox,
-                                    null,
-                                    tint = WF.colors.ink3,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    "Nothing here yet — use “Move to…” on a dish.",
-                                    style = TextStyle(fontSize = 13.sp),
-                                    color = WF.colors.ink3,
-                                )
-                            }
-
-                            else -> byId[row.id]?.let { dish ->
-                                PlateDishRow(
-                                    dish = dish,
-                                    members = members,
-                                    baseUrl = baseUrl,
-                                    onAssignCook = { scope.launch { model.assignCook(dish.recipeId, it) } },
-                                    onMove = { scope.launch { model.moveDish(dish.recipeId, it) } },
-                                    onRemove = { scope.launch { model.removeDish(dish.recipeId) } },
-                                )
-                            }
-                        }
+                Row(Modifier.fillMaxSize()) {
+                    SlotList(
+                        state = state,
+                        model = model,
+                        members = members,
+                        baseUrl = baseUrl,
+                        today = today,
+                        actions = actions,
+                        focusName = start !is MealBuilderStart.Editing,
+                        onCommitName = { send { model.commitRename() } },
+                        onAddFixed = { onAddDish(it.plateRole) },
+                        onAddPool = { newPoolRole = it },
+                        onReorder = { ids -> send { model.moveSlots(ids) } },
+                        below = sidePanels.takeIf { panels && !beside },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (beside) {
+                        Column(
+                            Modifier.width(340.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) { sidePanels() }
                     }
                 }
             }
-
             PlateBar(
                 state = state,
                 isEmpty = model.isEmpty,
-                onServings = { scope.launch { model.changeServings(it) } },
-                onToggleSaved = { scope.launch { model.toggleSaved() } },
-                onAddToList = { scope.launch { model.addToGrocery() } },
+                canCook = model.canCook,
+                onServings = { send { model.changeServings(it) } },
+                onToggleSaved = { send { model.toggleSaved() } },
+                onAddToList = { send { model.addToGrocery() } },
                 onSchedule = { scheduling = true },
+                onCook = onCookPlate?.let { cook ->
+                    {
+                        // The typed name may still be on its way to the server.
+                        val plate = model.meal?.copy(name = model.displayName)
+                        leave()
+                        plate?.let(cook)
+                    }
+                },
                 onUse = onUse?.let { use ->
                     {
-                        scope.launch {
+                        send {
+                            model.commitRename()
                             if (model.saveForUse()) model.meal?.let(use)
                         }
                     }
@@ -337,30 +263,237 @@ fun MealBuilderScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 8.dp)
-                    .background(WF.colors.ink, RoundedCornerShape(WF.radius.pill))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                // On a solid `ink` fill, never literal white.
+                    .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                    .background(WF.colors.ink, RoundedCornerShape(WF.radius.lg))
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                style = WF.type.size(13.sp, FontWeight.SemiBold),
                 color = WF.colors.onInk,
             )
         }
     }
 
     if (scheduling) {
-        // The same sheet the recipe detail uses; only what scheduling MEANS differs — a
-        // plate goes to its own endpoint, which schedules every dish at once.
         RecipeScheduleSheet(
             householdWeekStart = householdWeekStart,
             title = model.displayName,
             eyebrow = "Schedule this meal",
             onDismiss = { scheduling = false },
             onSchedule = { date, mealType ->
-                val ok = model.schedule(date, mealType)
-                if (ok) model.message = "Scheduled."
-                ok
+                model.schedule(date, mealType).also { ok ->
+                    if (ok) model.message = MealTemplate.scheduledMessage(date, mealType)
+                }
             },
         )
+    }
+    slot(fixing)?.let { s ->
+        KeepWhichDialog(
+            slot = s,
+            onKeep = { id -> fixing = null; send { model.toFixed(s, id) } },
+            onAnother = { fixing = null; fixingFromLibrary = s.id }.takeIf { library != null },
+            onDismiss = { fixing = null },
+        )
+    }
+    if (library != null) {
+        val food = library.api.food
+        slot(changing)?.let { s ->
+            CookbookRecipePickSheet(
+                "Change the ${s.role.label.lowercase()}", food, library,
+                onPick = { id -> send { model.changeRecipe(s, id) } },
+                onDismiss = { changing = null },
+            )
+        }
+        slot(fixingFromLibrary)?.let { s ->
+            CookbookRecipePickSheet(
+                "Keep which ${s.role.label.lowercase()}?", food, library,
+                onPick = { id -> send { model.toFixed(s, id) } },
+                onDismiss = { fixingFromLibrary = null },
+            )
+        }
+    }
+    slot(editingPool)?.let { s ->
+        PoolEditorSheet(
+            s.role, s.pool, s.poolRecipes.associate { it.id to (it.title ?: "Recipe") }, model, library,
+            onDismiss = { editingPool = null },
+        ) { pool -> send { model.updatePool(s, PoolSlotPatch(pool = pool)) } }
+    }
+    newPoolRole?.let { role ->
+        PoolEditorSheet(role, null, emptyMap(), model, library, onDismiss = { newPoolRole = null }) { pool ->
+            send { model.addPoolSlot(role, pool) }
+        }
+    }
+}
+
+/** Below this the slots would be squeezed by the 340dp column beside them. */
+private val SIDE_BY_SIDE = 720.dp
+
+/**
+ * "Build a meal around this" opens with that recipe added, which is what creates the meal.
+ * The meal's id and the name being typed are saved, so a host that rebuilds [model] (a
+ * rotation, a recipe page opened on top) comes back to the same meal.
+ */
+@Composable
+private fun RestoreOrSeed(model: MealBuilderModel, start: MealBuilderStart) {
+    val state by model.state.collectAsStateWithLifecycle()
+    val name by model.nameState.collectAsStateWithLifecycle()
+    var savedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedName by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(model) {
+        val id = savedId
+        if (id != null) model.resume(id, savedName) else if (savedName.isNotBlank()) model.name = savedName
+        // Collected beside the seeding, so the id is kept as soon as the meal has one.
+        launch {
+            snapshotFlow { state.meal?.id to name }.collect { (meal, typed) ->
+                if (meal != null) savedId = meal
+                savedName = typed
+            }
+        }
+        if (id == null && start is MealBuilderStart.Around && model.meal == null) {
+            model.addRecipe(start.recipe.id, PlateRoles.forCourse(start.recipe.course))
+        }
+    }
+}
+
+@Composable
+private fun SlotList(
+    state: MealBuilderModel.State,
+    model: MealBuilderModel,
+    members: List<Person>,
+    baseUrl: String,
+    today: LocalDate,
+    actions: SlotActions,
+    focusName: Boolean,
+    onCommitName: () -> Unit,
+    onAddFixed: (SlotRole) -> Unit,
+    onAddPool: (SlotRole) -> Unit,
+    onReorder: (List<String>) -> Unit,
+    below: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val dishes = remember(state.meal) { state.meal?.recipes.orEmpty().associateBy { it.recipeId } }
+    val collections = remember(state.collections) { state.collections.orEmpty().associate { it.id to it.name } }
+    val slots by rememberUpdatedState(state.slots)
+
+    // The order under the finger; the write goes out once, on the drop.
+    var dragged by remember { mutableStateOf<List<String>?>(null) }
+    val shown = dragged?.let { ids -> ids.mapNotNull { id -> slots.firstOrNull { it.id == id } } } ?: slots
+    val list = rememberLazyListState()
+    val reorder = rememberReorderState(
+        list,
+        canPass = { (it as? String)?.startsWith(SLOT) == true },
+        onDrop = {
+            dragged?.let(onReorder)
+            dragged = null
+        },
+    ) { from, to ->
+        val ids = dragged ?: slots.map { it.id }
+        fun at(key: Any) = ids.indexOf((key as String).removePrefix(SLOT))
+        MealTemplate.reorder(ids.mapNotNull { id -> slots.firstOrNull { it.id == id } }, at(from), at(to))
+            ?.let { dragged = it.ids }
+    }
+
+    LazyColumn(
+        modifier.fillMaxHeight(),
+        state = list,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item("name") { NameCard(model, state.meal, today, focusName, onCommitName) }
+        if (shown.isNotEmpty()) item("heading") { SectionLabel("Slots", Modifier.padding(top = 10.dp, start = 4.dp)) }
+        items(shown, key = { SLOT + it.id }) { slot ->
+            val key = SLOT + slot.id
+            val at = shown.indexOf(slot)
+            SlotRow(
+                slot = slot,
+                dish = dishes[slot.recipeId],
+                members = members,
+                baseUrl = baseUrl,
+                collectionName = (slot.pool as? MealPool.Collection)?.let { collections[it.id] },
+                actions = actions,
+                modifier = Modifier
+                    // The dragged row is placed by the finger; animating it too would fight that.
+                    .then(if (reorder.draggingKey == key) Modifier else Modifier.animateItem())
+                    .reorderItem(reorder, key),
+                grip = Modifier.reorderHandle(reorder, key, longPress = false),
+                canMoveUp = at > 0,
+                canMoveDown = at < shown.lastIndex,
+                onNudge = { by ->
+                    // A lazy list holds on to its first row by key, so moving that row would scroll it.
+                    val first = list.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+                    if (first == key || first == shown.getOrNull(at + by)?.let { SLOT + it.id }) {
+                        list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+                    }
+                    MealTemplate.reorder(slots, at, at + by)?.let { onReorder(it.ids) }
+                },
+            )
+        }
+        item("add") { AddSlotRow(onAddFixed, onAddPool) }
+        if (below != null) {
+            item("panels") {
+                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { below() }
+            }
+        }
+    }
+}
+
+private const val SLOT = "slot:"
+
+/** The name, edited in place. Committed on Done and on leaving the field, never per keystroke. */
+@Composable
+private fun NameCard(
+    model: MealBuilderModel,
+    meal: MealDTO?,
+    today: LocalDate,
+    focusName: Boolean,
+    onCommit: () -> Unit,
+) {
+    val name by model.nameState.collectAsStateWithLifecycle()
+    val inherits = remember(meal, today) { meal?.let { MealTemplate.inheritsLine(it, today) } }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    val focus = if (focusName && !asked) rememberInitialFocus() else remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val keyboard = LocalFocusManager.current
+    WaffledCard(padding = 14.dp) {
+        val style = WF.type.serif(22.sp, FontWeight.Bold)
+        BasicTextField(
+            value = name,
+            onValueChange = { model.name = it },
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focus)
+                .onFocusChanged {
+                    if (it.isFocused) asked = true
+                    // It also reports "not focused" when the field first appears.
+                    if (focused && !it.isFocused) onCommit()
+                    focused = it.isFocused
+                }
+                .semantics { contentDescription = "Meal name" },
+            singleLine = true,
+            textStyle = style.copy(color = WF.colors.ink),
+            cursorBrush = SolidColor(WF.colors.primary),
+            keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { keyboard.clearFocus() }),
+            decorationBox = { field ->
+                Box {
+                    if (name.isEmpty()) Text(MealBuilderModel.NEW_NAME, style = style, color = WF.colors.ink3)
+                    field()
+                }
+            },
+        )
+        Text(
+            "Tap the name to rename this meal.",
+            Modifier.padding(top = 4.dp),
+            style = WF.type.caption,
+            color = WF.colors.ink3,
+        )
+        if (inherits != null) {
+            Text(
+                "Inherits from its recipes: $inherits",
+                Modifier.padding(top = 8.dp),
+                style = WF.type.size(12.5.sp),
+                color = WF.colors.ink2,
+            )
+        }
     }
 }
 
@@ -378,15 +511,19 @@ private fun PlateBar(
     isEmpty: Boolean,
     onServings: (Int) -> Unit,
     onToggleSaved: () -> Unit,
+    canCook: Boolean,
     onAddToList: () -> Unit,
     onSchedule: () -> Unit,
+    onCook: (() -> Unit)?,
     onUse: (() -> Unit)?,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
             .background(WF.colors.ink)
+            .recalculateWindowInsets()
             .navigationBarsPadding()
+            .imePadding()
             .padding(horizontal = 16.dp)
             .padding(top = 12.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -394,7 +531,7 @@ private fun PlateBar(
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 BarLabel("SERVES")
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.offset(x = (-7).dp), verticalAlignment = Alignment.CenterVertically) {
                     // Hand-rolled rather than a Material stepper: the native control draws
                     // its own scheme colours, which read as a disabled system widget
                     // dropped onto the ink bar.
@@ -404,6 +541,7 @@ private fun PlateBar(
                         Modifier.widthIn(min = 20.dp),
                         style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
                         color = WF.colors.onInk,
+                        textAlign = TextAlign.Center,
                     )
                     StepGlyph(Icons.Filled.Add, "More servings") { onServings(state.servings + 1) }
                 }
@@ -421,15 +559,20 @@ private fun PlateBar(
             // Disabled on a blank plate, like both bar buttons: flipping it there triggers
             // the lazy create and leaves a dishless "New meal" card in the library
             // forever, which is nobody's intent.
+            // Not WaffledSwitch: its off track is drawn for a card, and vanishes on ink.
             Switch(
                 checked = state.isSaved,
                 onCheckedChange = { onToggleSaved() },
                 enabled = !isEmpty,
+                modifier = Modifier.semantics { contentDescription = "Keep in library" },
+                thumbContent = { Spacer(Modifier.size(SwitchDefaults.IconSize)) },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = WF.colors.onInk,
+                    // White on the coral track.
+                    checkedThumbColor = Color.White,
                     checkedTrackColor = WF.colors.primary,
                     uncheckedThumbColor = WF.colors.onInk,
                     uncheckedTrackColor = WF.colors.onInk.copy(alpha = 0.20f),
+                    uncheckedBorderColor = Color.Transparent,
                 ),
             )
             Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -452,8 +595,11 @@ private fun PlateBar(
             if (onUse != null) {
                 BarButton("Use this meal", filled = true, enabled = !isEmpty && !state.busy, Modifier.weight(1f), onUse)
             } else {
-                BarButton("Add plate to list", filled = false, enabled = !isEmpty && !state.busy, Modifier.weight(1f), onAddToList)
-                BarButton("Schedule", filled = true, enabled = !isEmpty && !state.busy, Modifier.weight(1f), onSchedule)
+                BarButton("Add to list", filled = false, enabled = !isEmpty && !state.busy, Modifier.weight(1f), onAddToList)
+                BarButton("Add to plan", filled = false, enabled = !isEmpty && !state.busy, Modifier.weight(1f), onSchedule)
+                if (onCook != null) {
+                    BarButton("Start cooking", filled = true, enabled = canCook && !state.busy, Modifier.weight(1f), onCook)
+                }
             }
         }
     }
@@ -482,19 +628,21 @@ private fun BarStat(label: String, value: String) {
 
 @Composable
 private fun StepGlyph(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit,
 ) {
     Box(
         Modifier
-            .size(26.dp)
-            .background(WF.colors.onInk.copy(alpha = 0.14f), CircleShape)
+            .size(40.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, tint = WF.colors.onInk, modifier = Modifier.size(12.dp))
+        Box(
+            Modifier.size(26.dp).background(WF.colors.onInk.copy(alpha = 0.14f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(icon, label, tint = WF.colors.onInk, modifier = Modifier.size(12.dp)) }
     }
 }
 
@@ -513,206 +661,18 @@ private fun BarButton(
             .background(if (filled) WF.colors.primary else WF.colors.onInk.copy(alpha = 0.14f), shape)
             .clip(shape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(horizontal = 6.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+            // Three of these share a phone's width; one that wrapped would be taller.
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 15.sp),
             // Coral stays saturated in both themes, so white is correct on it; the ghost
             // button sits on ink and must use onInk.
             color = if (filled) Color.White else WF.colors.onInk,
         )
-    }
-}
-
-/**
- * A plate row: the dish, its time + shopping claim, and its own cook.
- *
- * A four-dish plate has up to four cooks, which is why the cook picker hangs off the row
- * and not off the plate.
- */
-@Composable
-fun PlateDishRow(
-    dish: MealDishDTO,
-    members: List<Person>,
-    modifier: Modifier = Modifier,
-    baseUrl: String = "",
-    onAssignCook: ((String?) -> Unit)? = null,
-    onMove: ((PlateRole) -> Unit)? = null,
-    onRemove: (() -> Unit)? = null,
-    /** Cook this one dish (the plate detail wires it; the builder doesn't). */
-    onCook: (() -> Unit)? = null,
-) {
-    var showMenu by remember { mutableStateOf(false) }
-    var showCooks by remember { mutableStateOf(false) }
-
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(WF.colors.card, RoundedCornerShape(WF.radius.md))
-            .padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RecipeHero(
-            imageUrl = MediaUrl.resolve(dish.imageUrl, baseUrl),
-            cacheKey = MediaUrl.cacheKey(dish.imageUrl),
-            emoji = dish.emoji,
-            category = dish.category,
-            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(11.dp)),
-            height = 46.dp,
-            emojiSize = 20,
-        )
-
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                dish.displayTitle,
-                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                color = WF.colors.ink,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                dish.totalMinutes?.takeIf { it > 0 }?.let { MetaBit("🕐", "${it}m") }
-                // `onHand == null` means the pantry module is off — "we can't say".
-                // Render nothing rather than a "0 of N" badge, which claims something
-                // untrue.
-                when (val claim = OnHandClaim.of(dish.onHand, dish.toBuy)) {
-                    OnHandClaim.NothingToSay -> Unit
-                    OnHandClaim.AllOnHand -> Text(
-                        "✓ all on hand",
-                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.success,
-                    )
-
-                    is OnHandClaim.ToBuy -> Text(
-                        "${claim.count} to buy",
-                        Modifier
-                            .background(WF.colors.panel, RoundedCornerShape(WF.radius.pill))
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.ink2,
-                    )
-                }
-            }
-            if (onAssignCook != null || dish.cook?.name != null) {
-                Box {
-                    CookChip(dish, enabled = onAssignCook != null) { showCooks = true }
-                    DropdownMenu(
-                        expanded = showCooks,
-                        onDismissRequest = { showCooks = false },
-                        containerColor = WF.colors.card,
-                    ) {
-                        for (m in members) {
-                            DropdownMenuItem(
-                                text = { Text("${m.displayEmoji}  ${m.name}", color = WF.colors.ink) },
-                                onClick = { showCooks = false; onAssignCook?.invoke(m.id) },
-                            )
-                        }
-                        // "Nobody" must CLEAR the cook — the server tells an absent
-                        // cookPersonId (leave it alone) apart from an explicit null.
-                        DropdownMenuItem(
-                            text = { Text("Nobody", color = WF.colors.danger) },
-                            onClick = { showCooks = false; onAssignCook?.invoke(null) },
-                        )
-                    }
-                }
-            }
-        }
-
-        onCook?.let {
-            Row(
-                Modifier
-                    .background(WF.colors.primary, RoundedCornerShape(WF.radius.pill))
-                    .clip(RoundedCornerShape(WF.radius.pill))
-                    .clickable(onClick = it)
-                    .padding(horizontal = 11.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Filled.LocalFireDepartment,
-                    null,
-                    tint = Color.White,
-                    modifier = Modifier.size(11.dp),
-                )
-                Text(
-                    "Cook",
-                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                )
-            }
-        }
-
-        if (onMove != null || onRemove != null) {
-            Box {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    "Dish actions",
-                    tint = WF.colors.ink3,
-                    modifier = Modifier.size(32.dp).clip(CircleShape).clickable { showMenu = true }.padding(8.dp),
-                )
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false },
-                    containerColor = WF.colors.card,
-                ) {
-                    onMove?.let { move ->
-                        for (role in PlateRoles.ordered) {
-                            if (role.key == dish.role) continue
-                            DropdownMenuItem(
-                                text = { Text("Move to ${role.label}", color = WF.colors.ink) },
-                                onClick = { showMenu = false; move(role) },
-                            )
-                        }
-                    }
-                    onRemove?.let { remove ->
-                        DropdownMenuItem(
-                            text = { Text("Remove from plate", color = WF.colors.danger) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Filled.Delete,
-                                    null,
-                                    tint = WF.colors.danger,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
-                            onClick = { showMenu = false; remove() },
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CookChip(dish: MealDishDTO, enabled: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .background(WF.colors.panel, RoundedCornerShape(WF.radius.pill))
-            .clip(RoundedCornerShape(WF.radius.pill))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val cook = dish.cook
-        if (cook?.name != null) {
-            AvatarFromHex(cook.colorHex, cook.avatarEmoji ?: "🙂", size = 18.dp)
-            Text(
-                cook.name,
-                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                color = WF.colors.ink2,
-            )
-        } else {
-            Icon(Icons.Filled.PersonAdd, null, tint = WF.colors.ink3, modifier = Modifier.size(12.dp))
-            Text(
-                "Add cook",
-                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                color = WF.colors.ink3,
-            )
-        }
     }
 }

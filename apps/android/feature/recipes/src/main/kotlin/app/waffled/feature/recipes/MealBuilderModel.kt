@@ -1,13 +1,22 @@
 package app.waffled.feature.recipes
 
+import app.waffled.core.food.CollectionDTO
+import app.waffled.core.food.CookbookFilterOptions
+import app.waffled.core.food.MealInstanceDTO
+import app.waffled.core.food.MealPool
+import app.waffled.core.food.MealSlotDTO
+import app.waffled.core.food.RecipePairingDTO
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 
 /**
  * The plate writes the builder needs, as a seam so the model can be tested without a
@@ -27,6 +36,25 @@ interface MealBuilderApi {
     suspend fun reorder(id: String, recipeIds: List<String>): MealDTO
     suspend fun addToList(id: String): Int
     suspend fun schedule(id: String, date: String, mealType: String, cookPersonId: String?)
+
+    // Pool slots. A fake wires only what its test needs.
+    suspend fun toPool(id: String, recipeId: String, pool: MealPool): MealDTO = unwired()
+    suspend fun toFixed(id: String, slotId: String, recipeId: String): MealDTO = unwired()
+    suspend fun reorderSlots(id: String, slotIds: List<String>): MealDTO = unwired()
+    suspend fun addPoolSlot(id: String, body: JsonObject) { unwired() }
+    suspend fun patchPoolSlot(id: String, slotId: String, body: JsonObject) { unwired() }
+    suspend fun deletePoolSlot(id: String, slotId: String) { unwired() }
+
+    suspend fun instances(id: String): List<MealInstanceDTO> = emptyList()
+    suspend fun pairings(recipeId: String): List<RecipePairingDTO> = emptyList()
+    suspend fun recipeTags(recipeId: String): List<String> = emptyList()
+    suspend fun collections(): List<CollectionDTO> = emptyList()
+    suspend fun filterOptions(): CookbookFilterOptions? = null
+
+    /** What the builder's own recipe pickers read; null hides them (a fake). */
+    val recipes: RecipesApi? get() = null
+
+    private fun unwired(): Nothing = throw UnsupportedOperationException()
 
     companion object {
         fun live(api: RecipesApi): MealBuilderApi = object : MealBuilderApi {
@@ -69,6 +97,25 @@ interface MealBuilderApi {
             ) {
                 api.scheduleMeal(id, date, mealType, cookPersonId)
             }
+
+            override suspend fun toPool(id: String, recipeId: String, pool: MealPool) =
+                api.dishToPool(id, recipeId, pool)
+
+            override suspend fun toFixed(id: String, slotId: String, recipeId: String) =
+                api.poolToFixed(id, slotId, recipeId)
+
+            override suspend fun reorderSlots(id: String, slotIds: List<String>) = api.reorderSlots(id, slotIds)
+            override suspend fun addPoolSlot(id: String, body: JsonObject) = api.addPoolSlot(id, body)
+            override suspend fun patchPoolSlot(id: String, slotId: String, body: JsonObject) =
+                api.patchPoolSlot(id, slotId, body)
+
+            override suspend fun deletePoolSlot(id: String, slotId: String) = api.deletePoolSlot(id, slotId)
+            override suspend fun instances(id: String) = api.food.mealInstances(id)
+            override suspend fun pairings(recipeId: String) = api.food.recipePairings(recipeId).pairings
+            override suspend fun recipeTags(recipeId: String) = api.detail(recipeId).recipe.tags.orEmpty()
+            override suspend fun collections() = api.food.collections()
+            override suspend fun filterOptions() = api.food.cookbookBrowse(listOf("set" to "recipes")).filterOptions
+            override val recipes = api
         }
     }
 }
@@ -101,10 +148,18 @@ class MealBuilderModel(
     /** Everything the builder screen repaints from, in one value. */
     data class State(
         val meal: MealDTO? = null,
-        val groups: List<PlateGroup> = PlateRoles.groups(emptyList()),
         val servings: Int = 4,
         val isSaved: Boolean = false,
         val busy: Boolean = false,
+        /** Fixed and pool slots in the meal's one order. */
+        val slots: List<TemplateSlot> = emptyList(),
+        /** Nights planned from this meal, newest first. */
+        val instances: List<MealInstanceDTO> = emptyList(),
+        /** The main's pairings not on the meal yet. */
+        val suggestions: List<TemplateSuggestion> = emptyList(),
+        /** Null until they load. */
+        val collections: List<CollectionDTO>? = null,
+        val tagOptions: CookbookFilterOptions? = null,
     )
 
     private val _state = MutableStateFlow(State())
@@ -136,12 +191,18 @@ class MealBuilderModel(
         private set
 
     val meal: MealDTO? get() = _state.value.meal
-    val groups: List<PlateGroup> get() = _state.value.groups
     val servings: Int get() = _state.value.servings
     val isSaved: Boolean get() = _state.value.isSaved
     val busy: Boolean get() = _state.value.busy
 
-    val isEmpty: Boolean get() = meal?.recipes.isNullOrEmpty()
+    /** A meal of only shuffle slots is still a meal. */
+    val isEmpty: Boolean get() = meal?.recipes.isNullOrEmpty() && _state.value.slots.none { it.isPool }
+
+    /** Cook Mode needs a dish; an undrawn pool has none. */
+    val canCook: Boolean get() = !meal?.recipes.isNullOrEmpty()
+
+    /** What the screen's recipe pickers read. */
+    val recipesApi: RecipesApi? get() = api.recipes
     val toBuy: Int get() = meal?.toBuy ?: 0
     val totalMinutes: Int? get() = meal?.totalMinutes
 
@@ -160,6 +221,9 @@ class MealBuilderModel(
     /** The name the server last confirmed, so a blur with no edit doesn't PATCH. */
     private var committedName: String? = null
 
+    private var pairings: List<RecipePairingDTO> = emptyList()
+    private var pairingsFor: String? = null
+
     init {
         if (existing != null) adopt(existing)
     }
@@ -167,7 +231,8 @@ class MealBuilderModel(
     /** Adopt a whole plate (opening an existing one, or reloading it). */
     fun adopt(m: MealDTO) {
         mealId = m.id
-        _state.update { it.copy(meal = m, groups = PlateRoles.groups(m.recipes), servings = m.servings, isSaved = m.isSaved) }
+        repaint(m)
+        _state.update { it.copy(servings = m.servings, isSaved = m.isSaved) }
         _name.value = m.name
         committedName = m.name
     }
@@ -176,12 +241,163 @@ class MealBuilderModel(
     fun applyIfCurrent(updated: MealDTO, seq: Int) {
         if (seq != this.seq) return
         mealId = updated.id
-        _state.update { it.copy(meal = updated, groups = PlateRoles.groups(updated.recipes)) }
+        repaint(updated)
+    }
+
+    private fun repaint(m: MealDTO) = _state.update {
+        val slots = MealTemplate.slots(m)
+        it.copy(
+            meal = m,
+            slots = slots,
+            suggestions = MealTemplate.suggestions(pairings, slots),
+        )
     }
 
     suspend fun reload() {
         val id = mealId ?: return
         runCatching { api.fetch(id) }.getOrNull()?.let(::adopt)
+    }
+
+    /** Past nights and the main's pairings. Run again when the main changes. */
+    suspend fun loadExtras() {
+        val id = mealId ?: return
+        attempt { api.instances(id) }?.let { list -> _state.update { it.copy(instances = list) } }
+        val main = MealTemplate.mainRecipeId(_state.value.slots)
+        if (main == pairingsFor) return
+        val found = if (main == null) emptyList() else attempt { api.pairings(main) } ?: return
+        pairingsFor = main
+        pairings = found
+        _state.update { it.copy(suggestions = MealTemplate.suggestions(found, it.slots)) }
+    }
+
+    /** The collections a pool can name, and every tag in the library. */
+    suspend fun loadPoolChoices() {
+        attempt { api.collections() }?.let { list -> _state.update { it.copy(collections = list) } }
+        attempt { api.filterOptions() }?.let { options -> _state.update { it.copy(tagOptions = options) } }
+    }
+
+    /**
+     * Pick a builder back up after its model was rebuilt: the meal is on the server, and
+     * [typedName] is what was in the name field. The meal the model was built with may be
+     * older than the server's, so it is read again.
+     */
+    suspend fun resume(id: String, typedName: String) {
+        if (mealId != null && mealId != id) return
+        mealId = id
+        val before = meal
+        // A write that landed meanwhile is newer than this read.
+        attempt { api.fetch(id) }?.let { if (mealId == id && meal === before) adopt(it) }
+        if (typedName.isNotBlank()) name = typedName
+    }
+
+    // ---- slot writes -----------------------------------------------------------
+
+    suspend fun addFixed(recipeId: String, role: SlotRole) {
+        run { id -> api.addDish(id, recipeId, role.key) }
+    }
+
+    suspend fun addPoolSlot(role: SlotRole, pool: MealPool) {
+        poolWrite({ message = SAVED_NOT_SHOWN; it }) { id ->
+            api.addPoolSlot(id, MealTemplateRequest.poolSlot(role, pool))
+        }
+    }
+
+    suspend fun updatePool(slot: TemplateSlot, patch: PoolSlotPatch) {
+        val body = MealTemplateRequest.poolPatch(patch)
+        val before = meal
+        if (!slot.isPool || body.isEmpty() || before == null) return
+        val painted = before.copy(slots = before.slots?.map { if (it.id == slot.id) it.with(patch) else it })
+        repaint(painted)
+        poolWrite(
+            // A new pool's recipes are the server's to say.
+            local = { if (patch.pool != null) message = SAVED_NOT_SHOWN; it },
+            rollback = { if (meal === painted) repaint(before) },
+        ) { id -> api.patchPoolSlot(id, slot.id, body) }
+    }
+
+    private fun MealSlotDTO.with(p: PoolSlotPatch) = copy(
+        role = p.role?.key ?: role,
+        pickCount = p.pickCount ?: pickCount,
+        avoidLastPick = p.avoidLastPick ?: avoidLastPick,
+    )
+
+    /** Fixed to Shuffle, drawing from the recipe's first tag, else a pool of just it. */
+    suspend fun toShuffle(slot: TemplateSlot) {
+        val recipeId = slot.recipeId
+        if (slot.isPool || recipeId == null) return
+        run { id ->
+            val tags = attempt { api.recipeTags(recipeId) }.orEmpty()
+            api.toPool(id, recipeId, MealTemplate.defaultPool(recipeId, tags))
+        }
+    }
+
+    suspend fun toFixed(slot: TemplateSlot, recipeId: String) {
+        if (slot.isPool) run { id -> api.toFixed(id, slot.id, recipeId) }
+    }
+
+    suspend fun setRole(slot: TemplateSlot, role: SlotRole) {
+        when {
+            role == slot.role -> Unit
+            slot.isPool -> updatePool(slot, PoolSlotPatch(role = role))
+            else -> run { id -> api.patchDish(id, slot.id, role.key, CookAssignment.Unchanged) }
+        }
+    }
+
+    suspend fun removeSlot(slot: TemplateSlot) {
+        if (!slot.isPool) return removeDish(slot.id)
+        poolWrite({ m -> m.copy(slots = m.slots?.filterNot { it.id == slot.id }) }) { id ->
+            api.deletePoolSlot(id, slot.id)
+        }
+    }
+
+    /** Put another recipe in a fixed slot, keeping its role and place. */
+    suspend fun changeRecipe(slot: TemplateSlot, recipeId: String) {
+        val slots = _state.value.slots
+        if (slot.isPool || slots.any { it.recipeId == recipeId }) return
+        val order = slots.map { if (it.id == slot.id) recipeId else it.id }
+        val ok = run { id ->
+            api.addDish(id, recipeId, slot.role.key)
+            api.removeDish(id, slot.id)
+            if (slots.any { it.isPool }) api.reorderSlots(id, order) else api.reorder(id, order)
+        }
+        // Some of the three writes may have landed.
+        if (!ok) reloadSlots()
+    }
+
+    /** Put the slots in the order of [ids], painted before the write answers. */
+    suspend fun moveSlots(ids: List<String>) {
+        val before = _state.value.slots
+        val byId = before.associateBy { it.id }
+        if (ids.size != before.size || !byId.keys.containsAll(ids)) return
+        val write = MealTemplate.orderWrite(before, ids) ?: return
+        val moved = ids.map(byId::getValue)
+        _state.update { it.copy(slots = moved) }
+        val undo = { _state.update { if (it.slots === moved) it.copy(slots = before) else it } }
+        run(rollback = undo) { id ->
+            when (write) {
+                is SlotOrderWrite.Dishes -> api.reorder(id, write.ids)
+                is SlotOrderWrite.Slots -> api.reorderSlots(id, write.ids)
+            }
+        }
+    }
+
+    /**
+     * A write that answers with the slot, not the meal, so the meal is read again. When
+     * only that read fails the write still stands: [local] is what to show meanwhile.
+     */
+    private suspend fun poolWrite(
+        local: (MealDTO) -> MealDTO,
+        rollback: (() -> Unit)? = null,
+        write: suspend (String) -> Unit,
+    ) = run(rollback) { id ->
+        write(id)
+        attempt { api.fetch(id) } ?: local(meal ?: MealDTO(id, displayName))
+    }
+
+    private suspend fun reloadSlots() {
+        val id = mealId ?: return
+        val mine = seq
+        attempt { api.fetch(id) }?.let { applyIfCurrent(it, mine) }
     }
 
     // ---- writes ----------------------------------------------------------------
@@ -206,26 +422,6 @@ class MealBuilderModel(
 
     suspend fun removeDish(recipeId: String) {
         run { id -> api.removeDish(id, recipeId) }
-    }
-
-    /**
-     * Re-file a dish from the row menu — no position was chosen, so only the role changes
-     * and it keeps its place in the plate's order.
-     */
-    suspend fun moveDish(recipeId: String, role: PlateRole) {
-        run { id -> api.patchDish(id, recipeId, role.key, CookAssignment.Unchanged) }
-    }
-
-    /**
-     * Apply a drop: the role AND the plate's new order. Two writes, because the role lives
-     * on the dish and the order is plate-wide; the second answers with the plate, so
-     * that's the one the screen repaints from.
-     */
-    suspend fun apply(move: PlateReorder.Move) {
-        run { id ->
-            api.patchDish(id, move.id, move.role.key, CookAssignment.Unchanged)
-            api.reorder(id, move.order)
-        }
     }
 
     /**
@@ -376,7 +572,8 @@ class MealBuilderModel(
     private suspend fun run(
         rollback: (() -> Unit)? = null,
         fn: suspend (String) -> MealDTO,
-    ): Boolean {
+        // Leaving the screen can't drop a write that is already on its way.
+    ): Boolean = withContext(NonCancellable) {
         seq += 1
         val mine = seq
         _state.update { it.copy(busy = true) }
@@ -396,7 +593,7 @@ class MealBuilderModel(
             ok = false
         }
         if (mine == seq) _state.update { it.copy(busy = false) }
-        return ok
+        ok
     }
 
     /**
@@ -412,7 +609,7 @@ class MealBuilderModel(
         try {
             val created = api.create(displayName, servings)
             mealId = created.id
-            _state.update { it.copy(meal = created, groups = PlateRoles.groups(created.recipes)) }
+            repaint(created)
             committedName = created.name
             pending.complete(created)
             return created.id
@@ -426,6 +623,7 @@ class MealBuilderModel(
     companion object {
         /** The name a plate gets when someone starts adding dishes without naming it. */
         const val NEW_NAME = "New meal"
+        const val SAVED_NOT_SHOWN = "Saved, but this meal couldn’t refresh. Open it again to see the change."
         const val WRITE_FAILED = "Couldn’t save that — check your connection and try again."
 
         /** "≈ 1h 15m" for the footer. Hands-on + cooking across the whole plate. */

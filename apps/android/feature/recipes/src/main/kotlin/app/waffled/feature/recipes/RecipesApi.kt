@@ -1,6 +1,7 @@
 package app.waffled.feature.recipes
 
 import app.waffled.core.food.FoodApi
+import app.waffled.core.food.MealPool
 import app.waffled.core.network.TokenProvider
 import app.waffled.core.network.WaffledHttp
 import io.ktor.client.HttpClient
@@ -452,6 +453,33 @@ class RecipesApi(
 
     suspend fun removeDish(mealId: String, recipeId: String): MealDTO =
         send<MealEnvelope>(HttpMethod.Delete, "api/meals/$mealId/recipes/$recipeId").meal
+
+    // Fixed and pool slots. The pool-slot writes answer with the slot, not the meal, so
+    // their caller re-reads the meal.
+
+    suspend fun dishToPool(mealId: String, recipeId: String, pool: MealPool): MealDTO =
+        send<MealEnvelope>(HttpMethod.Post, "api/meals/$mealId/recipes/$recipeId/to-pool") {
+            jsonBody(buildJsonObject { put("pool", pool.body) })
+        }.meal
+
+    suspend fun poolToFixed(mealId: String, slotId: String, recipeId: String): MealDTO =
+        send<MealEnvelope>(HttpMethod.Post, "api/meals/$mealId/pool-slots/$slotId/to-fixed") {
+            jsonBody(buildJsonObject { put("recipeId", recipeId) })
+        }.meal
+
+    suspend fun reorderSlots(mealId: String, slotIds: List<String>): MealDTO =
+        send<MealEnvelope>(HttpMethod.Put, "api/meals/$mealId/slots/order") {
+            jsonBody(MealTemplateRequest.slotOrder(slotIds))
+        }.meal
+
+    suspend fun addPoolSlot(mealId: String, body: JsonObject) =
+        sendUnit(HttpMethod.Post, "api/meals/$mealId/pool-slots") { jsonBody(body) }
+
+    suspend fun patchPoolSlot(mealId: String, slotId: String, body: JsonObject) =
+        sendUnit(HttpMethod.Patch, "api/meals/$mealId/pool-slots/$slotId") { jsonBody(body) }
+
+    suspend fun deletePoolSlot(mealId: String, slotId: String) =
+        sendUnit(HttpMethod.Delete, "api/meals/$mealId/pool-slots/$slotId")
 
     /**
      * Put the plate on a day + slot.

@@ -23,7 +23,7 @@
 
     <application>
         <!--
-          Posts the "Timer's up" notification when a scheduled cook alarm comes due. Not
+          Posts the "Timer done" notification when a scheduled cook alarm comes due. Not
           exported: nothing outside the app has any business firing a cook timer.
         -->
         <receiver
@@ -31,6 +31,7 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="app.waffled.feature.recipes.COOK_TIMER" />
+                <action android:name="app.waffled.feature.recipes.COOK_TIMER_STOP" />
             </intent-filter>
         </receiver>
 
