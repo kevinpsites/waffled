@@ -29,6 +29,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|keyboard|keyboardHidden"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Waffled.Starting">
 
