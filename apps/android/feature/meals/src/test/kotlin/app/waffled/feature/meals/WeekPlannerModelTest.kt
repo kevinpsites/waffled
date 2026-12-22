@@ -374,6 +374,17 @@ class WeekPlannerModelTest {
     }
 
     @Test
+    fun `a rollover that couldn't load is tried again`() = runTest {
+        val baseline = loadWeek()
+        today = LocalDate.parse("2026-07-19")
+        harness.enqueueError(500, "ServerError")
+        model.reloadIfStale(model::reloadIfAllowed)
+        harness.enqueueJson(week)
+        model.reloadIfStale(model::reloadIfAllowed)
+        assertEquals(baseline + 2, harness.requestCount)
+    }
+
+    @Test
     fun `a household week start that arrives late reloads its week`() = runTest {
         firstDay = null
         val baseline = loadWeek()

@@ -118,7 +118,11 @@ abstract class PlanBoardModel(
             if (ticket != newestLoad || start != windowStart) return
             val rows = fresh.getOrNull()
             when {
-                rows == null -> if (!_loaded.value) fail(loadError)
+                rows == null -> {
+                    // Still stale: the next clock check asks again.
+                    loadedFor = null
+                    if (!_loaded.value) fail(loadError)
+                }
                 // A move began after this fetch left, so it describes the plan before it.
                 gate.inFlight > 0 -> gate.requestSettleReload()
                 else -> {

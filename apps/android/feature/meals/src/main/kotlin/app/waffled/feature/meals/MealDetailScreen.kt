@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import app.waffled.core.design.RecipeGradient
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
@@ -118,7 +119,7 @@ class MealDetailModel(
 
     /** Copy the plate onto a night. False keeps the sheet open: nothing was scheduled. */
     suspend fun schedule(date: String, mealType: String): Boolean {
-        val ok = runCatching { api.scheduleMeal(_meal.value.id, date, mealType) }.isSuccess
+        val ok = runCatching { api.slotWrites.withLock { api.scheduleMeal(_meal.value.id, date, mealType) } }.isSuccess
         if (ok) {
             val day = LocalDate.parse(date).dayOfWeek.getDisplayName(JavaTextStyle.FULL, Locale.US)
             _message.value = "Scheduled for $day $mealType."

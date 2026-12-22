@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
@@ -55,7 +56,7 @@ class PlanSlotWritesTest {
                 val date = url.queryParameter("date") ?: body!!.getValue("date").jsonPrimitive.content
                 if (refused.remove(date)) return json("{}").setResponseCode(500)
                 if (request.method == "DELETE") plan.remove(date)
-                else plan[date] = body!!.getValue("recipeId").jsonPrimitive.content
+                else plan[date] = (body!!["recipeId"] ?: body["title"] ?: JsonPrimitive("plate")).jsonPrimitive.content
                 return json("{}")
             }
 
@@ -99,6 +100,27 @@ class PlanSlotWritesTest {
         model.load()
         joinAll(move(A, B), pick(A, "ramen"))
         assertPlan(A to "ramen", B to "tacos", D to "curry")
+    }
+
+    /** A move outlives the planner screen, so other screens' writes meet it too. */
+    @Test
+    fun `a leftover or a saved meal planned onto the night a move is leaving survives it`() = runTest {
+        model.load()
+        val leftovers = PlanLeftoverModel(model.api, "Chili")
+        joinAll(
+            move(A, B),
+            launch(start = CoroutineStart.UNDISPATCHED) { leftovers.plan(LocalDate.parse(A), "dinner") },
+        )
+        assertEquals(mapOf(A to "Chili", B to "tacos", D to "curry"), plan.toMap())
+
+        model.load()
+        val detail = MealDetailModel(model.api, MealDTO.placeholder("m1", "Plate"))
+        joinAll(
+            move(D, "2026-07-17"),
+            launch(start = CoroutineStart.UNDISPATCHED) { detail.schedule(D, "dinner") },
+        )
+        assertEquals("plate", plan[D])
+        assertEquals("curry", plan["2026-07-17"])
     }
 
     /** What waits behind a failed move was aimed at a plan that never happened. */

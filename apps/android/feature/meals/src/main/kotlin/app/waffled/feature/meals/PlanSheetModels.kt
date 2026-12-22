@@ -64,7 +64,7 @@ abstract class PlanSheetModel(
         get() = _suggestions.value.map { it.date }.filterNot { it in _locked.value }
 
     /** Whether applying would send anything. */
-    open val canApply: Boolean get() = _suggestions.value.isNotEmpty()
+    open val canApply: Boolean get() = _suggestions.value.isNotEmpty() || unbuilt.isNotEmpty()
 
     protected val lockedCards: List<PlanCardDTO> get() = _suggestions.value.filter { it.date in _locked.value }
 

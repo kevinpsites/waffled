@@ -606,6 +606,22 @@ class PlanSheetModelsTest {
         assertTrue(rebuilds.any { it.contains("weekStart=2026-08-30") })
     }
 
+    @Test
+    fun `a list still to build can be retried with every night skipped`() = runTest {
+        val model = draftedMonth()
+        model.suggestions.value.forEach(model::skip)
+        harness.enqueueJson("{}")
+        harness.enqueueError(500, "ServerError")
+        assertFalse(model.apply())
+        assertTrue(model.canApply)
+        repeat(2) { harness.takeRequest() }
+
+        harness.enqueueJson("{}")
+        assertTrue(model.apply())
+        assertContains(harness.takeRequest().path.orEmpty(), "rebuild")
+        assertFalse(model.canApply)
+    }
+
     /** A night that landed before the failure is on the plan now, so dropping it must clear it. */
     @Test
     fun `skipping a month night that already landed clears it on the retry`() = runTest {

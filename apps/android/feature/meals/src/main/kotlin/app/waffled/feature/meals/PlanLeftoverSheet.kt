@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import androidx.compose.foundation.layout.Row
 
@@ -48,7 +49,9 @@ class PlanLeftoverModel(
     val error: StateFlow<String?> = _error.asStateFlow()
 
     suspend fun plan(date: LocalDate, mealType: String): Boolean {
-        val done = runCatching { api.planMeal(date = MealsFormat.ymd(date), mealType = mealType, title = title.trim()) }
+        val done = runCatching {
+            api.slotWrites.withLock { api.planMeal(date = MealsFormat.ymd(date), mealType = mealType, title = title.trim()) }
+        }
         done.exceptionOrNull()?.let { e ->
             _error.value = (e as? WaffledApiException)?.userMessage?.takeIf { it.isNotBlank() }
                 ?: "Couldn't plan this. Check your connection and try again."
