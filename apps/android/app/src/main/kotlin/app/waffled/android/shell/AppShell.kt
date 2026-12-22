@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -175,18 +174,8 @@ fun AppShell(
             // Meals segment, a list's scroll position… survive a push/pop or a tab switch
             // the way an iOS NavigationStack keeps them. Keyed by the route too, so a new
             // screen at the same depth never inherits a popped one's state.
-            val slot = nav.slot
-            // A closed page's state goes with it, or reopening it would bring back old drafts.
-            val pages = nav.pageSlots
-            var lastPages by remember { mutableStateOf(pages) }
-            LaunchedEffect(pages) {
-                (lastPages - pages).forEach(saveable::removeState)
-                lastPages = pages
-            }
-            key(slot) {
-                saveable.SaveableStateProvider(slot) {
-                    if (top == null) TabRoot(nav.tab, container, actions) else RouteHost(top, container, actions)
-                }
+            SavedPage(saveable, nav.slot, nav.pageSlots) {
+                if (top == null) TabRoot(nav.tab, container, actions) else RouteHost(top, container, actions)
             }
         }
 

@@ -595,8 +595,9 @@ fun RouteHost(
             baseUrl = container.serverAddress.baseUrl(),
             onCancel = actions.pop,
             onSaved = { saved ->
-                scope.launch { container.recipesModel.load() }
-                actions.replaceTop(AppRoute.Recipe(saved))
+                container.reloadRecipes()
+                // An edit goes back to the page it came from; only a new recipe opens its own.
+                if (route.editing != null) actions.pop() else actions.replaceTop(AppRoute.Recipe(saved))
             },
         )
 

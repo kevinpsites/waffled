@@ -1,5 +1,9 @@
 package app.waffled.android
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.waffled.android.session.PerSession
 import app.waffled.feature.recipes.ToTryModel
 import app.waffled.feature.recipes.CookbookModel
 import app.waffled.core.food.FoodApi
@@ -133,6 +137,28 @@ class AppContainer(context: Context) {
     /** Long-lived glue (flow → model plumbing) that should live as long as the process. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    // ---- Session scope -----------------------------------------------------------
+
+    private val _sessionScope = MutableStateFlow(Any())
+
+    /**
+     * A fresh token per sign-in, household switch and server change. Every cached
+     * feed is dropped when it changes, so one account never sees another's rows.
+     */
+    val sessionScope: StateFlow<Any> = _sessionScope.asStateFlow()
+
+    // The same token as snapshot state, so a screen already showing a [perSession] model
+    // recomposes onto the new one.
+    private var sessionKey by mutableStateOf(_sessionScope.value)
+
+    private fun <T : Any> perSession(build: () -> T) = PerSession({ sessionKey }, build)
+
+    fun newSessionScope() {
+        val fresh = Any()
+        _sessionScope.value = fresh
+        sessionKey = fresh
+    }
+
     /** Per-device choices — the iOS `@AppStorage` keys, so the meaning matches. */
     val devicePrefs: DevicePrefs = DevicePrefs(prefs)
 
@@ -221,15 +247,15 @@ class AppContainer(context: Context) {
         }
     }
 
-    val countdownsModel: CountdownsModel by lazy { CountdownsModel.backedBy(calendarApi) }
+    val countdownsModel: CountdownsModel by perSession { CountdownsModel.backedBy(calendarApi) }
 
-    val listsModel: ListsIndexModel by lazy {
+    val listsModel: ListsIndexModel by perSession {
         ListsIndexModel(api = listsApi, refreshBus = refreshBus)
     }
 
     val rewardsApi: RewardsApi by lazy { RewardsApi(httpClient, auth) }
 
-    val choresModel: ChoresModel by lazy {
+    val choresModel: ChoresModel by perSession {
         ChoresModel(
             api = ChoresApi(httpClient, auth),
             baseUrl = serverAddress.baseUrl(),
@@ -238,7 +264,7 @@ class AppContainer(context: Context) {
         )
     }
 
-    val rewardsModel: RewardsModel by lazy {
+    val rewardsModel: RewardsModel by perSession {
         RewardsModel(
             api = rewardsApi,
             refreshBus = refreshBus,
@@ -247,7 +273,7 @@ class AppContainer(context: Context) {
 
     val photosApi: PhotosApi by lazy { PhotosApi(httpClient, auth) }
 
-    val photosModel: PhotosModel by lazy {
+    val photosModel: PhotosModel by perSession {
         PhotosModel(
             api = photosApi,
             baseUrl = serverAddress.baseUrl(),
@@ -278,12 +304,12 @@ class AppContainer(context: Context) {
     // ---- Today -------------------------------------------------------------------
 
     val todayApi: TodayApi by lazy { TodayApi(httpClient, auth) }
-    val dashboardModel: DashboardModel by lazy { DashboardModel.from(todayApi) }
-    val todayLayoutModel: TodayLayoutModel by lazy { TodayLayoutModel(todayApi) }
+    val dashboardModel: DashboardModel by perSession { DashboardModel.from(todayApi) }
+    val todayLayoutModel: TodayLayoutModel by perSession { TodayLayoutModel(todayApi) }
 
     val listsApi: ListsApi by lazy { ListsApi(httpClient, auth) }
 
-    val todayListModel: TodayListModel by lazy {
+    val todayListModel: TodayListModel by perSession {
         TodayListModel(
             api = listsApi,
             refreshBus = refreshBus,
@@ -299,7 +325,7 @@ class AppContainer(context: Context) {
     // ---- Goals -------------------------------------------------------------------
 
     val goalsApi: GoalsApi by lazy { GoalsApi(httpClient, auth) }
-    val goalsModel: GoalsModel by lazy { GoalsModel(goalsApi, refreshBus) }
+    val goalsModel: GoalsModel by perSession { GoalsModel(goalsApi, refreshBus) }
 
     // ---- Meals + Recipes ---------------------------------------------------------
 
@@ -308,7 +334,7 @@ class AppContainer(context: Context) {
     /** "Today" for the planners — the household's day, not the device's. */
     private fun householdToday(): LocalDate = LocalDate.now(syncManager.householdZone.value)
 
-    val weekPlannerModel: WeekPlannerModel by lazy {
+    val weekPlannerModel: WeekPlannerModel by perSession {
         WeekPlannerModel(
             api = mealsApi,
             food = foodApi,
@@ -318,7 +344,7 @@ class AppContainer(context: Context) {
         )
     }
 
-    val monthPlannerModel: MonthPlannerModel by lazy {
+    val monthPlannerModel: MonthPlannerModel by perSession {
         MonthPlannerModel(
             api = mealsApi,
             food = foodApi,
@@ -330,15 +356,20 @@ class AppContainer(context: Context) {
 
     val recipesApi: RecipesApi by lazy { RecipesApi(httpClient, auth) }
 
+    /** In [appScope], because the screen that asks is usually closing. */
+    fun reloadRecipes() {
+        appScope.launch { recipesModel.load() }
+    }
+
     val foodApi: FoodApi by lazy { FoodApi(httpClient, auth) }
 
     /** One instance, so home and browse share filters and the home keeps its place. */
-    val cookbookModel: CookbookModel by lazy { CookbookModel(foodApi, refreshBus) }
+    val cookbookModel: CookbookModel by perSession { CookbookModel(foodApi, refreshBus) }
 
     fun toTryModel(zone: ZoneId): ToTryModel =
         ToTryModel(foodApi, recipesApi, refreshBus, library = recipesModel, zone = zone)
 
-    val recipesModel: RecipesModel by lazy {
+    val recipesModel: RecipesModel by perSession {
         RecipesModel(api = recipesApi, baseUrl = serverAddress.baseUrl(), refreshBus = refreshBus)
     }
 
@@ -353,36 +384,22 @@ class AppContainer(context: Context) {
 
     // ---- Pantry ------------------------------------------------------------------
 
-    private var pantryCache: Pair<ZoneId, PantryModel>? = null
+    private var pantryCache: Pair<List<Any>, PantryModel>? = null
 
     /**
      * Pantry's expiry labels are formatted in the zone it was built with, and the household
-     * zone arrives after first use — so the model is rebuilt when the zone changes.
+     * zone arrives after first use — so the model is rebuilt when the zone or the session changes.
      */
     @Synchronized
     fun pantryModel(zone: ZoneId): PantryModel =
-        pantryCache?.takeIf { it.first == zone }?.second
+        pantryCache?.takeIf { it.first == listOf(zone, sessionKey) }?.second
             ?: PantryModel(
                 api = PantryApi(httpClient, auth),
                 baseUrl = serverAddress.baseUrl(),
                 zone = zone,
                 refreshBus = refreshBus,
                 clock = ::householdToday,
-            ).also { pantryCache = zone to it }
-
-    // ---- Session scope -----------------------------------------------------------
-
-    private val _sessionScope = MutableStateFlow(Any())
-
-    /**
-     * A fresh token per sign-in, household switch and server change. The Family models
-     * drop every cached feed when it changes, so one account never sees another's rows.
-     */
-    val sessionScope: StateFlow<Any> = _sessionScope.asStateFlow()
-
-    fun newSessionScope() {
-        _sessionScope.value = Any()
-    }
+            ).also { pantryCache = listOf(zone, sessionKey) to it }
 
     // ---- Settings ----------------------------------------------------------------
 
@@ -599,13 +616,13 @@ class AppContainer(context: Context) {
 
     val kioskRailStore: KioskRailStore by lazy { KioskRailStore(keyValueStore) }
 
-    val screensaverModel: ScreensaverModel by lazy {
+    val screensaverModel: ScreensaverModel by perSession {
         ScreensaverModel.backedBy(householdSettingsApi, todayApi, photosApi)
     }
 
     val kioskCalendarApi: KioskCalendarApi by lazy { KioskCalendarApi(httpClient, auth) }
-    val kioskTodayModel: KioskTodayModel by lazy { KioskTodayModel.from(todayApi, listsApi, goalsApi) }
-    val kioskFamilyModel: KioskFamilyModel by lazy {
+    val kioskTodayModel: KioskTodayModel by perSession { KioskTodayModel.from(todayApi, listsApi, goalsApi) }
+    val kioskFamilyModel: KioskFamilyModel by perSession {
         KioskFamilyModel(fetchChores = familyApi::choresToday, fetchStars = familyApi::familyStars)
     }
 
@@ -645,9 +662,9 @@ class AppContainer(context: Context) {
     val captureApi: CaptureApi by lazy { CaptureApi(httpClient, auth) }
     val bitesApi: WaffledBitesApi by lazy { WaffledBitesApi(httpClient, auth) }
     val familyNightApi: FamilyNightApi by lazy { FamilyNightApi(httpClient, auth) }
-    val familyNightModel: FamilyNightModel by lazy { FamilyNightModel(familyNightApi) }
+    val familyNightModel: FamilyNightModel by perSession { FamilyNightModel(familyNightApi) }
 
-    val rhythmsModel: RhythmsModel by lazy {
+    val rhythmsModel: RhythmsModel by perSession {
         RhythmsModel.from(RhythmsApi(httpClient, auth), zone = { syncManager.householdZone.value })
     }
 

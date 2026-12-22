@@ -1,6 +1,8 @@
 package app.waffled.android.shell
 
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import app.waffled.feature.kiosk.KioskPageSheet
 import app.waffled.feature.goals.ReviewEventsModel
 import app.waffled.feature.goals.ReviewEventsScreen
@@ -51,8 +53,11 @@ fun KioskHost(container: AppContainer, shell: ShellViewModel, actions: ShellActi
     val rewardsSub by container.identity.rewardsEnabled.collectAsStateWithLifecycle()
     val rewardsOn = modules.rewardsOn(rewardsSub)
 
+    // Above KioskRoot, which disposes a page on every rail switch.
+    val saved = rememberSaveableStateHolder()
+
     fun page(nav: KioskNav, root: @Composable (ShellActions, KioskPage) -> Unit): KioskPageContent = { p ->
-        KioskPageBody(container, shell, actions, nav, p, root)
+        KioskPageBody(container, shell, actions, nav, p, saved, root)
     }
 
     val pages: Map<KioskNav, KioskPageContent> = mapOf(
@@ -107,6 +112,7 @@ private fun KioskPageBody(
     actions: ShellActions,
     nav: KioskNav,
     page: KioskPage,
+    saved: SaveableStateHolder,
     root: @Composable (ShellActions, KioskPage) -> Unit,
 ) {
     val stacks = shell.kioskStacks.observeReset(nav, page.resetKey)
@@ -131,7 +137,9 @@ private fun KioskPageBody(
     }
     val top = stacks.top(nav)
     BackHandler(enabled = top != null) { pageActions.pop() }
-    if (top == null) root(pageActions, page) else RouteHost(top, container, pageActions)
+    SavedPage(saved, stacks.slot(nav), stacks.pageSlots(nav)) {
+        if (top == null) root(pageActions, page) else RouteHost(top, container, pageActions)
+    }
 }
 
 @Composable

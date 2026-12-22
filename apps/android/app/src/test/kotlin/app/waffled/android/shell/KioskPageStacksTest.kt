@@ -34,6 +34,15 @@ class KioskPageStacksTest {
     }
 
     @Test
+    fun aPageUnderneathKeepsItsSlotAndAClosedOneLosesIt() {
+        val s = start.push(KioskNav.Meals, "recipe:1").push(KioskNav.Meals, "recipe:2")
+        assertEquals("Meals/2/recipe:2", s.slot(KioskNav.Meals))
+        assertEquals(setOf("Meals/1/recipe:1", "Meals/2/recipe:2"), s.pageSlots(KioskNav.Meals))
+        assertEquals("Meals/1/recipe:1", s.pop(KioskNav.Meals).slot(KioskNav.Meals))
+        assertEquals("Meals/root", start.slot(KioskNav.Meals))
+    }
+
+    @Test
     fun aRisingResetKeyPopsToRoot() {
         val s = start.observeReset(KioskNav.Today, 0).push(KioskNav.Today, "a")
         assertEquals("a", s.observeReset(KioskNav.Today, 0).top(KioskNav.Today))

@@ -19,6 +19,11 @@ data class KioskPageStacks<R>(
 
     fun top(nav: KioskNav): R? = stackOf(nav).lastOrNull()
 
+    /** The saved-state slot of what a page shows, and of every screen on its stack. */
+    fun slot(nav: KioskNav): String = pageSlots(nav).lastOrNull() ?: "$nav/root"
+
+    fun pageSlots(nav: KioskNav): Set<String> = stackOf(nav).mapIndexed { i, r -> "$nav/${i + 1}/$r" }.toSet()
+
     fun push(nav: KioskNav, route: R): KioskPageStacks<R> = copy(stacks = stacks + (nav to stackOf(nav) + route))
 
     fun pop(nav: KioskNav): KioskPageStacks<R> =
