@@ -8,11 +8,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.RemoveCircle
@@ -21,6 +26,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -33,6 +41,9 @@ import androidx.compose.ui.unit.sp
 import app.waffled.core.auth.KeyValueStore
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
+import app.waffled.core.design.rememberReorderState
+import app.waffled.core.design.reorderHandle
+import app.waffled.core.design.reorderItem
 import app.waffled.core.sync.ModuleGate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,8 +67,8 @@ class KioskRailStore(private val prefs: KeyValueStore) {
 /**
  * Settings → Display & Kiosk's rail picker (tablet only): "On the rail" — the pins, with
  * reorder and remove — and "Add to the rail" — the unpinned enabled pages, up to
- * [KioskRail.MAX_ITEMS]. Up/down buttons stand in for iOS's drag handles: a drag list
- * nested in a scrolling settings page fights the outer scroll.
+ * [KioskRail.MAX_ITEMS]. A row drags by its grip only, so the settings page still scrolls
+ * under a finger anywhere else; the arrows do the same for TalkBack.
  */
 @Composable
 fun KioskRailPickerCard(
@@ -72,6 +83,13 @@ fun KioskRailPickerCard(
     val pinned = KioskRail.pinned(raw, modules, rewardsOn)
     val available = KioskRail.choosable.filter { it !in pinned && KioskRail.moduleEnabled(it, modules, rewardsOn) }
     val atCap = pinned.size >= KioskRail.MAX_ITEMS
+    // The order under the finger; saved once, on the drop.
+    var order by remember(pinned) { mutableStateOf(pinned) }
+    val list = rememberLazyListState()
+    val reorder = rememberReorderState(
+        list,
+        onDrop = { store.set(KioskRail.reordered(store.raw.value, order, modules, rewardsOn)) },
+    ) { from, to -> order = KioskRail.passed(order, from, to) }
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         WaffledCard(padding = 0.dp) {
@@ -85,18 +103,36 @@ fun KioskRailPickerCard(
                     color = WF.colors.ink3,
                 )
             } else {
-                pinned.forEachIndexed { i, nav ->
-                    if (i > 0) Hairline(Modifier.padding(start = 54.dp))
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RowLabel(nav.icon, nav.label, WF.colors.primary, WF.colors.ink, Modifier.weight(1f))
-                        IconAction(Icons.Filled.KeyboardArrowUp, "Move ${nav.label} up", enabled = enabled && i > 0) {
-                            store.set(KioskRail.move(raw, i, i - 1, modules, rewardsOn))
-                        }
-                        IconAction(Icons.Filled.KeyboardArrowDown, "Move ${nav.label} down", enabled = enabled && i < pinned.lastIndex) {
-                            store.set(KioskRail.move(raw, i, i + 1, modules, rewardsOn))
-                        }
-                        IconAction(Icons.Filled.RemoveCircle, "Remove ${nav.label}", enabled, tint = WF.colors.danger) {
-                            store.set(KioskRail.remove(raw, nav, modules, rewardsOn))
+                // Bounded because a lazy list can't measure inside a scrolling page; the cap
+                // on pins keeps the rows well short of it.
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 900.dp), state = list, userScrollEnabled = false) {
+                    itemsIndexed(order, key = { _, nav -> nav.raw }) { i, nav ->
+                        Column(Modifier.reorderItem(reorder, nav.raw).background(WF.colors.card)) {
+                            if (i > 0) Hairline(Modifier.padding(start = 54.dp))
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RowLabel(nav.icon, nav.label, WF.colors.primary, WF.colors.ink, Modifier.weight(1f))
+                                IconAction(Icons.Filled.KeyboardArrowUp, "Move ${nav.label} up", enabled = enabled && i > 0) {
+                                    store.set(KioskRail.move(raw, i, i - 1, modules, rewardsOn))
+                                }
+                                IconAction(Icons.Filled.KeyboardArrowDown, "Move ${nav.label} down", enabled = enabled && i < order.lastIndex) {
+                                    store.set(KioskRail.move(raw, i, i + 1, modules, rewardsOn))
+                                }
+                                IconAction(Icons.Filled.RemoveCircle, "Remove ${nav.label}", enabled, tint = WF.colors.danger) {
+                                    store.set(KioskRail.remove(raw, nav))
+                                }
+                                if (enabled) {
+                                    Box(
+                                        Modifier.size(40.dp).reorderHandle(reorder, nav.raw, enabled = order.size > 1, longPress = false),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        // The arrows are the spoken way to move a row.
+                                        Icon(Icons.Filled.DragHandle, null, tint = WF.colors.ink3, modifier = Modifier.size(22.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                 }

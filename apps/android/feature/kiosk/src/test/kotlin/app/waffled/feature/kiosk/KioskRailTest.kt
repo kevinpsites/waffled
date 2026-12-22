@@ -105,12 +105,46 @@ class KioskRailTest {
 
     @Test fun movingAndRemovingRewriteTheStoredOrder() {
         assertEquals("family,meals,goals", KioskRail.move("meals,family,goals", from = 1, to = 0, allOn, rewardsOn = true))
-        assertEquals("meals,goals", KioskRail.remove("meals,family,goals", KioskNav.Family, allOn, rewardsOn = true))
+        assertEquals("meals,goals", KioskRail.remove("meals,family,goals", KioskNav.Family))
     }
 
     @Test fun navRawValuesMatchIos() {
         assertEquals(KioskNav.Tasks, KioskNav.fromRaw("tasks"))
         assertEquals("Chores", KioskNav.Tasks.label)
         assertEquals(null, KioskNav.fromRaw("familyNight"))
+    }
+
+    @Test fun rewritingTheRailKeepsAPinWhoseModuleIsOff() {
+        val goalsOff = ModuleGate(flags = mapOf(WaffledModule.Goals to false), loaded = true)
+        assertEquals(
+            "family,goals,meals",
+            KioskRail.move("meals,goals,family", from = 1, to = 0, goalsOff, rewardsOn = true),
+        )
+        assertEquals("goals,family", KioskRail.remove("meals,goals,family", KioskNav.Meals))
+        assertEquals("goals,meals,photos", KioskRail.pin("goals,meals", KioskNav.Photos, goalsOff, rewardsOn = true))
+    }
+
+    @Test fun aHiddenPinGivesUpItsPlaceWhenTheRailFills() {
+        val goalsOff = ModuleGate(flags = mapOf(WaffledModule.Goals to false), loaded = true)
+        assertEquals(
+            "meals,tasks,lists,family,photos",
+            KioskRail.pin("goals,meals,tasks,lists,family", KioskNav.Photos, goalsOff, rewardsOn = true),
+        )
+    }
+
+    @Test fun aDraggedPinTakesThePlaceOfTheOneItPassed() {
+        val pins = listOf(KioskNav.Meals, KioskNav.Family, KioskNav.Goals)
+        assertEquals(listOf(KioskNav.Family, KioskNav.Goals, KioskNav.Meals), KioskRail.passed(pins, "meals", "goals"))
+        assertEquals(listOf(KioskNav.Goals, KioskNav.Meals, KioskNav.Family), KioskRail.passed(pins, "goals", "meals"))
+        assertEquals(pins, KioskRail.passed(pins, "photos", "meals"))
+    }
+
+    @Test fun droppingSavesTheOrderOnTheRail() {
+        assertEquals(
+            "goals,meals,family",
+            KioskRail.reordered("meals,family,goals", listOf(KioskNav.Goals, KioskNav.Meals, KioskNav.Family), allOn, rewardsOn = true),
+        )
+        // A page unpinned elsewhere mid-drag stays unpinned.
+        assertEquals("family,meals", KioskRail.reordered("meals,family", listOf(KioskNav.Goals, KioskNav.Family, KioskNav.Meals), allOn, rewardsOn = true))
     }
 }
