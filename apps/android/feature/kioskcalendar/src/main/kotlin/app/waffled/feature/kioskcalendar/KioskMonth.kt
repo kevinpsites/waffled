@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
+import app.waffled.core.design.rememberNow
 import app.waffled.core.design.colorFromHex
 import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.feature.calendar.Agenda
@@ -51,7 +52,6 @@ import app.waffled.feature.calendar.EventRow
 import app.waffled.feature.calendar.EventStyle
 import app.waffled.feature.calendar.PhoneCalendar
 import app.waffled.core.model.RhythmMark
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -311,8 +311,7 @@ internal fun KioskDayPanel(
                 Text("Tap to add an event", style = TextStyle(fontSize = 13.sp), color = WF.colors.ink3)
             }
         } else {
-            // One clock read per data change, not one per row.
-            val now = remember(rows) { Instant.now() }
+            val now = rememberNow()
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(countdowns, key = { "countdown-${it.id}" }) { c ->
                     CountdownCard(countdown = c, sleeps = sleeps, onClick = { onOpenCountdown(c) })

@@ -1,8 +1,13 @@
 package app.waffled.feature.calendar
 
+import app.waffled.core.network.RefreshBus
+import app.waffled.core.network.RefreshDomain
 import app.waffled.core.sync.EventWrite
 import app.waffled.core.sync.EventWriter
 import app.waffled.core.sync.SyncedEvent
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.time.ZoneId
 
 /** Which occurrences a change to a repeating event applies to. */
@@ -36,6 +41,8 @@ internal class EventSaves(
     private val api: CalendarApi,
     private val writer: EventWriter?,
     private val zone: ZoneId,
+    /** Told when a write moves a goal's count. */
+    private val refreshBus: RefreshBus? = null,
 ) {
     /** [calendarId] is the calendar picked for a new event; null lets the server choose. */
     suspend fun save(draft: EventDraft, scope: EditScope?, calendarId: String?) {
@@ -100,6 +107,7 @@ internal class EventSaves(
                 isCountdown = draft.isCountdown,
             )
         }
+        if (draft.movesGoals) goalsMoved()
     }
 
     suspend fun delete(event: SyncedEvent, scope: EditScope?) {
@@ -111,5 +119,23 @@ internal class EventSaves(
         // An unscoped delete drops the whole series, its past included.
         require(scope == EditScope.This || scope == EditScope.Following) { "a repeating event needs a delete scope" }
         api.deleteEvent(event.editableId, scope.wire, event.originalStart ?: event.startsAt)
+        goalsMoved()
+    }
+
+    /**
+     * After deleting a goal's event through the mirror: goals are counted by the server, which
+     * hears of it only once the upload lands. Finishes even if the sheet that asked has closed.
+     */
+    suspend fun refreshGoalsAfterUpload(deleted: SyncedEvent) {
+        if (deleted.goalId == null) return
+        withContext(NonCancellable) {
+            goalsMoved()
+            delay(UPLOAD_GRACE_MS)
+            goalsMoved()
+        }
+    }
+
+    private fun goalsMoved() {
+        refreshBus?.bump(RefreshDomain.Goals)
     }
 }

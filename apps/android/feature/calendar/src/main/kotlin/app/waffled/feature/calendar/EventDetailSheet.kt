@@ -39,6 +39,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,9 +64,13 @@ import app.waffled.core.design.WaffledStatusBadge
 import app.waffled.core.design.colorFromHex
 import app.waffled.core.design.wfField
 import app.waffled.core.model.Person
+import app.waffled.core.network.RefreshBus
+import app.waffled.core.network.RestFetch
 import app.waffled.core.network.WaffledApiException
 import app.waffled.core.sync.EventWriter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** Wide enough for the tablet's two columns; a phone never reaches it. */
@@ -84,19 +89,26 @@ private val TwoColumnWidth = 700.dp
 @Composable
 fun EventDetailSheet(
     api: CalendarApi,
-    row: EventRow,
+    /** The row that was tapped. */
+    opened: EventRow,
     zone: ZoneId,
     onDismiss: () -> Unit,
-    onEdit: () -> Unit,
     /** The household, for naming the people on the event. */
     members: List<Person> = emptyList(),
-    /** Everything on the event's day, whoever it belongs to. Null hides the timeline. */
-    sameDay: List<EventRow>? = null,
+    /** The whole calendar, whoever it belongs to: the event as it is now, and the day around it. */
+    rows: Map<LocalDate, List<EventRow>>,
     /** Deletes a plain event offline; null always asks the server. */
     writer: EventWriter? = null,
-    onDeleted: () -> Unit = onDismiss,
+    refreshBus: RefreshBus? = null,
+    /** After an edit or a delete lands, for lists the server works out from events. */
+    onChanged: () -> Unit = {},
 ) {
+    // An edit can take the event out of the calendar for a moment; its last row stays up.
+    var row by remember(opened.id, opened.day) { mutableStateOf(opened) }
+    LaunchedEffect(rows) { EventDetailFacts.current(row, rows)?.let { row = it } }
     val event = row.event
+    var editing by remember { mutableStateOf(false) }
+    var edits by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     var detail by remember(row.id) { mutableStateOf<CalendarApi.EventDetail?>(null) }
     var goal by remember(row.id) { mutableStateOf<CalendarApi.GoalLink?>(null) }
@@ -107,9 +119,17 @@ fun EventDetailSheet(
     var deleteError by remember { mutableStateOf<String?>(null) }
 
     // An occurrence's own id is unknown to the API, which wants the series.
-    LaunchedEffect(row.id) { detail = runCatching { api.eventDetail(event.editableId) }.getOrNull() }
-    LaunchedEffect(row.id) {
-        insight = runCatching { api.eventInsight(event.editableId) }.getOrNull()
+    LaunchedEffect(row.id, edits) {
+        suspend fun read() = RestFetch.result { api.eventDetail(event.editableId) }.onSuccess { detail = it }
+        read()
+        if (edits > 0) {
+            // The edit may still have been on its way up.
+            delay(UPLOAD_GRACE_MS)
+            read()
+        }
+    }
+    LaunchedEffect(row.id, edits) {
+        RestFetch.result { api.eventInsight(event.editableId) }.onSuccess { insight = it }
         thinking = false
     }
     val goalId = if (detail != null) detail?.goalId else event.goalId
@@ -123,8 +143,13 @@ fun EventDetailSheet(
         deleting = true
         deleteError = null
         scope.launch {
-            runCatching { EventSaves(api, writer, zone).delete(event, editScope) }
-                .onSuccess { onDeleted() }
+            val saves = EventSaves(api, writer, zone, refreshBus)
+            runCatching { saves.delete(event, editScope) }
+                .onSuccess {
+                    onChanged()
+                    onDismiss()
+                    saves.refreshGoalsAfterUpload(event)
+                }
                 .onFailure {
                     deleting = false
                     deleteError = (it as? WaffledApiException)?.userMessage
@@ -140,7 +165,7 @@ fun EventDetailSheet(
     }
     val context: @Composable ColumnScope.() -> Unit = {
         InsightCard(insight, thinking)
-        if (sameDay != null) TimelineCard(row, sameDay)
+        TimelineCard(row, rows[row.day].orEmpty())
     }
 
     ModalBottomSheet(
@@ -155,7 +180,7 @@ fun EventDetailSheet(
                 leading = "Close",
                 onLeading = onDismiss,
                 trailing = if (readOnly) null else "Edit",
-                onTrailing = onEdit,
+                onTrailing = { editing = true },
             )
             BoxWithConstraints(Modifier.weight(1f)) {
                 val twoColumns = maxWidth >= TwoColumnWidth
@@ -185,6 +210,29 @@ fun EventDetailSheet(
                 }
             }
         }
+    }
+
+    // Over this sheet, so leaving the editor comes back to the event.
+    if (editing) {
+        EventEditSheet(
+            api = api,
+            zone = zone,
+            members = members,
+            event = event,
+            initialDate = row.day,
+            writer = writer,
+            refreshBus = refreshBus,
+            onDismiss = { editing = false },
+            onSaved = {
+                editing = false
+                edits++
+                onChanged()
+            },
+            onDeleted = {
+                onChanged()
+                onDismiss()
+            },
+        )
     }
 
     if (askingScope) {

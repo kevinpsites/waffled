@@ -69,6 +69,7 @@ import app.waffled.core.design.DisclosureChevron
 import app.waffled.core.design.FamilyColor
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
+import app.waffled.core.design.rememberToday
 import app.waffled.core.design.colorFromHex
 import app.waffled.core.model.Person
 import app.waffled.core.sync.SyncedEvent
@@ -129,7 +130,7 @@ fun PersonScreen(
     var refreshing by remember { mutableStateOf(false) }
     val ov = s.overview
     val firstName = PersonSpotlight.firstName(ov)
-    val today = remember(zone) { LocalDate.now(zone) }
+    val today = rememberToday(zone)
     val events = remember(eventsByDay, model.personId, today) {
         PersonSpotlight.eventsFor(model.personId, eventsByDay, today)
     }

@@ -6,6 +6,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 
@@ -20,6 +21,19 @@ internal object EventDetailFacts {
     const val OVERLAPS = "Heads up — this overlaps another event."
     const val CLEAR = "No conflicts — you’re clear right before & after."
     private const val WAFFLED_ONLY = "Waffled only"
+
+    /**
+     * [shown] as the calendar holds it now: the same day's row if it is still there, else the
+     * nearest one. Null once the event is gone. An occurrence's id follows its start, so a
+     * series given new hours is found again by its series.
+     */
+    fun current(shown: EventRow, rows: Map<LocalDate, List<EventRow>>): EventRow? {
+        val today = rows[shown.day].orEmpty()
+        return today.firstOrNull { it.id == shown.id }
+            ?: rows.values.mapNotNull { day -> day.firstOrNull { it.id == shown.id } }
+                .minByOrNull { abs(ChronoUnit.DAYS.between(shown.day, it.day)) }
+            ?: today.firstOrNull { it.event.isOccurrence && it.event.editableId == shown.event.editableId }
+    }
 
     /** "Tuesday, December 22 · 1 hr 30 min", or a trip's first and last day. */
     fun dateLine(row: EventRow, zone: ZoneId): String {

@@ -100,6 +100,10 @@ internal data class EventDraft(
     val savesLocally: Boolean
         get() = !isRecurring && repeat.freq == RepeatFreq.None && goalId == null && originalGoalId == null && !rhythmLinkChanged
 
+    /** Can this save change what a goal counts? A repeating event may count toward one it doesn't name here. */
+    val movesGoals: Boolean
+        get() = goalId != null || originalGoalId != null || (editId != null && (isRecurring || repeat.freq != RepeatFreq.None || rhythmLinkChanged))
+
     /** The rule to send: none for "just this one", which an override cannot carry. */
     fun seriesRrule(scope: EditScope?): String? = when {
         scope == EditScope.This -> null

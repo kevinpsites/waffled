@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -66,11 +65,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.AICaptureBar
 import app.waffled.core.design.Avatar
 import app.waffled.core.design.DismissibleErrorBanner
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.colorFromHex
+import app.waffled.core.design.rememberNow
+import app.waffled.core.design.rememberToday
 import app.waffled.core.model.Person
 import app.waffled.core.model.WaffledDates
+import app.waffled.core.network.RefreshBus
 import app.waffled.core.sync.EventWriter
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -82,8 +85,6 @@ private typealias CalMode = PhoneCalendar.Mode
 
 /** The Agenda's side margin. On each row, not the list, so the filter chips scroll edge to edge. */
 private val GUTTER = 18.dp
-
-/** Roughly how long a queued event takes to reach the server the countdown list is read from. */
 
 private const val PREFS = "waffled.calendar"
 private const val MODE_KEY = "waffled.calendarMode"
@@ -124,6 +125,7 @@ fun CalendarScreen(
     onCapture: (() -> Unit)? = null,
     /** Opens capture already listening. */
     onDictate: (() -> Unit)? = null,
+    refreshBus: RefreshBus? = null,
 ) {
     val rows by model.rowsByDay.collectAsStateWithLifecycle()
     val members by model.members.collectAsStateWithLifecycle()
@@ -152,20 +154,21 @@ fun CalendarScreen(
     var editing by remember { mutableStateOf<EditTarget?>(null) }
     var editingCountdown by remember { mutableStateOf<CalendarApi.Countdown?>(null) }
 
-    LaunchedEffect(Unit) {
-        model.refresh(api)
-        countdowns.load()
-    }
-
-    // The household's zone arrives after first composition, so "today" is only correct once
-    // it lands — but never pull back someone who has already moved to another day.
-    LaunchedEffect(zone) {
-        val today = model.today()
+    // "Today" moves when the household's zone lands after first composition, and at midnight.
+    // Follow it, but never pull back someone who has already moved to another day.
+    val today = rememberToday(zone)
+    LaunchedEffect(today) {
         if (PhoneCalendar.followsToday(openedOn, monthAnchor, selectedDay)) {
             monthAnchor = today
             selectedDay = today
             openedOn = today
         }
+    }
+
+    // The server counts a countdown's days left, so a new day needs a new list.
+    OnReturn(today) {
+        model.refresh(api)
+        countdowns.load()
     }
 
     LaunchedEffect(openEventId, rows) {
@@ -186,7 +189,7 @@ fun CalendarScreen(
         }
         if (target == CalMode.Month && root != CalMode.Month) monthAnchor = selectedDay
         if (target == CalMode.Week && root == CalMode.Month && !showsDay) {
-            selectedDay = PhoneCalendar.focusDay(selectedDay, monthAnchor, model.today())
+            selectedDay = PhoneCalendar.focusDay(selectedDay, monthAnchor, today)
         }
         if (showsDay) monthAnchor = selectedDay
         root = target
@@ -208,11 +211,10 @@ fun CalendarScreen(
     }
 
     val visible = remember(rows, filterPerson) { model.filtered(filterPerson, rows) }
-    val today = remember(zone) { model.today() }
     val openCountdown: (CalendarApi.Countdown) -> Unit = {
         open(it, rows, { c -> editingCountdown = c }, { r -> detailRow = r })
     }
-    val onAdd = { editing = EditTarget.New(if (mode == CalMode.Agenda) model.today() else selectedDay) }
+    val onAdd = { editing = EditTarget.New(if (mode == CalMode.Agenda) today else selectedDay) }
 
     val menu: @Composable () -> Unit = {
         ViewMenu(
@@ -291,14 +293,13 @@ fun CalendarScreen(
             root == CalMode.Agenda -> {
                 CalendarHeader(menu = menu, onAdd = onAdd) {
                     Text(
-                        text = WaffledDates.format(Instant.now(), "MMMM", zone),
+                        text = WaffledDates.format(today.atStartOfDay(zone).toInstant(), "MMMM", zone),
                         style = WF.type.serif(30.sp),
                         color = WF.colors.ink,
                         maxLines = 1,
                     )
                 }
-                // One clock read per data change, not one per row.
-                val now = remember(visible) { Instant.now() }
+                val now = rememberNow()
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp + bottomClearance),
@@ -324,6 +325,7 @@ fun CalendarScreen(
                         zone = zone,
                         now = now,
                         sleeps = sleeps,
+                        filtered = filterPerson != null,
                         onOpenEvent = { detailRow = it },
                         onOpenCountdown = openCountdown,
                     )
@@ -374,20 +376,14 @@ fun CalendarScreen(
     detailRow?.let { row ->
         EventDetailSheet(
             api = api,
-            row = row,
+            opened = row,
             zone = zone,
             onDismiss = { detailRow = null },
-            onEdit = {
-                editing = EditTarget.Edit(row)
-                detailRow = null
-            },
             members = members,
-            sameDay = rows[row.day].orEmpty(),
+            rows = rows,
             writer = writer,
-            onDeleted = {
-                detailRow = null
-                reloadCountdowns()
-            },
+            refreshBus = refreshBus,
+            onChanged = ::reloadCountdowns,
         )
     }
 
@@ -408,6 +404,7 @@ fun CalendarScreen(
                 reloadCountdowns()
             },
             writer = writer,
+            refreshBus = refreshBus,
         )
     }
 
@@ -702,6 +699,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.agendaContent(
     zone: ZoneId,
     now: Instant,
     sleeps: Boolean,
+    filtered: Boolean,
     onOpenEvent: (EventRow) -> Unit,
     onOpenCountdown: (CalendarApi.Countdown) -> Unit,
 ) {
@@ -716,8 +714,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.agendaContent(
         item {
             WaffledEmptyState(
                 emoji = "📅",
-                title = "Nothing coming up",
-                message = "Add an event and it'll show here, on every screen in the house.",
+                title = if (filtered) "Nothing for them coming up." else "No upcoming events.",
             )
         }
         return

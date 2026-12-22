@@ -111,6 +111,7 @@ fun TabRoot(
                 writer = container.syncManager,
                 onCapture = { actions.capture(false) },
                 onDictate = { actions.capture(true) },
+                refreshBus = container.refreshBus,
                 mealsEnabled = modules.isOn(WaffledModule.Meals),
                 openEventId = shell.pendingEventId,
                 onOpenEventConsumed = { shell.pendingEventId = null },
@@ -280,6 +281,7 @@ fun RouteHost(
                     initialParticipantIds = people,
                     initialGoalId = goalId,
                     writer = container.syncManager,
+                    refreshBus = container.refreshBus,
                     onDismiss = { scheduling = null },
                     onSaved = { scheduling = null },
                 )

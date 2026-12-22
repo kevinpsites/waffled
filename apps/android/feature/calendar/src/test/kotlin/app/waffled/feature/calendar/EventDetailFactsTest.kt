@@ -86,4 +86,32 @@ class EventDetailFactsTest {
         val detail = CalendarApi.EventDetail(id = "e", participants = listOf(CalendarApi.EventDetail.Participant("p9", "Newman")))
         assertEquals(listOf("Newman"), EventDetailFacts.people(hangout, detail, members).map { it.name })
     }
+
+    // ---- the row to show after an edit ----
+
+    private fun onDay(day: LocalDate, id: String, title: String, series: String? = null): EventRow =
+        hangout.copy(day = day, event = hangout.event.copy(id = id, title = title, seriesId = series))
+
+    @Test
+    fun theDetailFollowsItsEventAsTheEditLands() {
+        val shown = onDay(dec22, "e", "Old")
+        val renamed = onDay(dec22, "e", "New")
+        assertEquals("New", EventDetailFacts.current(shown, mapOf(dec22 to listOf(renamed)))?.title)
+        val moved = onDay(dec22.plusDays(3), "e", "Moved")
+        assertEquals(dec22.plusDays(3), EventDetailFacts.current(shown, mapOf(dec22.plusDays(3) to listOf(moved)))?.day)
+        // A trip has a row a day; the one that was tapped stays.
+        val trip = mapOf(dec22.minusDays(1) to listOf(onDay(dec22.minusDays(1), "e", "New")), dec22 to listOf(renamed))
+        assertEquals(dec22, EventDetailFacts.current(shown, trip)?.day)
+    }
+
+    @Test
+    fun aSeriesThatChangedItsHoursIsFoundOnTheSameDay() {
+        val shown = onDay(dec22, "occ-1", "Yoga", series = "s1")
+        val rebuilt = onDay(dec22, "occ-9", "Yoga at 6", series = "s1")
+        assertEquals("Yoga at 6", EventDetailFacts.current(shown, mapOf(dec22 to listOf(rebuilt)))?.title)
+        assertNull(EventDetailFacts.current(shown, mapOf(dec22 to listOf(onDay(dec22, "z", "Other", series = "s2")))))
+        // One event made to repeat becomes a series of its own id.
+        val single = onDay(dec22, "s1", "Yoga")
+        assertEquals("occ-9", EventDetailFacts.current(single, mapOf(dec22 to listOf(rebuilt)))?.id)
+    }
 }

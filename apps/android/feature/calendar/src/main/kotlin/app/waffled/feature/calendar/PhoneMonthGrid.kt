@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
+import app.waffled.core.design.rememberToday
 import app.waffled.core.design.colorFromHex
 import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.model.WaffledDates
@@ -303,7 +304,7 @@ fun CalendarWeeksGrid(
         byDay = byDay,
         countdownsByDate = countdownsByDate,
         style = palette.style,
-        today = remember(zone) { LocalDate.now(zone) },
+        today = rememberToday(zone),
         selectedDay = selectedDay,
         onPick = onPick,
         modifier = modifier,

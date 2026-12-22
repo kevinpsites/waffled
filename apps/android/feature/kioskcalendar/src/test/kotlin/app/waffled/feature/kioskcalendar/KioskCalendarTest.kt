@@ -296,4 +296,14 @@ class KioskTimeGridTest {
         assertFalse(KioskCalendar.stacksPanel(744f))
         assertTrue(KioskCalendar.stacksPanel(544f))
     }
+
+    @Test
+    fun aPageLeftOnTodayFollowsTheDayAndOneThatWasMovedStays() {
+        val monday = LocalDate.of(2026, 8, 31)
+        val tuesday = monday.plusDays(1)
+        val home = KioskCalendar.jumpToToday(monday)
+        assertEquals(KioskCalendar.jumpToToday(tuesday), KioskCalendar.follow(home, monday, tuesday))
+        val moved = home.copy(selectedDay = monday.plusDays(4))
+        assertEquals(moved, KioskCalendar.follow(moved, monday, tuesday))
+    }
 }

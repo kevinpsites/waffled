@@ -53,9 +53,11 @@ import app.waffled.core.design.WaffledTextField
 import app.waffled.core.design.colorFromHex
 import app.waffled.core.design.wfChip
 import app.waffled.core.model.Person
+import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.WaffledApiException
 import app.waffled.core.sync.EventWriter
 import app.waffled.core.sync.SyncedEvent
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -99,9 +101,13 @@ fun EventEditSheet(
     initialGoalId: String? = null,
     /** Saves a plain event offline; null always asks the server. */
     writer: EventWriter? = null,
+    /** Tells goals to re-read after a change to an event that counts toward one. */
+    refreshBus: RefreshBus? = null,
+    /** After a delete, for a host whose page behind the sheet is about this event. */
+    onDeleted: () -> Unit = onSaved,
 ) {
     val scope = rememberCoroutineScope()
-    val saves = remember(api, writer, zone) { EventSaves(api, writer, zone) }
+    val saves = remember(api, writer, zone, refreshBus) { EventSaves(api, writer, zone, refreshBus) }
     val enabled = !EventOrigin.blocksEditing(event)
 
     var draft by remember {
@@ -150,12 +156,12 @@ fun EventEditSheet(
     // decides whether "just this one" is offered.
     val seriesEnabled = enabled && draft.readyToSave
 
-    fun run(failure: String, action: suspend () -> Unit) {
+    fun run(failure: String, done: () -> Unit, action: suspend () -> Unit) {
         busy = true
         error = null
         scope.launch {
             runCatching { action() }
-                .onSuccess { onSaved() }
+                .onSuccess { done() }
                 .onFailure {
                     error = (it as? WaffledApiException)?.userMessage ?: failure
                     busy = false
@@ -165,13 +171,17 @@ fun EventEditSheet(
 
     val calendar = if (event == null) EventLinks.chosenCalendar(calendars, draft.personIds, pickedCalendar) else null
 
-    fun save(editScope: EditScope?) = run("Couldn’t save this event. Check your connection and try again.") {
+    fun save(editScope: EditScope?) = run("Couldn’t save this event. Check your connection and try again.", onSaved) {
         saves.save(draft, editScope, calendar?.id)
     }
 
     fun delete(editScope: EditScope?) {
         if (event == null) return
-        run("Couldn’t delete this event. Check your connection and try again.") { saves.delete(event, editScope) }
+        run("Couldn’t delete this event. Check your connection and try again.", onDeleted) {
+            saves.delete(event, editScope)
+            // Started here and now: the sheet, and its scope, close next.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { saves.refreshGoalsAfterUpload(event) }
+        }
     }
 
     ModalBottomSheet(
