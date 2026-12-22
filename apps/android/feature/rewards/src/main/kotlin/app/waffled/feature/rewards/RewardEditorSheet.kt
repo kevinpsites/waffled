@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,6 +85,7 @@ fun RewardEditorSheet(
     var requiresApproval by remember { mutableStateOf(editing?.requiresApproval ?: true) }
     var busy by remember { mutableStateOf(false) }
     var confirmArchive by remember { mutableStateOf(false) }
+    val titleFocus = remember { FocusRequester() }
     var failure by remember { mutableStateOf<String?>(null) }
 
     // A NEW reward inherits the household's approval default (Settings → Chores &
@@ -115,6 +117,7 @@ fun RewardEditorSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (editing == null) LaunchedEffect(Unit) { titleFocus.requestFocus() }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) {
                     Text("Cancel", style = WF.type.label, color = WF.colors.primary)
@@ -144,6 +147,7 @@ fun RewardEditorSheet(
                     value = title,
                     onValueChange = { title = it },
                     placeholder = "Movie night, 30 min screen time…",
+                    focusRequester = titleFocus,
                     modifier = Modifier.weight(1f),
                     fontSize = 16.sp,
                 )

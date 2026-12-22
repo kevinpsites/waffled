@@ -34,6 +34,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
 import app.waffled.core.design.colorFromHex
+import app.waffled.core.design.wfDashedBorder
 
 /**
  * The pieces shared across the Rewards tab, the shop and the sheets.
@@ -148,8 +151,7 @@ fun JarView(
 }
 
 /**
- * The saving-toward block, shared by the shop and the person spotlight so both read
- * identically: a currency-tinted hero when a target is pinned — with a Bar/Jar toggle, a
+ * The person page's saving-toward block: a currency-tinted hero when a target is pinned — with a Bar/Jar toggle, a
  * **Redeem** button once it's affordable, and **Change** — or a dashed "pick one" prompt
  * when not.
  *
@@ -350,9 +352,7 @@ private fun SavingPrompt(onChange: () -> Unit, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .background(WF.colors.ai.copy(alpha = 0.07f), shape)
-            // A dashed stroke would need a custom border draw; the solid 1.5dp wash reads
-            // the same at this size and keeps the row on shared primitives.
-            .border(1.5.dp, WF.colors.ai.copy(alpha = 0.25f), shape)
+            .wfDashedBorder(WF.colors.ai.copy(alpha = 0.25f), WF.radius.lg)
             .clip(shape)
             .clickable(onClick = onChange)
             .padding(16.dp),
@@ -459,6 +459,7 @@ internal fun RewardTextField(
     fill: Color = WF.colors.panel,
     fontSize: androidx.compose.ui.unit.TextUnit = 16.sp,
     textAlign: TextAlign? = null,
+    focusRequester: FocusRequester? = null,
     keyboardOptions: androidx.compose.foundation.text.KeyboardOptions =
         androidx.compose.foundation.text.KeyboardOptions.Default,
 ) {
@@ -472,7 +473,9 @@ internal fun RewardTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier),
             textStyle = TextStyle(fontSize = fontSize, color = WF.colors.ink, textAlign = textAlign ?: TextAlign.Start),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(WF.colors.primary),
             keyboardOptions = keyboardOptions,

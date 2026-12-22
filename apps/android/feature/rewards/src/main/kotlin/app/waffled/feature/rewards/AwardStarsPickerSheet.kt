@@ -23,7 +23,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,28 +93,16 @@ fun AwardStarsPickerSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel", style = WF.type.label, color = WF.colors.primary)
-                }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "Award stars",
-                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
-                    color = WF.colors.ink,
-                )
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.size(64.dp))
-            }
+            SheetTitleRow("Award stars", onCancel = onDismiss)
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Hand out ad-hoc stars",
+                    text = "Award stars",
                     style = WF.type.serif(22.sp, FontWeight.Bold),
                     color = WF.colors.ink,
                 )
                 Text(
-                    text = "For something great that wasn’t a chore.",
+                    text = "Hand out ad-hoc stars for something great.",
                     style = WF.type.bodySmall,
                     color = WF.colors.ink3,
                 )
@@ -158,7 +145,7 @@ fun AwardStarsPickerSheet(
                             color = WF.colors.ink,
                         )
                     }
-                    AmountStep(plus = true) { amount = (amount + 1).coerceAtMost(1_000) }
+                    AmountStep(plus = true) { amount += 1 }
                 }
                 if (currencies.size > 1) {
                     FlowRow(
@@ -254,7 +241,7 @@ internal fun PersonChip(
 }
 
 @Composable
-private fun AmountStep(plus: Boolean, onClick: () -> Unit) {
+internal fun AmountStep(plus: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(36.dp)

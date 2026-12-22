@@ -25,13 +25,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,6 +68,7 @@ import kotlinx.coroutines.launch
  *
  * **Scope:** phone layout only. The `embedded` iPad/kiosk variant is a later phase.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RewardShopScreen(
     personId: String,
@@ -81,6 +87,9 @@ fun RewardShopScreen(
     var celebration by remember { mutableStateOf<Celebrated?>(null) }
     var showSavingPicker by remember { mutableStateOf(false) }
     var giving by remember { mutableStateOf(false) }
+    var trading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshes by remember { mutableIntStateOf(0) }
     var redeemError by remember { mutableStateOf<String?>(null) }
 
     // Observed, not read through the model's getters: a plain getter never recomposes, so
@@ -88,6 +97,7 @@ fun RewardShopScreen(
     val snapshot by model.state.collectAsStateWithLifecycle()
     val economy = snapshot.value ?: RewardsEconomy()
     val rewards = economy.rewards
+    val conversions by model.conversionsState.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { model.ensureLoaded() }
 
     // The saving-toward pin lives on a per-person endpoint the model doesn't own, so it
@@ -95,7 +105,7 @@ fun RewardShopScreen(
     // instead would double-fetch on every write AND skip the refetch when a write's
     // reload failed — stale in exactly the case that matters. See `RewardsModel.revision`.
     val revision by model.revision.collectAsStateWithLifecycle()
-    LaunchedEffect(personId, revision) {
+    LaunchedEffect(personId, revision, refreshes) {
         // Best-effort: the shop is perfectly usable without the pin, so a failure here
         // must not blank the catalog.
         overview = runCatching { model.api.personOverview(personId) }.getOrNull()
@@ -120,95 +130,96 @@ fun RewardShopScreen(
             .filter { it.second.isNotEmpty() }
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            scope.launch {
+                refreshing = true
+                model.load()
+                refreshes += 1
+                refreshing = false
+            }
+        },
         modifier = modifier
             .fillMaxSize()
             .background(WF.colors.canvas),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 12.dp,
-            // Content scrolls UNDER the tab bar.
-            bottom = WF.spacing.tabBarClearance,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(span = { FullRow }) {
-            WalletHero(
-                name = model.person(personId)?.name,
-                symbol = walletCurrency?.symbol?.takeIf { it.isNotBlank() } ?: "⭐",
-                label = walletCurrency?.label?.takeIf { it.isNotBlank() } ?: "Stars",
-                balance = model.balance(personId, walletKey),
-            )
-        }
-
-        item(span = { FullRow }) {
-            SavingTowardCard(
-                saving = saving,
-                colorHex = walletCurrency?.color,
-                symbol = walletCurrency?.symbol?.takeIf { it.isNotBlank() } ?: "⭐",
-                // Anyone may choose their own target — the pin is a personal nudge, not
-                // a catalog edit, so it is not gated on `reward.manage`.
-                canPick = rewards.isNotEmpty(),
-                canRedeem = maySpend,
-                onChange = { showSavingPicker = true },
-                onRedeem = {
-                    // Route the hero's Redeem through the same confirm sheet a tile uses,
-                    // so the debit is always shown before it happens.
-                    redeemFor = rewards.firstOrNull { it.id == saving?.id }
-                },
-            )
-        }
-
-        if (presentCategories.size > 1) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                // Content scrolls UNDER the tab bar.
+                bottom = WF.spacing.tabBarClearance,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             item(span = { FullRow }) {
-                CategoryChips(
-                    categories = presentCategories,
-                    selected = activeCategory,
-                    onSelect = { category = it },
-                )
-            }
-        }
-
-        when {
-            rewards.isEmpty() && !snapshot.loaded ->
-                item(span = { FullRow }) { WaffledLoading(top = 48.dp) }
-
-            rewards.isEmpty() -> item(span = { FullRow }) {
-                Text(
-                    text = "No rewards yet — a parent can add them.",
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp),
-                    style = WF.type.body,
-                    color = WF.colors.ink3,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                WalletHero(
+                    name = model.person(personId)?.name,
+                    symbol = walletCurrency?.symbol?.takeIf { it.isNotBlank() } ?: "⭐",
+                    label = walletCurrency?.label?.takeIf { it.isNotBlank() } ?: "Stars",
+                    balance = model.balance(personId, walletKey),
+                    savingLine = saving?.let {
+                        "🚀 ${RewardsMath.toGo(it.have, it.cost)} to go for ${it.title}"
+                    } ?: "＋ Pick something to save toward",
+                    // The pin is a personal nudge, not a catalog edit, so anyone may set it.
+                    onSaving = { showSavingPicker = true },
+                    onTrade = ({ trading = true }).takeIf { maySpend && conversions.isNotEmpty() },
                 )
             }
 
-            else -> sections.forEach { (cat, items) ->
+            if (presentCategories.isNotEmpty()) {
                 item(span = { FullRow }) {
-                    SectionHeader(
-                        category = cat,
-                        canGet = items.count {
-                            RewardsMath.canAfford(model.balance(personId, it.currency), it.cost)
-                        },
+                    CategoryChips(
+                        categories = presentCategories,
+                        selected = activeCategory,
+                        onSelect = { category = it },
                     )
                 }
-                items(items, key = { it.id }) { reward ->
-                    RewardTile(
-                        reward = reward,
-                        category = cat,
-                        symbol = model.symbol(reward.currency),
-                        balance = model.balance(personId, reward.currency),
-                        canManage = canManage,
-                        maySpend = maySpend,
-                        ownerFirstName = model.person(personId)?.name?.substringBefore(' ')
-                            ?.takeIf { it.isNotBlank() } ?: "them",
-                        busy = giving,
-                        onRedeem = { redeemFor = reward },
-                        onEdit = { onEdit(reward) },
+            }
+
+            when {
+                rewards.isEmpty() && !snapshot.loaded ->
+                    item(span = { FullRow }) { WaffledLoading(top = 48.dp) }
+
+                rewards.isEmpty() -> item(span = { FullRow }) {
+                    Text(
+                        text = "No rewards yet — a parent can add them.",
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp),
+                        style = WF.type.body,
+                        color = WF.colors.ink3,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
+                }
+
+                else -> sections.forEach { (cat, items) ->
+                    item(span = { FullRow }) {
+                        SectionHeader(
+                            category = cat,
+                            canGet = items.count {
+                                RewardsMath.canAfford(model.balance(personId, it.currency), it.cost)
+                            },
+                        )
+                    }
+                    items(items, key = { it.id }) { reward ->
+                        RewardTile(
+                            reward = reward,
+                            category = cat,
+                            symbol = model.symbol(reward.currency),
+                            balance = model.balance(personId, reward.currency),
+                            canManage = canManage,
+                            maySpend = maySpend,
+                            ownerFirstName = model.person(personId)?.name?.substringBefore(' ')
+                                ?.takeIf { it.isNotBlank() } ?: "them",
+                            busy = giving,
+                            onRedeem = { redeemFor = reward },
+                            onEdit = { onEdit(reward) },
+                        )
+                    }
                 }
             }
         }
@@ -267,11 +278,22 @@ fun RewardShopScreen(
         )
     }
 
+    if (trading) {
+        TradeSheet(
+            personId = personId,
+            personName = model.person(personId)?.name ?: "them",
+            conversions = conversions,
+            model = model,
+            onDismiss = { trading = false },
+        )
+    }
+
     if (showSavingPicker) {
         SavingTowardPickerSheet(
             options = overview?.rewardShop.orEmpty(),
             currentId = saving?.id,
             symbolFor = model::symbol,
+            colorHexFor = { model.currency(it)?.color },
             onPick = { rewardId ->
                 showSavingPicker = false
                 scope.launch { model.setSavingToward(personId = personId, rewardId = rewardId) }
@@ -289,15 +311,19 @@ private data class Celebrated(
 )
 
 /**
- * The wallet hero — this person's balance in the currency they're saving in.
- *
- * The violet gradient replaces iOS's literal `Color(light: 0x9169EA, dark: 0x6E56CF)`
- * pair with `ai2 → ai`, which deepens in both themes (light 0xA48CF0 → 0x8C74E8, dark
- * 0x8C74E8 → 0x6E56CF) and so needs no platform-only colour. White text is correct on a
- * saturated coloured fill — this is not an `ink` surface.
+ * The wallet card: a balance, what it is being saved for, and a trade button when the
+ * household has rates. The gradient deepens in dark, so its fixed-white text stays readable.
  */
 @Composable
-private fun WalletHero(name: String?, symbol: String, label: String, balance: Int) {
+private fun WalletHero(
+    name: String?,
+    symbol: String,
+    label: String,
+    balance: Int,
+    savingLine: String,
+    onSaving: () -> Unit,
+    onTrade: (() -> Unit)?,
+) {
     val onHero = WF.colors.onMedia
     Row(
         modifier = Modifier
@@ -317,7 +343,7 @@ private fun WalletHero(name: String?, symbol: String, label: String, balance: In
         ) {
             Text(text = symbol, style = TextStyle(fontSize = 26.sp))
         }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = "${(name ?: "My").uppercase()}’S ${label.uppercase()}",
                 style = TextStyle(
@@ -341,6 +367,31 @@ private fun WalletHero(name: String?, symbol: String, label: String, balance: In
                     modifier = Modifier.padding(bottom = 4.dp),
                     style = TextStyle(fontSize = 18.sp),
                     color = onHero.copy(alpha = 0.9f),
+                )
+            }
+            Text(
+                text = savingLine,
+                modifier = Modifier.clickable(onClick = onSaving).padding(vertical = 4.dp),
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                color = onHero.copy(alpha = 0.92f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onTrade != null) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(WF.radius.pill))
+                    .background(onHero.copy(alpha = 0.18f))
+                    .clickable(onClick = onTrade),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.SwapHoriz,
+                    contentDescription = "Trade currencies",
+                    tint = onHero,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }

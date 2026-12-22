@@ -358,13 +358,7 @@ class RewardsApi(
 
     // ---- conversions -----------------------------------------------------------
 
-    /**
-     * The household's trade rates.
-     *
-     * Ported so the Family module's trade sheet has a slice to call; the rewards shop
-     * itself deliberately shows no trade affordance yet (see [RewardsMath.maxTrades] for
-     * the integer arithmetic a trade UI needs).
-     */
+    /** The household's trade rates; empty when it has set none. */
     suspend fun conversions(): List<Conversion> =
         send<ConversionListEnvelope>(HttpMethod.Get, "api/conversions").conversions
 

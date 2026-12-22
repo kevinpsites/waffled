@@ -93,6 +93,40 @@ class RewardsModelTest {
     }
 
     @Test
+    fun `trade rates load with the economy, and doing without them is not an error`() = runTest {
+        model.load()
+        assertTrue(model.conversionsState.value.isEmpty())
+        assertFalse(model.error)
+
+        route("/api/conversions", RATES)
+        model.load()
+        assertEquals(listOf("c1"), model.conversionsState.value.map { it.id })
+    }
+
+    @Test
+    fun `a trade reloads balances and tells the rest of the app`() = runTest {
+        model.load()
+        route("/api/conversions/c1/apply", """{"ok":true}""")
+        val balanceReads = paths.count { it.startsWith("/api/balances") }
+        val revision = refreshBus.revisionOf(RefreshDomain.Rewards)
+
+        assertNull(model.trade("c1", personId = "p1", times = 1))
+
+        assertEquals(balanceReads + 1, paths.count { it.startsWith("/api/balances") })
+        assertEquals(revision + 1, refreshBus.revisionOf(RefreshDomain.Rewards))
+    }
+
+    /** The API refuses with a 409; the wire type also allows a 200 carrying `ok: false`. */
+    @Test
+    fun `a refused trade says why either way it arrives`() = runTest {
+        route("/api/conversions/c1/apply", """{"error":"Conflict","message":"not enough stars"}""", status = 409)
+        assertEquals("Not enough to trade that many times.", model.trade("c1", "p1", 9))
+
+        route("/api/conversions/c1/apply", """{"ok":false,"error":"not enough stars"}""")
+        assertEquals("Not enough to trade that many times.", model.trade("c1", "p1", 9))
+    }
+
+    @Test
     fun `ensureLoaded fetches the economy once and publishes it on the observed state`() = runTest {
         assertFalse(model.state.value.loaded)
 
@@ -326,6 +360,14 @@ class RewardsModelTest {
                {"personId":"p2","name":"Sib","avatarEmoji":"😀","colorHex":"#E0548B","stars":4,
                 "balances":[{"currency":"stars","balance":4}],"recent":[]}
              ]}
+        """
+
+        const val RATES = """
+            {"conversions":[
+              {"id":"c1","fromCurrency":"stars","toCurrency":"sticks","fromAmount":10,"toAmount":1,
+               "from":{"key":"stars","label":"Stars","symbol":"⭐"},
+               "to":{"key":"sticks","label":"Sticks","symbol":"🥢"}}
+            ]}
         """
 
         const val CATALOG = """

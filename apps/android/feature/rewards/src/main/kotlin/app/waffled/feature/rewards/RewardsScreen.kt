@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
@@ -28,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +73,7 @@ import kotlinx.coroutines.launch
  * **Scope:** phone layout only — the kiosk header and the pushed (non-embedded) shop are
  * a later phase.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RewardsScreen(
     model: RewardsModel,
@@ -77,6 +81,7 @@ fun RewardsScreen(
     me: Person?,
     modifier: Modifier = Modifier,
 ) {
+    val scope = rememberCoroutineScope()
     val snapshot by model.state.collectAsStateWithLifecycle()
     val loading by model.loadingState.collectAsStateWithLifecycle()
     val failed by model.errorState.collectAsStateWithLifecycle()
@@ -140,15 +145,26 @@ fun RewardsScreen(
 
             loading && !model.loaded -> WaffledLoading(top = 60.dp)
 
-            else -> WaffledEmptyState(
-                emoji = if (failed) "😕" else "🎁",
-                title = if (failed) "Couldn’t load rewards" else "No family members yet",
-                message = if (failed) {
-                    "Pull down on the shop to try again."
-                } else {
-                    "Add someone in Settings to start earning."
-                },
-            )
+            else -> PullToRefreshBox(
+                isRefreshing = loading,
+                onRefresh = { scope.launch { model.load() } },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                // Pulling needs something that scrolls under it, even to say nothing loaded.
+                LazyColumn(Modifier.fillMaxSize()) {
+                    item {
+                        WaffledEmptyState(
+                            emoji = if (failed) "😕" else "🎁",
+                            title = if (failed) "Couldn’t load rewards" else "No family members yet",
+                            message = if (failed) {
+                                "Pull to refresh to try again."
+                            } else {
+                                "Add someone in Settings to start earning."
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -214,7 +230,7 @@ private fun RewardsHeader(
         Text(
             text = "Rewards",
             modifier = Modifier.weight(1f),
-            style = WF.type.hero,
+            style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
             color = WF.colors.ink,
         )
         // An approver with an empty queue gets no bell — a badge-less bell that opens an
@@ -224,7 +240,7 @@ private fun RewardsHeader(
                 Icon(
                     imageVector = Icons.Filled.NotificationsActive,
                     contentDescription = "$pendingCount waiting for approval",
-                    tint = WF.colors.ink2,
+                    tint = WF.colors.primary,
                     modifier = Modifier.size(22.dp),
                 )
                 WaffledStatusBadge(
@@ -251,7 +267,7 @@ private fun RewardsHeader(
             Icon(
                 imageVector = Icons.Filled.Tune,
                 contentDescription = "Manage rewards",
-                tint = WF.colors.ink2,
+                tint = WF.colors.primary,
                 modifier = Modifier
                     .clickable(onClick = onManage)
                     .padding(8.dp)
@@ -435,6 +451,12 @@ private fun CatalogRow(
             maxLines = 1,
         )
         CoinChip(symbol = symbol, colorHex = colorHex, amount = reward.cost)
+        Icon(
+            imageVector = Icons.Filled.Edit,
+            contentDescription = null,
+            tint = WF.colors.ink3,
+            modifier = Modifier.size(15.dp),
+        )
     }
 }
 

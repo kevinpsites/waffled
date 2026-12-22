@@ -52,10 +52,14 @@ class RewardsModel(
     private val _loading = MutableStateFlow(false)
     private val _error = MutableStateFlow(false)
     private val _revision = MutableStateFlow(0)
+    private val _conversions = MutableStateFlow<List<RewardsApi.Conversion>>(emptyList())
 
     val state: StateFlow<RestDomain.Snapshot<RewardsEconomy>> = domain.state
     val loadingState: StateFlow<Boolean> = _loading.asStateFlow()
     val errorState: StateFlow<Boolean> = _error.asStateFlow()
+
+    /** The household's trade rates. */
+    val conversionsState: StateFlow<List<RewardsApi.Conversion>> = _conversions.asStateFlow()
 
     /**
      * Bumped once per write, for screens holding state this model doesn't own.
@@ -132,6 +136,8 @@ class RewardsModel(
             // keep what we had so a flaky network never blanks the shop, but still mark
             // it loaded so we don't sit on a spinner forever.
             domain.apply(next)
+            // Best-effort: the shop works without trading, so a failure keeps the last rates.
+            runCatching { api.conversions() }.onSuccess { _conversions.value = it }
         } finally {
             _loading.value = false
         }
@@ -206,6 +212,14 @@ class RewardsModel(
             is WaffledApiException -> f.userMessage
             else -> REDEEM_FAILED
         }
+    }
+
+    /** Trade a person's balance at a rate, [times] over. Null on success, else what to show. */
+    suspend fun trade(conversionId: String, personId: String, times: Int): String? {
+        var result: RewardsApi.ConversionResult? = null
+        val failure = attempt { result = api.applyConversion(conversionId, personId, times) }
+        if (failure == null && result?.ok == true) return null
+        return TradeQuote.errorText((failure as? WaffledApiException)?.userMessage ?: result?.error)
     }
 
     suspend fun approve(redemptionId: String): Boolean = write { api.approveRedemption(redemptionId) }
