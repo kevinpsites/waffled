@@ -1,5 +1,6 @@
 package app.waffled.feature.meals
 
+import app.waffled.core.food.FoodApi
 import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.network.WaffledHttp
 import app.waffled.core.testing.ApiTestHarness
@@ -9,8 +10,6 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.time.LocalDate
-import java.time.ZoneId
-import java.util.Locale
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -28,6 +27,7 @@ class MonthPlannerModelTest {
     private val harness = ApiTestHarness()
     private lateinit var client: HttpClient
     private var firstDay: HouseholdWeekStart? = HouseholdWeekStart.Sunday
+    private var today: LocalDate = LocalDate.parse("2026-09-15")
     private lateinit var model: MonthPlannerModel
 
     @Before
@@ -36,11 +36,10 @@ class MonthPlannerModelTest {
         client = WaffledHttp.client(harness.tokens, harness.serverAddress)
         model = MonthPlannerModel(
             api = MealsApi(client, harness.tokens),
-            zone = ZoneId.of("UTC"),
-            locale = Locale.US,
+            food = FoodApi(client, harness.tokens),
             firstDay = { firstDay },
             // Pinned so the fixture month can't rot as the real date moves on.
-            today = { LocalDate.parse("2026-09-15") },
+            today = { today },
         )
     }
 
@@ -82,36 +81,47 @@ class MonthPlannerModelTest {
     }
 
     @Test
-    fun `cells cover the grid and mark what is in month`() = runTest {
+    fun `the layout covers the month, dropping a last row that is all next month`() = runTest {
         loadMonth()
-        harness.takeRequest()
-
-        val cells = model.cells(model.entries.value)
-        assertEquals(42, cells.size)
-        assertEquals("2026-08-30", cells.first().ymd)
-        // The two leading cells belong to August and are drawn dimmed and inert.
-        assertTrue(cells.take(2).none { it.inMonth })
-        assertTrue(cells.first { it.ymd == "2026-09-01" }.inMonth)
-        assertEquals("Tacos", cells.first { it.ymd == "2026-09-02" }.entry?.displayTitle)
-        assertTrue(cells.first { it.ymd == "2026-09-15" }.isToday)
+        val layout = model.layout(model.entries.value)
+        // Aug 30 to Oct 3 is five weeks; the 42-day window's sixth is all October.
+        assertEquals(5, layout.weeks.size)
+        val first = layout.weeks.first()
+        assertEquals("2026-08-30", first.first().date)
+        assertTrue(first.take(2).none { it.inMonth })
+        assertEquals("Wed Sep 2", first[3].label)
+        assertEquals("Tacos", first[3].night?.title)
+        assertEquals("Tacos", first[3].cell?.title)
+        assertTrue(layout.day("2026-09-15")!!.isToday)
+        assertEquals("2026-09-15", layout.defaultSelection)
+        assertEquals(listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"), layout.weekdays)
+        assertEquals(listOf("S", "M", "T", "W", "T", "F", "S"), layout.weekdayInitials)
     }
 
-    /** A free-text "eating out" night gets a fork; a real plate never does. */
     @Test
-    fun `an eating-out night is drawn with a fork`() = runTest {
-        harness.enqueueJson(
-            """{"entries":[
-                 {"id":"x","date":"2026-09-04","mealType":"dinner","title":"Takeout"},
-                 {"id":"y","date":"2026-09-05","mealType":"dinner","title":"Takeout Night",
-                  "mealId":"m1","meal":{"id":"m1","name":"Takeout Night","recipes":[]}}
-               ]}""",
-        )
-        model.load()
+    fun `another month opens on its first`() = runTest {
+        harness.enqueueJson("""{"entries":[]}""")
+        model.step(1)
+        assertEquals("2026-10-01", model.layout(emptyList()).defaultSelection)
+    }
 
-        val cells = model.cells(model.entries.value)
-        assertEquals("🍴", cells.first { it.ymd == "2026-09-04" }.emoji)
-        // The plate is a real meal with real dishes, whatever it is called.
-        assertEquals("🍽️", cells.first { it.ymd == "2026-09-05" }.emoji)
+    /** The app can stay open across midnight; "this month" is the clock's, not the launch's. */
+    @Test
+    fun `the current month follows the household's clock`() {
+        today = LocalDate.parse("2026-10-01")
+        assertEquals("October 2026", model.monthYearLabel)
+        assertTrue(model.isCurrentMonth)
+    }
+
+    /** The button always means this week's shopping, whatever month is on screen. */
+    @Test
+    fun `the grocery count is this week's`() = runTest {
+        harness.enqueueJson("""{"entries":[],"grocery":{"weekStart":"2026-09-13","toBuy":4}}""")
+        model.loadGrocery()
+        val path = harness.takeRequest().path.orEmpty()
+        assertContains(path, "start=2026-09-13")
+        assertContains(path, "days=1")
+        assertEquals(PlanGroceryLink("2026-09-13", 4, weekOffset = 0), model.grocery.value)
     }
 
     @Test
@@ -120,6 +130,7 @@ class MonthPlannerModelTest {
         harness.takeRequest()
         harness.enqueueJson("""{"entry":{"id":"a"}}""")
         harness.enqueueJson("""{"entry":{"id":"b"}}""")
+        harness.enqueueError(500, "ServerError") // the settle reload; what's shown stays
 
         model.move("2026-09-02", "2026-09-09")
 
@@ -132,7 +143,7 @@ class MonthPlannerModelTest {
 
         assertEquals("Tacos", dinner("2026-09-09"))
         assertEquals("Curry", dinner("2026-09-02"))
-        assertNull(model.moveError.value)
+        assertNull(model.message.value)
     }
 
     @Test
@@ -145,7 +156,7 @@ class MonthPlannerModelTest {
 
         assertEquals("Tacos", dinner("2026-09-02"))
         assertEquals("Curry", dinner("2026-09-09"))
-        assertNotNull(model.moveError.value)
+        assertNotNull(model.message.value)
         // One attempted write and no reload — the server was never touched.
         assertEquals(baseline + 1, harness.requestCount)
     }
@@ -161,6 +172,7 @@ class MonthPlannerModelTest {
         harness.enqueueJson("""{"entry":{"id":"a"}}""")
         harness.enqueueError(500, "ServerError")
         harness.enqueueJson("""{"entry":{"id":"b"}}""")
+        harness.enqueueJson(month)
 
         model.move("2026-09-02", "2026-09-09")
 
@@ -169,7 +181,7 @@ class MonthPlannerModelTest {
         val compensation = harness.takeRequest().body.readUtf8()
         assertContains(compensation, """"date":"2026-09-09"""")
         assertContains(compensation, """"recipeId":"r2"""")
-        assertNotNull(model.moveError.value)
+        assertNotNull(model.message.value)
     }
 
     @Test
@@ -232,9 +244,10 @@ class MonthPlannerModelTest {
     @Test
     fun `a monday household's month grid and headings start on monday`() = runTest {
         firstDay = HouseholdWeekStart.Monday
-        assertEquals(listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"), model.weekdaySymbols)
         loadMonth()
         assertContains(harness.takeRequest().path.orEmpty(), "start=2026-08-31")
-        assertEquals(LocalDate.parse("2026-08-31"), model.cells(model.entries.value).first().date)
+        val layout = model.layout(model.entries.value)
+        assertEquals("2026-08-31", layout.weeks.first().first().date)
+        assertEquals("MON", layout.weekdays.first())
     }
 }

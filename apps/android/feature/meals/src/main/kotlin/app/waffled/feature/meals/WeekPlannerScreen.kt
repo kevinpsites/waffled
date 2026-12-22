@@ -1,350 +1,359 @@
 package app.waffled.feature.meals
 
-import app.waffled.core.model.HouseholdWeekStart
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Autorenew
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.design.DashedAddTile
 import app.waffled.core.design.DismissibleErrorBanner
+import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
-import app.waffled.core.model.RecipeRef
+import app.waffled.core.design.WaffledFilterPill
+import app.waffled.core.design.WaffledLoading
 import kotlinx.coroutines.launch
-import app.waffled.core.design.RecipeGradient
-import androidx.compose.material.icons.filled.MoreHoriz
+
+private val RowLabelWidth = 84.dp
 
 /**
- * The weekly meal planner — a day-by-day list of what is planned, with plan / change /
- * move / clear, and the ✨ "Plan my week" sheet.
- *
- * With `kiosk`, the week is a meal-by-day grid that fills the page ([KioskWeekGrid]).
- *
- * Two seams keep this module independent of the recipes feature: [recipePicker] is a
- * host-supplied picker that answers with a [RecipeRef], and [onOpenRecipe] hands a recipe
- * id back to whoever owns recipe detail.
+ * Room for a stacked pick box with its two 44dp buttons and for "Start cooking". A narrower
+ * tablet draws the phone's day cards under the tablet header instead.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+private val MinGridColumn = 128.dp
+
+/**
+ * The Plan week. A tablet draws a meal by day grid: dinner plus whichever meals the week
+ * uses; a phone draws day cards the same way. Dragging a meal onto another day swaps them.
+ */
 @Composable
-fun WeekPlannerScreen(
+internal fun WeekPlannerScreen(
     model: WeekPlannerModel,
-    /** The household's `week_start`, or null when no household row has synced yet. */
-    householdWeekStart: HouseholdWeekStart?,
-    /** Household size, for the plan sheet's "whole family" option. */
-    familySize: Int,
-    /** The library pool the plan sheet falls back to when the model repeats itself. */
-    libraryRecipes: List<RecipeRef>,
-    onOpenRecipe: (String) -> Unit,
-    onOpenMeal: (MealDTO) -> Unit,
-    recipePicker: @Composable (onPick: (RecipeRef) -> Unit, onDismiss: () -> Unit) -> Unit,
+    host: PlanHost,
+    onMode: (PlanMode) -> Unit,
+    kiosk: Boolean,
     modifier: Modifier = Modifier,
-    kiosk: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
+    val state = rememberPlanBoardState()
+    val actions = rememberNightActions(model, state, host, scope)
+    val drag = remember { PlanDragState() }
+
     val entries by model.entries.collectAsStateWithLifecycle()
+    val offset by model.weekOffset.collectAsStateWithLifecycle()
+    val extraRows by model.extraRows.collectAsStateWithLifecycle()
+    val loaded by model.loaded.collectAsStateWithLifecycle()
     val loading by model.loading.collectAsStateWithLifecycle()
-    val moveError by model.moveError.collectAsStateWithLifecycle()
+    val message by model.message.collectAsStateWithLifecycle()
+    val busyPick by model.busyPick.collectAsStateWithLifecycle()
+    val rerolling by model.rerolling.collectAsStateWithLifecycle()
+    val grocery by model.grocery.collectAsStateWithLifecycle()
+    val layout = remember(entries, extraRows, offset, model.windowStart, model.todayYmd) { model.layout(entries, extraRows) }
 
-    // Precomputed once per data change — never in a row. Date math in a render path is
-    // one of the two documented performance traps carried over from iOS.
-    val days = remember(entries, model.weekOffset.collectAsStateWithLifecycle().value) { model.days(entries) }
-    val hasEmptyNight = remember(entries) { model.hasEmptyNight(entries) }
+    PlanAutoReload(model, host.refreshBus, model::reloadIfAllowed)
 
-    var pickTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var moveSource by remember { mutableStateOf<WeekEntryDTO?>(null) }
-    var planningWeek by remember { mutableStateOf(false) }
+    val step: (Int) -> Unit = { scope.launch { model.step(it) } }
+    val back: () -> Unit = { scope.launch { model.jumpToThisWeek() } }
+    val spinner = !loaded && loading
+    val aiButton = @Composable {
+        PlanAIButton(
+            "Plan my week",
+            onPlan = { state.planning = true },
+            reroll = PlanRerollMenu(rerolling, layout.rerollBlocker) { scope.launch { model.rerollUnlocked() } },
+        )
+    }
+    val banner: @Composable () -> Unit = { message?.let { DismissibleErrorBanner(it, model::dismissMessage) } }
+    val dayCards: LazyListScope.(Modifier) -> Unit = { cardModifier ->
+        if (spinner) {
+            item(key = "loading") { WaffledLoading() }
+        } else {
+            items(layout.days, key = { it.date }) { day ->
+                DayCard(day, busyPick, actions, drag, onAdd = { state.pick(day.date, it) }, cardModifier)
+            }
+        }
+    }
+    // A day card has no slot of its own, so the meal keeps the one it came from.
+    val dropOnDay: (PlanDragged, String) -> Unit = { source, day ->
+        scope.launch { model.move(source.date, source.mealType, day, source.mealType) }
+    }
 
     if (kiosk) {
-        KioskWeekGrid(
-            loading = loading,
-            onRefresh = { scope.launch { model.reloadIfAllowed() } },
-            days = days,
-            slots = model.allSlots,
-            weekLabel = model.weekLabel,
-            isThisWeek = model.isThisWeek,
-            canPlanWeek = hasEmptyNight,
-            moveError = moveError,
-            onDismissMoveError = model::dismissMoveError,
-            onPlanWeek = { planningWeek = true },
-            onStep = { scope.launch { model.step(it) } },
-            onJump = { scope.launch { model.jumpToThisWeek() } },
-            onPlan = { date, slot -> pickTarget = date to slot },
-            onOpen = { openEntry(it, onOpenRecipe, onOpenMeal) },
-            onMove = { moveSource = it },
-            onRemove = { scope.launch { model.clear(it.date, it.mealType) } },
-            modifier = modifier,
-        )
+        BoxWithConstraints(modifier.fillMaxSize()) {
+            val column = (maxWidth - KioskPlanPadding * 2 - RowLabelWidth - 8.dp * 7) / 7
+            KioskPlanPage(
+                header = {
+                    PlanStepButton(forward = false, "week") { step(-1) }
+                    PlanRangeTitle(layout.range, layout.summary, offset != 0, "this week", back)
+                    PlanStepButton(forward = true, "week") { step(1) }
+                    PlanViewMenu(PlanMode.Week, onMode)
+                    Spacer(Modifier.weight(1f))
+                    aiButton()
+                },
+                banner = banner,
+                onRefresh = model::reloadIfAllowed,
+            ) {
+                if (column < MinGridColumn) {
+                    val list = rememberLazyListState()
+                    LazyColumn(
+                        Modifier.fillMaxSize().planDropArea(drag, list, onDrop = dropOnDay),
+                        list,
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) { dayCards(Modifier.widthIn(max = 720.dp)) }
+                } else {
+                    val scroll = rememberScrollState()
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .planDropArea(drag, scroll) { source, cell ->
+                                val (date, slot) = cell.split('|')
+                                scope.launch { model.move(source.date, source.mealType, date, slot) }
+                            }
+                            .verticalScroll(scroll)
+                            .padding(top = 2.dp, bottom = 28.dp),
+                    ) {
+                        if (spinner) WaffledLoading()
+                        else WeekGrid(layout, busyPick, actions, drag, onAdd = state::pick, onAddRow = model::addRow)
+                    }
+                }
+            }
+        }
     } else {
-        PullToRefreshBox(
-            isRefreshing = loading,
-            onRefresh = { scope.launch { model.reloadIfAllowed() } },
-            modifier = modifier.fillMaxSize().background(WF.colors.canvas),
-        ) {
+        val list = rememberLazyListState()
+        PlanRefreshBox(model::reloadIfAllowed, modifier.fillMaxSize()) {
             LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 16.dp, end = 16.dp, top = 6.dp, bottom = WF.spacing.tabBarClearance,
-                ),
+                Modifier
+                    .fillMaxSize()
+                    .planDropArea(drag, list, bottomInset = phoneBarInset(), onDrop = dropOnDay)
+                    .weekSwipe(step),
+                list,
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = WF.spacing.tabBarClearance),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "header") {
-                    PeriodHeader(
-                        title = model.weekLabel,
-                        jumpLabel = if (model.isThisWeek) null else "Jump to this week",
-                        onPrevious = { scope.launch { model.step(-1) } },
-                        onNext = { scope.launch { model.step(1) } },
-                        onJump = { scope.launch { model.jumpToThisWeek() } },
-                    )
-                }
-                if (moveError != null) {
-                    item(key = "move-error") {
-                        DismissibleErrorBanner(message = moveError.orEmpty(), onDismiss = model::dismissMoveError)
+                item(key = "header") { PlanPhoneHeader(layout.range, layout.summary, offset != 0, "week", step, back) }
+                item(key = "tools") {
+                    PlanToolsRow {
+                        PlanViewMenu(PlanMode.Week, onMode)
+                        PlanGroceryPill(grocery, { "${it.toBuy}" }, description = null, host)
+                        Spacer(Modifier.weight(1f))
+                        aiButton()
                     }
                 }
-                if (hasEmptyNight) {
-                    item(key = "plan-cta") {
-                        PlanCta("Plan my week", onClick = { planningWeek = true })
-                    }
-                }
-                items(days, key = { it.ymd }) { day ->
-                    DayCard(
-                        day = day,
-                        primarySlots = model.primarySlots,
-                        onPlan = { slot -> pickTarget = day.ymd to slot },
-                        onOpen = { entry -> openEntry(entry, onOpenRecipe, onOpenMeal) },
-                        onChange = { entry -> pickTarget = entry.date to entry.mealType },
-                        onMove = { entry -> moveSource = entry },
-                        onRemove = { entry -> scope.launch { model.clear(entry.date, entry.mealType) } },
-                    )
-                }
+                if (message != null) item(key = "message") { banner() }
+                dayCards(Modifier)
             }
         }
     }
 
-    pickTarget?.let { (date, slot) ->
-        recipePicker(
-            { recipe ->
-                pickTarget = null
-                scope.launch { model.plan(date, slot, recipe.id) }
-            },
-            { pickTarget = null },
-        )
-    }
-
-    moveSource?.let { source ->
-        val targets = remember(source, entries) { model.moveTargets(source.date, source.mealType) }
-        val labels = remember(days) { days.associate { it.ymd to "${it.weekdayLabel} ${it.dayLabel}" } }
-        MoveMealSheet(
-            movingTitle = source.displayTitle,
-            movingEmoji = source.displayEmoji,
-            targets = targets,
-            dayLabel = { labels[it] ?: it },
-            onPick = { target ->
-                moveSource = null
-                scope.launch { model.move(source.date, source.mealType, target.date, target.mealType) }
-            },
-            onDismiss = { moveSource = null },
-        )
-    }
-
-    if (planningWeek) {
+    PlanBoardSheets(
+        model, state, host, scope,
+        dayLabel = { date -> layout.days.firstOrNull { it.date == date }?.title ?: date },
+        moveTargets = { model.moveTargets(it.date, it.mealType) },
+    )
+    if (state.planning) {
         PlanWeekSheet(
-            start = MealsFormat.ymd(model.weekStart),
+            start = model.windowStart,
             weekDays = model.weekDays,
-            familySize = familySize,
-            libraryRecipes = libraryRecipes,
-            householdWeekStart = householdWeekStart,
+            familySize = host.familySize,
+            libraryRecipes = host.libraryRecipes,
+            householdWeekStart = host.householdWeekStart,
             api = model.api,
-            recipePicker = recipePicker,
-            onApplied = { scope.launch { model.load() } },
-            onDismiss = { planningWeek = false },
+            nightPicker = host.nightPicker,
+            recipePreview = host.recipePreview,
+            kiosk = kiosk,
+            onApplied = {
+                host.refreshBus?.bump(app.waffled.core.network.RefreshDomain.Meals)
+                scope.launch { model.reloadIfAllowed() }
+            },
+            onDismiss = { state.planning = false },
         )
     }
 }
 
-/**
- * Open a planned slot.
- *
- * A plate-backed slot has no `recipeId`, so opening by recipe alone made the tap dead on a
- * dinner that was fully planned — check the plate FIRST. Free-text nights link nothing and
- * stay inert.
- */
-private fun openEntry(
-    entry: WeekEntryDTO,
-    onOpenRecipe: (String) -> Unit,
-    onOpenMeal: (MealDTO) -> Unit,
-) {
-    entry.platePlaceholder?.let { return onOpenMeal(it) }
-    entry.recipeId?.let(onOpenRecipe)
+/** The phone's row under the date. It flows: on a narrow phone the AI button takes a second line. */
+@Composable
+internal fun PlanToolsRow(content: @Composable androidx.compose.foundation.layout.FlowRowScope.() -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
 }
 
-/**
- * One day of the week.
- *
- * Meals interleave chronologically: for each primary slot, the planned entry if there is
- * one, otherwise a "Plan <Slot>" button — so the card reads in meal order rather than
- * entries-then-buttons. Snacks and any other non-primary slot render after dinner.
- */
+/** One day: its dinner (or a dashed add), then the other meals it has. */
 @Composable
 private fun DayCard(
-    day: PlannerDay,
-    primarySlots: List<String>,
-    onPlan: (String) -> Unit,
-    onOpen: (WeekEntryDTO) -> Unit,
-    onChange: (WeekEntryDTO) -> Unit,
-    onMove: (WeekEntryDTO) -> Unit,
-    onRemove: (WeekEntryDTO) -> Unit,
+    day: WeekDayLayout,
+    busyPick: String?,
+    actions: PlanNightActions,
+    drag: PlanDragState,
+    onAdd: (slot: String) -> Unit,
+    modifier: Modifier,
 ) {
-    WaffledCard(padding = 14.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                day.weekdayLabel,
-                style = WF.type.sectionLabel,
-                color = if (day.isToday) WF.colors.primary else WF.colors.ink2,
-            )
-            Text(day.dayLabel, style = WF.type.caption, color = WF.colors.ink3)
-            if (day.isToday) {
-                Text(
-                    "TODAY",
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(WF.colors.primary.copy(alpha = 0.12f))
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                    style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Black),
-                    color = WF.colors.primary,
-                )
+    val over = drag.hovered == day.date
+    val shape = RoundedCornerShape(WF.radius.lg)
+    WaffledCard(
+        modifier
+            .planDropCell(drag, day.date)
+            .then(if (over) Modifier.border(2.dp, WF.colors.primary, shape) else Modifier),
+        padding = 16.dp,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(day.title, style = WF.type.serif(20.sp), color = if (over) WF.colors.primary else WF.colors.ink)
+                if (day.state == PlanDayState.Today) PlanTodayBadge()
+                Spacer(Modifier.weight(1f))
+                PlanDayAddMenu(day, onAdd)
             }
-        }
-        Spacer(Modifier.size(10.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            primarySlots.forEach { slot ->
-                val entry = day.entry(slot)
-                if (entry != null) {
-                    EntryRow(entry, onOpen, onChange, onMove, onRemove)
-                } else {
-                    PlanSlotButton("Plan ${MealsFormat.slotLabel(slot)}", onClick = { onPlan(slot) })
+            day.phoneRows.forEach { slot ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel(slot)
+                    val night = day.night(slot)
+                    if (night != null) PlanNightRow(night, busyPick, actions, drag, large = slot == "dinner")
+                    else DashedAddTile("Add $slot", Modifier.fillMaxWidth().height(64.dp)) { onAdd(slot) }
                 }
-            }
-            // An existing snack (or any other non-primary meal type) still shows, in slot
-            // order — it just isn't offered as an add button.
-            day.entries.filterNot { it.mealType in primarySlots }.forEach { entry ->
-                EntryRow(entry, onOpen, onChange, onMove, onRemove)
             }
         }
     }
 }
 
+// ---- the tablet grid ---------------------------------------------------------------
+
 @Composable
-private fun EntryRow(
-    entry: WeekEntryDTO,
-    onOpen: (WeekEntryDTO) -> Unit,
-    onChange: (WeekEntryDTO) -> Unit,
-    onMove: (WeekEntryDTO) -> Unit,
-    onRemove: (WeekEntryDTO) -> Unit,
+private fun WeekGrid(
+    layout: WeekLayout,
+    busyPick: String?,
+    actions: PlanNightActions,
+    drag: PlanDragState,
+    onAdd: (date: String, slot: String) -> Unit,
+    onAddRow: (slot: String) -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-    val category = entry.recipe?.category ?: entry.mealType
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(WF.radius.sm))
-                .clickable(enabled = entry.isOpenable) { onOpen(entry) },
-            horizontalArrangement = Arrangement.spacedBy(11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(remember(category) { RecipeGradient.brush(category) }),
-                contentAlignment = Alignment.Center,
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(RowLabelWidth))
+            layout.days.forEach { day -> DayHeading(day, { onAdd(day.date, it) }, Modifier.weight(1f)) }
+        }
+        layout.rows.forEach { slot ->
+            Row(
+                // Every cell takes its row's tallest card.
+                Modifier.fillMaxWidth().heightIn(min = if (slot == "dinner") 220.dp else 72.dp).height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(entry.displayEmoji, style = TextStyle(fontSize = 22.sp))
-            }
-            Column(Modifier.weight(1f)) {
                 Text(
-                    entry.displayTitle,
-                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                    color = WF.colors.ink,
+                    slot.uppercase(),
+                    Modifier.width(RowLabelWidth).padding(top = 10.dp),
+                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 0.6.sp),
+                    color = WF.colors.ink2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (entry.mealType != "dinner") {
-                        PlanTag(MealsFormat.slotLabel(entry.mealType))
-                    }
-                    if (entry.isMealBacked) {
-                        val n = entry.dishCount
-                        PlanTag("🥘 $n ${if (n == 1) "dish" else "dishes"}")
-                    }
-                    entry.recipe?.cookTimeMinutes?.let {
-                        Text("🕐 ${it}m", style = WF.type.caption, color = WF.colors.ink3)
-                    }
-                    entry.cook?.name?.let {
-                        Text("👩‍🍳 $it", style = WF.type.caption, color = WF.colors.ink3)
-                    }
+                layout.days.forEach { day ->
+                    GridCell(day, slot, busyPick, actions, drag, { onAdd(day.date, slot) }, Modifier.weight(1f).fillMaxHeight())
                 }
             }
         }
-        Box {
-            Icon(
-                Icons.Filled.MoreHoriz,
-                contentDescription = "Actions for ${entry.displayTitle}",
-                tint = WF.colors.ink3,
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .clickable { menuOpen = true }
-                    .padding(6.dp),
-            )
-            MealRowMenu(
-                expanded = menuOpen,
-                onDismiss = { menuOpen = false },
-                items = listOf(
-                    MenuAction("Change", Icons.Filled.Autorenew, onClick = { onChange(entry) }),
-                    MenuAction("Move…", Icons.Filled.SwapHoriz, onClick = { onMove(entry) }),
-                    MenuAction("Remove", Icons.Filled.Delete, onClick = { onRemove(entry) }, destructive = true),
-                ),
-            )
+        if (layout.hiddenRows.isNotEmpty()) {
+            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                layout.hiddenRows.forEach { slot ->
+                    WaffledFilterPill(
+                        PlanRows.label(slot),
+                        Modifier.semantics { contentDescription = "Add a $slot row" },
+                        icon = Icons.Filled.Add,
+                        chevron = false,
+                    ) { onAddRow(slot) }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun DayHeading(day: WeekDayLayout, onAdd: (String) -> Unit, modifier: Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(day.title, style = WF.type.serif(18.sp), color = WF.colors.ink, maxLines = 1, softWrap = false)
+            if (day.state == PlanDayState.Today) PlanTodayBadge()
+        }
+        PlanDayAddMenu(day, onAdd)
+    }
+}
+
+@Composable
+private fun GridCell(
+    day: WeekDayLayout,
+    slot: String,
+    busyPick: String?,
+    actions: PlanNightActions,
+    drag: PlanDragState,
+    onAdd: () -> Unit,
+    modifier: Modifier,
+) {
+    val key = "${day.date}|$slot"
+    val cell = modifier
+        .planDropCell(drag, key)
+        .then(
+            if (drag.hovered == key) Modifier.border(2.dp, WF.colors.primary, RoundedCornerShape(WF.radius.md)) else Modifier,
+        )
+    val night = day.night(slot)
+    if (night == null) {
+        DashedAddTile("", cell, description = "Plan $slot on ${day.title}", onClick = onAdd)
+        return
+    }
+    val card = cell.planDragSource(
+        drag, day.date, slot, night.chipEmoji, night.title,
+        tapLabel = if (night.entry.isOpenable) "Open" else "Change",
+        onTap = { actions.open(night) },
+        actions = listOf(
+            PlanRowAction("Change") { actions.change(night) },
+            PlanRowAction("Move…") { actions.move(night) },
+        ),
+    )
+    when {
+        !night.kind.cooks -> PlanGridPlainCell(night, actions, card)
+        slot == "dinner" -> PlanGridNightCard(night, busyPick, actions, card)
+        else -> PlanGridCompactCard(night, actions, card)
     }
 }

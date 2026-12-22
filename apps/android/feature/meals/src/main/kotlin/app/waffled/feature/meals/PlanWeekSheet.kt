@@ -1,6 +1,24 @@
 package app.waffled.feature.meals
 
 import app.waffled.core.model.HouseholdWeekStart
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.style.TextAlign
+import app.waffled.core.design.SegmentedRow
+import app.waffled.core.food.PlanSlotPick
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,11 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledFieldCard
@@ -51,16 +65,10 @@ import java.time.LocalDate
 import app.waffled.core.design.RecipeGradient
 
 /**
- * The AI "Plan my week ✨" flow.
- *
- * A short config (meal · days · who you're cooking for · use-up · try-something-new ·
- * keep-in-mind) → one draft call → a review of per-night cards the user curates: **lock**
- * a night, **swap** to re-roll it, **pick** a recipe by hand, **move** it onto another
- * night, or **reshuffle** everything unlocked. Nothing is saved until Add.
- *
- * Phone layout only — iOS also has a two-column iPad sheet.
+ * The AI "Plan my week ✨" flow: a short config, one draft call, then a review of per-night
+ * cards the user curates (lock, swap, pick, move or drag, reshuffle). Nothing is saved until
+ * Add. A wide tablet shows the config and the result side by side.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlanWeekSheet(
     start: String,
@@ -69,10 +77,14 @@ fun PlanWeekSheet(
     libraryRecipes: List<RecipeRef>,
     householdWeekStart: HouseholdWeekStart?,
     api: MealsApi,
-    recipePicker: @Composable (onPick: (RecipeRef) -> Unit, onDismiss: () -> Unit) -> Unit,
+    /** Opened from a card's Pick; the sheet closes it after a choice. */
+    nightPicker: NightPicker,
     onApplied: () -> Unit,
     onDismiss: () -> Unit,
-    /** Arrives in "Use up first" — Cook from your pantry's spoiling items (iOS `seedUseUp`). */
+    /** Shows a drafted recipe over the sheet when its card is tapped. */
+    recipePreview: RecipePreview? = null,
+    kiosk: Boolean = false,
+    /** Arrives in "Use up first": Cook from your pantry's spoiling items. */
     seedUseUp: List<String> = emptyList(),
     // A host may reuse this planner for part of a week (Weekly Planning's Meals step); every
     // one of these defaults to the standalone behaviour.
@@ -84,7 +96,7 @@ fun PlanWeekSheet(
     note: String? = null,
     /**
      * Where an approved week goes INSTEAD of the per-slot writes. When set, [onApplied] is
-     * not called — the host owns the write and its own refresh.
+     * not called: the host owns the write and its own refresh.
      */
     onApply: (suspend (List<PlanCardDTO>) -> Boolean)? = null,
 ) {
@@ -100,44 +112,109 @@ fun PlanWeekSheet(
         )
     }
     val scope = rememberCoroutineScope()
-    val phase by model.phase.collectAsStateWithLifecycle()
 
+    PlanSheetFrame(
+        title = "Plan my week",
+        model = model,
+        copy = PlanSheetCopy(
+            idleTitle = "Draft your week",
+            idle = "Set the meal, days, and any notes on the left, then tap Plan my week.",
+            loadingTitle = "Drafting your week…",
+            loading = "Asking the kitchen AI — this can take a moment on a local model.",
+            emptyTitle = "Every night this week is already planned.",
+            empty = "Nothing to suggest — you’re all set.",
+            failedTitle = "Couldn’t plan the week",
+        ),
+        kiosk = kiosk,
+        onDismiss = onDismiss,
+        config = { WeekConfig(model, note) { scope.launch { model.suggest() } } },
+        review = {
+            WeekReview(model, nightPicker, recipePreview, kiosk) {
+                scope.launch {
+                    model.apply()
+                    if (onApply == null) onApplied()
+                    onDismiss()
+                }
+            }
+        },
+    )
+}
+
+/** What one plan sheet says outside its config and review. */
+internal data class PlanSheetCopy(
+    val idleTitle: String,
+    val idle: String,
+    val loadingTitle: String,
+    val loading: String,
+    val emptyTitle: String,
+    val empty: String,
+    val failedTitle: String,
+)
+
+private val ConfigPane = 300.dp
+
+/** Narrower than this and the panes get in each other's way, so the phases take turns. */
+private val TwoPaneMin = 760.dp
+
+/** The sheet both planners share: config then result, side by side when there is room. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PlanSheetFrame(
+    title: String,
+    model: PlanSheetModel,
+    copy: PlanSheetCopy,
+    kiosk: Boolean,
+    onDismiss: () -> Unit,
+    config: @Composable () -> Unit,
+    review: @Composable () -> Unit,
+) {
+    val phase by model.phase.collectAsStateWithLifecycle()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = if (kiosk) 1100.dp else BottomSheetDefaults.SheetMaxWidth,
         containerColor = WF.colors.canvas,
         dragHandle = null,
     ) {
-        Column(Modifier.fillMaxSize()) {
-            SheetHeader("Plan my week", onDismiss)
-            when (phase) {
-                PlanPhase.Config -> WeekConfig(model, note) { scope.launch { model.suggest() } }
-                PlanPhase.Loading -> PlanLoadingView(
-                    "Drafting your week…",
-                    "Asking the kitchen AI — this can take a moment on a local model.",
-                )
-                PlanPhase.Review -> WeekReview(model, recipePicker) {
-                    scope.launch {
-                        model.apply()
-                        if (onApply == null) onApplied()
-                        onDismiss()
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val twoPane = kiosk && maxWidth >= TwoPaneMin
+            Column(Modifier.fillMaxSize()) {
+                SheetHeader(title, onDismiss)
+                if (twoPane) {
+                    Row(Modifier.weight(1f)) {
+                        Box(Modifier.width(ConfigPane).fillMaxHeight()) { config() }
+                        VerticalDivider(color = WF.colors.hair)
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            PlanResult(phase, model, copy, review) { PlanMessageView("✨", copy.idleTitle, copy.idle) }
+                        }
                     }
-                }
-                PlanPhase.Empty -> PlanMessageView(
-                    "🎉",
-                    "Every night this week is already planned.",
-                    "Nothing to suggest — you're all set.",
-                )
-                PlanPhase.Failed -> {
-                    val message by model.errorMessage.collectAsStateWithLifecycle()
-                    PlanMessageView(
-                        "😕",
-                        "Couldn't plan the week",
-                        message ?: "The AI provider didn't respond. Try again.",
-                        onRetry = model::backToConfig,
-                    )
+                } else {
+                    Box(Modifier.weight(1f)) { PlanResult(phase, model, copy, review, config) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PlanResult(
+    phase: PlanPhase,
+    model: PlanSheetModel,
+    copy: PlanSheetCopy,
+    review: @Composable () -> Unit,
+    idle: @Composable () -> Unit,
+) {
+    when (phase) {
+        PlanPhase.Config -> idle()
+        PlanPhase.Loading -> PlanLoadingView(copy.loadingTitle, copy.loading)
+        PlanPhase.Review -> review()
+        PlanPhase.Empty -> PlanMessageView("🎉", copy.emptyTitle, copy.empty)
+        PlanPhase.Failed -> {
+            val message by model.errorMessage.collectAsStateWithLifecycle()
+            PlanMessageView(
+                "😕", copy.failedTitle, message ?: "The AI provider didn’t respond. Try again.",
+                onRetry = model::backToConfig,
+            )
         }
     }
 }
@@ -177,6 +254,7 @@ private fun WeekConfig(model: PlanWeekModel, note: String?, onSuggest: () -> Uni
     val wantToTryInput by model.wantToTryInput.collectAsStateWithLifecycle()
     val trySomethingNew by model.trySomethingNew.collectAsStateWithLifecycle()
     val keepInMind by model.keepInMind.collectAsStateWithLifecycle()
+    val busy = rememberPlanBusy(model)
 
     Column(Modifier.fillMaxSize()) {
         Column(
@@ -208,10 +286,9 @@ private fun WeekConfig(model: PlanWeekModel, note: String?, onSuggest: () -> Uni
             if (model.mealTypes.size > 1) {
                 WaffledFieldCard(title = "Plan which meal?") {
                     SegmentedRow(
-                        options = model.mealTypes,
-                        selected = mealType,
-                        label = MealsFormat::slotLabel,
-                        onSelect = { model.mealType.value = it },
+                        options = model.mealTypes.map(MealsFormat::slotLabel),
+                        selectedIndex = model.mealTypes.indexOf(mealType),
+                        onSelect = { model.mealType.value = model.mealTypes[it] },
                     )
                 }
             }
@@ -274,17 +351,28 @@ private fun WeekConfig(model: PlanWeekModel, note: String?, onSuggest: () -> Uni
         }
         PlanApplyBar(
             isBusy = false,
-            isDisabled = selectedDays.isEmpty(),
+            isDisabled = selectedDays.isEmpty() || busy,
             label = "✨ Plan my week",
             onClick = onSuggest,
         )
     }
 }
 
+/** True while a draft or an apply runs. Beside the review, the config's button is still in reach. */
+@Composable
+internal fun rememberPlanBusy(model: PlanSheetModel): Boolean {
+    val phase by model.phase.collectAsStateWithLifecycle()
+    val redrafting by model.redrafting.collectAsStateWithLifecycle()
+    val applying by model.applying.collectAsStateWithLifecycle()
+    return phase == PlanPhase.Loading || redrafting || applying
+}
+
 @Composable
 private fun WeekReview(
     model: PlanWeekModel,
-    recipePicker: @Composable (onPick: (RecipeRef) -> Unit, onDismiss: () -> Unit) -> Unit,
+    nightPicker: NightPicker,
+    recipePreview: RecipePreview?,
+    kiosk: Boolean,
     onApply: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -294,61 +382,173 @@ private fun WeekReview(
     val redrafting by model.redrafting.collectAsStateWithLifecycle()
     val applying by model.applying.collectAsStateWithLifecycle()
     val via by model.via.collectAsStateWithLifecycle()
-    val notice by model.notice.collectAsStateWithLifecycle()
+    val sheets = rememberReviewSheets()
+    val drag = remember { PlanDragState() }
+    val cards = remember(suggestions) { suggestions.map { PlanReviewNight.week(it) } }
 
-    var pickDate by remember { mutableStateOf<String?>(null) }
-    var moveCard by remember { mutableStateOf<PlanCardDTO?>(null) }
+    PlanReviewFrame(
+        model = model,
+        title = "Here’s your week",
+        subtitle = via?.let { "Drafted via ${MealPlanText.viaLabel(it)}" },
+        hint = "Lock the nights you love, swap or pick the rest.",
+        applyLabel = if (applying) "Adding…" else "Add ${suggestions.size} & build list",
+        kiosk = kiosk,
+        drag = drag,
+        onReshuffle = { scope.launch { model.reshuffle() } },
+        onApply = onApply,
+    ) {
+        items(cards, key = { it.card.date }) { night ->
+            val card = night.card
+            val isLocked = card.date in locked
+            MealPlanReviewCard(
+                card = card,
+                dayLabel = night.day,
+                isLocked = isLocked,
+                isBusy = card.date in drafting,
+                metaTags = night.tags,
+                belowTitleNote = card.note,
+                actionsDisabled = redrafting || isLocked,
+                onSwap = { scope.launch { model.swap(card) } },
+                onPick = { sheets.pick = card.date },
+                onMove = { sheets.move = card.date },
+                onToggleLock = { model.toggleLock(card.date) },
+                modifier = Modifier.reviewCard(drag, card.date),
+                onOpen = when {
+                    // A night with no recipe reopens the picker on its own line.
+                    card.recipeId == null && card.kind != null -> ({ sheets.pick = card.date })
+                    card.recipeId != null && recipePreview != null -> ({ sheets.preview = card.recipeId })
+                    else -> null
+                },
+                drag = drag.takeUnless { isLocked || redrafting },
+                isDragTarget = drag.hovered == card.date && !isLocked,
+            )
+        }
+    }
+
+    PlanReviewSheets(model, sheets, suggestions, locked, nightPicker)
+    sheets.preview?.let { id -> recipePreview?.invoke(id) { sheets.preview = null } }
+}
+
+internal fun Modifier.reviewCard(drag: PlanDragState, date: String): Modifier =
+    widthIn(max = 460.dp).planDropCell(drag, date)
+
+/** Which sheet is open over a review, by date or recipe id. */
+@Stable
+internal class PlanReviewSheetState(
+    pick: MutableState<String?>,
+    move: MutableState<String?>,
+    preview: MutableState<String?>,
+) {
+    var pick by pick
+    var move by move
+    var preview by preview
+}
+
+@Composable
+internal fun rememberReviewSheets(): PlanReviewSheetState {
+    val pick = rememberSaveable { mutableStateOf<String?>(null) }
+    val move = rememberSaveable { mutableStateOf<String?>(null) }
+    val preview = rememberSaveable { mutableStateOf<String?>(null) }
+    return remember { PlanReviewSheetState(pick, move, preview) }
+}
+
+/** The night picker and the Move list, over either review. */
+@Composable
+internal fun PlanReviewSheets(
+    model: PlanSheetModel,
+    sheets: PlanReviewSheetState,
+    suggestions: List<PlanCardDTO>,
+    locked: Set<String>,
+    nightPicker: NightPicker,
+) {
+    val scope = rememberCoroutineScope()
+    sheets.pick?.let { date ->
+        suggestions.firstOrNull { it.date == date }?.let { card ->
+            nightPicker(
+                PlanSlotPick.title(card.mealType, date, change = true),
+                card.mealType,
+                card.slotCurrent,
+                { choice ->
+                    sheets.pick = null
+                    scope.launch { model.choose(date, choice) }
+                },
+                null,
+                { sheets.pick = null },
+            )
+        }
+    }
+    sheets.move?.let { date ->
+        suggestions.firstOrNull { it.date == date }?.let { card ->
+            MovePlanCardSheet(
+                card = card,
+                others = suggestions.filterNot { it.date == date || it.date in locked },
+                onPick = { target ->
+                    model.moveCard(date, target.date)
+                    sheets.move = null
+                },
+                onDismiss = { sheets.move = null },
+            )
+        }
+    }
+}
+
+/**
+ * A review's header, notice, cards, hint and apply bar. The cards sit in a grid that is one
+ * column on a phone and as many as fit on a tablet.
+ */
+@Composable
+internal fun PlanReviewFrame(
+    model: PlanSheetModel,
+    title: String,
+    subtitle: String?,
+    hint: String,
+    applyLabel: String,
+    kiosk: Boolean,
+    drag: PlanDragState,
+    onReshuffle: () -> Unit,
+    onApply: () -> Unit,
+    cards: LazyGridScope.() -> Unit,
+) {
+    val suggestions by model.suggestions.collectAsStateWithLifecycle()
+    val locked by model.locked.collectAsStateWithLifecycle()
+    val drafting by model.draftingDates.collectAsStateWithLifecycle()
+    val redrafting by model.redrafting.collectAsStateWithLifecycle()
+    val applying by model.applying.collectAsStateWithLifecycle()
+    val notice by model.notice.collectAsStateWithLifecycle()
+    val grid = rememberLazyGridState()
 
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(
-            Modifier.weight(1f),
+        LazyVerticalGrid(
+            columns = if (kiosk) GridCells.Adaptive(300.dp) else GridCells.Fixed(1),
+            state = grid,
+            modifier = Modifier.weight(1f).planDropArea(drag, grid) { source, date -> model.moveCard(source.date, date) },
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (kiosk) 12.dp else 10.dp),
         ) {
-            item(key = "review-header") {
+            item(key = "review-header", span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Here's your week", style = WF.type.sectionTitle, color = WF.colors.ink)
-                        via?.let {
-                            Text(
-                                "Drafted via ${MealPlanText.viaLabel(it)}",
-                                style = WF.type.micro,
-                                color = WF.colors.ink3,
-                            )
-                        }
+                        Text(title, style = WF.type.sectionTitle, color = WF.colors.ink)
+                        if (!subtitle.isNullOrEmpty()) Text(subtitle, style = WF.type.micro, color = WF.colors.ink3)
                     }
                     PlanReshuffleButton(
                         isBusy = redrafting && drafting.size > 1,
-                        isDisabled = redrafting || model.unlockedDates.isEmpty(),
-                        onClick = { scope.launch { model.reshuffle() } },
+                        isDisabled = redrafting || applying || suggestions.all { it.date in locked },
+                        onClick = onReshuffle,
                     )
                 }
             }
-            notice?.let { text -> item(key = "notice") { PlanNotice(text) } }
-            items(suggestions, key = { it.date }) { card ->
-                val isLocked = card.date in locked
-                MealPlanReviewCard(
-                    card = card,
-                    dayLabel = MealsFormat.reviewDayLabel(card.date),
-                    isLocked = isLocked,
-                    isBusy = card.date in drafting,
-                    metaTags = buildList {
-                        card.minutes?.let { add("🕐 ${it}m") }
-                        add(if (card.recipeId != null) "📖 From library" else "✨ New dish")
-                    },
-                    belowTitleNote = card.note,
-                    actionsDisabled = redrafting || isLocked,
-                    onSwap = { scope.launch { model.swap(card) } },
-                    onPick = { pickDate = card.date },
-                    onMove = { moveCard = card },
-                    onToggleLock = { model.toggleLock(card.date) },
-                )
+            notice?.let { text ->
+                item(key = "notice", span = { GridItemSpan(maxLineSpan) }) { PlanNotice(text) }
             }
-            item(key = "review-hint") {
+            cards()
+            item(key = "review-hint", span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    "Lock the nights you love, swap or pick the rest.",
+                    hint,
                     style = WF.type.caption,
                     color = WF.colors.ink3,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -356,36 +556,14 @@ private fun WeekReview(
         PlanApplyBar(
             isBusy = applying,
             isDisabled = suggestions.isEmpty() || applying || redrafting,
-            label = if (applying) "Adding…" else "Add ${suggestions.size} & build list",
+            label = applyLabel,
             onClick = onApply,
-        )
-    }
-
-    pickDate?.let { date ->
-        recipePicker(
-            { recipe ->
-                model.pick(date, recipe)
-                pickDate = null
-            },
-            { pickDate = null },
-        )
-    }
-
-    moveCard?.let { card ->
-        MovePlanCardSheet(
-            card = card,
-            others = suggestions.filterNot { it.date == card.date || it.date in locked },
-            onPick = { target ->
-                model.moveCard(card.date, target.date)
-                moveCard = null
-            },
-            onDismiss = { moveCard = null },
         )
     }
 }
 
 /**
- * Move a review card onto another night — the replacement for the iOS card drag.
+ * Move a review card onto another night: the drag's counterpart for TalkBack.
  *
  * Locked nights are filtered out by the caller rather than shown and refused, so the list
  * only offers moves that will actually happen.
@@ -421,54 +599,6 @@ internal fun MovePlanCardSheet(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/**
- * A segmented picker.
- *
- * Hand-rolled rather than Material3's `SegmentedButton`: the app installs no
- * `MaterialTheme`, so every M3 control renders from the baseline colour scheme unless each
- * of its colours is overridden — and `SegmentedButtonDefaults` has more of them than this
- * is worth. `core:design` has no segmented control to reuse; it is the obvious candidate
- * to add, since the meals shell needs one too.
- */
-@Composable
-internal fun SegmentedRow(
-    options: List<String>,
-    selected: String,
-    label: (String) -> String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(WF.radius.md))
-            .background(WF.colors.panel)
-            .padding(3.dp),
-    ) {
-        options.forEach { option ->
-            val isOn = option == selected
-            Box(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(WF.radius.sm))
-                    .background(if (isOn) WF.colors.card else Color.Transparent)
-                    .clickable { onSelect(option) }
-                    .padding(vertical = 9.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    label(option),
-                    style = TextStyle(
-                        fontSize = 14.sp,
-                        fontWeight = if (isOn) FontWeight.Bold else FontWeight.Medium,
-                    ),
-                    color = if (isOn) WF.colors.ink else WF.colors.ink3,
-                )
             }
         }
     }

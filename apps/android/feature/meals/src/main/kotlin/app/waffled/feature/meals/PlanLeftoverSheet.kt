@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.design.SegmentedRow
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledFieldCard
 import app.waffled.core.design.WaffledPrimaryCTA
@@ -101,10 +102,9 @@ fun PlanLeftoverSheet(
         ) {
             WaffledFieldCard(title = "Which meal?") {
                 SegmentedRow(
-                    options = PlanLeftoverModel.MEAL_TYPES,
-                    selected = mealType,
-                    label = MealsFormat::slotLabel,
-                    onSelect = { mealType = it },
+                    options = PlanLeftoverModel.MEAL_TYPES.map(MealsFormat::slotLabel),
+                    selectedIndex = PlanLeftoverModel.MEAL_TYPES.indexOf(mealType),
+                    onSelect = { mealType = PlanLeftoverModel.MEAL_TYPES[it] },
                 )
             }
             WaffledFieldCard(title = "Which day?") {

@@ -1,39 +1,94 @@
 package app.waffled.feature.meals
 
+import app.waffled.core.food.PlanEntryKind
+import app.waffled.core.food.PlanSlotPick
 import app.waffled.core.model.HouseholdWeekStart
 
 /**
- * Everything "Plan my week/month & build list" sends to the server, as an ordered value.
- *
- * The sheets used to decide this inline — write these nights, clear those, then derive
- * the grocery weeks from what was touched. That left the interesting half untestable: a
- * test could check [GroceryWeeks.weekStarts] on its own, but nothing said an apply
- * actually *issues* those rebuilds. A review proved the gap by reverting either sheet to
- * one `rebuildGrocery(weekStart = monthStart)` call — the original month bug — with every
- * test still green.
- *
- * So the decision is data and the sheets just execute it, the same shape
- * [MealPlanSwap.writes] already uses for a move.
+ * Everything "Plan my week/month & build list" sends to the server, as an ordered value the
+ * sheets only execute. It is a value so a test can say which grocery weeks an apply rebuilds.
  */
 object MealPlanApply {
 
     sealed interface Op {
         /**
-         * Upsert one night. [recipeId], [mealId] and [title] are mutually exclusive: a
-         * card backed by a recipe sends the id, one backed by a saved plate sends the
-         * plate id, and a free-text card sends the words.
+         * Upsert one night. [recipeId] and [title] are mutually exclusive: a card backed by a
+         * recipe sends the id, a free-text card sends the words.
          */
         data class Set(
             val date: String,
             val mealType: String,
             val recipeId: String? = null,
             val title: String? = null,
-            val mealId: String? = null,
         ) : Op
+
+        /** A night with no recipe: its typed kind and one line. A null [detail] clears the line it had. */
+        data class Placeholder(
+            val date: String,
+            val mealType: String,
+            val kind: String,
+            val title: String,
+            val detail: String?,
+        ) : Op
+
+        /**
+         * Put a plate on a night through its schedule endpoint, which copies a SAVED plate so
+         * editing this night never rewrites the library one.
+         */
+        data class SchedulePlate(val mealId: String, val date: String, val mealType: String) : Op
 
         data class Clear(val date: String, val mealType: String) : Op
 
         data class Rebuild(val weekStart: String) : Op
+    }
+
+    /** A planner night picked as a whole plate. */
+    fun plateCard(date: String, mealType: String, meal: MealDTO, servings: Int) = PlanCardDTO(
+        date = date, mealType = mealType, title = meal.name, emoji = "🍽️", minutes = meal.totalMinutes,
+        servings = meal.servings.takeIf { it > 0 } ?: servings, note = "Your pick", mealId = meal.id,
+    )
+
+    /**
+     * The drafted night [onto], replaced by what the picker handed back. Null when it names a
+     * recipe or meal the planner hasn't loaded, rather than a wrong dish.
+     */
+    fun pickedCard(
+        choice: PlanSlotPick.Choice,
+        onto: PlanCardDTO,
+        recipes: List<RecipeSummary>,
+        meals: List<MealDTO>,
+    ): PlanCardDTO? {
+        val night = PlanCardDTO(
+            date = onto.date, mealType = onto.mealType, title = "", servings = onto.servings, note = "Your pick",
+        )
+        return when (choice) {
+            is PlanSlotPick.Choice.Recipe -> recipes.firstOrNull { it.id == choice.id }?.let {
+                night.copy(title = it.title, recipeId = it.id, emoji = it.emoji, minutes = it.cookTimeMinutes)
+            }
+            is PlanSlotPick.Choice.Meal -> meals.firstOrNull { it.id == choice.id }?.let {
+                plateCard(onto.date, onto.mealType, it, onto.servings ?: 0)
+            }
+            is PlanSlotPick.Choice.Placeholder -> {
+                val line = choice.line
+                night.copy(
+                    title = choice.kind.label, emoji = choice.kind.emoji, note = line ?: "Your pick",
+                    kind = choice.kind.wire, detail = line,
+                )
+            }
+            is PlanSlotPick.Choice.Typed ->
+                night.copy(title = choice.text.trim(), emoji = PlanEntryKind.Note.emoji, kind = PlanEntryKind.Note.wire)
+        }
+    }
+
+    /**
+     * Where a drafted dish comes from. A night with no recipe on purpose has none: it isn't a
+     * "✨ New dish" to go and find.
+     */
+    fun sourceTag(card: PlanCardDTO): String? = when {
+        card.mealId != null -> "🍽️ Saved meal"
+        card.recipeId != null -> "📖 From library"
+        card.kind == null -> "✨ New dish"
+        else -> null
     }
 
     /**
@@ -77,14 +132,10 @@ object MealPlanApply {
         return ops + rebuildOps(touched, firstDay, whenEmpty = ops.isEmpty())
     }
 
-    /**
-     * A card backed by a plate sends `mealId` and nothing else — rebuilding it from
-     * `recipeId`/`title` alone drops the dishes and leaves the plate's name behind as
-     * dead text.
-     */
-    private fun setOp(card: PlanCardDTO): Op.Set = when {
-        card.mealId != null -> Op.Set(card.date, card.mealType, mealId = card.mealId)
+    private fun setOp(card: PlanCardDTO): Op = when {
+        card.mealId != null -> Op.SchedulePlate(card.mealId, card.date, card.mealType)
         card.recipeId != null -> Op.Set(card.date, card.mealType, recipeId = card.recipeId)
+        card.kind != null -> Op.Placeholder(card.date, card.mealType, card.kind, card.title, card.detail)
         else -> Op.Set(card.date, card.mealType, title = card.title)
     }
 
@@ -104,3 +155,14 @@ object MealPlanApply {
         return GroceryWeeks.weekStarts(dates, firstDay).map { Op.Rebuild(it) }
     }
 }
+
+/** The write that puts this choice on a slot. */
+fun PlanSlotPick.Choice.write(date: String, mealType: String): MealPlanApply.Op = when (this) {
+    is PlanSlotPick.Choice.Recipe -> MealPlanApply.Op.Set(date, mealType, recipeId = id)
+    is PlanSlotPick.Choice.Meal -> MealPlanApply.Op.SchedulePlate(id, date, mealType)
+    is PlanSlotPick.Choice.Placeholder -> MealPlanApply.Op.Placeholder(date, mealType, kind.wire, kind.label, line)
+    is PlanSlotPick.Choice.Typed ->
+        MealPlanApply.Op.Placeholder(date, mealType, PlanEntryKind.Note.wire, text.trim(), detail = null)
+}
+
+private val PlanSlotPick.Choice.Placeholder.line: String? get() = detail?.trim()?.takeIf { it.isNotEmpty() }

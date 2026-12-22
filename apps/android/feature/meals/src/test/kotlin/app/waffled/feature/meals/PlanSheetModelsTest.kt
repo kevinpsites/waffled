@@ -1,11 +1,19 @@
 package app.waffled.feature.meals
 
+import app.waffled.core.food.PlanEntryKind
+import app.waffled.core.food.PlanSlotPick
 import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.model.RecipeRef
 import app.waffled.core.network.WaffledHttp
 import app.waffled.core.testing.ApiTestHarness
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -194,22 +202,142 @@ class PlanSheetModelsTest {
         assertContains(issued[2], "weekStart=2026-09-06")
     }
 
-    @Test
-    fun `picking a recipe replaces that night and keeps the list sorted`() = runTest {
+    private val twoNights = """{"start":"2026-09-06","mealType":"dinner","suggestions":[
+        {"date":"2026-09-08","mealType":"dinner","title":"Curry"},
+        {"date":"2026-09-07","mealType":"dinner","title":"Tacos","servings":4}]}"""
+
+    private suspend fun twoNightWeek(): PlanWeekModel {
+        harness.enqueueJson(twoNights)
         val model = weekModel()
-        harness.enqueueJson(
-            """{"start":"2026-09-06","mealType":"dinner","suggestions":[
-                 {"date":"2026-09-08","mealType":"dinner","title":"Curry"},
-                 {"date":"2026-09-07","mealType":"dinner","title":"Tacos"}]}""",
-        )
         model.selectedDays.value = setOf("2026-09-07", "2026-09-08")
         model.suggest()
+        harness.takeRequest()
+        return model
+    }
 
-        model.pick("2026-09-07", RecipeRef(id = "r9", title = "Ramen"))
+    @Test
+    fun `picking a recipe replaces that night and keeps the list sorted`() = runTest {
+        val model = twoNightWeek()
+        harness.enqueueJson("""{"recipe":{"id":"r9","title":"Ramen","emoji":"🍜","cookTimeMinutes":25},"ingredients":[],"steps":[]}""")
 
+        model.choose("2026-09-07", PlanSlotPick.Choice.Recipe("r9"))
+
+        assertEquals("/api/recipes/r9", harness.takeRequest().path)
         assertEquals(listOf("Ramen", "Curry"), model.suggestions.value.map { it.title })
-        assertEquals("r9", model.suggestions.value.first().recipeId)
-        assertEquals("Your pick", model.suggestions.value.first().note)
+        val card = model.suggestions.value.first()
+        assertEquals("r9", card.recipeId)
+        assertEquals(25, card.minutes)
+        assertEquals("Your pick", card.note)
+    }
+
+    /** Until the pick arrives the card still shows the old dish, which Add must not send. */
+    @Test
+    fun `a night is busy while its pick is fetched`() = runTest {
+        val model = twoNightWeek()
+        for (status in listOf(200, 500)) {
+            if (status == 200) harness.enqueueDelayedJson("""{"recipe":{"id":"r9","title":"Ramen"}}""", millis = 200)
+            else harness.enqueueJson("{}", status = 500)
+
+            val job = launch(start = CoroutineStart.UNDISPATCHED) { model.choose("2026-09-07", PlanSlotPick.Choice.Recipe("r9")) }
+            assertTrue(model.redrafting.value)
+            assertEquals(setOf("2026-09-07"), model.draftingDates.value)
+            job.join()
+
+            assertFalse(model.redrafting.value)
+            assertTrue(model.draftingDates.value.isEmpty())
+        }
+    }
+
+    /** Beside the review the meal picker stays in reach; it configures the next plan, not this one. */
+    @Test
+    fun `a re-roll stays on the meal that was drafted`() = runTest {
+        val model = twoNightWeek()
+        fun sentMeal() = Json.parseToJsonElement(harness.takeRequest().body.readUtf8()).jsonObject["mealType"]?.jsonPrimitive?.content
+
+        model.mealType.value = "lunch"
+        harness.enqueueJson("""{"start":"2026-09-06","mealType":"dinner","suggestions":[]}""")
+        model.swap(model.suggestions.value.first())
+        assertEquals("dinner", sentMeal())
+        assertTrue(model.suggestions.value.all { it.mealType == "dinner" })
+
+        // Planning again for lunch starts over instead of mixing meals in one review.
+        model.selectedDays.value = setOf("2026-09-07")
+        harness.enqueueJson("""{"start":"2026-09-06","mealType":"lunch","suggestions":[{"date":"2026-09-07","mealType":"lunch","title":"Soup"}]}""")
+        model.suggest()
+        assertEquals("lunch", sentMeal())
+        assertEquals(listOf("Soup"), model.suggestions.value.map { it.title })
+    }
+
+    @Test
+    fun `a pick whose recipe can't be fetched falls back to the library's name for it`() = runTest {
+        val model = twoNightWeek()
+        harness.enqueueJson("{}", status = 500)
+        model.choose("2026-09-07", PlanSlotPick.Choice.Recipe("lib1"))
+        assertEquals("Shepherd's Pie", model.suggestions.value.first().title)
+
+        // One nobody knows leaves the night alone and says so, rather than planning a wrong dish.
+        harness.enqueueJson("{}", status = 500)
+        model.choose("2026-09-08", PlanSlotPick.Choice.Recipe("ghost"))
+        assertEquals("Curry", model.suggestions.value.last().title)
+        assertNotNull(model.notice.value)
+    }
+
+    @Test
+    fun `picking a saved meal plans the plate`() = runTest {
+        val model = twoNightWeek()
+        harness.enqueueJson("""{"meal":{"id":"m1","name":"BBQ Sunday","saved":true,"servings":6,"dishes":[]}}""")
+
+        model.choose("2026-09-07", PlanSlotPick.Choice.Meal("m1"))
+
+        assertEquals("/api/meals/m1", harness.takeRequest().path)
+        assertEquals("m1", model.suggestions.value.first().mealId)
+        assertEquals("BBQ Sunday", model.suggestions.value.first().title)
+    }
+
+    @Test
+    fun `a night with no recipe is applied with its kind and line`() = runTest {
+        val model = twoNightWeek()
+        model.choose("2026-09-07", PlanSlotPick.Choice.Placeholder(PlanEntryKind.EatingOut, " Monk’s Café "))
+        repeat(2) { harness.enqueueJson("""{"entry":{"id":"e"}}""") }
+        harness.enqueueJson("""{"board":{}}""")
+
+        model.apply()
+
+        val body = Json.parseToJsonElement(harness.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(PlanEntryKind.EatingOut.wire, body["kind"]?.jsonPrimitive?.content)
+        assertEquals("Monk’s Café", body["detail"]?.jsonPrimitive?.content)
+    }
+
+    /** Avoiding this week's other dishes is for this re-roll, not for the rest of the sheet. */
+    @Test
+    fun `a swap avoids the other nights without rejecting them`() = runTest {
+        val model = twoNightWeek()
+        fun avoided() = Json.parseToJsonElement(harness.takeRequest().body.readUtf8())
+            .jsonObject["avoidTitles"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }.toSet()
+
+        harness.enqueueJson("""{"start":"2026-09-06","mealType":"dinner","suggestions":[{"date":"2026-09-07","mealType":"dinner","title":"Ramen"}]}""")
+        model.swap(model.suggestions.value.first())
+        assertEquals(setOf("Tacos", "Curry"), avoided())
+
+        harness.enqueueJson(twoNights)
+        model.suggest()
+        assertEquals(setOf("Tacos"), avoided())
+    }
+
+    /** Closing the sheet mid-apply must not leave half a week written and no list built. */
+    @Test
+    fun `an apply finishes after its caller goes away`() = runTest {
+        val model = twoNightWeek()
+        harness.enqueueDelayedJson("""{"entry":{"id":"e"}}""", millis = 200)
+        harness.enqueueJson("""{"entry":{"id":"e"}}""")
+        harness.enqueueJson("""{"board":{}}""")
+
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { model.apply() }
+        harness.takeRequest()
+        job.cancel()
+        job.join()
+
+        assertContains(paths(2).last(), "weekStart=2026-09-06")
     }
 
     /** Use-up chips dedupe, trim and cap — the same rule the server expects. */
@@ -293,6 +421,42 @@ class PlanSheetModelsTest {
         val issued = paths(2)
         assertEquals("/api/meals/plan", issued[0])
         assertContains(issued[1], "weekStart=2026-08-30") // only the written night's week
+    }
+
+    @Test
+    fun `picking by hand on a planned month night marks it for rewriting`() = runTest {
+        val model = draftedMonth()
+        model.choose("2026-09-16", PlanSlotPick.Choice.Placeholder(PlanEntryKind.Leftovers, null))
+        assertEquals(setOf("2026-09-16"), model.dirty.value)
+        assertEquals("leftovers", model.suggestions.value.last().kind)
+    }
+
+    /** A re-rolled month night the AI skipped keeps its dinner, and isn't rewritten. */
+    @Test
+    fun `a month re-roll with no answer keeps the night and says so`() = runTest {
+        val model = draftedMonth()
+        harness.enqueueJson("""{"start":"2026-09-01","mealType":"dinner","suggestions":[]}""")
+
+        model.swap(model.suggestions.value.last())
+
+        assertEquals("Old", model.suggestions.value.last().title)
+        assertTrue(model.dirty.value.isEmpty())
+        assertEquals("No fresh options for that night — tap Pick to choose any recipe.", model.notice.value)
+    }
+
+    /** A month is a rotation: a repeated dish is an answer, not an echo to repair. */
+    @Test
+    fun `a month re-roll takes a repeated dish as it comes`() = runTest {
+        val model = draftedMonth()
+        harness.enqueueJson(
+            """{"start":"2026-09-01","mealType":"dinner","suggestions":[{"date":"2026-09-16","mealType":"dinner","title":"New","recipeId":"r1"}]}""",
+        )
+
+        model.swap(model.suggestions.value.last())
+
+        assertEquals(listOf("New", "New"), model.suggestions.value.map { it.title })
+        assertEquals(setOf("2026-09-16"), model.dirty.value)
+        assertNull(model.notice.value)
     }
 
     /**

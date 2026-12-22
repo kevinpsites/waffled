@@ -228,13 +228,7 @@ fun PlanMessageView(
     }
 }
 
-/**
- * A compact one-line summary of a plan card.
- *
- * On iOS this is the floating preview under a dragged card. There is no drag here — the
- * planner uses an explicit move affordance (see [MoveTargets]) — so the same chip
- * identifies the card being moved in the move sheet's header instead.
- */
+/** One line naming the card being moved, in the move sheet's header. */
 @Composable
 fun PlanCardChip(emoji: String?, title: String, modifier: Modifier = Modifier) {
     Row(
@@ -291,17 +285,12 @@ fun PlanReshuffleButton(
 }
 
 /**
- * A single review-night card, shared by both plan sheets. Stateless — the few
- * wording/behaviour differences between week and month are parameters:
- *
- * - [metaTags] is built by the parent (week vs month wording).
- * - [belowTitleNote] is the week's note line; month folds its note into [metaTags].
- * - [onSkip] shows the trailing ✕ (month only).
- * - [onOpen] makes the title block tappable (week only — month wires no preview).
- * - [onMove] opens the move sheet, replacing the iOS drag onto another night.
+ * A review-night card, shared by both plan sheets. The week passes [belowTitleNote] and
+ * [onOpen]; the month folds its note into [metaTags] and passes [onSkip] for the trailing ✕.
+ * [onMove] is the drag's counterpart for TalkBack; a null [drag] keeps the card still.
  */
 @Composable
-fun MealPlanReviewCard(
+internal fun MealPlanReviewCard(
     card: PlanCardDTO,
     dayLabel: String,
     isLocked: Boolean,
@@ -316,6 +305,8 @@ fun MealPlanReviewCard(
     modifier: Modifier = Modifier,
     onSkip: (() -> Unit)? = null,
     onOpen: (() -> Unit)? = null,
+    drag: PlanDragState? = null,
+    isDragTarget: Boolean = false,
 ) {
     val shape = RoundedCornerShape(WF.radius.md)
     Box(modifier.fillMaxWidth()) {
@@ -325,8 +316,12 @@ fun MealPlanReviewCard(
                 .clip(shape)
                 .background(WF.colors.card)
                 .border(
-                    width = 1.dp,
-                    color = if (isLocked) WF.colors.primary.copy(alpha = 0.45f) else WF.colors.hair,
+                    width = if (isDragTarget) 2.dp else 1.dp,
+                    color = when {
+                        isDragTarget -> WF.colors.ai
+                        isLocked -> WF.colors.primary.copy(alpha = 0.45f)
+                        else -> WF.colors.hair
+                    },
                     shape = shape,
                 )
                 .padding(13.dp),
@@ -335,7 +330,16 @@ fun MealPlanReviewCard(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .let { if (onOpen != null) it.clickable(onClick = onOpen) else it },
+                    .then(
+                        when {
+                            drag != null -> Modifier.planDragSource(
+                                drag, card.date, card.mealType, card.emoji ?: "🍽️", card.title,
+                                tapLabel = "Open", onTap = onOpen,
+                            )
+                            onOpen != null -> Modifier.clickable(onClick = onOpen)
+                            else -> Modifier
+                        },
+                    ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(
@@ -397,8 +401,6 @@ fun MealPlanReviewCard(
             ) {
                 PlanActionChip(Icons.Filled.Autorenew, "Swap", !actionsDisabled, onSwap)
                 PlanActionChip(Icons.AutoMirrored.Outlined.MenuBook, "Pick", !actionsDisabled, onPick)
-                // Replaces the iOS drag-onto-another-night: same outcome, discoverable,
-                // and it works one-handed.
                 PlanActionChip(Icons.Filled.SwapHoriz, "Move", !actionsDisabled, onMove)
                 Spacer(Modifier.weight(1f))
                 Row(

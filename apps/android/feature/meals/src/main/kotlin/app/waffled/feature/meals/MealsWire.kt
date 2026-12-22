@@ -3,7 +3,7 @@ package app.waffled.feature.meals
 import kotlinx.serialization.Serializable
 
 /**
- * The meal-planner wire shapes, ported from `WaffledAPI.swift`.
+ * The meal-planner wire shapes.
  *
  * Only the slice the PLANNER needs lives here. The recipe library's own detail, editor
  * and import shapes belong to the recipes feature; where the planner has to name a
@@ -16,6 +16,10 @@ typealias WeekRecipeInfo = app.waffled.core.food.WeekRecipeInfo
 typealias WeekMealDish = app.waffled.core.food.WeekMealDish
 typealias WeekMealSlot = app.waffled.core.food.WeekMealSlot
 typealias WeekEntryDTO = app.waffled.core.food.WeekEntryDTO
+
+/** How much is left to buy for one household week. */
+@Serializable
+data class GroceryCountDTO(val weekStart: String, val toBuy: Int = 0)
 
 /**
  * One AI-suggested meal for a night (mirrors the server `PlanCard`).
@@ -178,6 +182,10 @@ val WeekEntryDTO.platePlaceholder: MealDTO?
             dishes = it.recipes,
         )
     }
+
+/** GET /api/recipes/:id, without the ingredients and steps the planner doesn't need. */
+@Serializable
+internal data class RecipeEnvelope(val recipe: RecipeSummary)
 
 /**
  * A recipe as the library lists it.

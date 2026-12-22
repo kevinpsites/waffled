@@ -120,7 +120,7 @@ class MealDetailModel(
     suspend fun schedule(date: String, mealType: String): Boolean {
         val ok = runCatching { api.scheduleMeal(_meal.value.id, date, mealType) }.isSuccess
         if (ok) {
-            val day = LocalDate.parse(date).dayOfWeek.getDisplayName(JavaTextStyle.FULL, Locale.getDefault())
+            val day = LocalDate.parse(date).dayOfWeek.getDisplayName(JavaTextStyle.FULL, Locale.US)
             _message.value = "Scheduled for $day $mealType."
             refreshBus?.bump(RefreshDomain.Meals)
         }
