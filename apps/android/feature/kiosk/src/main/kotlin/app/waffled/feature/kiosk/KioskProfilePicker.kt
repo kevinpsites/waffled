@@ -340,7 +340,7 @@ fun KioskPinPad(profile: KioskProfile, onDismiss: () -> Unit, onSubmit: suspend 
                                     if (state.canSubmit) WF.colors.primary else WF.colors.ink3,
                                     inputOn && state.canSubmit,
                                     outlined = false,
-                                    onClick = ::submit,
+                                    onClick = { submit() },
                                 ) {
                                     // White on the saturated coral fill, as WaffledPrimaryCTA does.
                                     Icon(Icons.Filled.Check, "Submit", tint = Color.White, modifier = Modifier.size(26.dp))

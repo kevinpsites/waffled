@@ -274,7 +274,7 @@ internal fun AddSlotRow(onFixed: (SlotRole) -> Unit, onPool: (SlotRole) -> Unit)
         Icon(Icons.Filled.Add, null, Modifier.size(18.dp), tint = WF.colors.primary)
         Text("Add slot", style = WF.type.size(15.sp, FontWeight.SemiBold), color = WF.colors.ink2)
     }
-    DropdownMenu(open, onDismissRequest = ::close, containerColor = WF.colors.card) {
+    DropdownMenu(open, onDismissRequest = { close() }, containerColor = WF.colors.card) {
         val chosen = role
         if (chosen == null) {
             for (r in SlotRole.entries) CookbookMenuItem(r.hint?.let { "${r.label} ($it)" } ?: r.label) { role = r }

@@ -163,12 +163,12 @@ fun PantrySettingsPanel(
 
                 WaffledCard(padding = 4.dp) {
                     SettingRow("📉", "Running low at (or below)", "Default for all items; set a per-item override in the item editor’s “Warn below”.") {
-                        NumberField(lowText, { lowText = it }, ::commitLow)
+                        NumberField(lowText, { lowText = it }, { commitLow() })
                     }
                     HairDivider()
                     SettingRow("🕰️", "Flag items older than", "Items on hand longer than this get a 🕰️ age badge and a “Been a while” group.") {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            NumberField(staleText, { staleText = it }, ::commitStale)
+                            NumberField(staleText, { staleText = it }, { commitStale() })
                             Text("mo", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink3)
                         }
                     }
@@ -231,7 +231,7 @@ fun PantrySettingsPanel(
                                     locations = locations.toMutableList().also { it[idx] = v }
                                     icons = (icons - loc).let { m -> if (icon != null) m + (v to icon) else m }
                                 },
-                                onCommit = ::commitLocations,
+                                onCommit = { commitLocations() },
                                 onMove = { delta ->
                                     val dest = idx + delta
                                     if (dest in locations.indices) {
@@ -254,7 +254,7 @@ fun PantrySettingsPanel(
                             onValueChange = { adding = it },
                             placeholder = "Add a location…",
                             modifier = Modifier.weight(1f),
-                            onDone = ::addLocation,
+                            onDone = { addLocation() },
                         )
                         val canAdd = adding.isNotBlank()
                         Text(
@@ -263,7 +263,7 @@ fun PantrySettingsPanel(
                                 .alpha(if (canAdd) 1f else 0.5f)
                                 .clip(RoundedCornerShape(WF.radius.pill))
                                 .background(if (canAdd) WF.colors.primary else WF.colors.ink3)
-                                .clickable(enabled = canAdd, onClick = ::addLocation)
+                                .clickable(enabled = canAdd, onClick = { addLocation() })
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                             // White is correct on the saturated primary fill; on ink3 it reads as disabled.

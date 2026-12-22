@@ -314,20 +314,20 @@ fun ChoresScreen(
 
                 rows.isEmpty() && failed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     WaffledEmptyState(emoji = "😕", title = "Couldn’t load chores", top = 32.dp)
-                    TextButton(onClick = ::refresh) {
+                    TextButton(onClick = { refresh() }) {
                         Text("Try again", style = WF.type.label, color = WF.colors.primary)
                     }
                 }
 
                 else -> PullToRefreshBox(
                     isRefreshing = refreshing,
-                    onRefresh = ::refresh,
+                    onRefresh = { refresh() },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 ) {
                     ChoreBoard(
                         columns = columns,
                         canDropOn = { ChoreDrop.accepts(it, members) },
-                        onDrop = ::dropOn,
+                        onDrop = { choreId, columnId -> dropOn(choreId, columnId) },
                     ) { column, isDropTarget ->
                         ChoreBoardColumn(
                             column = column,
@@ -375,12 +375,12 @@ fun ChoresScreen(
             val drag = rememberChoreDragState(
                 scroller = listState,
                 slots = { listState.layoutInfo.slots() },
-                onDrop = ::dropOn,
+                onDrop = { choreId, columnId -> dropOn(choreId, columnId) },
                 bottomInset = WF.spacing.tabBarHeight + navigationBar,
             )
             PullToRefreshBox(
                 isRefreshing = refreshing,
-                onRefresh = ::refresh,
+                onRefresh = { refresh() },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(
@@ -457,7 +457,7 @@ fun ChoresScreen(
                             claimingId = claiming,
                             isToday = meta.isToday,
                             isDropTarget = drag.hovered == column.id && ChoreDrop.accepts(column.id, members),
-                            coinFor = ::rowCoin,
+                            coinFor = { row -> rowCoin(row) },
                             onToggleCollapsed = {
                                 collapsed = if (column.id in collapsed) {
                                     collapsed - column.id
@@ -466,10 +466,10 @@ fun ChoresScreen(
                                 }
                             },
                             onTick = { row -> tick(row, column.isGrabs) },
-                            onClaim = ::claim,
+                            onClaim = { row, personId -> claim(row, personId) },
                             onCancelClaim = { claiming = null },
-                            onOpenRow = ::openEditor,
-                            onMoveRow = ::openMove,
+                            onOpenRow = { row -> openEditor(row) },
+                            onMoveRow = { row -> openMove(row) },
                             onOpenProof = { reviewing = it },
                             onApprove = { row -> scope.launch { model.approve(row.id) } },
                             onReject = { row -> scope.launch { model.reject(row.id) } },

@@ -174,7 +174,7 @@ fun PantryScanScreen(
             BarcodeCamera(
                 onRead = { raw, isUpcA ->
                     val busy = looking || typing || result != null || lookupError != null
-                    gate.accept(raw, isUpcA, busy, SystemClock.elapsedRealtime())?.let(::lookUp)
+                    gate.accept(raw, isUpcA, busy, SystemClock.elapsedRealtime())?.let { code -> lookUp(code) }
                 },
                 onUnavailable = { camera = CameraState.Unavailable },
                 modifier = Modifier.fillMaxSize(),

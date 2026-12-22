@@ -111,7 +111,7 @@ fun PlanningParkedNoteEditor(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PlanningPillButton(
                 label = "Save",
-                onClick = ::save,
+                onClick = { save() },
                 filled = true,
                 disabled = disabled || trimmed.isEmpty(),
                 working = saving,

@@ -149,7 +149,7 @@ fun PhotosScreen(
             allSelected = allSelected,
             canSelectAll = shown.isNotEmpty(),
             canSelect = rows.isNotEmpty(),
-            onCancelSelection = ::exitSelection,
+            onCancelSelection = { exitSelection() },
             onToggleSelectAll = {
                 selection = if (allSelected) emptySet() else shown.map { it.id }.toSet()
             },

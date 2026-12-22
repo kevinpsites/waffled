@@ -171,7 +171,7 @@ fun MealBuilderScreen(
         send { model.commitRename() }
         onDone()
     }
-    BackHandler(onBack = ::leave)
+    BackHandler(onBack = { leave() })
 
     val actions = SlotActions(
         onRole = { s, role -> send { model.setRole(s, role) } },
@@ -196,7 +196,7 @@ fun MealBuilderScreen(
         Column(Modifier.fillMaxSize()) {
             WaffledPageBar("Build a meal", onBack = null, sideRoom = 72.dp) {
                 Spacer(Modifier.weight(1f))
-                CookbookBarAction("Done", strong = true, onClick = ::leave)
+                CookbookBarAction("Done", strong = true, onClick = { leave() })
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val panels = state.suggestions.isNotEmpty() || state.instances.isNotEmpty()

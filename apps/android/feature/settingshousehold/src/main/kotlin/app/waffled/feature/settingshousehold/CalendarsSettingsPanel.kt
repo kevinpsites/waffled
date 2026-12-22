@@ -199,7 +199,7 @@ fun CalendarsSettingsPanel(
                 FeedsSection(
                     feeds = s.feeds,
                     isAdmin = isAdmin,
-                    statusLine = { CalendarsLogic.feedStatusLine(it, ::whenLabel) },
+                    statusLine = { CalendarsLogic.feedStatusLine(it, { iso -> whenLabel(iso) }) },
                     onAdd = { editing = FeedEditTarget(null) },
                     onEdit = { editing = FeedEditTarget(it) },
                     onSync = { f ->
@@ -232,7 +232,7 @@ fun CalendarsSettingsPanel(
                         Gap(10.dp)
                         Caption("Bring your family’s calendars into Waffled — you’ll pick which ones sync and who each belongs to.", size = 13f)
                         Gap(10.dp)
-                        ConnectButtons(providers, connecting, ::connect)
+                        ConnectButtons(providers, connecting, { p -> connect(p) })
                     }
                     else -> {
                         FilterControls(search, { search = it }, syncedOnly, { syncedOnly = !syncedOnly }, hideReadOnly, { hideReadOnly = !hideReadOnly })
@@ -245,7 +245,7 @@ fun CalendarsSettingsPanel(
                                 collapsed = acct.id in collapsed,
                                 connectedDay = shortDay(acct.connectedAt),
                                 members = members,
-                                statusLine = { CalendarsLogic.calendarStatusLine(it, ::whenLabel) },
+                                statusLine = { CalendarsLogic.calendarStatusLine(it, { iso -> whenLabel(iso) }) },
                                 onToggleCollapse = {
                                     collapsed = if (acct.id in collapsed) collapsed - acct.id else collapsed + acct.id
                                 },
@@ -279,7 +279,7 @@ fun CalendarsSettingsPanel(
                                 onPatch = { id, body -> patch(id, body) },
                             )
                         }
-                        ConnectButtons(providers, connecting, ::connect)
+                        ConnectButtons(providers, connecting, { p -> connect(p) })
                     }
                 }
             }

@@ -212,6 +212,13 @@ into "leave it alone". When a PATCH must clear a field, build the body as a `Jso
 with an explicit `JsonNull` and assert the null is on the wire. This affects Lists, Goals
 and Meals identically.
 
+**Never pass a local function as `::name` to a composable or a State** — write `{ name() }`.
+Two references to the same local function are equal even when they captured different values,
+so Compose keeps the first one and it runs on stale data (an empty member list, say).
+
+**No `private companion object` in a `@Serializable` class.** It hides the generated
+serializer: JVM tests pass and the app crashes on a device. Use a file-private `const`.
+
 **Kotlin nests block comments.** Any `/*` inside a KDoc opens a nested comment and
 yields a baffling "Unclosed comment" at *end of file*, far from the real line. The
 offenders are ordinary-looking paths and globs:

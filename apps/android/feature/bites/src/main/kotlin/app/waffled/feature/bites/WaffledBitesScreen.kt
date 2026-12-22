@@ -175,9 +175,9 @@ private fun PairedPanel(
         onEnd = { act { endQuiet() } },
     )
     WakeLightCard(device, settings.schedules) { act { setSchedules(it) } }
-    NightlightCard(settings.night, ::act)
-    SoundCard(settings.sound, ::act)
-    AlarmCard(settings.alarm, ::act)
+    NightlightCard(settings.night, { block -> act(block) })
+    SoundCard(settings.sound, { block -> act(block) })
+    AlarmCard(settings.alarm, { block -> act(block) })
     CountdownCard(
         title = "Set a timer",
         badge = false,
@@ -191,7 +191,7 @@ private fun PairedPanel(
         onAddTime = { act { addTimerTime() } },
         onEnd = { act { endTimer() } },
     )
-    DisplayCard(settings.display, ::act)
+    DisplayCard(settings.display, { block -> act(block) })
     Row(
         Modifier
             .fillMaxWidth()
@@ -355,7 +355,7 @@ private fun WakeLightCard(
             "wake" -> WBBanner("🟢 Awake — can exit the wake screen", WF.colors.success, WF.colors.successT)
         }
         rows.forEachIndexed { index, row ->
-            ScheduleRow(row, removable = rows.size > 1, update = ::update) {
+            ScheduleRow(row, removable = rows.size > 1, update = { id, mutate -> update(id, mutate) }) {
                 save(rows.filterNot { it.id == row.id })
             }
             if (index != rows.lastIndex) HorizontalDivider(color = WF.colors.hair)

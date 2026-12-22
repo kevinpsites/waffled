@@ -131,7 +131,7 @@ fun PlanningParkNoteSheet(
             }
             PlanningPillButton(
                 label = "Park it",
-                onClick = ::park,
+                onClick = { park() },
                 filled = true,
                 disabled = saving || trimmed.isEmpty(),
                 working = saving,

@@ -178,7 +178,7 @@ fun CaptureSheetContent(
                 inputFocus = inputFocus,
                 onText = model::setText,
                 onMic = dictation::toggle,
-                onParse = ::parse,
+                onParse = { parse() },
             )
             CapturePhase.Preview, CapturePhase.Committing -> when {
                 state.draft.kind == "mutate" -> MutatePreview(state, model, onEditText = {

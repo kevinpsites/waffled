@@ -65,8 +65,8 @@ internal fun RepeatField(draft: EventDraft, enabled: Boolean, onChange: (EventDr
             onPick = { set(repeat.withFreq(it)) },
             enabled = enabled,
         )
-        if (repeat.freq == RepeatFreq.Weekly) WeekdayChips(repeat, start, enabled, ::set)
-        if (repeat.freq == RepeatFreq.Custom) CustomBuilder(repeat, start, enabled, ::set)
+        if (repeat.freq == RepeatFreq.Weekly) WeekdayChips(repeat, start, enabled, { next -> set(next) })
+        if (repeat.freq == RepeatFreq.Custom) CustomBuilder(repeat, start, enabled, { next -> set(next) })
         if (repeat.freq != RepeatFreq.None) {
             EndsField(draft, enabled, onChange)
             Text(

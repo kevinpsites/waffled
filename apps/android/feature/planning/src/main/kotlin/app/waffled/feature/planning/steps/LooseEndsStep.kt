@@ -505,10 +505,10 @@ private fun LooseEndsCaptureBar(
         onValueChange = onNote,
         placeholder = LooseEndCopy.CAPTURE_PLACEHOLDER,
         glyph = "＋",
-        onSubmit = ::park,
+        onSubmit = { park() },
         focus = focus,
     ) {
-        PlanningTextAction("Park it", enabled = canPark, tint = WF.colors.primary, onClick = ::park)
+        PlanningTextAction("Park it", enabled = canPark, tint = WF.colors.primary, onClick = { park() })
     }
 }
 

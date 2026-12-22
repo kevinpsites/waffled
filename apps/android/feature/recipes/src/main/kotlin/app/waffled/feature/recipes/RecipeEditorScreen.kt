@@ -397,7 +397,7 @@ fun RecipeEditorScreen(
             // Saving before the upload lands would leave the photo out.
             canSave = draft.canSave && !saving && !uploadingPhoto,
             onCancel = { close(onCancel) },
-            onSave = ::save,
+            onSave = { save() },
         )
         // Outside the list, so a failed save is seen from anywhere in the form.
         errorText?.let {
@@ -526,7 +526,7 @@ fun RecipeEditorScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        AddRowButton("Add ingredient", onClick = ::addIngredient)
+                        AddRowButton("Add ingredient", onClick = { addIngredient() })
                         AddRowButton("Add section", outlined = true) {
                             val row = EditIngredient(uid())
                             draft = draft.copy(ingredients = draft.ingredients + row)
@@ -837,7 +837,7 @@ private fun DetailsFields(
                                 onChange(if (source) draft.copy(source = v) else draft.copy(meta = draft.meta + (field.key to v)))
                             WaffledTextField(
                                 value = if (source) draft.source else draft.meta[field.key].orEmpty(),
-                                onValueChange = ::set,
+                                onValueChange = { v -> set(v) },
                                 label = field.label,
                                 placeholder = field.placeholder,
                                 fill = WF.colors.panel,

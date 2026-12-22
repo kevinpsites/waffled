@@ -221,7 +221,7 @@ fun CalendarScreen(
             mode = mode,
             members = members,
             filterPerson = filterPerson,
-            onShow = ::show,
+            onShow = { target -> show(target) },
             onFilter = { filterPerson = it },
         )
     }
@@ -383,7 +383,7 @@ fun CalendarScreen(
             rows = rows,
             writer = writer,
             refreshBus = refreshBus,
-            onChanged = ::reloadCountdowns,
+            onChanged = { reloadCountdowns() },
         )
     }
 

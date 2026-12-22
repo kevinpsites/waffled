@@ -120,7 +120,7 @@ fun KidsStepBody(props: PlanningStepProps) {
 
                 val cards = if (tabs) listOfNotNull(state.activeCard) else state.kids
                 cards.forEach { card ->
-                    key(card.personId) { KidCard(card, state, model, props.busy, ::answer) }
+                    key(card.personId) { KidCard(card, state, model, props.busy, { personId, focus, forward -> answer(personId, focus, forward) }) }
                 }
 
                 if (state.isReadBack) {

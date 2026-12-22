@@ -159,7 +159,7 @@ fun DisplayKioskSettingsPanel(
                         onPreview = preview?.let { { previewing = true } },
                         slowZoom = slowZoom,
                         onSlowZoom = onSlowZoom,
-                        edit = ::edit,
+                        edit = { change -> edit(change) },
                     )
                     SettingsCard {
                         SettingsMenuRow(

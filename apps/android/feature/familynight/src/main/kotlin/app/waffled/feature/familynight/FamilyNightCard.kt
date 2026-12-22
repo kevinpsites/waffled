@@ -130,7 +130,7 @@ fun FamilyNightCard(
                     )
                 } else {
                     view.next.assignments.forEach { a ->
-                        PartRow(a, view.members, kiosk, enabled = !busy, onAssign = ::assign)
+                        PartRow(a, view.members, kiosk, enabled = !busy, onAssign = { partId, personId -> assign(partId, personId) })
                     }
                 }
             } else {

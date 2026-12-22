@@ -139,7 +139,7 @@ fun AppShell(
             capture = { capture = it },
             signOut = container::signOut,
             reloadApprovals = { loadApprovals() },
-            openEvent = ::openEvent,
+            openEvent = { id -> openEvent(id) },
             coverShell = { shellCovered = it },
         )
     }

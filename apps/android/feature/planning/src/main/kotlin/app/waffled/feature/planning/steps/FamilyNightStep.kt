@@ -129,7 +129,7 @@ fun FamilyNightStepBody(props: PlanningStepProps) {
                     palette = palette,
                     zone = zone,
                     weekStart = props.weekStart,
-                    save = ::save,
+                    save = { body -> save(body) },
                     onAdd = {
                         picking = false
                         addingEvent = true

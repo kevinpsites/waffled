@@ -152,7 +152,7 @@ fun TasksStepBody(props: PlanningStepProps) {
         symbol = symbol,
         onEdit = model::openEdit,
         onDone = { chore -> scope.launch { model.markDone(chore, props.weekStart) } },
-        onGive = ::give,
+        onGive = { chore, personId -> give(chore, personId) },
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -176,7 +176,7 @@ fun TasksStepBody(props: PlanningStepProps) {
                     ctx = ctx,
                     busy = props.busy,
                     onAdd = { model.openAdd(null) },
-                    modifier = Modifier.taskDropTarget(PlanningTaskColumn.UpForGrabs, canDrop, hovered, { hovered = it }, ::drop),
+                    modifier = Modifier.taskDropTarget(PlanningTaskColumn.UpForGrabs, canDrop, hovered, { hovered = it }, { choreId, column -> drop(choreId, column) }),
                 )
                 board.people.forEach { person ->
                     PersonBlock(
@@ -186,7 +186,7 @@ fun TasksStepBody(props: PlanningStepProps) {
                         busy = props.busy,
                         onAdd = { model.openAdd(person.id) },
                         modifier = Modifier.taskDropTarget(
-                            PlanningTaskColumn.Person(person.id), canDrop, hovered, { hovered = it }, ::drop,
+                            PlanningTaskColumn.Person(person.id), canDrop, hovered, { hovered = it }, { choreId, column -> drop(choreId, column) },
                         ),
                     )
                 }

@@ -751,7 +751,7 @@ private fun AddTimerControl(onStart: (Int) -> Unit) {
                 onStart(total)
                 reset()
             }
-            TimerPill("Cancel", WF.colors.panel, WF.colors.ink2, onClick = ::reset)
+            TimerPill("Cancel", WF.colors.panel, WF.colors.ink2, onClick = { reset() })
         }
     }
 }

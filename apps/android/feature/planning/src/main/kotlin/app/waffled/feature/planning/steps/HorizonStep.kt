@@ -206,13 +206,13 @@ fun HorizonStepBody(props: PlanningStepProps) {
             onValueChange = { note = it },
             placeholder = "Park a note — “we’re going camping, we need to pack”",
             glyph = "📌",
-            onSubmit = ::park,
+            onSubmit = { park() },
             focus = focus,
         ) {
             if (trimmed.isEmpty()) {
                 Text("a note, not a calendar entry", style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink3)
             } else {
-                PlanningTextAction("Park it", enabled = !disabled, tint = WF.colors.primary, onClick = ::park)
+                PlanningTextAction("Park it", enabled = !disabled, tint = WF.colors.primary, onClick = { park() })
             }
         }
 
