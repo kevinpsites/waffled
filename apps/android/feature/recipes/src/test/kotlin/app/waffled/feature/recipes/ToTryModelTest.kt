@@ -20,13 +20,16 @@ class ToTryModelTest {
     private val harness = ApiTestHarness()
     private val bus = RefreshBus()
     private lateinit var model: ToTryModel
+    private lateinit var library: RecipesModel
 
     @BeforeTest
     fun setUp() {
         harness.start()
         val client = WaffledHttp.client(harness.tokens, harness.serverAddress)
+        val recipes = RecipesApi(client, harness.tokens)
+        library = RecipesModel(recipes, harness.baseUrl())
         model = ToTryModel(
-            FoodApi(client, harness.tokens), RecipesApi(client, harness.tokens), bus,
+            FoodApi(client, harness.tokens), recipes, bus, library,
             zone = ZoneId.of("UTC"), today = { LocalDate.of(2026, 12, 2) },
         )
     }
@@ -82,6 +85,22 @@ class ToTryModelTest {
         model.discard("r1")
         assertEquals("DELETE /api/recipes/r1", sent())
         assertTrue(model.state.value.decide.isEmpty())
+    }
+
+    /** The Cookbook behind the page counts and opens recipes from the library. */
+    @Test
+    fun theLibraryKeepsUp() = runTest {
+        // The library asks for recipes and meals at once, in either order.
+        repeat(2) {
+            harness.enqueueJson("""{"recipes":[{"id":"r1","title":"Miso","toTry":true},{"id":"r2","title":"Birria"}],"meals":[]}""")
+        }
+        library.load()
+        harness.enqueueJson("""{"recipe":{"id":"r1","title":"Miso","toTry":false}}""")
+        model.keep("r1")
+        assertEquals(false, library.recipes.first { it.id == "r1" }.toTry)
+        harness.enqueueNoContent()
+        model.discard("r1")
+        assertEquals(listOf("r2"), library.recipes.map { it.id })
     }
 
     @Test

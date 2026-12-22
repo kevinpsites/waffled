@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
  * once per load (hero copy, row counts, filter values) rather than per frame.
  */
 class CookbookModel(
-    private val api: FoodApi,
+    internal val api: FoodApi,
     private val refreshBus: RefreshBus = RefreshBus(),
     filters: CookbookFilters = CookbookFilters(),
 ) {

@@ -24,6 +24,8 @@ class ToTryModel(
     private val food: FoodApi,
     private val recipes: RecipesApi,
     private val refreshBus: RefreshBus = RefreshBus(),
+    /** The library, kept in step so the Cookbook behind this page needs no refetch. */
+    private val library: RecipesModel? = null,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val today: () -> LocalDate = { LocalDate.now(zone) },
 ) {
@@ -82,9 +84,15 @@ class ToTryModel(
         attempt { recipes.ingestConfig() }?.let { c -> _state.update { it.copy(ingest = c) } }
     }
 
-    suspend fun keep(id: String) = resolve(id, "Couldn't keep that. Try again.") { recipes.setRecipeToTry(id, false) }
+    suspend fun keep(id: String) = resolve(id, "Couldn't keep that. Try again.") {
+        val kept = recipes.setRecipeToTry(id, false)
+        library?.apply(kept)
+    }
 
-    suspend fun discard(id: String) = resolve(id, "Couldn't discard that. Try again.") { recipes.deleteRecipe(id) }
+    suspend fun discard(id: String) = resolve(id, "Couldn't discard that. Try again.") {
+        recipes.deleteRecipe(id)
+        library?.remove(id)
+    }
 
     /** What "Edit, then keep" opens the editor on; null once it has said why not. */
     suspend fun detail(id: String): RecipeDetailDTO? = busy(id) {
