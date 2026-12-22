@@ -719,7 +719,7 @@ private fun RecentActivityCard(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = "+${goalFmt(log.amount)}${unit?.let { " $it" }.orEmpty()}",
+                        text = "+${goalFmt(log.amount)} ${goalUnitLabel(unit, log.amount)}".trimEnd(),
                         style = WF.type.size(13.sp, FontWeight.Bold),
                         color = FamilyColor.Person3.solid,
                     )

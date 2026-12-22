@@ -332,9 +332,9 @@ internal fun CenteredNumberField(
 
 /** The dashed "New group" pill that ends a row of groups. */
 @Composable
-internal fun NewGroupChip(onClick: () -> Unit) {
+internal fun NewGroupChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        Modifier
+        modifier
             .wfDashedBorder(WF.colors.hair, WF.radius.pill)
             .clip(RoundedCornerShape(WF.radius.pill))
             .clickable(onClick = onClick)

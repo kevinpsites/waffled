@@ -1,6 +1,7 @@
 package app.waffled.feature.goals
 
 import androidx.compose.runtime.Immutable
+import app.waffled.core.model.UnitNames
 import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -442,7 +443,7 @@ internal data class WorkedExample(val emoji: String, val lead: String, val delta
 internal fun workedExample(draft: GoalDraft, memberNames: List<String>): WorkedExample {
     val names = memberNames.map(::goalFirstName)
     val unit = draft.countingUnit
-    val one = singularUnit(unit)
+    val one = UnitNames.singular(unit)
     if (draft.goalType == "total") {
         val two = names.take(2).joinToString(" + ").ifEmpty { "Two people" }
         return if (draft.countChoice == "split") {
@@ -463,9 +464,6 @@ internal fun workedExample(draft: GoalDraft, memberNames: List<String>): WorkedE
 /** The goal's unit, or the word its counting examples use before one is typed. */
 internal val GoalDraft.countingUnit: String
     get() = unit.trim().ifEmpty { if (goalType == "total") "hr" else "visit" }
-
-internal fun singularUnit(unit: String): String =
-    if (unit.length > 1 && unit.endsWith("s")) unit.dropLast(1) else unit
 
 /** The title of the spotlight a new one would push out, never the goal being edited. */
 internal fun replacedSpotlight(goals: List<GoalsApi.Goal>, editingId: String?): String? =

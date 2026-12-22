@@ -213,8 +213,7 @@ fun ChoresScreen(
         editor = ChoreEditorTarget.New(personId = if (column.isGrabs) null else column.id)
     }
 
-    fun rowCoin(row: ChoreRow): String? =
-        "${row.rewardAmount}${model.currencySymbol(row.rewardCurrency)}".takeIf { row.rewardAmount > 0 }
+    fun rowCoin(row: ChoreRow): String? = choreRewardLabel(row.rewardAmount, model.currencySymbol(row.rewardCurrency))
 
     fun refresh() {
         scope.launch {
@@ -555,7 +554,10 @@ private data class ProofTarget(val row: ChoreRow, val claimFor: String?)
 /** A captured photo held for the confirm step, before it uploads. */
 private data class ProofPreview(val uri: Uri, val target: ProofTarget)
 
-/** "3⭐", or null when the chore carries no reward — a zero must not read as "⭐ 0". */
+/** A board row's reward, "⭐ 3"; null when there is none, as a zero must not read as "⭐ 0". */
+internal fun choreRewardLabel(amount: Int, symbol: String): String? = if (amount > 0) "$symbol $amount" else null
+
+/** The same reward as a badge on a proof or an approval, "3⭐". */
 private fun coinLabel(row: ChoreRow, model: ChoresModel): String? =
     if (row.rewardAmount > 0) "${row.rewardAmount}${model.currencySymbol(row.rewardCurrency)}" else null
 

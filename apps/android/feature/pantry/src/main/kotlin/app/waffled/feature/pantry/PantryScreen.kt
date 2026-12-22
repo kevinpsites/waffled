@@ -55,6 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.design.SwipeAction
+import app.waffled.core.design.SwipeActionsRow
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledImages
@@ -243,7 +245,6 @@ fun PantryScreen(
             FilterChips(
                 counts = counts,
                 sections = sections,
-                icons = icons,
                 selected = filter,
                 onSelect = { filter = it },
             )
@@ -285,15 +286,25 @@ fun PantryScreen(
                         }
 
                         items(shown, key = { it.id }) { row ->
-                            PantryItemCard(
-                                row = row,
-                                avoid = avoid,
-                                sectionIcon = icons[row.section],
-                                onOpen = { openItemId = row.id },
-                                onEdit = { editing = PantryEditorMode.Edit(row) },
-                                onDelete = { scope.launch { model.delete(row) } },
-                                onStep = { delta -> scope.launch { model.adjust(row, delta) } },
-                            )
+                            val edit = { editing = PantryEditorMode.Edit(row) }
+                            val delete: () -> Unit = { scope.launch { model.delete(row) } }
+                            SwipeActionsRow(
+                                trailing = listOf(
+                                    SwipeAction("Edit", Icons.Filled.Edit, WF.colors.ai, edit),
+                                    SwipeAction("Delete", Icons.Filled.Delete, WF.colors.danger, delete),
+                                ),
+                                shape = RoundedCornerShape(WF.radius.md),
+                                gap = WF.spacing.sm,
+                            ) {
+                                PantryItemCard(
+                                    row = row,
+                                    avoid = avoid,
+                                    onOpen = { openItemId = row.id },
+                                    onEdit = edit,
+                                    onDelete = delete,
+                                    onStep = { delta -> scope.launch { model.adjust(row, delta) } },
+                                )
+                            }
                         }
 
                         if (usedUp.isNotEmpty()) {
@@ -515,7 +526,6 @@ internal fun PantryFilter.label(): String = when (this) {
 private fun FilterChips(
     counts: PantryCounts,
     sections: List<String>,
-    icons: Map<String, String>,
     selected: PantryFilter,
     onSelect: (PantryFilter) -> Unit,
 ) {
@@ -532,9 +542,8 @@ private fun FilterChips(
             FilterChip("Been a while", counts.beenAWhile, PantryFilter.BeenAWhile, selected, onSelect)
         }
         sections.forEach { section ->
-            val icon = icons[section]
             FilterChip(
-                label = if (icon != null) "$icon $section" else section,
+                label = section,
                 count = counts.byLocation[section] ?: 0,
                 filter = PantryFilter.Location(section),
                 selected = selected,
@@ -605,22 +614,14 @@ private fun ListHead(
 // ---------------------------------------------------------------------------
 
 /**
- * One item card.
- *
- * A tap opens the detail; a long-press opens the row's overflow — Edit, Delete.
- *
- * The overflow is a native `DropdownMenu`, not a swipe. Material3's `SwipeToDismissBox`
- * gives one action per direction and dismisses the row wholesale, which fits Delete but
- * not Edit; a bespoke two-action swipe is exactly the hand-rolled gesture the iOS pantry
- * had to rework, and Lists already settled on this menu for the same reason. Keeping both
- * modules on one gesture vocabulary is the point.
+ * One item card. A tap opens the detail; a long-press opens a menu with Edit and Delete,
+ * which the phone list also has on a swipe.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PantryItemCard(
     row: PantryRow,
     avoid: Set<String>,
-    sectionIcon: String?,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -661,7 +662,7 @@ internal fun PantryItemCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (sectionIcon != null) "$sectionIcon ${row.section}" else row.section,
+                    text = row.section,
                     // The section gives way first, so a narrow card still shows the expiry.
                     modifier = Modifier.weight(1f, fill = false),
                     style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
@@ -868,6 +869,6 @@ internal fun ErrorState(onRetry: () -> Unit) {
 private fun Modifier.combinedClickableCompat(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-): Modifier = this.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+): Modifier = this.combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Item actions")
 
 private const val TWO_PANE_MIN_WIDTH = 720

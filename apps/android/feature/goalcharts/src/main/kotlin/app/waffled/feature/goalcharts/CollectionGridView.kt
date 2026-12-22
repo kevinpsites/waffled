@@ -49,6 +49,7 @@ fun CollectionGridView(
     val slots = collectionSlots(chart.stats.target, done)
     val ramp = heatRamp()
     val hair = WF.colors.hair
+    val empty = WF.colors.panel
     val summary = remember(done, slots, chart.unit) {
         collectionSummary(done, chart.stats.target, chart.unit)
     }
@@ -95,7 +96,7 @@ fun CollectionGridView(
                                                 RoundedCornerShape(4.dp),
                                             )
                                         } else {
-                                            Modifier.drawBehind {
+                                            Modifier.background(empty, RoundedCornerShape(4.dp)).drawBehind {
                                                 drawRoundRect(
                                                     color = hair,
                                                     cornerRadius = CornerRadius(4.dp.toPx()),

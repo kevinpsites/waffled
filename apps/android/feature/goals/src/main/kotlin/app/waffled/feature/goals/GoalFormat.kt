@@ -1,5 +1,6 @@
 package app.waffled.feature.goals
 
+import app.waffled.core.model.UnitNames
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -122,12 +123,7 @@ fun goalStepSize(unit: String?): Double =
     if (unit?.trim()?.lowercase() in TIME_UNITS) 0.5 else 1.0
 
 /** "1 hour" but "2 hours" — singularise a plural unit for exactly one. */
-fun goalUnitLabel(unit: String?, amount: Double): String {
-    val u = unit?.trim().orEmpty()
-    if (u.isEmpty()) return ""
-    val isOne = abs(amount - 1) < 0.001
-    return if (isOne && u.length > 1 && u.endsWith("s")) u.dropLast(1) else u
-}
+fun goalUnitLabel(unit: String?, amount: Double): String = UnitNames.label(unit, amount)
 
 private val MONTH_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 private val FULL_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())

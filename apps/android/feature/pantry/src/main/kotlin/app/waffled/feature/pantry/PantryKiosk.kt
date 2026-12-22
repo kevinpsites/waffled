@@ -164,8 +164,6 @@ internal fun PantryGrid(
             PantryItemCard(
                 row = row,
                 avoid = avoid,
-                // The sidebar already pairs each section with its icon, and the card is narrow.
-                sectionIcon = null,
                 onOpen = { onOpen(row) },
                 onEdit = { onEdit(row) },
                 onDelete = { onDelete(row) },

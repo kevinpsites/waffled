@@ -61,6 +61,24 @@ class GoalChartSummaryTest {
     }
 
     @Test
+    fun `one active day is singular wherever it is counted`() {
+        val s = stats(p("2026-08-21", 1))
+        assertTrue(yearSummary(s).contains("1 active day,"), yearSummary(s))
+        val month = monthSummary(s, YearMonth.of(2026, 8), "pages")
+        assertTrue(month.contains("across 1 active day,"), month)
+        assertEquals("active days", activeDaysLabel(0))
+    }
+
+    @Test
+    fun `an amount of exactly one takes its unit in the singular`() {
+        assertEquals("1 hour", amount(1.0, "hours"))
+        assertEquals("1.5 hours", amount(1.5, "hours"))
+        assertEquals("2 pages", amount(2.0, "pages"))
+        assertEquals("1 km", amount(1.0, "km"))
+        assertEquals("1", amount(1.0, ""))
+    }
+
+    @Test
     fun `the year summary names active days and both streaks`() {
         val s = stats(p("2026-08-20", 1), p("2026-08-21", 1))
         val text = yearSummary(s)

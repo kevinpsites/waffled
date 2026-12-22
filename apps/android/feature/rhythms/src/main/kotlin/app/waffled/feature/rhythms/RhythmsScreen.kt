@@ -39,6 +39,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.DisclosureChevron
 import app.waffled.core.design.SectionLabel
+import app.waffled.core.design.SwipeAction
+import app.waffled.core.design.SwipeActionsRow
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.WaffledEmptyState
@@ -68,8 +71,8 @@ import kotlinx.coroutines.launch
  * Port of iOS `RhythmsView`, grouped by WHEN (Needs you now / Coming up / Steady), not by
  * shape; the shapes survive in each row's own words and verb.
  *
- * Edit, pause, push, book, skip and retire all live in the row's ··· menu. iOS also puts
- * some on swipes; a swipe is invisible until tried, so the menu is the path that matters.
+ * Edit, pause, push, book, skip and retire all live in the row's ··· menu. The commonest are
+ * on swipes as well; a swipe is invisible until tried, so the menu is the path that matters.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -232,8 +235,10 @@ fun RhythmsScreen(
                             }
                             if (showPaused) {
                                 for (r in state.paused) {
-                                    HorizontalDivider(color = WF.colors.hair)
-                                    RegisterRow(r, RhythmFormat.Urgency.Paused, state, model, actions)
+                                    key(r.id) {
+                                        HorizontalDivider(color = WF.colors.hair)
+                                        RegisterRow(r, RhythmFormat.Urgency.Paused, state, model, actions)
+                                    }
                                 }
                             }
                         }
@@ -305,8 +310,10 @@ private fun RowGroup(
 ) {
     WaffledCard(padding = 0.dp) {
         rhythms.forEachIndexed { i, r ->
-            if (i > 0) HorizontalDivider(color = WF.colors.hair)
-            RegisterRow(r, urgency, state, model, actions)
+            key(r.id) {
+                if (i > 0) HorizontalDivider(color = WF.colors.hair)
+                RegisterRow(r, urgency, state, model, actions)
+            }
         }
     }
 }
@@ -325,23 +332,44 @@ private fun RegisterRow(
     // Only Needs-you-now and Coming-up carry a verb, plus a just-done row acknowledging its tap.
     val showAction = urgency == RhythmFormat.Urgency.Now || urgency == RhythmFormat.Urgency.Soon || doneToday
     val countdown = state.countdowns[r.id]
-    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RhythmGlyph(r)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(r.title, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink)
-                Text(state.detailLines[r.id].orEmpty(), style = TextStyle(fontSize = 12.sp), color = WF.colors.ink3)
-                state.progress[r.id]?.let { pct ->
-                    RhythmProgressBar(pct, late = countdown?.tone == RhythmFormat.Countdown.Tone.Late, modifier = Modifier.padding(top = 4.dp))
+    SwipeActionsRow(
+        leading = buildList {
+            add(
+                SwipeAction(
+                    if (r.isActive) "Pause" else "Resume",
+                    if (r.isActive) Icons.Filled.PauseCircle else Icons.Filled.PlayCircle,
+                    WF.colors.warn,
+                ) { actions.onToggleActive(r) },
+            )
+            if (canPush(r, urgency)) add(SwipeAction("Push a week", Icons.Filled.Update, WF.colors.info) { actions.onPush(r) })
+        },
+        trailing = listOf(
+            SwipeAction("Edit", Icons.Filled.Edit, WF.colors.primary) { actions.onEdit(r) },
+            SwipeAction("Delete", Icons.Filled.Delete, WF.colors.danger) { actions.onRetire(r) },
+        ),
+        enabled = actions.busyId != r.id,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().background(WF.colors.card).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RhythmGlyph(r)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(r.title, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink)
+                    Text(state.detailLines[r.id].orEmpty(), style = TextStyle(fontSize = 12.sp), color = WF.colors.ink3)
+                    state.progress[r.id]?.let { pct ->
+                        RhythmProgressBar(pct, late = countdown?.tone == RhythmFormat.Countdown.Tone.Late, modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
+                when {
+                    countdown != null -> RhythmCountdownLabel(countdown, muted = !r.isActive)
+                    !r.isActive -> WaffledStatusBadge(text = "Paused", color = WF.colors.ink3)
+                }
+                RowMenu(r, urgency, model, actions)
             }
-            when {
-                countdown != null -> RhythmCountdownLabel(countdown, muted = !r.isActive)
-                !r.isActive -> WaffledStatusBadge(text = "Paused", color = WF.colors.ink3)
-            }
-            RowMenu(r, urgency, model, actions)
+            if (showAction) Verb(r, doneToday, primary = urgency == RhythmFormat.Urgency.Now, actions)
         }
-        if (showAction) Verb(r, doneToday, primary = urgency == RhythmFormat.Urgency.Now, actions)
     }
 }
 

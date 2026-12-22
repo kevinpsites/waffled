@@ -1,6 +1,12 @@
 package app.waffled.feature.lists
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material3.Icon
 import app.waffled.core.design.colorFromHex
 import app.waffled.core.design.wfChip
 import androidx.compose.foundation.layout.Arrangement
@@ -225,19 +231,24 @@ private fun Field(label: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun AssigneeChip(label: String, person: Person?, selected: Boolean, onClick: () -> Unit) {
-    if (person == null) {
-        ListChip(label = label, selected = selected, onClick = onClick)
-        return
-    }
     Row(
         Modifier
-            .wfChip(selected = selected, tint = colorFromHex(person.colorHex) ?: WF.colors.ink3)
+            .wfChip(selected = selected, tint = person?.let { colorFromHex(it.colorHex) ?: WF.colors.ink3 } ?: WF.colors.primary)
             .clickable(onClick = onClick)
             .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        AvatarFromHex(colorHex = person.colorHex, emoji = person.displayEmoji, size = 22.dp)
+        if (person != null) {
+            AvatarFromHex(colorHex = person.colorHex, emoji = person.displayEmoji, size = 22.dp)
+        } else {
+            Icon(
+                Icons.Filled.Group,
+                contentDescription = null,
+                tint = WF.colors.ink2,
+                modifier = Modifier.size(22.dp).background(WF.colors.panel, CircleShape).padding(4.dp),
+            )
+        }
         Text(label, style = WF.type.label, color = if (selected) WF.colors.ink else WF.colors.ink2)
     }
 }

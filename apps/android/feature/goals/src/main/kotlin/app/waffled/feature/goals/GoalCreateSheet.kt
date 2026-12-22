@@ -59,6 +59,7 @@ import app.waffled.core.design.SegmentedRow
 import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.wfField
 import app.waffled.core.design.wfShadow1
+import app.waffled.core.model.UnitNames
 import kotlinx.coroutines.delay
 import app.waffled.core.design.FamilyColor
 import app.waffled.core.design.WF
@@ -161,7 +162,7 @@ fun GoalCreateSheet(
                     )
                 }
                 if (allowNewGroup && lockedGroupId == null) {
-                    NewGroupChip(onCreateList)
+                    NewGroupChip(onCreateList, Modifier.align(Alignment.CenterVertically))
                 }
             }
         }
@@ -723,7 +724,7 @@ private fun WorkedBox(example: WorkedExample) {
 /** The worked example under each counting choice, in the goal's own unit. */
 internal fun countExample(draft: GoalDraft, choice: String, people: Int): String {
     val unit = draft.countingUnit
-    val singular = singularUnit(unit)
+    val singular = UnitNames.singular(unit)
     val n = maxOf(2, people)
     return when (choice) {
         "full" -> "2 people, 1 $singular each → +2 $unit"

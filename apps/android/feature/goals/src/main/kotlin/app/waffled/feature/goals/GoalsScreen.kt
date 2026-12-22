@@ -361,7 +361,7 @@ private fun ListPicker(
             }
         }
         if (canManage) {
-            NewGroupChip(onNewGroup)
+            NewGroupChip(onNewGroup, Modifier.align(Alignment.CenterVertically))
         }
     }
 }
@@ -376,13 +376,15 @@ private fun ListHead(list: GoalsApi.GoalList) {
         Column {
             Text(list.name, style = WF.type.title, color = WF.colors.ink)
             Text(
-                text = "${list.goalCount} goals · ${listSubtitle(list)}",
+                text = "${goalCountLabel(list.goalCount)} · ${listSubtitle(list)}",
                 style = WF.type.caption,
                 color = WF.colors.ink3,
             )
         }
     }
 }
+
+internal fun goalCountLabel(count: Int): String = if (count == 1) "1 goal" else "$count goals"
 
 /** "Personal" / "Kevin & Kelly" / "Everyone · 4 people". */
 internal fun listSubtitle(list: GoalsApi.GoalList): String = when (list.members.size) {

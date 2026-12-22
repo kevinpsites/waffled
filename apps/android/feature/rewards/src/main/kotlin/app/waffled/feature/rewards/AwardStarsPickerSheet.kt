@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -132,20 +133,7 @@ fun AwardStarsPickerSheet(
             if (recipient == null) {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     SectionLabel(text = "To")
-                    // A row of avatar chips rather than a dropdown: households are small, and
-                    // a face is faster to hit than a menu on a phone.
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        people.forEach { p ->
-                            PersonChip(
-                                person = p,
-                                selected = p.personId == selectedPersonId,
-                                onClick = { selectedPersonId = p.personId },
-                            )
-                        }
-                    }
+                    PersonMenu(people, people.firstOrNull { it.personId == selectedPersonId }) { selectedPersonId = it }
                 }
             }
 
@@ -250,6 +238,48 @@ private fun CurrencyMenu(currencies: List<RewardsApi.Currency>, label: String, o
                 DropdownMenuItem(
                     text = { Text("${c.symbol} ${c.label}", color = WF.colors.ink) },
                     onClick = { open = false; onPick(c.key) },
+                )
+            }
+        }
+    }
+}
+
+/** Who the award goes to: a full-width button that opens the household. */
+@Composable
+private fun PersonMenu(
+    people: List<RewardsApi.PersonBalance>,
+    selected: RewardsApi.PersonBalance?,
+    onPick: (personId: String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(WF.radius.md))
+                .background(WF.colors.panel)
+                .clickable(role = Role.DropdownList, onClickLabel = "Pick a person") { open = true }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AvatarFromHex(colorHex = selected?.colorHex, emoji = selected?.avatarEmoji ?: "🙂", size = 32.dp)
+            Text(
+                selected?.let { it.name ?: "—" } ?: "Pick a person",
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                color = WF.colors.ink,
+            )
+            Icon(Icons.Filled.UnfoldMore, contentDescription = null, tint = WF.colors.ink3, modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = WF.colors.card) {
+            people.forEach { p ->
+                DropdownMenuItem(
+                    text = { Text(p.name ?: "—", color = WF.colors.ink) },
+                    leadingIcon = { AvatarFromHex(colorHex = p.colorHex, emoji = p.avatarEmoji ?: "🙂", size = 26.dp) },
+                    onClick = { open = false; onPick(p.personId) },
                 )
             }
         }
