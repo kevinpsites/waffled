@@ -452,3 +452,27 @@ data class CookTimerLink(
         }
     }
 }
+
+/**
+ * The plate to cook: the fixed dishes plus each pool slot's current picks, in slot order,
+ * one dish per recipe (Cook Mode keys dishes and timers by recipe id). A pick that is also
+ * a fixed dish keeps the fixed dish's fuller row.
+ */
+val MealDTO.withPoolPicks: MealDTO
+    get() {
+        val pools = slots.orEmpty().filter { it.kind == "pool" && !it.picks.isNullOrEmpty() }
+        if (pools.isEmpty()) return this
+        val fixed = recipes.associateBy { it.recipeId }
+        val entries = recipes.map { Triple(it.sortOrder, -1, it) } + pools.flatMap { slot ->
+            slot.picks.orEmpty().mapIndexed { i, p ->
+                val dish = fixed[p.recipeId]
+                    ?: MealDishDTO(recipeId = p.recipeId, title = p.title, emoji = p.emoji, role = slot.role ?: "side")
+                Triple(slot.sortOrder ?: Int.MAX_VALUE, p.index ?: i, dish)
+            }
+        }
+        val merged = entries.sortedWith(compareBy({ it.first }, { it.second }))
+            .map { it.third }
+            .distinctBy { it.recipeId }
+            .mapIndexed { i, d -> d.copy(sortOrder = i) }
+        return copy(recipes = merged, recipeCount = merged.size, emojis = merged.mapNotNull { it.emoji })
+    }

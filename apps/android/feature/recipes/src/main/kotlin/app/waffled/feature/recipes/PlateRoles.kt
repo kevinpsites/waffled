@@ -53,6 +53,13 @@ object PlateRoles {
     fun groups(all: List<MealDishDTO>): List<PlateGroup> =
         ordered.map { PlateGroup(it, dishes(all, it)) }
 
+    /** Building a meal around a side seeds it as a side, not as the main. */
+    fun forCourse(course: String?): PlateRole = when (course) {
+        side.key -> side
+        dessert.key -> dessert
+        else -> main
+    }
+
     fun label(role: String): String = ordered.firstOrNull { it.key == role }?.label ?: side.label
 }
 
