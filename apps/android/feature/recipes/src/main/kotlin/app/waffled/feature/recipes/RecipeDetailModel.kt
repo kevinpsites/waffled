@@ -30,6 +30,22 @@ data class CookLogRow(val id: String, val line: String, val ratings: String?)
 @Immutable
 data class LoggedCook(val cook: RecipeCookDTO, val row: CookLogRow, val dateLabel: String)
 
+/**
+ * "Your notes" being typed. It opens on the library's copy, which may be old, so an untouched
+ * draft ([text] still equal to [base]) follows what loads and a typed one never changes.
+ */
+@Immutable
+data class NotesDraft(val text: String, val base: String) {
+    fun synced(notes: String?): NotesDraft {
+        val now = notes.orEmpty()
+        return if (text == base || text == now) of(now) else this
+    }
+
+    companion object {
+        fun of(notes: String?): NotesDraft = notes.orEmpty().let { NotesDraft(it, it) }
+    }
+}
+
 /** One metadata chip on the detail header. */
 @Immutable
 data class RecipeChip(val text: String, val style: TagStyle)
@@ -74,7 +90,7 @@ class RecipeDetailModel(
         val message: String? = null,
         /** null = the recipe's own; otherwise the scaler's current value. */
         val servings: Int? = null,
-        /** Local check-off while shopping or cooking. Deliberately not persisted. */
+        /** Local check-off while shopping or cooking. Kept while the page is open, never sent. */
         val checked: Set<String> = emptySet(),
         val busy: Boolean = false,
         /** Null until loaded, and on a server without a cook log, which hides the section. */
@@ -83,7 +99,13 @@ class RecipeDetailModel(
         val pairings: RecipePairingsDTO? = null,
         /** "Nov 18", shown until the log itself has loaded. */
         val lastCooked: String? = null,
-    )
+        /** Set by the first load that works, and kept if a later one fails. */
+        val loadedOnce: Boolean = false,
+    ) {
+        /** What the editor opens on. Null until loaded: a save replaces the rows it was given. */
+        val editable: RecipeDetailDTO?
+            get() = if (loadedOnce) RecipeDetailDTO(recipe, ingredients, steps) else null
+    }
 
     private val _state = MutableStateFlow(State(recipe = summary, lastCooked = lastCooked(summary)))
     val state: StateFlow<State> = _state.asStateFlow()
@@ -173,6 +195,7 @@ class RecipeDetailModel(
                     toBuyNames = d.toBuyNames.orEmpty(),
                     loading = false,
                     error = false,
+                    loadedOnce = true,
                 )
             }
         }
@@ -403,6 +426,15 @@ class RecipeDetailModel(
             checked = if (ingredientId in it.checked) it.checked - ingredientId
             else it.checked + ingredientId,
         )
+    }
+
+    /** The scaler and the check-offs as a saved-state bundle holds them: servings, then ids. */
+    fun progress(): ArrayList<String> = with(_state.value) {
+        ArrayList(listOf(servings?.toString().orEmpty()) + checked)
+    }
+
+    fun restoreProgress(saved: List<String>) = _state.update {
+        it.copy(servings = saved.firstOrNull()?.toIntOrNull(), checked = saved.drop(1).toSet())
     }
 
     fun clearMessage() = _state.update { it.copy(message = null) }

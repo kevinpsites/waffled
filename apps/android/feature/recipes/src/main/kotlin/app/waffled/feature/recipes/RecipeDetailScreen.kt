@@ -52,6 +52,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -125,6 +127,11 @@ fun RecipeDetailScreen(
     /** Open a meal that includes this recipe. */
     onOpenMeal: ((CookbookMealCard) -> Unit)? = null,
 ) {
+    // The host makes a new model when this page comes back from behind another one.
+    rememberSaveable(
+        model.id,
+        saver = Saver<Unit, ArrayList<String>>(save = { model.progress() }, restore = { model.restoreProgress(it) }),
+    ) { }
     val state by model.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val r = state.recipe
@@ -142,12 +149,8 @@ fun RecipeDetailScreen(
     var sharePreparing by remember { mutableStateOf(false) }
     var autoStarted by rememberSaveable { mutableStateOf(false) }
 
-    var notesDraft by rememberSaveable(r.id) { mutableStateOf(r.userNotes.orEmpty()) }
-    // A placeholder opens this page with no notes. Left empty, "Save notes" would appear over
-    // the loaded ones and wipe them. An untouched draft only, so typing is never overwritten.
-    LaunchedEffect(state.loading) {
-        if (!state.loading && notesDraft.isEmpty()) notesDraft = r.userNotes.orEmpty()
-    }
+    var notesDraft by rememberSaveable(r.id, stateSaver = NotesDraftSaver) { mutableStateOf(NotesDraft.of(r.userNotes)) }
+    LaunchedEffect(r.userNotes) { notesDraft = notesDraft.synced(r.userNotes) }
 
     LaunchedEffect(model.id) {
         // Separate, so the cook log and pairings never hold up Cook Mode.
@@ -166,7 +169,8 @@ fun RecipeDetailScreen(
     val actions = DetailActions(
         favorite = { scope.launch { model.toggleFavorite() } },
         grocery = { pickingGrocery = true },
-        edit = onEdit?.let { { it(RecipeDetailDTO(r, state.ingredients, state.steps)) } },
+        edit = onEdit?.let { open -> { state.editable?.let(open) } },
+        canEdit = state.editable != null,
         schedule = { scheduling = true },
         share = onShare?.let { share ->
             {
@@ -238,12 +242,12 @@ fun RecipeDetailScreen(
 
                         Section.Notes -> NotesCard(
                             source = r.notes,
-                            draft = notesDraft,
+                            draft = notesDraft.text,
                             saved = r.userNotes.orEmpty(),
                             cooks = state.cooks,
                             modifier = inset,
-                            onDraft = { notesDraft = it },
-                            onSave = { model.saveNotes(notesDraft) },
+                            onDraft = { notesDraft = notesDraft.copy(text = it) },
+                            onSave = { model.saveNotes(notesDraft.text) },
                             onEditCook = { editingCook = it },
                         )
 
@@ -318,12 +322,13 @@ fun RecipeDetailScreen(
             onDismiss = { editingCook = null },
         )
     }
-    if (addingToCollection) {
+    // Without the ids every row would read as unticked, and a tap would add instead of remove.
+    r.collectionIds?.takeIf { addingToCollection }?.let { ids ->
         AddToCollectionSheet(
             food = model.food,
             recipeId = r.id,
             recipeTitle = r.title,
-            selected = r.collectionIds.orEmpty(),
+            selected = ids,
             onChange = model::collectionsChanged,
             onSaved = model::collectionsSaved,
             onDismiss = { addingToCollection = false },
@@ -362,6 +367,11 @@ fun RecipeDetailScreen(
     }
 }
 
+private val NotesDraftSaver = listSaver<NotesDraft, String>(
+    save = { listOf(it.text, it.base) },
+    restore = { (text, base) -> NotesDraft(text, base) },
+)
+
 /** What the unit switch shows, and how to flip it. */
 private class RecipeUnitChoice(val shown: MeasureSystem, val choose: (MeasureSystem) -> Unit)
 
@@ -388,6 +398,7 @@ private class DetailActions(
     val favorite: () -> Unit,
     val grocery: () -> Unit,
     val edit: (() -> Unit)?,
+    val canEdit: Boolean,
     val schedule: () -> Unit,
     val share: (() -> Unit)?,
     val delete: () -> Unit,
@@ -441,7 +452,7 @@ private fun DetailTopBar(
             TopAction.Grocery -> BarButton(
                 Icons.Outlined.AddShoppingCart, "Add to grocery list", solid, enabled = actions.canAddGrocery, onClick = actions.grocery,
             )
-            TopAction.Edit -> actions.edit?.let { BarButton(Icons.Outlined.Edit, "Edit recipe", solid, onClick = it) }
+            TopAction.Edit -> actions.edit?.let { BarButton(Icons.Outlined.Edit, "Edit recipe", solid, enabled = actions.canEdit, onClick = it) }
             TopAction.Schedule -> BarButton(Icons.Outlined.CalendarMonth, "Schedule", solid, onClick = actions.schedule)
             TopAction.Share -> actions.share?.let {
                 BarButton(Icons.Outlined.Share, "Share recipe", solid, enabled = !actions.sharePreparing, onClick = it)
@@ -452,7 +463,7 @@ private fun DetailTopBar(
                     val pick: (() -> Unit) -> () -> Unit = { action -> { menu = false; action() } }
                     // Disabled until the ingredients land: the sheet builds its state from them.
                     MenuRow("Add to grocery list", Icons.Outlined.AddShoppingCart, actions.canAddGrocery, onClick = pick(actions.grocery))
-                    actions.edit?.let { MenuRow("Edit recipe", Icons.Outlined.Edit, onClick = pick(it)) }
+                    actions.edit?.let { MenuRow("Edit recipe", Icons.Outlined.Edit, actions.canEdit, onClick = pick(it)) }
                     MenuRow("Schedule…", Icons.Outlined.CalendarMonth, onClick = pick(actions.schedule))
                     actions.share?.let {
                         MenuRow(
@@ -527,6 +538,7 @@ private fun TitleBand(
     val r = state.recipe
     val wide = page.value >= RecipeDetailLayout.TWO_COLUMN_MIN_WIDTH
     val canCook = state.steps.isNotEmpty()
+    val canCollect = r.collectionIds != null
     FullBleedBand(horizontalPadding = edge) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             RecipeDetailCopy.toTry(r.toTry, r.cookedCount)?.let { ToTryBand(it, onKeep, onDiscard) }
@@ -535,7 +547,7 @@ private fun TitleBand(
                     TitleBlock(state, servings, 34, Modifier.weight(1f))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         WaffledActionPill("Mark cooked", icon = Icons.Filled.Check, onClick = onMarkCooked)
-                        WaffledActionPill("Add to collection", onClick = onCollection)
+                        WaffledActionPill("Add to collection", enabled = canCollect, onClick = onCollection)
                         if (canCook) WaffledActionPill("Start cooking", icon = Icons.Filled.PlayArrow, prominent = true, onClick = onCook)
                     }
                 }
@@ -551,7 +563,7 @@ private fun TitleBand(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         WaffledActionPill("Mark cooked", Modifier.weight(1f), Icons.Filled.Check, compact = small, onClick = onMarkCooked)
-                        WaffledActionPill("Add to collection", Modifier.weight(1f), compact = small, onClick = onCollection)
+                        WaffledActionPill("Add to collection", Modifier.weight(1f), compact = small, enabled = canCollect, onClick = onCollection)
                     }
                 }
             }
