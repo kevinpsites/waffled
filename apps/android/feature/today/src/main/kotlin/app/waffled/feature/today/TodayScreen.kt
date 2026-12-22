@@ -56,6 +56,8 @@ import app.waffled.core.design.Avatar
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.FamilyColor
 import app.waffled.core.design.WF
+import app.waffled.core.design.rememberNow
+import app.waffled.core.design.rememberToday
 import app.waffled.core.model.Person
 import app.waffled.core.model.WaffledModule
 import app.waffled.core.network.RefreshBus
@@ -63,10 +65,8 @@ import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.RestState
 import app.waffled.core.sync.ModuleGate
 import app.waffled.core.sync.SyncedEvent
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -150,7 +150,7 @@ fun TodayScreen(
 
     // "Today" in the household's zone, re-derived only when the zone changes or the day
     // rolls over — never inside a render pass.
-    var today by remember(zone) { mutableStateOf(LocalDate.now(zone)) }
+    val today = rememberToday(zone)
 
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
@@ -172,16 +172,6 @@ fun TodayScreen(
     LifecycleResumeEffect(zone, today) {
         val job = scope.launch { reload() }
         onPauseOrDispose { job.cancel() }
-    }
-
-    // Day rollover while the screen stays open: at (household-tz) midnight "today" changes,
-    // so the dinner and chores on screen are suddenly yesterday's. Sleep to just past each
-    // midnight and re-key; the agenda re-derives itself from the new day's lookup.
-    LaunchedEffect(zone) {
-        while (true) {
-            kotlinx.coroutines.delay(millisUntilNextDay(ZonedDateTime.now(zone)))
-            today = LocalDate.now(zone)
-        }
     }
 
     // These cards are REST-backed, so a change made elsewhere — the web app, another phone,
@@ -548,9 +538,7 @@ private fun StickyHeader(
     onCustomize: () -> Unit,
     onOpenPerson: (String) -> Unit,
 ) {
-    // Re-read the clock only when the zone changes; the strings are stable for the session
-    // (and the rollover effect re-keys the screen at midnight anyway).
-    val now = remember(zone) { Instant.now() }
+    val now = rememberNow()
 
     val lift by animateDpAsState(if (lifted) 6.dp else 0.dp, tween(200), label = "headerLift")
 
@@ -630,11 +618,4 @@ private fun StickyHeader(
         AICaptureBar(onTap = onCapture, onMic = onDictate)
     }
 
-}
-
-/** Milliseconds until just past the next local midnight. */
-internal fun millisUntilNextDay(now: ZonedDateTime): Long {
-    val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-    // A second past, so the recomputed "today" can't land on the boundary itself.
-    return java.time.Duration.between(now, nextMidnight).toMillis().coerceAtLeast(0) + 1_000
 }

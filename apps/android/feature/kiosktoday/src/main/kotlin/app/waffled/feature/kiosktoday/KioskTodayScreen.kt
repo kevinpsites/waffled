@@ -53,6 +53,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.AICaptureBar
 import app.waffled.core.design.WF
+import app.waffled.core.design.rememberNow
+import app.waffled.core.design.rememberToday
 import app.waffled.core.model.Person
 import app.waffled.core.model.WaffledDates
 import app.waffled.core.model.WaffledModule
@@ -78,13 +80,10 @@ import app.waffled.feature.today.TodayFormat
 import app.waffled.feature.today.TonightMeal
 import app.waffled.feature.today.TonightRecipe
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZonedDateTime
 
 /** Where a card tap sends the kiosk shell. The shell maps these onto its own rail. */
 enum class KioskTodayDestination { Calendar, Meals, Tasks, Lists, Goals, Pantry, Rhythms }
@@ -169,7 +168,7 @@ fun KioskTodayScreen(
     val weather by model.weather.collectAsStateWithLifecycle()
 
     val scope = rememberCoroutineScope()
-    var today by remember(zone) { mutableStateOf(LocalDate.now(zone)) }
+    val today = rememberToday(zone)
     // Bumped on resume / midnight so the self-loading cards (rhythms, pantry, …) refetch.
     var surfaceRev by remember { mutableIntStateOf(0) }
     var showAddGrocery by remember { mutableStateOf(false) }
@@ -209,14 +208,6 @@ fun KioskTodayScreen(
     LifecycleResumeEffect(zone, today, dataScope) {
         val job = scope.launch { reloadAll() }
         onPauseOrDispose { job.cancel() }
-    }
-
-    // Day rollover on the always-on display: sleep to just past household midnight and re-key.
-    LaunchedEffect(zone) {
-        while (true) {
-            delay(millisUntilNextDay(ZonedDateTime.now(zone)))
-            today = LocalDate.now(zone)
-        }
     }
 
     LaunchedEffect(refreshBus, zone, today) {
@@ -450,14 +441,7 @@ private fun Header(
     onCapture: () -> Unit,
     onDictate: () -> Unit,
 ) {
-    // The clock line ticks every 30s, as iOS's TimelineView does.
-    var now by remember { mutableStateOf(Instant.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000)
-            now = Instant.now()
-        }
-    }
+    val now = rememberNow()
     var menuOpen by remember { mutableStateOf(false) }
     val line = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
 
@@ -594,10 +578,4 @@ private fun GoalCardWithPicker(
         kiosk = true,
     )
     if (picking) picker?.invoke(goals, pinnedGoalId, onPin) { picking = false }
-}
-
-/** Milliseconds until just past the next household midnight. */
-internal fun millisUntilNextDay(now: ZonedDateTime): Long {
-    val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-    return java.time.Duration.between(now, nextMidnight).toMillis().coerceAtLeast(0) + 1_000
 }

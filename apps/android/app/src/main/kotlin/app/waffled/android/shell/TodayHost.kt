@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
 import app.waffled.android.today.TodayGoalPick
+import app.waffled.core.design.rememberNow
 import app.waffled.core.network.RefreshDomain
 import app.waffled.feature.calendar.Agenda
 import app.waffled.feature.calendar.AgendaRow
@@ -28,7 +29,6 @@ import app.waffled.feature.familynight.FamilyNightCard
 import app.waffled.feature.rhythms.RhythmsTodayCard
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 import app.waffled.feature.goals.GoalLogHost
 import app.waffled.feature.today.TodayGoalPickerSheet
 
@@ -53,6 +53,7 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
     val economy by container.rewardsModel.state.collectAsStateWithLifecycle()
     val currencies = economy.value?.currencies.orEmpty()
     val scope = rememberCoroutineScope()
+    val now = rememberNow()
 
     // Chore rows show each reward in its own currency.
     LaunchedEffect(Unit) { if (economy.value == null) container.rewardsModel.load() }
@@ -151,8 +152,8 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
         currentPersonId = viewer?.id,
         currencySymbol = { key -> currencySymbol(currencies, key) },
         eventRow = { event, rowModifier ->
-            // Looked up at render, not remembered: "today" moves on at midnight.
-            rowsByDay[LocalDate.now(zone)]?.firstOrNull { it.id == event.id }?.let { AgendaRow(it, isPast = Agenda.isPast(it, zone), modifier = rowModifier) }
+            rowsByDay[now.atZone(zone).toLocalDate()]?.firstOrNull { it.id == event.id }
+                ?.let { AgendaRow(it, isPast = Agenda.isPast(it, zone, now), modifier = rowModifier) }
         },
         modifier = modifier,
         refreshBus = container.refreshBus,
