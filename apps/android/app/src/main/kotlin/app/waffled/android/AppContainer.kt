@@ -38,6 +38,7 @@ import app.waffled.feature.settings.ServerAddressForm
 import app.waffled.core.design.ThemePrefsStore
 import app.waffled.core.design.ThemeStore
 import app.waffled.core.network.RefreshBus
+import app.waffled.core.network.RestFetch
 import app.waffled.core.network.ServerAddressProvider
 import app.waffled.core.network.ServerUrl
 import app.waffled.core.network.ServerUrlVerdict
@@ -136,6 +137,9 @@ class AppContainer(context: Context) {
 
     /** Long-lived glue (flow → model plumbing) that should live as long as the process. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** For a save that must finish after its screen has gone, and touches that screen's state. */
+    val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     // ---- Session scope -----------------------------------------------------------
 
@@ -302,8 +306,13 @@ class AppContainer(context: Context) {
     /** iOS `refreshRestSurfaces()`: wake the self-loading cards, then re-read identity. */
     suspend fun refreshSurfaces() {
         _surfaceRev.value += 1
+        householdChanged()
+    }
+
+    /** Re-read what Settings can change: modules, rewards, week start, and how events are coloured. */
+    suspend fun householdChanged() {
         identity.load()
-        runCatching { calendarApi.householdDisplay() }.getOrNull()?.let(calendarModel::setDisplay)
+        RestFetch.result { calendarApi.householdDisplay() }.getOrNull()?.let(calendarModel::setDisplay)
     }
 
     // ---- Today -------------------------------------------------------------------

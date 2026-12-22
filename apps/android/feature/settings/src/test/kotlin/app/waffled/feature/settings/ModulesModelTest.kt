@@ -121,6 +121,15 @@ class ModulesModelTest {
     }
 
     @Test
+    fun `only a saved rewards change tells the app to re-read it`() = runTest {
+        var told = 0
+        ModulesModel(fetch = { fetched() }, setModules = { it }, setRewards = { it }, onChanged = { told++ }).setRewards(false)
+        assertEquals(1, told)
+        ModulesModel(fetch = { fetched() }, setModules = { it }, setRewards = { error("403") }, onChanged = { told++ }).setRewards(false)
+        assertEquals(1, told)
+    }
+
+    @Test
     fun `rewards sub-toggle adopts the server answer or rolls back`() = runTest {
         val ok = ModulesModel(fetch = { fetched(rewards = true) }, setModules = { it }, setRewards = { false })
         ok.load()

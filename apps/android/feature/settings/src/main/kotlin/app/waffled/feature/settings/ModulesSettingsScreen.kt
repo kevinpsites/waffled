@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -22,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledLoading
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -33,6 +33,7 @@ internal fun ModulesSettingsScreen(
     api: SettingsApi,
     isAdmin: Boolean,
     onModulesChanged: (Map<String, Boolean>) -> Unit,
+    writes: CoroutineScope,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -45,7 +46,6 @@ internal fun ModulesSettingsScreen(
         )
     }
     val state by model.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     LaunchedEffect(model) { model.load() }
 
     SettingsPage("Modules", onBack, modifier, spacing = 14.dp) {
@@ -66,7 +66,7 @@ internal fun ModulesSettingsScreen(
                     ModuleToggleRow(
                         icon = m.icon, title = m.name, subtitle = m.summary, isOn = on,
                         enabled = isAdmin && m.key !in state.saving,
-                    ) { scope.launch { model.setModule(m.key, it) } }
+                    ) { writes.launch { model.setModule(m.key, it) } }
                     if (m.key == "chores" && on) {
                         HairDivider(Modifier.padding(start = 52.dp))
                         ModuleToggleRow(
@@ -75,7 +75,7 @@ internal fun ModulesSettingsScreen(
                             isOn = state.rewards ?: true,
                             enabled = isAdmin && "rewards" !in state.saving,
                             indented = true,
-                        ) { scope.launch { model.setRewards(it) } }
+                        ) { writes.launch { model.setRewards(it) } }
                     }
                 }
             }

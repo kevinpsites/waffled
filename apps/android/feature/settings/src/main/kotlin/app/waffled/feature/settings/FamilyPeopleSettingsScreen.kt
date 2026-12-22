@@ -47,6 +47,7 @@ import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledLoading
 import app.waffled.core.design.WaffledSettingsMenuLabel
 import app.waffled.core.design.colorFromHex
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -65,10 +66,10 @@ private fun resolveEventStyle(raw: String?) = if (raw == "tinted") "tinted" else
 @Composable
 internal fun FamilyPeopleSettingsScreen(
     api: SettingsApi,
+    host: SettingsHost,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
     var settings by remember { mutableStateOf<SettingsApi.HouseholdSettings?>(null) }
     var display by remember { mutableStateOf(SettingsApi.HouseholdModules(emptyMap(), true)) }
     var loading by remember { mutableStateOf(true) }
@@ -96,18 +97,21 @@ internal fun FamilyPeopleSettingsScreen(
             HouseholdCard(
                 household = s.household,
                 eventStyle = resolveEventStyle(display.eventStyle),
+                writes = host.writes,
                 familyHex = display.familyColorHex?.takeIf { colorFromHex(it) != null } ?: DEFAULT_FAMILY_HEX,
                 onCommit = { field, value ->
-                    scope.launch {
+                    host.writes.launch {
                         runCatching { api.updateHousehold(field, value) }
                         reload++
+                        host.onHouseholdChanged()
                     }
                 },
                 onDisplay = { style, hex ->
-                    scope.launch {
+                    host.writes.launch {
                         // The server validates the hex; a rejected save just re-reads the stored value.
                         runCatching { api.setHouseholdDisplay(eventStyle = style, familyColorHex = hex) }
                         reload++
+                        host.onHouseholdChanged()
                     }
                 },
             )
@@ -158,6 +162,7 @@ private fun HouseholdCard(
     household: SettingsApi.Household,
     eventStyle: String,
     familyHex: String,
+    writes: CoroutineScope,
     onCommit: (field: String, value: String) -> Unit,
     onDisplay: (style: String?, hex: String?) -> Unit,
 ) {
@@ -165,7 +170,6 @@ private fun HouseholdCard(
     var location by remember(household.location) { mutableStateOf(household.location.orEmpty()) }
     var pendingHex by remember(familyHex) { mutableStateOf(familyHex) }
     var familySave by remember { mutableStateOf<Job?>(null) }
-    val scope = rememberCoroutineScope()
 
     SectionLabel("Household", Modifier.padding(top = 12.dp, bottom = 0.dp))
     Column(Modifier.fillMaxWidth().settingsBox().padding(horizontal = 14.dp)) {
@@ -205,7 +209,7 @@ private fun HouseholdCard(
             ColorSwatchPicker(pendingHex, size = 26.dp, onPick = { hex ->
                 pendingHex = hex
                 familySave?.cancel()
-                familySave = scope.launch {
+                familySave = writes.launch {
                     delay(300)
                     onDisplay(null, hex)
                 }

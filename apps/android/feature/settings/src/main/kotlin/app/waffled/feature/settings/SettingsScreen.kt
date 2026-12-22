@@ -33,6 +33,7 @@ import app.waffled.core.design.ThemeStore
 import app.waffled.core.design.WF
 import app.waffled.core.sync.ModuleGate
 import app.waffled.core.sync.SyncManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -57,6 +58,10 @@ class SettingsHost(
     val healthConnectAvailable: Boolean = false,
     /** The Waffled mark for About; it is an `app` resource. Null shows the waffle emoji. */
     @DrawableRes val appMark: Int? = null,
+    /** Runs household writes. It outlives the screen, so pressing Back mid-save doesn't drop one. */
+    val writes: CoroutineScope,
+    /** Re-read who we are, the modules, rewards and calendar colours after one of them was saved. */
+    val onHouseholdChanged: suspend () -> Unit = {},
 )
 
 /**
@@ -101,6 +106,7 @@ fun SettingsScreen(
     val onModulesChanged: (Map<String, Boolean>) -> Unit = { merged ->
         flags = merged
         sync.setModules(ModuleGate.fromServer(merged))
+        host.writes.launch { host.onHouseholdChanged() }
     }
 
     BackHandler(enabled = route != null) { route = null }
@@ -126,9 +132,9 @@ fun SettingsScreen(
         open.target is SettingsRowTarget.Extra -> open.target.entry.content(back)
         else -> when (open.id) {
             SettingsPanelId.HOUSEHOLDS -> AccountSettingsScreen(api, host, onBack = back, modifier = modifier)
-            SettingsPanelId.FAMILY -> FamilyPeopleSettingsScreen(api, onBack = back, modifier = modifier)
+            SettingsPanelId.FAMILY -> FamilyPeopleSettingsScreen(api, host, onBack = back, modifier = modifier)
             SettingsPanelId.CHORES_REWARDS -> ChoresRewardsSettingsScreen(api, isAdmin, host.server.currentUrl(), onBack = back, modifier = modifier)
-            SettingsPanelId.MODULES -> ModulesSettingsScreen(api, isAdmin, onModulesChanged, onBack = back, modifier = modifier)
+            SettingsPanelId.MODULES -> ModulesSettingsScreen(api, isAdmin, onModulesChanged, host.writes, onBack = back, modifier = modifier)
             SettingsPanelId.APPEARANCE -> AppearanceSettingsScreen(themeStore, onBack = back, modifier = modifier)
             SettingsPanelId.PERMISSIONS -> DevicePermissionsScreen(host.healthConnectAvailable, onBack = back, modifier = modifier)
             else -> AboutSettingsScreen(api, host, onBack = back, modifier = modifier)
