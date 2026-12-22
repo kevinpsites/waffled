@@ -9,6 +9,8 @@ import app.waffled.core.auth.Membership
 import app.waffled.core.auth.OidcCallback
 import app.waffled.core.auth.TokenPair
 import app.waffled.core.auth.WaffledAuth
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,6 +69,12 @@ class SessionViewModel(
             onExpired()
             _phase.value = SessionPhase.SignedOut(null)
             viewModelScope.launch { _phase.value = SessionPhase.SignedOut(api.status()) }
+        }
+        // About can switch servers while signed in; the form must name the one it will use.
+        viewModelScope.launch {
+            _phase.map { it is SessionPhase.SignedOut }.distinctUntilChanged().collect { signedOut ->
+                if (signedOut) _login.update { it.copy(serverUrl = currentServer()) }
+            }
         }
         if (_phase.value == SessionPhase.Loading) restore()
     }

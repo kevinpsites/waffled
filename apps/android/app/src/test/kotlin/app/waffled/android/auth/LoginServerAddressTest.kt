@@ -9,6 +9,7 @@ import app.waffled.core.auth.WaffledAuth
 import app.waffled.core.testing.ApiTestHarness
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -30,6 +31,8 @@ class LoginServerAddressTest {
     private val harness = ApiTestHarness(accessToken = null)
     private val changes = mutableListOf<String>()
     private var refusal: String? = null
+    private var server = "http://10.0.0.85:8080"
+    private val phases = MutableStateFlow<SessionPhase>(SessionPhase.Loading)
 
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -50,7 +53,8 @@ class LoginServerAddressTest {
         val vm = SessionViewModel(
             auth = WaffledAuth(store, TokenRefresher(store, noRefresh)),
             api = AuthApi(harness.serverAddress),
-            currentServer = { "http://10.0.0.85:8080" },
+            _phase = phases,
+            currentServer = { server },
             changeServer = { input -> changes += input; refusal },
         )
         settle { vm.phase.value is SessionPhase.SignedOut }
@@ -74,6 +78,17 @@ class LoginServerAddressTest {
     @Test
     fun theFieldStartsWithTheServerInUse() {
         assertEquals("http://10.0.0.85:8080", vm().login.value.serverUrl)
+    }
+
+    @Test
+    fun signingOutShowsTheServerChosenSinceThen() {
+        val vm = vm()
+        phases.value = SessionPhase.SignedIn(emptyList())
+        server = "http://192.168.1.20:9000"
+
+        phases.value = SessionPhase.SignedOut(null)
+
+        settle { vm.login.value.serverUrl == "http://192.168.1.20:9000" }
     }
 
     @Test
