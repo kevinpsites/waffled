@@ -140,23 +140,19 @@ fun PhotoAddSheet(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-                .padding(bottom = 40.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 56.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterStart)) {
                     Text("Cancel", style = WF.type.label, color = WF.colors.primary)
                 }
-                Spacer(Modifier.weight(1f))
                 Text(
                     text = "Add photos",
-                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
+                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
                     color = WF.colors.ink,
                 )
-                Spacer(Modifier.weight(1f))
-                // Balances the Cancel button so the title stays centred.
-                Spacer(Modifier.size(64.dp))
             }
 
             PickButton(

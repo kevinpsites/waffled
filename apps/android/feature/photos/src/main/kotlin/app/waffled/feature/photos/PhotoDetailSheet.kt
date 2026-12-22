@@ -1,6 +1,7 @@
 package app.waffled.feature.photos
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,11 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -29,6 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -148,8 +152,8 @@ fun PhotoDetailSheet(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-                .padding(bottom = 40.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 56.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             SheetHeader(
@@ -295,21 +299,16 @@ private fun SheetHeader(
     onClose: () -> Unit,
     trailing: @Composable () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(onClick = onClose) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterStart)) {
             Text("Close", style = WF.type.label, color = WF.colors.primary)
         }
-        Spacer(Modifier.weight(1f))
         Text(
             text = title,
-            style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
             color = WF.colors.ink,
         )
-        Spacer(Modifier.weight(1f))
-        trailing()
+        Box(Modifier.align(Alignment.CenterEnd)) { trailing() }
     }
 }
 
@@ -317,8 +316,18 @@ private fun SheetHeader(
 private fun DetailMenu(onEdit: () -> Unit, onDelete: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }) {
-            Text("•••", style = WF.type.label, color = WF.colors.primary)
+        IconButton(onClick = { open = true }) {
+            Box(
+                Modifier.size(22.dp).border(1.5.dp, WF.colors.primary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.MoreHoriz,
+                    contentDescription = "More options",
+                    tint = WF.colors.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(

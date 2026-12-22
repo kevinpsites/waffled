@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,8 +21,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
@@ -32,8 +35,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -63,14 +66,16 @@ import kotlinx.coroutines.launch
  * the add + detail sheets. Photos are not a PowerSync table, so the wall loads over REST
  * on first appear, on pull-to-refresh, and after every mutation.
  *
- * **Scope:** the iPad/kiosk layout and the full-screen slideshow are Phase 4 — see the
- * disabled Play control below.
+ * [slideshow] is the full-screen play-through of the photos on the wall. It is the kiosk
+ * module's screensaver, so `app` passes it in; without it the Play control is absent.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhotosScreen(
     model: PhotosModel,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    slideshow: (@Composable (photos: List<PhotosApi.Photo>, onClose: () -> Unit) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val snapshot by model.state.collectAsStateWithLifecycle()
@@ -83,6 +88,7 @@ fun PhotosScreen(
     var selectedAlbum by remember { mutableStateOf<String?>(null) }
     var detail by remember { mutableStateOf<PhotoRow?>(null) }
     var showAdd by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
 
     // Multi-select bulk actions.
     var selecting by remember { mutableStateOf(false) }
@@ -124,6 +130,9 @@ fun PhotosScreen(
                 },
                 onEnterSelection = { selecting = true; selection = emptySet() },
                 onAdd = { showAdd = true },
+                onBack = onBack,
+                canPlay = shown.isNotEmpty(),
+                onPlay = slideshow?.let { { playing = true } },
             )
 
             PullToRefreshBox(
@@ -210,6 +219,8 @@ fun PhotosScreen(
             )
         }
     }
+
+    if (playing) slideshow?.invoke(shown.map { it.photo }) { playing = false }
 
     // ---- dialogs ----
 
@@ -306,7 +317,7 @@ private val androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.GridItem
 // Top bar
 // ---------------------------------------------------------------------------
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The one bar on this screen: [onBack] and [onPlay] draw only when the caller supplies them. */
 @Composable
 private fun PhotosTopBar(
     selecting: Boolean,
@@ -317,66 +328,61 @@ private fun PhotosTopBar(
     onToggleSelectAll: () -> Unit,
     onEnterSelection: () -> Unit,
     onAdd: () -> Unit,
+    onBack: (() -> Unit)?,
+    canPlay: Boolean,
+    onPlay: (() -> Unit)?,
 ) {
-    TopAppBar(
-        modifier = Modifier.statusBarsPadding(),
-        title = {
-            Text(
-                text = "Photos",
-                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
-                color = WF.colors.ink,
-            )
-        },
-        navigationIcon = {
+    Box(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp).heightIn(min = 40.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "Photos",
+            style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+            color = WF.colors.ink,
+        )
+        Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
             if (selecting) {
-                TextButton(onClick = onCancelSelection) {
-                    Text("Cancel", style = WF.type.label, color = WF.colors.primary)
-                }
+                BarText("Cancel", onClick = onCancelSelection)
             } else {
-                // Phase 4: the full-screen slideshow ("Play") needs the screensaver types,
-                // which do not exist yet. Shipped visibly disabled rather than omitted so
-                // the gap is obvious in the UI.
-                TextButton(onClick = {}, enabled = false) {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                        tint = WF.colors.ink3,
-                        modifier = Modifier.size(18.dp),
+                onBack?.let { BarIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back", WF.colors.ink, onClick = it) }
+                onPlay?.let {
+                    BarIcon(
+                        Icons.Filled.PlayArrow,
+                        "Play",
+                        if (canPlay) WF.colors.primary else WF.colors.ink3,
+                        enabled = canPlay,
+                        onClick = it,
                     )
-                    Text("Play", style = WF.type.label, color = WF.colors.ink3)
                 }
             }
-        },
-        actions = {
+        }
+        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
             if (selecting) {
-                TextButton(onClick = onToggleSelectAll, enabled = canSelectAll) {
-                    Text(
-                        text = if (allSelected) "Deselect All" else "Select All",
-                        style = WF.type.label,
-                        color = if (canSelectAll) WF.colors.primary else WF.colors.ink3,
-                    )
-                }
+                BarText(if (allSelected) "Deselect All" else "Select All", enabled = canSelectAll, onClick = onToggleSelectAll)
             } else {
-                TextButton(onClick = onEnterSelection, enabled = canSelect) {
-                    Text(
-                        text = "Select",
-                        style = WF.type.label,
-                        color = if (canSelect) WF.colors.primary else WF.colors.ink3,
-                    )
-                }
-                TextButton(onClick = onAdd) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = null,
-                        tint = WF.colors.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text("Add", style = WF.type.label, color = WF.colors.primary)
-                }
+                BarText("Select", enabled = canSelect, onClick = onEnterSelection)
+                BarIcon(Icons.Filled.Add, "Add", WF.colors.primary, onClick = onAdd)
             }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = WF.colors.canvas),
-    )
+        }
+    }
+}
+
+@Composable
+private fun BarText(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) {
+        Text(label, style = WF.type.label, color = if (enabled) WF.colors.primary else WF.colors.ink3)
+    }
+}
+
+@Composable
+private fun BarIcon(icon: ImageVector, label: String, tint: Color, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+    }
 }
 
 // ---------------------------------------------------------------------------

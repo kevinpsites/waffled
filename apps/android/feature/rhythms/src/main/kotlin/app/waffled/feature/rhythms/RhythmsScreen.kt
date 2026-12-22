@@ -1,6 +1,7 @@
 package app.waffled.feature.rhythms
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -133,23 +135,27 @@ fun RhythmsScreen(
     )
 
     Column(modifier.fillMaxSize().background(WF.colors.canvas)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = WF.colors.ink)
-                }
-            }
             Text(
                 "Rhythms",
-                style = WF.type.title,
+                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
                 color = WF.colors.ink,
-                modifier = Modifier.weight(1f).padding(start = if (onBack == null) 8.dp else 0.dp),
             )
-            IconButton(onClick = { creating = true }) {
-                Icon(Icons.Filled.Add, contentDescription = "New rhythm", tint = WF.colors.ink)
+            if (onBack != null) {
+                IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart).size(40.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = WF.colors.ink,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            IconButton(onClick = { creating = true }, modifier = Modifier.align(Alignment.CenterEnd).size(40.dp)) {
+                Icon(Icons.Filled.Add, contentDescription = "New rhythm", tint = WF.colors.primary)
             }
         }
 
@@ -172,7 +178,7 @@ fun RhythmsScreen(
             // Every state lives in the one scrolling list, so pull-to-refresh works in all of them.
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = WF.spacing.tabBarClearance),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = WF.spacing.tabBarClearance),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 when {
@@ -280,7 +286,7 @@ private class RowActions(
 
 @Composable
 private fun BandHeader(title: String, hint: String, count: Int) {
-    Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             SectionLabel(title)
             Text("$count", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink3)
@@ -379,7 +385,17 @@ private fun RowMenu(r: RhythmsApi.Rhythm, urgency: RhythmFormat.Urgency, model: 
     val period = RhythmsModel.openPeriod(r)
     Box {
         IconButton(onClick = { open = true }, enabled = actions.busyId != r.id, modifier = Modifier.size(28.dp)) {
-            Icon(Icons.Filled.MoreHoriz, contentDescription = "More options for ${r.title}", tint = WF.colors.ink3)
+            Box(
+                Modifier.size(20.dp).border(1.5.dp, WF.colors.ink3, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.MoreHoriz,
+                    contentDescription = "More options for ${r.title}",
+                    tint = WF.colors.ink3,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = WF.colors.card) {
             fun pick(action: () -> Unit) {
