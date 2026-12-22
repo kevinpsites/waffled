@@ -380,6 +380,29 @@ class PlanSheetModelsTest {
     }
 
     @Test
+    fun `planning the week again leaves locked nights alone`() = runTest {
+        val model = twoNightWeek()
+        model.toggleLock("2026-09-07")
+        harness.enqueueJson(
+            """{"start":"2026-09-06","mealType":"dinner","suggestions":[{"date":"2026-09-08","mealType":"dinner","title":"Ramen"}]}""",
+        )
+        model.suggest()
+
+        val body = Json.parseToJsonElement(harness.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(listOf("2026-09-08"), body["dates"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("Tacos"), body["avoidTitles"]!!.jsonArray.map { it.jsonPrimitive.content })
+        assertEquals(listOf("Tacos", "Ramen"), model.suggestions.value.map { it.title })
+        assertEquals(setOf("2026-09-07"), model.locked.value)
+
+        model.toggleLock("2026-09-08")
+        val before = harness.requestCount
+        model.suggest()
+        assertEquals(before, harness.requestCount)
+        assertEquals(PlanPhase.Review, model.phase.value)
+        assertNotNull(model.notice.value)
+    }
+
+    @Test
     fun `a host that refuses the plan keeps the review`() = runTest {
         var answer = false
         val model = PlanWeekModel(
@@ -601,6 +624,22 @@ class PlanSheetModelsTest {
         assertEquals(listOf("DELETE", "DELETE"), clears.map { it.method })
         assertContains(clears[0].path.orEmpty(), "date=2026-09-02")
         assertContains(clears[1].path.orEmpty(), "date=2026-09-16")
+    }
+
+    @Test
+    fun `planning the month again leaves locked nights alone, edits included`() = runTest {
+        val model = draftedMonth()
+        model.moveCard("2026-09-02", "2026-09-16")
+        model.toggleLock("2026-09-02")
+        model.toggleLock("2026-09-16")
+        harness.enqueueJson(monthDraft)
+        model.suggest()
+
+        val body = Json.parseToJsonElement(harness.takeRequest().body.readUtf8()).jsonObject
+        assertEquals(listOf("2026-09-02", "2026-09-16"), body["skipDates"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content })
+        assertEquals(listOf("Old", "New"), model.suggestions.value.map { it.title })
+        assertTrue("2026-09-16" in model.dirty.value)
+        assertEquals(setOf("2026-09-16"), model.plannedDates.value)
     }
 
     /** The server lists every planned night as existing, the ones skipped here included. */

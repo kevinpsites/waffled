@@ -65,6 +65,8 @@ abstract class PlanSheetModel(
     /** Whether applying would send anything. */
     open val canApply: Boolean get() = _suggestions.value.isNotEmpty()
 
+    protected val lockedCards: List<PlanCardDTO> get() = _suggestions.value.filter { it.date in _locked.value }
+
     fun toggleLock(date: String) {
         _locked.value = _locked.value.let { if (date in it) it - date else it + date }
     }
@@ -171,7 +173,7 @@ abstract class PlanSheetModel(
         val dates = unlockedDates.sorted()
         if (dates.isEmpty()) return
         rejected.addAll(_suggestions.value.filter { it.date in dates }.map { it.title })
-        redraft(dates, avoid = _suggestions.value.filter { it.date in _locked.value }.map { it.title })
+        redraft(dates, avoid = lockedCards.map { it.title })
     }
 
     /** Re-draft [dates], avoiding [avoid] this once on top of everything [rejected]. */
@@ -300,7 +302,15 @@ class PlanWeekModel(
     suspend fun suggest() {
         addUseUp()
         addWantToTry()
-        draft(selectedDays.value.sorted(), avoid = emptyList(), full = true)
+        // Locks belong to the meal on review; planning another one starts over.
+        val kept = if (mealType.value == draftedMealType) lockedCards else emptyList()
+        val dates = selectedDays.value - kept.map { it.date }.toSet()
+        if (dates.isEmpty() && kept.isNotEmpty()) {
+            _phase.value = PlanPhase.Review
+            _notice.value = "Every night you chose is locked. Unlock one to plan it again."
+            return
+        }
+        draft(dates.sorted(), avoid = kept.map { it.title }, full = true)
     }
 
     /** Re-roll one night. The other nights' dishes are off-limits too, so the week stays distinct. */
@@ -485,7 +495,7 @@ class PlanMonthModel(
                 api.planMonth(
                     start = monthStart,
                     weekdays = if (full) weekdays.value.sorted() else null,
-                    skipDates = if (full) _skipped.value.sorted() else null,
+                    skipDates = if (full) (_skipped.value + lockedCards.map { it.date }).sorted() else null,
                     dates = if (full) null else dates,
                     cookingFor = cookingFor.value.takeIf { it > 0 },
                     keepInMind = keepInMind.value,
@@ -510,10 +520,13 @@ class PlanMonthModel(
                 // Show the WHOLE month: freshly drafted empty nights plus the nights that
                 // were already planned (editable, badged "Was planned").
                 _plannedDates.value = result.existing.map { it.date }.toSet()
-                _dirty.value = emptySet()
+                val kept = lockedCards
+                val keptDates = kept.map { it.date }.toSet()
+                _dirty.value = _dirty.value intersect keptDates
                 // The server's existing nights include the ones skipped here, until Save clears them.
                 _suggestions.value = (result.suggestions + result.existing)
-                    .filterNot { it.date in _skipped.value }.sortedBy { it.date }
+                    .filterNot { it.date in _skipped.value || it.date in keptDates }
+                    .plus(kept).sortedBy { it.date }
                 _phase.value = if (canApply) PlanPhase.Review else PlanPhase.Empty
             } else {
                 // No library fill or de-duping here: a month is a rotation, so repeats are
