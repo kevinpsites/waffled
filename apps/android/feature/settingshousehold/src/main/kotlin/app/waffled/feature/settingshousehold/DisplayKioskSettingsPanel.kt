@@ -54,13 +54,17 @@ import kotlinx.coroutines.launch
 /**
  * Settings → Display & Kiosk: the household-wide family-display config (screensaver,
  * idle reset, night dimming) plus the paired kiosk tablets. The phone is a remote for
- * the wall display; the iPad-only "This iPad" section has no Android counterpart.
+ * the wall display.
  *
  * Edits auto-save after a short pause, mirroring the iOS debounced save.
  *
  * [preview] draws the screensaver full-screen for the config on screen, saved or not; it is
  * the kiosk module's, so `app` supplies it. [slowZoom] is a per-device preference, likewise
  * held by `app`. Either control is absent when its value isn't supplied.
+ *
+ * [deviceCard] and [railPicker] are the tablet-only "This tablet" section, also the kiosk
+ * module's; leave them null on a phone. The card is a parent's; the picker is told whether
+ * it may be edited.
  */
 @Composable
 fun DisplayKioskSettingsPanel(
@@ -70,6 +74,8 @@ fun DisplayKioskSettingsPanel(
     preview: (@Composable (config: SettingsHouseholdApi.DisplayConfig, onDismiss: () -> Unit) -> Unit)? = null,
     slowZoom: Boolean? = null,
     onSlowZoom: (Boolean) -> Unit = {},
+    deviceCard: (@Composable () -> Unit)? = null,
+    railPicker: (@Composable (enabled: Boolean) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var cfg by remember { mutableStateOf<SettingsHouseholdApi.DisplayConfig?>(null) }
@@ -114,82 +120,85 @@ fun DisplayKioskSettingsPanel(
         cfg = cfg?.let(change); dirty = true
     }
 
-    SettingsPage(modifier, spacing = 12.dp, horizontal = 20.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("Family displays", Modifier.weight(1f))
-            if (savedFlash) Text("✓ Saved", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = WF.colors.success)
-        }
-        Caption(
-            buildAnnotatedString {
-                append("These control the ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("family display") }
-                append(" — a wall tablet or a browser signed in as a kiosk. Changes apply to every display in your home.")
-            },
-            color = WF.colors.ink2, size = 13f,
-        )
-        val c = cfg
-        when {
-            loadFailed -> HairlineCard(padding = 0.dp) {
-                Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    RowLabel("Couldn’t load display settings", "Check your connection and try again.")
-                    Text(
-                        "Retry",
-                        Modifier.clickable { reloadKey++ },
-                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                        color = WF.colors.primary,
-                    )
-                }
+    SettingsPage(modifier, spacing = 26.dp, horizontal = 20.dp) {
+        if (deviceCard != null || railPicker != null) ThisTabletSection(deviceCard.takeIf { isParent }, railPicker, isParent)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel("Family displays", Modifier.weight(1f))
+                if (savedFlash) Text("✓ Saved", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold), color = WF.colors.success)
             }
-            c != null -> {
-                if (!isParent) {
+            Caption(
+                buildAnnotatedString {
+                    append("These control the ")
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("family display") }
+                    append(" — a wall tablet or a browser signed in as a kiosk. Changes apply to every display in your home.")
+                },
+                color = WF.colors.ink2, size = 13f,
+            )
+            val c = cfg
+            when {
+                loadFailed -> HairlineCard(padding = 0.dp) {
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        RowLabel("Couldn’t load display settings", "Check your connection and try again.")
+                        Text(
+                            "Retry",
+                            Modifier.clickable { reloadKey++ },
+                            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                            color = WF.colors.primary,
+                        )
+                    }
+                }
+                c != null -> {
+                    if (!isParent) {
+                        SettingsCard {
+                            RowLabel("Only a parent can change these", "Ask an adult in your household to update the display.", Modifier.padding(vertical = 14.dp))
+                        }
+                    }
+                    ScreensaverCard(
+                        c, albums, isParent,
+                        onPreview = preview?.let { { previewing = true } },
+                        slowZoom = slowZoom,
+                        onSlowZoom = onSlowZoom,
+                        edit = ::edit,
+                    )
                     SettingsCard {
-                        RowLabel("Only a parent can change these", "Ask an adult in your household to update the display.", Modifier.padding(vertical = 14.dp))
+                        SettingsMenuRow(
+                            "Return to Today when idle",
+                            DisplayKioskLogic.idleLabel(c.resetHomeMinutes),
+                            DisplayKioskLogic.idleChoices.map { m -> DisplayKioskLogic.idleLabel(m) to { edit { it.copy(resetHomeMinutes = m) } } },
+                            enabled = isParent,
+                        )
                     }
-                }
-                ScreensaverCard(
-                    c, albums, isParent,
-                    onPreview = preview?.let { { previewing = true } },
-                    slowZoom = slowZoom,
-                    onSlowZoom = onSlowZoom,
-                    edit = ::edit,
-                )
-                SettingsCard {
-                    SettingsMenuRow(
-                        "Return to Today when idle",
-                        DisplayKioskLogic.idleLabel(c.resetHomeMinutes),
-                        DisplayKioskLogic.idleChoices.map { m -> DisplayKioskLogic.idleLabel(m) to { edit { it.copy(resetHomeMinutes = m) } } },
-                        enabled = isParent,
-                    )
-                }
-                SettingsCard {
-                    ToggleRow("Night dimming", "Dim the display overnight on a schedule.", c.nightDim.enabled, enabled = isParent) { v ->
-                        edit { it.copy(nightDim = it.nightDim.copy(enabled = v)) }
+                    SettingsCard {
+                        ToggleRow("Night dimming", "Dim the display overnight on a schedule.", c.nightDim.enabled, enabled = isParent) { v ->
+                            edit { it.copy(nightDim = it.nightDim.copy(enabled = v)) }
+                        }
+                        if (c.nightDim.enabled) {
+                            HairDivider()
+                            TimeRow("Dim from", c.nightDim.start, isParent) { t -> edit { it.copy(nightDim = it.nightDim.copy(start = t)) } }
+                            HairDivider()
+                            TimeRow("Back to bright at", c.nightDim.end, isParent) { t -> edit { it.copy(nightDim = it.nightDim.copy(end = t)) } }
+                        }
                     }
-                    if (c.nightDim.enabled) {
-                        HairDivider()
-                        TimeRow("Dim from", c.nightDim.start, isParent) { t -> edit { it.copy(nightDim = it.nightDim.copy(start = t)) } }
-                        HairDivider()
-                        TimeRow("Back to bright at", c.nightDim.end, isParent) { t -> edit { it.copy(nightDim = it.nightDim.copy(end = t)) } }
+                    if (isParent) {
+                        KioskDevicesSection(
+                            devices = devices,
+                            confirmRevoke = confirmRevoke,
+                            onUnpair = { d ->
+                                if (confirmRevoke == d.id) {
+                                    confirmRevoke = null
+                                    scope.launch { runCatchingIo { api.revokeKioskDevice(d.id) }; loadDevices() }
+                                } else {
+                                    confirmRevoke = d.id
+                                }
+                            },
+                            onPair = { showPair = true },
+                        )
                     }
+                    Caption("Photos need a signed-in profile; the picker always shows the clock. Set a device as the display from the web kiosk under Display & Kiosk.")
                 }
-                if (isParent) {
-                    KioskDevicesSection(
-                        devices = devices,
-                        confirmRevoke = confirmRevoke,
-                        onUnpair = { d ->
-                            if (confirmRevoke == d.id) {
-                                confirmRevoke = null
-                                scope.launch { runCatchingIo { api.revokeKioskDevice(d.id) }; loadDevices() }
-                            } else {
-                                confirmRevoke = d.id
-                            }
-                        },
-                        onPair = { showPair = true },
-                    )
-                }
-                Caption("Photos need a signed-in profile; the picker always shows the clock. Set a device as the display from the web kiosk under Display & Kiosk.")
+                else -> WaffledLoading()
             }
-            else -> WaffledLoading()
         }
     }
 
@@ -200,6 +209,26 @@ fun DisplayKioskSettingsPanel(
             showPair = false
             scope.launch { loadDevices() }
         })
+    }
+}
+
+@Composable
+private fun ThisTabletSection(
+    deviceCard: (@Composable () -> Unit)?,
+    railPicker: (@Composable (enabled: Boolean) -> Unit)?,
+    enabled: Boolean,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionLabel("This tablet")
+        Caption("Only this tablet — these don’t change your other displays.")
+        deviceCard?.invoke()
+        railPicker?.let { picker ->
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionLabel("Sidebar / navigation")
+                picker(enabled)
+                Caption("Today and Calendar are always at the top; “More” holds anything you leave off. Saved on this tablet.")
+            }
+        }
     }
 }
 

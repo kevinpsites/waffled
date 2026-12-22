@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -26,8 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
@@ -42,9 +45,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -98,10 +103,11 @@ fun KioskProfilePicker(kiosk: KioskMode, server: KioskServerAddress, modifier: M
     var profiles by remember { mutableStateOf<List<KioskProfile>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    var pinFor by remember { mutableStateOf<KioskProfile?>(null) }
+    // The id only, so the open pad survives a rotation; the PIN itself is never saved.
+    var pinForId by rememberSaveable { mutableStateOf<String?>(null) }
     var claiming by remember { mutableStateOf<KioskProfile?>(null) }
     var claimError by remember { mutableStateOf<String?>(null) }
-    var showEscape by remember { mutableStateOf(false) }
+    var showEscape by rememberSaveable { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
 
     suspend fun load(silent: Boolean) {
@@ -131,8 +137,8 @@ fun KioskProfilePicker(kiosk: KioskMode, server: KioskServerAddress, modifier: M
         val outcome = kiosk.claim(p, pin)
         claiming = null
         when (outcome) {
-            ClaimOutcome.Ok -> pinFor = null
-            is ClaimOutcome.Failed -> { pinFor = null; claimError = outcome.message }
+            ClaimOutcome.Ok -> pinForId = null
+            is ClaimOutcome.Failed -> { pinForId = null; claimError = outcome.message }
             is ClaimOutcome.WrongPin, is ClaimOutcome.LockedOut -> Unit
         }
         return outcome
@@ -140,7 +146,7 @@ fun KioskProfilePicker(kiosk: KioskMode, server: KioskServerAddress, modifier: M
 
     Box(modifier.fillMaxSize().background(WF.colors.canvas)) {
         Column(
-            Modifier.fillMaxSize().widthIn(max = 900.dp).align(Alignment.TopCenter),
+            Modifier.align(Alignment.TopCenter).widthIn(max = 900.dp).fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -155,17 +161,23 @@ fun KioskProfilePicker(kiosk: KioskMode, server: KioskServerAddress, modifier: M
             when {
                 !loaded -> WaffledLoading(top = 80.dp)
                 profiles.isEmpty() -> PickerEmpty(loadError) { loaded = false; reloadKey++ }
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 160.dp),
-                    modifier = Modifier.padding(horizontal = 28.dp),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 48.dp),
+                else -> BoxWithConstraints(
+                    Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    items(profiles, key = { it.id }) { p ->
-                        ProfileCard(p, busy = claiming?.id == p.id, enabled = claiming == null) {
-                            claimError = null
-                            if (p.hasPin) pinFor = p else scope.launch { attempt(p, null) }
+                    val grid = KioskPickerGrid.fit(maxWidth.value, profiles.size)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(grid.columns),
+                        modifier = Modifier.width(grid.width.dp),
+                        horizontalArrangement = Arrangement.spacedBy(KioskPickerGrid.GAP.dp),
+                        verticalArrangement = Arrangement.spacedBy(KioskPickerGrid.GAP.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 48.dp),
+                    ) {
+                        items(profiles, key = { it.id }) { p ->
+                            ProfileCard(p, busy = claiming?.id == p.id, enabled = claiming == null) {
+                                claimError = null
+                                if (p.hasPin) pinForId = p.id else scope.launch { attempt(p, null) }
+                            }
                         }
                     }
                 }
@@ -201,8 +213,8 @@ fun KioskProfilePicker(kiosk: KioskMode, server: KioskServerAddress, modifier: M
         ) { Icon(Icons.Outlined.Settings, "Kiosk settings", tint = WF.colors.ink3, modifier = Modifier.size(18.dp)) }
     }
 
-    pinFor?.let { p ->
-        KioskPinPad(p, onDismiss = { pinFor = null }) { pin -> attempt(p, pin) }
+    profiles.firstOrNull { it.id == pinForId }?.let { p ->
+        KioskPinPad(p, onDismiss = { pinForId = null }) { pin -> attempt(p, pin) }
     }
     if (showEscape) {
         KioskPickerEscapeSheet(
@@ -290,59 +302,78 @@ fun KioskPinPad(profile: KioskProfile, onDismiss: () -> Unit, onSubmit: suspend 
         }
     }
 
-    Dialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(Modifier.fillMaxSize().background(WF.colors.canvas)) {
-            Column(
-                Modifier.align(Alignment.Center).widthIn(max = 380.dp).padding(vertical = 40.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(26.dp),
-            ) {
-                AvatarFromHex(profile.colorHex, profile.avatarEmoji ?: "🙂", size = 84.dp)
-                Text(profile.name, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink)
-                Text(
-                    state.prompt,
-                    style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),
-                    color = if (state.locked) WF.colors.primary else WF.colors.ink3,
-                )
-                Row(Modifier.height(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    repeat(state.dotCount) { i ->
-                        Box(Modifier.size(14.dp).background(if (i < state.pin.length) WF.colors.ink else WF.colors.hair, CircleShape))
-                    }
+    PickerDialogCard(onDismiss = { if (!busy) onDismiss() }) {
+        Column(
+            Modifier
+                .align(Alignment.Center)
+                .widthIn(max = 380.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(26.dp),
+        ) {
+            AvatarFromHex(profile.colorHex, profile.avatarEmoji ?: "🙂", size = 84.dp)
+            Text(profile.name, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink)
+            Text(
+                state.prompt,
+                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                color = if (state.locked) WF.colors.primary else WF.colors.ink3,
+            )
+            Row(Modifier.height(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                repeat(state.dotCount) { i ->
+                    Box(Modifier.size(14.dp).background(if (i < state.pin.length) WF.colors.ink else WF.colors.hair, CircleShape))
                 }
-                state.visibleMessage?.let {
-                    Text(it, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.primary)
-                }
-                val inputOn = !busy && !state.locked
-                Column(Modifier.padding(horizontal = 30.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    listOf("123", "456", "789", "⌫0✓").forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                            row.forEach { k ->
-                                when (k) {
-                                    '⌫' -> PinKey(Color.Transparent, inputOn, outlined = false, onClick = { state = state.backspace() }) {
-                                        Icon(Icons.AutoMirrored.Filled.Backspace, "Delete", tint = WF.colors.ink2, modifier = Modifier.size(24.dp))
-                                    }
-                                    '✓' -> PinKey(
-                                        if (state.canSubmit) WF.colors.primary else WF.colors.ink3,
-                                        inputOn && state.canSubmit,
-                                        outlined = false,
-                                        onClick = ::submit,
-                                    ) {
-                                        // White on the saturated coral fill, as WaffledPrimaryCTA does.
-                                        Icon(Icons.Filled.Check, "Submit", tint = Color.White, modifier = Modifier.size(26.dp))
-                                    }
-                                    else -> PinKey(WF.colors.card, inputOn, outlined = true, onClick = { state = state.press(k) }) {
-                                        Text("$k", style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink)
-                                    }
+            }
+            state.visibleMessage?.let {
+                Text(it, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.primary)
+            }
+            val inputOn = !busy && !state.locked
+            Column(Modifier.padding(horizontal = 30.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                listOf("123", "456", "789", "⌫0✓").forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                        row.forEach { k ->
+                            when (k) {
+                                '⌫' -> PinKey(Color.Transparent, inputOn, outlined = false, onClick = { state = state.backspace() }) {
+                                    Icon(Icons.AutoMirrored.Outlined.Backspace, "Delete", tint = WF.colors.ink2, modifier = Modifier.size(24.dp))
+                                }
+                                '✓' -> PinKey(
+                                    if (state.canSubmit) WF.colors.primary else WF.colors.ink3,
+                                    inputOn && state.canSubmit,
+                                    outlined = false,
+                                    onClick = ::submit,
+                                ) {
+                                    // White on the saturated coral fill, as WaffledPrimaryCTA does.
+                                    Icon(Icons.Filled.Check, "Submit", tint = Color.White, modifier = Modifier.size(26.dp))
+                                }
+                                else -> PinKey(WF.colors.card, inputOn, outlined = true, onClick = { state = state.press(k) }) {
+                                    Text("$k", style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink)
                                 }
                             }
                         }
                     }
                 }
             }
-            CloseButton(Modifier.align(Alignment.TopEnd).padding(20.dp)) { if (!busy) onDismiss() }
+        }
+    }
+}
+
+/**
+ * A card floating over the dimmed picker, with a ✕. The dialog wraps its content: a
+ * full-screen one would leave the system bars dimmed as strips and swallow outside taps.
+ */
+@Composable
+private fun PickerDialogCard(onDismiss: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier
+                .padding(16.dp)
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(WF.radius.xl))
+                .background(WF.colors.canvas),
+        ) {
+            content()
+            CloseButton(Modifier.align(Alignment.TopEnd).padding(20.dp), onClick = onDismiss)
         }
     }
 }
@@ -352,6 +383,7 @@ private fun PinKey(fill: Color, enabled: Boolean, outlined: Boolean, onClick: ()
     Box(
         Modifier
             .size(78.dp)
+            .alpha(if (enabled) 1f else 0.5f)
             .clip(CircleShape)
             .background(fill)
             .then(if (outlined) Modifier.border(1.dp, WF.colors.hair, CircleShape) else Modifier)
@@ -379,96 +411,94 @@ fun KioskPickerEscapeSheet(
     onServerChanged: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var url by remember { mutableStateOf(server.current()) }
+    var url by rememberSaveable { mutableStateOf(server.current()) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmExit by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(WF.colors.canvas)) {
+    PickerDialogCard(onDismiss) {
+        Column(
+            Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 520.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(Modifier.padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("⚙️", style = TextStyle(fontSize = 40.sp))
+                Text("Kiosk settings", style = WF.type.serif(26.sp, FontWeight.Bold), color = WF.colors.ink)
+            }
+            val cardShape = RoundedCornerShape(WF.radius.lg)
             Column(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .widthIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(28.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                Modifier.fillMaxWidth().clip(cardShape).background(WF.colors.card).border(1.dp, WF.colors.hair, cardShape).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(Modifier.padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("⚙️", style = TextStyle(fontSize = 40.sp))
-                    Text("Kiosk settings", style = WF.type.serif(26.sp, FontWeight.Bold), color = WF.colors.ink)
-                }
-                val cardShape = RoundedCornerShape(WF.radius.lg)
-                Column(
-                    Modifier.fillMaxWidth().clip(cardShape).background(WF.colors.card).border(1.dp, WF.colors.hair, cardShape).padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    WaffledTextField(
-                        value = url,
-                        onValueChange = { url = it; error = null },
-                        label = "Server address",
-                        placeholder = "http://192.168.1.50:8080",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-                    )
-                    error?.let { Text(it, style = TextStyle(fontSize = 12.sp), color = WF.colors.primaryD) }
-                    val sm = RoundedCornerShape(WF.radius.sm)
-                    Box(
-                        Modifier.fillMaxWidth().clip(sm).background(WF.colors.card2).border(1.dp, WF.colors.hair, sm)
-                            .clickable {
-                                val problem = server.set(url)
-                                if (problem != null) {
-                                    error = problem
-                                } else {
-                                    url = server.current()
-                                    kiosk.serverChanged()
-                                    onServerChanged()
-                                    onDismiss()
-                                }
-                            }
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text("Use this server & retry", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink) }
-                    Text(
-                        "If profiles load but tapping a face fails, the address is usually fine — try again, or ask an admin to re-check this kiosk.",
-                        style = TextStyle(fontSize = 12.sp),
-                        color = WF.colors.ink3,
-                    )
-                }
-                val md = RoundedCornerShape(WF.radius.md)
-                if (!confirmExit) {
-                    Row(
-                        Modifier.fillMaxWidth().clip(md).background(WF.colors.card).border(1.dp, WF.colors.primary.copy(alpha = 0.4f), md)
-                            .clickable { confirmExit = true }.padding(vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, null, tint = WF.colors.primary, modifier = Modifier.size(15.dp))
-                        Text("Exit shared kiosk", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.primary)
-                    }
-                } else {
-                    // Confirmation built into the page: dialogs-over-dialogs read poorly on a wall display.
-                    Column(
-                        Modifier.fillMaxWidth().clip(md).background(WF.colors.card).border(1.dp, WF.colors.hair, md).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text("Exit shared kiosk on this tablet?", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink)
-                        Text(
-                            "This tablet goes back to the normal sign-in screen. The household and everyone's data are untouched.",
-                            style = TextStyle(fontSize = 13.sp),
-                            color = WF.colors.ink3,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ConfirmChip("Cancel", WF.colors.panel, WF.colors.ink2, Modifier.weight(1f)) { confirmExit = false }
-                            ConfirmChip("Exit kiosk mode", WF.colors.primary, Color.White, Modifier.weight(1f)) {
-                                kiosk.handleDeviceRevoked()
+                WaffledTextField(
+                    value = url,
+                    onValueChange = { url = it; error = null },
+                    label = "Server address",
+                    placeholder = "http://192.168.1.50:8080",
+                    fill = WF.colors.panel,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                )
+                error?.let { Text(it, style = TextStyle(fontSize = 12.sp), color = WF.colors.primaryD) }
+                val sm = RoundedCornerShape(WF.radius.sm)
+                Box(
+                    Modifier.fillMaxWidth().clip(sm).background(WF.colors.card2).border(1.dp, WF.colors.hair, sm)
+                        .clickable {
+                            val problem = server.set(url)
+                            if (problem != null) {
+                                error = problem
+                            } else {
+                                url = server.current()
+                                kiosk.serverChanged()
+                                onServerChanged()
                                 onDismiss()
                             }
                         }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Use this server & retry", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink) }
+                Text(
+                    "If profiles load but tapping a face fails, the address is usually fine — try again, or ask an admin to re-check this kiosk.",
+                    style = TextStyle(fontSize = 12.sp),
+                    color = WF.colors.ink3,
+                )
+            }
+            val md = RoundedCornerShape(WF.radius.md)
+            if (!confirmExit) {
+                Row(
+                    Modifier.fillMaxWidth().clip(md).background(WF.colors.card).border(1.dp, WF.colors.primary.copy(alpha = 0.4f), md)
+                        .clickable { confirmExit = true }.padding(vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, null, tint = WF.colors.primary, modifier = Modifier.size(15.dp))
+                    Text("Exit shared kiosk", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.primary)
+                }
+            } else {
+                // Confirmation built into the page: dialogs-over-dialogs read poorly on a wall display.
+                Column(
+                    Modifier.fillMaxWidth().clip(md).background(WF.colors.card).border(1.dp, WF.colors.hair, md).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("Exit shared kiosk on this tablet?", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink)
+                    Text(
+                        "This tablet goes back to the normal sign-in screen. The household and everyone's data are untouched.",
+                        style = TextStyle(fontSize = 13.sp),
+                        color = WF.colors.ink3,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ConfirmChip("Cancel", WF.colors.panel, WF.colors.ink2, Modifier.weight(1f)) { confirmExit = false }
+                        ConfirmChip("Exit kiosk mode", WF.colors.primary, Color.White, Modifier.weight(1f)) {
+                            kiosk.handleDeviceRevoked()
+                            onDismiss()
+                        }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
             }
-            CloseButton(Modifier.align(Alignment.TopEnd).padding(20.dp), onClick = onDismiss)
+            Spacer(Modifier.height(8.dp))
         }
     }
 }

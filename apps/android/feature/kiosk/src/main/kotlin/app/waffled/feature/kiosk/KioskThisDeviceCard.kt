@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -26,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
-import app.waffled.core.design.WaffledCard
 import kotlinx.coroutines.launch
 
 /**
@@ -43,7 +43,16 @@ fun KioskThisDeviceCard(kiosk: KioskMode, modifier: Modifier = Modifier) {
     var confirm by remember { mutableStateOf<String?>(null) }
     var showCode by remember { mutableStateOf(false) }
 
-    WaffledCard(modifier, padding = 18.dp) {
+    // The flat settings card, like the Display & Kiosk cards it sits above.
+    val shape = RoundedCornerShape(WF.radius.md)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(WF.colors.card)
+            .border(1.dp, WF.colors.hair, shape)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (state.isShared) {
                 Label(

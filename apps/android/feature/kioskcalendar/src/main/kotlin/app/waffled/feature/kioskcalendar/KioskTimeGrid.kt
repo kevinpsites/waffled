@@ -382,6 +382,7 @@ private fun EventBlock(
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(paint.color, RoundedCornerShape(99.dp)))
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {

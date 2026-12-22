@@ -60,7 +60,14 @@ class KioskRailStore(private val prefs: KeyValueStore) {
  * nested in a scrolling settings page fights the outer scroll.
  */
 @Composable
-fun KioskRailPickerCard(store: KioskRailStore, modules: ModuleGate, rewardsOn: Boolean, modifier: Modifier = Modifier) {
+fun KioskRailPickerCard(
+    store: KioskRailStore,
+    modules: ModuleGate,
+    rewardsOn: Boolean,
+    modifier: Modifier = Modifier,
+    /** False for a non-parent: the pins show, but can't be changed. */
+    enabled: Boolean = true,
+) {
     val raw by store.raw.collectAsState()
     val pinned = KioskRail.pinned(raw, modules, rewardsOn)
     val available = KioskRail.choosable.filter { it !in pinned && KioskRail.moduleEnabled(it, modules, rewardsOn) }
@@ -82,13 +89,13 @@ fun KioskRailPickerCard(store: KioskRailStore, modules: ModuleGate, rewardsOn: B
                     if (i > 0) Hairline(Modifier.padding(start = 54.dp))
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         RowLabel(nav.icon, nav.label, WF.colors.primary, WF.colors.ink, Modifier.weight(1f))
-                        IconAction(Icons.Filled.KeyboardArrowUp, "Move ${nav.label} up", enabled = i > 0) {
+                        IconAction(Icons.Filled.KeyboardArrowUp, "Move ${nav.label} up", enabled = enabled && i > 0) {
                             store.set(KioskRail.move(raw, i, i - 1, modules, rewardsOn))
                         }
-                        IconAction(Icons.Filled.KeyboardArrowDown, "Move ${nav.label} down", enabled = i < pinned.lastIndex) {
+                        IconAction(Icons.Filled.KeyboardArrowDown, "Move ${nav.label} down", enabled = enabled && i < pinned.lastIndex) {
                             store.set(KioskRail.move(raw, i, i + 1, modules, rewardsOn))
                         }
-                        IconAction(Icons.Filled.RemoveCircle, "Remove ${nav.label}", tint = WF.colors.danger) {
+                        IconAction(Icons.Filled.RemoveCircle, "Remove ${nav.label}", enabled, tint = WF.colors.danger) {
                             store.set(KioskRail.remove(raw, nav, modules, rewardsOn))
                         }
                     }
@@ -102,7 +109,7 @@ fun KioskRailPickerCard(store: KioskRailStore, modules: ModuleGate, rewardsOn: B
                 available.forEachIndexed { i, nav ->
                     if (i > 0) Hairline(Modifier.padding(start = 54.dp))
                     Row(
-                        Modifier.fillMaxWidth().clickable(enabled = !atCap) { store.set(KioskRail.pin(raw, nav, modules, rewardsOn)) }
+                        Modifier.fillMaxWidth().clickable(enabled = enabled && !atCap) { store.set(KioskRail.pin(raw, nav, modules, rewardsOn)) }
                             .alpha(if (atCap) 0.5f else 1f).padding(horizontal = 16.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

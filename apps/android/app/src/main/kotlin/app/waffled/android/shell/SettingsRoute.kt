@@ -26,26 +26,12 @@ import app.waffled.feature.settingshousehold.MealsSettingsPanel
 import app.waffled.feature.settingshousehold.NotificationsSettingsPanel
 import app.waffled.feature.settingshousehold.PantrySettingsPanel
 import app.waffled.feature.settingshousehold.SettingsHouseholdApi
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.unit.dp
-import app.waffled.core.design.WaffledPrimaryCTA
 import app.waffled.feature.kiosk.KioskRailPickerCard
 import app.waffled.feature.kiosk.KioskShellLayout
 import app.waffled.feature.kiosk.KioskThisDeviceCard
 import app.waffled.feature.kiosk.ScreensaverPreview
 import app.waffled.feature.planning.PlanningSettingsScreen
-import kotlinx.coroutines.launch
 
 /**
  * Settings — the `feature:settings` shell with the household panels slotted in by id.
@@ -96,12 +82,18 @@ fun SettingsRoute(
         },
         panel(HouseholdSettingsPanels.display) {
             val motion by container.devicePrefs.screensaverMotion.collectAsStateWithLifecycle()
+            val modules by container.syncManager.modules.collectAsStateWithLifecycle()
+            val rewardsSub by container.identity.rewardsEnabled.collectAsStateWithLifecycle()
             DisplayKioskSettingsPanel(
                 api,
                 isParent = viewer?.memberType == "adult",
                 preview = { cfg, close -> ScreensaverPreviewHost(container, cfg, close) },
                 slowZoom = motion,
                 onSlowZoom = container.devicePrefs::setScreensaverMotion,
+                deviceCard = if (isTablet) ({ KioskThisDeviceCard(container.kioskMode) }) else null,
+                railPicker = if (isTablet) ({ enabled ->
+                    KioskRailPickerCard(container.kioskRailStore, modules, modules.rewardsOn(rewardsSub), enabled = enabled)
+                }) else null,
             )
         },
         panel(HouseholdSettingsPanels.ai) { AiSettingsPanel(api) },
@@ -128,7 +120,7 @@ fun SettingsRoute(
                 }
             },
         ),
-    ) + if (isTablet) listOf(thisTabletPanel(container)) else emptyList()
+    )
 
     SettingsScreen(
         api = container.settingsApi,
@@ -141,46 +133,6 @@ fun SettingsRoute(
         onBack = onBack,
     )
 }
-
-/**
- * Tablet only: this device as a kiosk, its rail, and a screensaver preview. A separate
- * row because `DisplayKioskSettingsPanel` scrolls itself and has no slot for them.
- */
-private fun thisTabletPanel(container: AppContainer) = SettingsPanelEntry(
-    id = "thisTablet",
-    title = "This tablet",
-    icon = "📟",
-    section = SettingsSection.entries.first { it.label == HouseholdSettingsPanels.display.section },
-    subtitle = "Shared kiosk, rail pages, screensaver preview",
-    content = { onBack ->
-        val modules by container.syncManager.modules.collectAsStateWithLifecycle()
-        val rewardsSub by container.identity.rewardsEnabled.collectAsStateWithLifecycle()
-        val scope = rememberCoroutineScope()
-        var preview by remember { mutableStateOf<SettingsHouseholdApi.DisplayConfig?>(null) }
-        var previewFailed by remember { mutableStateOf(false) }
-        PageWithBack(onBack = onBack, title = "This tablet") {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                KioskThisDeviceCard(container.kioskMode)
-                WaffledPrimaryCTA(
-                    label = if (previewFailed) "Couldn’t load the screensaver — try again" else "Preview the screensaver",
-                    onClick = {
-                        scope.launch {
-                            val cfg = runCatching { container.householdSettingsApi.displayConfig() }.getOrNull()
-                            previewFailed = cfg == null
-                            preview = cfg
-                        }
-                    },
-                )
-                KioskRailPickerCard(container.kioskRailStore, modules, modules.rewardsOn(rewardsSub))
-                Spacer(Modifier.height(24.dp))
-            }
-        }
-        preview?.let { cfg -> ScreensaverPreviewHost(container, cfg, onDismiss = { preview = null }) }
-    },
-)
 
 /** The screensaver, full screen, for a config that may not be saved yet. */
 @Composable

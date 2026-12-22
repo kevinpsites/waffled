@@ -308,7 +308,7 @@ private fun Rail(
             Icon(WaffledIcons.Sparkles, "Add anything", tint = Color.White, modifier = Modifier.size(20.dp))
             Text("Add", style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold), color = Color.White)
         }
-        current?.let { UserChip(it, isShared, avatar = 40.dp, ringed = true, onSwitchProfile) }
+        current?.let { UserChip(it, isShared, avatar = 40.dp, ringed = true, onSwitchProfile, Modifier.fillMaxWidth()) }
         RailItem(KioskNav.Settings, KioskRail.isHighlighted(KioskNav.Settings, selection, pinned)) { onTap(KioskNav.Settings) }
     }
 }
