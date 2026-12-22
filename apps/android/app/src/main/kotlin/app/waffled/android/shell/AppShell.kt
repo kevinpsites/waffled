@@ -72,6 +72,8 @@ fun AppShell(
     var cookShown by rememberSaveable { mutableStateOf(false) }
     // null = closed; otherwise whether the mic starts on open.
     var capture by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // A screen inside a tab (the barcode scanner, a pantry item) is drawing edge to edge.
+    var shellCovered by remember { mutableStateOf(false) }
     val activity = LocalActivity.current
     val cook by container.cookStore.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -136,6 +138,7 @@ fun AppShell(
             signOut = container::signOut,
             reloadApprovals = { loadApprovals() },
             openEvent = ::openEvent,
+            coverShell = { shellCovered = it },
         )
     }
 
@@ -162,7 +165,8 @@ fun AppShell(
         // Full-screen editors, like the iOS covers: their own footer sits where the bar would be.
         val coversTabBar = nav.top is AppRoute.MealBuilder || nav.top is AppRoute.RecipeEditor
         Box(
-            Modifier.fillMaxSize().statusBarsPadding()
+            Modifier.fillMaxSize()
+                .then(if (shellCovered) Modifier else Modifier.statusBarsPadding())
                 .then(if (coversTabBar) Modifier.navigationBarsPadding() else Modifier),
         ) {
             val stack = nav.stackOf(nav.tab)
@@ -179,7 +183,7 @@ fun AppShell(
             }
         }
 
-        if (!coversTabBar) WaffledTabBar(
+        if (!coversTabBar && !shellCovered) WaffledTabBar(
             tabs = tabs,
             selected = tabs.firstOrNull { it.id == nav.tab } ?: tabs.first(),
             onSelect = { actions.selectTab(it.id) },
@@ -196,13 +200,14 @@ fun AppShell(
         }
     }
 
-    val captureModel = rememberCaptureModel(container.captureApi, container.refreshBus)
+    val captureModel = rememberCaptureModel(container.captureApi, container.refreshBus, container.captureEventWriter)
     capture?.let { dictate ->
         CaptureSheet(
             model = captureModel,
             environment = CaptureEnvironment(
                 members = members,
                 currentPersonId = viewer?.id,
+                viewer = viewer,
                 zone = zone,
                 goalsOn = modules.isOn(WaffledModule.Goals),
                 pantryOn = modules.isOn(WaffledModule.Pantry),
@@ -215,6 +220,11 @@ fun AppShell(
             },
             autoDictate = dictate,
         )
+    }
+
+    val usedInCookMode by container.cookStore.pendingPantryReconcile.collectAsStateWithLifecycle()
+    usedInCookMode?.let {
+        PantryUsedSheet(container, it.title, it.matches, onDismiss = container.cookStore::clearPantryReconcile)
     }
 
     // App-wide: the "newer server available" modal can appear over any screen.

@@ -25,6 +25,8 @@ class ShellActions(
     val reloadApprovals: suspend () -> Unit = {},
     /** Open one event on the calendar (Today's events and countdowns, a person's day). */
     val openEvent: (eventId: String) -> Unit = { selectTab(TAB_CALENDAR) },
+    /** The screen on top draws edge to edge for now: drop the tab bar and the status-bar inset. */
+    val coverShell: (Boolean) -> Unit = {},
     /** The tablet shell: no tab bar to clear, and planning draws its kiosk chrome. */
     val isKiosk: Boolean = false,
 )

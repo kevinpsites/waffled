@@ -2,6 +2,9 @@ package app.waffled.android
 
 import android.content.Context
 import android.content.SharedPreferences
+import app.waffled.feature.capture.CaptureEventWriter
+import java.time.Instant
+import app.waffled.core.sync.EventWrite
 import app.waffled.core.auth.AuthApi
 import app.waffled.core.auth.EncryptedTokenStore
 import app.waffled.core.auth.KtorRefreshBackend
@@ -186,6 +189,22 @@ class AppContainer(context: Context) {
      */
     val calendarApi: CalendarApi by lazy { CalendarApi(httpClient, auth) }
 
+    /** One instance, so a new writer never makes the capture sheet's model start over. */
+    val captureEventWriter: CaptureEventWriter by lazy {
+        CaptureEventWriter { title, start, end, allDay, people, timezone ->
+            syncManager.createEvent(
+                EventWrite(
+                    title = title,
+                    startsAt = Instant.parse(start),
+                    endsAt = end?.let(Instant::parse),
+                    allDay = allDay,
+                    personIds = people,
+                    timezone = timezone,
+                ),
+            )
+        }
+    }
+
     val calendarModel: CalendarModel by lazy {
         CalendarModel(
             eventsByDay = syncManager.eventsByDay,
@@ -264,6 +283,7 @@ class AppContainer(context: Context) {
     val todayListModel: TodayListModel by lazy {
         TodayListModel(
             api = listsApi,
+            refreshBus = refreshBus,
             pinStore = object : TodayListModel.PinStore {
                 override fun pinnedListId(): String? = devicePrefs.todayListPick.ifEmpty { null }
                 override fun setPinnedListId(id: String) {
@@ -657,6 +677,10 @@ class DevicePrefs(private val prefs: SharedPreferences) {
     var kioskGoalId: String
         get() = prefs.getString("waffled.kioskGoalId", null).orEmpty()
         set(value) = prefs.edit().putString("waffled.kioskGoalId", value).apply()
+
+    /** The chart last picked on each goal's page (iOS `waffled.goalView.<id>`); null = automatic. */
+    fun goalView(goalId: String): String? = prefs.getString("waffled.goalView.$goalId", null)
+    fun setGoalView(goalId: String, key: String) = prefs.edit().putString("waffled.goalView.$goalId", key).apply()
 
     /** Today lists card: the pinned list id. */
     var todayListPick: String

@@ -1,6 +1,7 @@
 package app.waffled.android.shell
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -49,7 +50,12 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
     val revisions by container.refreshBus.state.collectAsStateWithLifecycle()
     val countdownsRev by container.countdownsRev.collectAsStateWithLifecycle()
     val rowsByDay by container.calendarModel.rowsByDay.collectAsStateWithLifecycle()
+    val economy by container.rewardsModel.state.collectAsStateWithLifecycle()
+    val currencies = economy.value?.currencies.orEmpty()
     val scope = rememberCoroutineScope()
+
+    // Chore rows show each reward in its own currency.
+    LaunchedEffect(Unit) { if (economy.value == null) container.rewardsModel.load() }
 
     var chorePick by remember { mutableStateOf(container.devicePrefs.todayChorePersonId) }
     var goalPin by remember { mutableStateOf(container.devicePrefs.todayGoalId) }
@@ -143,6 +149,7 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
         modules = modules,
         members = members,
         currentPersonId = viewer?.id,
+        currencySymbol = { key -> currencySymbol(currencies, key) },
         eventRow = { event, rowModifier ->
             // Looked up at render, not remembered: "today" moves on at midnight.
             rowsByDay[LocalDate.now(zone)]?.firstOrNull { it.id == event.id }?.let { AgendaRow(it, isPast = Agenda.isPast(it, zone), modifier = rowModifier) }
@@ -171,7 +178,7 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
         },
         onCookRecipe = { r -> actions.push(AppRoute.Recipe(r.asSummary(), autoCook = true)) },
         onOpenMeal = { m ->
-            m.mealId?.let { actions.push(AppRoute.Meal(MealsMeal.placeholder(id = it, name = m.title))) }
+            m.mealId?.let { actions.push(AppRoute.Meal(MealsMeal.placeholder(id = it, name = m.title, servings = m.servings ?: 4))) }
         },
         onCookMeal = { m -> m.mealId?.let { id -> actions.cook { startPlate(id) } } },
         chorePick = chorePick,

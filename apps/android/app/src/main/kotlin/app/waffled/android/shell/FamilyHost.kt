@@ -104,7 +104,7 @@ fun ApprovalsHost(container: AppContainer, modifier: Modifier = Modifier) {
     )
 }
 
-private fun currencySymbol(currencies: List<RewardsApi.Currency>, key: String?): String {
+internal fun currencySymbol(currencies: List<RewardsApi.Currency>, key: String?): String {
     val c = currencies.firstOrNull { it.key == key } ?: currencies.firstOrNull { it.isDefault }
     return c?.symbol?.takeIf { it.isNotBlank() } ?: "⭐"
 }

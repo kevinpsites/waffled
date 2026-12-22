@@ -1,5 +1,6 @@
 package app.waffled.android.shell
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,12 +25,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
+import app.waffled.feature.calendar.EventEditSheet
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.model.WaffledModule
 import app.waffled.feature.calendar.CalendarScreen
 import app.waffled.feature.chores.ChoresScreen
+import app.waffled.feature.goalcharts.GoalChartEntry
+import app.waffled.feature.goalcharts.GoalChartPerson
 import app.waffled.feature.goalcharts.GoalDataViewSwitcher
+import app.waffled.feature.goalcharts.GoalViewKey
+import app.waffled.feature.goals.GoalsApi
 import app.waffled.feature.goals.GoalDetailModel
 import app.waffled.feature.goals.GoalDetailScreen
 import app.waffled.feature.goals.GoalsScreen
@@ -38,10 +44,13 @@ import app.waffled.feature.goals.ReviewEventsScreen
 import app.waffled.feature.lists.ListDetailModel
 import app.waffled.feature.lists.ListDetailScreen
 import app.waffled.feature.lists.ListsIndexScreen
+import app.waffled.feature.meals.MealDTO as MealsMeal
 import app.waffled.feature.meals.MealDetailModel
 import app.waffled.feature.meals.MealDetailScreen
 import app.waffled.feature.meals.MealsScreen
+import app.waffled.feature.pantry.CookConfirmSheet
 import app.waffled.feature.pantry.CookHooks
+import app.waffled.feature.pantry.PantryApi
 import app.waffled.feature.pantry.PantryModuleGate
 import app.waffled.feature.pantry.PantryScreen
 import app.waffled.feature.photos.PhotosScreen
@@ -52,7 +61,9 @@ import app.waffled.feature.recipes.PlateRole
 import app.waffled.feature.recipes.RecipeDetailModel
 import app.waffled.feature.recipes.RecipeDetailScreen
 import app.waffled.feature.recipes.RecipeEditorScreen
+import app.waffled.feature.recipes.RecipeMatch
 import app.waffled.feature.recipes.RecipePickerSheet
+import app.waffled.feature.recipes.RecipeScheduleSheet
 import app.waffled.feature.recipes.RecipesLibraryScreen
 import app.waffled.feature.recipes.toRef
 import app.waffled.feature.rewards.RewardEditorSheet
@@ -64,6 +75,7 @@ import app.waffled.feature.bites.WaffledBitesScreen
 import app.waffled.feature.rhythms.RhythmsScreen
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CancellationException
 import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.feature.meals.MealsFormat
 import app.waffled.feature.meals.PlanLeftoverSheet
@@ -97,6 +109,9 @@ fun TabRoot(
                 // Month and Week don't scroll, so they end at the bar instead of running under it.
                 modifier = modifier.navigationBarsPadding().padding(bottom = WF.spacing.tabBarHeight),
                 bottomClearance = 40.dp,
+                writer = container.syncManager,
+                onCapture = { actions.capture(false) },
+                onDictate = { actions.capture(true) },
                 mealsEnabled = modules.isOn(WaffledModule.Meals),
                 openEventId = shell.pendingEventId,
                 onOpenEventConsumed = { shell.pendingEventId = null },
@@ -141,7 +156,7 @@ internal fun MealsHost(container: AppContainer, actions: ShellActions, modifier:
         recipePicker = { onPick, onDismiss ->
             RecipePickerSheet(
                 model = container.recipesModel,
-                title = "Pick a recipe",
+                title = "Choose a recipe",
                 onDismiss = onDismiss,
                 onPickRecipe = onPick,
             )
@@ -224,9 +239,29 @@ fun RouteHost(
             }
             val names = remember(members) { members.associate { it.id to it.name } }
             val emoji = remember(members) { members.associate { it.id to it.displayEmoji } }
+            val goalState by model.state.collectAsStateWithLifecycle()
+            val entries = remember(goalState.detail) { goalState.detail?.recent.orEmpty().mapNotNull(::chartEntry) }
+            var chartKey by remember(route.goal.id) { mutableStateOf(container.devicePrefs.goalView(route.goal.id)) }
+            var scheduling by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
+            scheduling?.let { (goalId, people) ->
+                EventEditSheet(
+                    api = container.calendarApi,
+                    zone = zone,
+                    members = members,
+                    event = null,
+                    initialDate = LocalDate.now(zone),
+                    initialParticipantIds = people,
+                    initialGoalId = goalId,
+                    writer = container.syncManager,
+                    onDismiss = { scheduling = null },
+                    onSaved = { scheduling = null },
+                )
+            }
             GoalDetailScreen(
+                onScheduleEvent = { goalId, people -> scheduling = goalId to people },
                 model = model,
                 me = viewer,
+                members = members,
                 onBack = actions.pop,
                 modifier = modifier,
                 householdWeekStart = weekStart,
@@ -238,6 +273,12 @@ fun RouteHost(
                         personNames = names,
                         personEmoji = emoji,
                         firstDay = firstDay,
+                        selectedView = GoalViewKey.fromKey(chartKey),
+                        onSelectView = {
+                            chartKey = it.key
+                            container.devicePrefs.setGoalView(route.goal.id, it.key)
+                        },
+                        entries = entries,
                     )
                 },
             )
@@ -286,33 +327,46 @@ fun RouteHost(
             ListDetailScreen(
                 model = model,
                 onBack = actions.pop,
+                bottomBarHeight = if (actions.isKiosk) 0.dp else WF.spacing.tabBarHeight,
+                members = members,
+                onOpenRecipe = { id, title, emoji -> actions.push(AppRoute.Recipe(Placeholders.recipe(id, title, emoji))) },
+                onOpenMeal = { id, name -> actions.push(AppRoute.Meal(MealsMeal.placeholder(id = id, name = name))) },
                 modifier = modifier,
                 onShare = { subject, text -> shareText(context, subject, text) },
                 onCopy = { copyText(context, it) },
             )
         }
 
-        AppRoute.Pantry -> withBack {
+        AppRoute.Pantry -> {
+            // An item and the scanner fill the screen and draw their own way back. The Column
+            // stays put while they do, or PantryScreen would be rebuilt and close them.
+            var covered by remember { mutableStateOf(false) }
             var planWeek by remember { mutableStateOf<List<String>?>(null) }
             var leftover by remember { mutableStateOf<String?>(null) }
-            PantryModuleGate(gate = modules) {
-                PantryScreen(
-                    model = container.pantryModel(zone),
-                    modifier = if (showBack) Modifier else modifier,
-                    mealsEnabled = modules.isOn(WaffledModule.Meals),
-                    hooks = CookHooks(
-                        onOpenRecipe = { id, title, emoji, startCooking ->
-                            actions.push(AppRoute.Recipe(Placeholders.recipe(id, title, emoji), autoCook = startCooking))
+            Column(modifier.fillMaxSize()) {
+                if (showBack && !covered) BackRow(onBack = actions.pop)
+                PantryModuleGate(gate = modules) {
+                    PantryScreen(
+                        model = container.pantryModel(zone),
+                        onFullScreen = {
+                            covered = it
+                            actions.coverShell(it)
                         },
-                        onOpenProteinLibrary = { actions.push(AppRoute.RecipesLibrary(protein = it)) },
-                        onPlanWeek = if (modules.isOn(WaffledModule.Meals)) ({ names -> planWeek = names }) else null,
-                        onPlanLeftover = if (modules.isOn(WaffledModule.Meals)) ({ row -> leftover = row.item.name }) else null,
-                        onAddToGroceryList = { name ->
-                            container.listsApi.addGroceryItem(name)
-                            container.refreshBus.bump(app.waffled.core.network.RefreshDomain.Lists)
-                        },
-                    ),
-                )
+                        mealsEnabled = modules.isOn(WaffledModule.Meals),
+                        hooks = CookHooks(
+                            onOpenRecipe = { id, title, emoji, startCooking ->
+                                actions.push(AppRoute.Recipe(Placeholders.recipe(id, title, emoji), autoCook = startCooking))
+                            },
+                            onOpenProteinLibrary = { actions.push(AppRoute.RecipesLibrary(protein = it)) },
+                            onPlanWeek = if (modules.isOn(WaffledModule.Meals)) ({ names -> planWeek = names }) else null,
+                            onPlanLeftover = if (modules.isOn(WaffledModule.Meals)) ({ row -> leftover = row.item.name }) else null,
+                            onAddToGroceryList = { name ->
+                                container.listsApi.addGroceryItem(name)
+                                container.refreshBus.bump(app.waffled.core.network.RefreshDomain.Lists)
+                            },
+                        ),
+                    )
+                }
             }
             planWeek?.let { names -> PantryPlanWeek(container, names, onDone = { planWeek = null }) }
             leftover?.let { title ->
@@ -388,6 +442,16 @@ fun RouteHost(
                     library = container.recipesModel,
                 )
             }
+            val used by model.pantryReconcile.collectAsStateWithLifecycle()
+            if (used.isNotEmpty()) {
+                PantryUsedSheet(
+                    container = container,
+                    title = route.summary.title,
+                    matches = used,
+                    onDismiss = model::clearPantryReconcile,
+                    onApplied = model::pantryUpdated,
+                )
+            }
             RecipeDetailScreen(
                 model = model,
                 modifier = modifier,
@@ -414,6 +478,26 @@ fun RouteHost(
                 onOpenRecipe = { id ->
                     val known = container.recipesModel.state.value.recipes.firstOrNull { it.id == id }
                     actions.push(AppRoute.Recipe(known ?: Placeholders.recipe(id)))
+                },
+                onCookMeal = { meal -> actions.cook { startPlate(meal.id) } },
+                onEdit = { meal ->
+                    scope.launch {
+                        runCatching { container.recipesApi.meal(meal.id) }
+                            .onSuccess { actions.push(AppRoute.MealBuilder(app.waffled.feature.recipes.MealBuilderStart.Editing(it))) }
+                            .onFailure {
+                                if (it is CancellationException) throw it
+                                Toast.makeText(context, "Couldn’t open this meal. Try again.", Toast.LENGTH_SHORT).show()
+                            }
+                    }
+                },
+                scheduleSheet = { title, onSchedule, onDismiss ->
+                    RecipeScheduleSheet(
+                        title = title,
+                        onDismiss = onDismiss,
+                        onSchedule = onSchedule,
+                        eyebrow = "Schedule this meal",
+                        householdWeekStart = weekStart,
+                    )
                 },
                 onCookDish = { dish ->
                     actions.push(
@@ -469,6 +553,37 @@ fun RouteHost(
         }
     }
 }
+
+/** "Used from your pantry" after a dish is cooked, from the recipe page or from Cook Mode. */
+@Composable
+internal fun PantryUsedSheet(
+    container: AppContainer,
+    title: String,
+    matches: List<RecipeMatch>,
+    onDismiss: () -> Unit,
+    onApplied: (Int) -> Unit = {},
+) {
+    val zone by container.syncManager.householdZone.collectAsStateWithLifecycle()
+    CookConfirmSheet(
+        recipeTitle = title,
+        matches = remember(matches) {
+            matches.map { PantryApi.RecipeMatch(it.id, it.name, it.amount, it.unit, it.isStaple, it.suggested) }
+        },
+        api = container.pantryModel(zone).api,
+        onDismiss = onDismiss,
+        refreshBus = container.refreshBus,
+        onApplied = onApplied,
+    )
+}
+
+private fun chartEntry(e: GoalsApi.GoalDetail.LogEntry): GoalChartEntry? = runCatching {
+    GoalChartEntry(
+        day = LocalDate.parse(e.dateKey.take(10)),
+        amount = e.amount,
+        note = e.note,
+        people = e.participants.map { GoalChartPerson(it.colorHex, it.avatarEmoji) },
+    )
+}.getOrNull()
 
 /**
  * The shell's back affordance for pushed features that draw no header of their own.
@@ -544,7 +659,7 @@ private fun PantryPlanWeek(container: AppContainer, names: List<String>, onDone:
         recipePicker = { onPick, onDismiss ->
             RecipePickerSheet(
                 model = container.recipesModel,
-                title = "Pick a recipe",
+                title = "Choose a recipe",
                 onDismiss = onDismiss,
                 onPickRecipe = onPick,
             )

@@ -54,6 +54,7 @@ fun KioskHost(container: AppContainer, shell: ShellViewModel, actions: ShellActi
                 countdowns = container.countdownsModel,
                 api = container.calendarApi,
                 kioskApi = container.kioskCalendarApi,
+                writer = container.syncManager,
                 openEventId = shell.pendingEventId,
                 onOpenEventConsumed = { shell.pendingEventId = null },
             )
@@ -225,6 +226,7 @@ private fun KioskFamilyPage(container: AppContainer, actions: ShellActions) {
 @Composable
 private fun KioskListsPage(container: AppContainer, actions: ShellActions) {
     val context = LocalContext.current
+    val members by container.syncManager.members.collectAsStateWithLifecycle()
     val revisions by container.refreshBus.state.collectAsStateWithLifecycle()
     KioskListsView(
         model = container.listsModel,
@@ -233,6 +235,9 @@ private fun KioskListsPage(container: AppContainer, actions: ShellActions) {
             ListDetailScreen(
                 model = model,
                 onBack = null,
+                members = members,
+                onOpenRecipe = { id, title, emoji -> actions.push(AppRoute.Recipe(Placeholders.recipe(id, title, emoji))) },
+                onOpenMeal = { id, name -> actions.push(AppRoute.Meal(MealsMeal.placeholder(id = id, name = name))) },
                 onShare = { subject, text -> shareText(context, subject, text) },
                 onCopy = { copyText(context, it) },
             )
