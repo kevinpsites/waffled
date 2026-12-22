@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WF
 import app.waffled.feature.recipes.CookModeScreen
 import androidx.activity.compose.LocalActivity
@@ -93,8 +94,9 @@ fun AppShell(
     val approvals by container.approvals.state.collectAsStateWithLifecycle()
     suspend fun loadApprovals() = container.approvals.load(sessionScope, choresOn, rewardsOn)
     // The one approvals queue feeds the hub badges, Today's banner and the screen — load
-    // it here so none of them waits for a pull-to-refresh.
-    LaunchedEffect(sessionScope, choresOn, rewardsOn, revisions[RefreshDomain.Chores], revisions[RefreshDomain.Rewards]) {
+    // it here so none of them waits for a pull-to-refresh. surfaceRev is Today's pull-down.
+    val surfaceRev by container.surfaceRev.collectAsStateWithLifecycle()
+    OnReturn(sessionScope, choresOn, rewardsOn, revisions[RefreshDomain.Chores], revisions[RefreshDomain.Rewards], surfaceRev) {
         loadApprovals()
     }
 
