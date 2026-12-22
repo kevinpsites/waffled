@@ -172,6 +172,9 @@ object KioskShellLayout {
 object KioskMore {
     const val FALLBACK_EMOJI = "✨"
 
+    /** Tiles across a page [widthDp] wide. */
+    fun columns(widthDp: Float): Int = if (widthDp < 700f) 2 else 3
+
     enum class Accent { Person1, Person2, Person3, Person4, Warn, Success, Info, Primary, Panel }
 
     data class Descriptor(val emoji: String, val title: String, val subtitle: String, val accent: Accent)

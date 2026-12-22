@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -28,8 +31,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +66,7 @@ import app.waffled.core.design.wfField
 import app.waffled.core.model.Person
 import app.waffled.core.model.WaffledDates
 import app.waffled.core.sync.SyncedEvent
+import app.waffled.feature.calendar.RhythmMark
 import app.waffled.feature.lists.ListSummary
 import app.waffled.feature.lists.ListsIndexModel
 import app.waffled.feature.lists.NewListSheet
@@ -80,41 +88,45 @@ internal fun KioskCard(modifier: Modifier = Modifier, content: @Composable Colum
  */
 @Composable
 fun KioskMoreView(visible: List<KioskNav>, navigate: (KioskNav) -> Unit, modifier: Modifier = Modifier) {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
-        modifier = modifier.fillMaxSize().background(WF.colors.canvas),
-        contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 40.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    BoxWithConstraints(
+        modifier.fillMaxSize().background(WF.colors.canvas).recalculateWindowInsets().navigationBarsPadding(),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            KioskPageHeader("More", "Everything else in your Waffled.", Modifier.padding(bottom = 6.dp))
-        }
-        items(visible, key = { it.raw }) { nav ->
-            val d = KioskMore.descriptor(nav)
-            // No clip before the card: it would cut off WaffledCard's own shadow. Plain
-            // (ripple-less) press, like the iOS `.plain` button style.
-            KioskCard(
-                Modifier.clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null,
-                ) { navigate(nav) },
-            ) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Box(
-                        Modifier.size(60.dp).background(d.accent.color(), RoundedCornerShape(16.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(d.emoji, style = TextStyle(fontSize = 30.sp)) }
-                    Spacer(Modifier.weight(1f))
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = WF.colors.ink3, modifier = Modifier.size(20.dp))
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(KioskMore.columns(maxWidth.value)),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 28.dp, bottom = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                KioskPageHeader("More", "Everything else in your Waffled.", Modifier.padding(bottom = 6.dp))
+            }
+            items(visible, key = { it.raw }) { nav ->
+                val d = KioskMore.descriptor(nav)
+                // No clip before the card: it would cut off WaffledCard's own shadow. Plain
+                // (ripple-less) press, like the iOS `.plain` button style.
+                KioskCard(
+                    Modifier.clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) { navigate(nav) },
+                ) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Box(
+                            Modifier.size(60.dp).background(d.accent.color(), RoundedCornerShape(16.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(d.emoji, style = TextStyle(fontSize = 30.sp)) }
+                        Spacer(Modifier.weight(1f))
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = WF.colors.ink3, modifier = Modifier.size(20.dp))
+                    }
+                    Text(d.title, Modifier.padding(top = 16.dp), style = WF.type.serif(22.sp), color = WF.colors.ink)
+                    Text(
+                        d.subtitle,
+                        Modifier.padding(top = 3.dp),
+                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                        color = WF.colors.ink3,
+                    )
                 }
-                Text(d.title, Modifier.padding(top = 16.dp), style = WF.type.serif(22.sp), color = WF.colors.ink)
-                Text(
-                    d.subtitle,
-                    Modifier.padding(top = 3.dp),
-                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                    color = WF.colors.ink3,
-                )
             }
         }
     }
@@ -144,6 +156,7 @@ private fun KioskMore.Accent.color(): Color {
  *
  * [todayEvents] is the precomputed `eventsByDay[today]` bucket — no per-render date math.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KioskFamilyView(
     model: KioskFamilyModel,
@@ -155,32 +168,45 @@ fun KioskFamilyView(
     modifier: Modifier = Modifier,
     /** Bump to re-fetch (chores/rewards refresh revisions). */
     refreshKey: Any? = null,
+    /** An event's own colour, as the calendar paints it; null falls back to the person's. */
+    eventColor: (SyncedEvent) -> String? = { null },
 ) {
     val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
     val snap by model.state.collectAsState()
     LaunchedEffect(choresEnabled, refreshKey) { model.load(choresEnabled) }
     val timeFmt = remember(zone) { DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()).withZone(zone) }
     val byPerson = remember(todayEvents, members) { KioskEventsByPerson.group(members.map { it.id }, todayEvents) }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 300.dp),
-        modifier = modifier.fillMaxSize().background(WF.colors.canvas),
-        contentPadding = PaddingValues(24.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = { scope.launch { refreshing = true; model.load(choresEnabled); refreshing = false } },
+        modifier = modifier
+            .fillMaxSize()
+            .background(WF.colors.canvas)
+            .recalculateWindowInsets()
+            .navigationBarsPadding(),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                KioskPageHeader("Family", "Tap a person to see just their day, chores & goals.")
-                if (snap.rest is app.waffled.core.network.RestState.Loading) {
-                    WaffledLoading(top = 12.dp)
-                } else {
-                    RestStateNotice(snap.rest, retry = { scope.launch { model.load(choresEnabled) } })
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 300.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    KioskPageHeader("Family", "Tap a person to see just their day, chores & goals.")
+                    if (snap.rest is app.waffled.core.network.RestState.Loading) {
+                        WaffledLoading(top = 12.dp)
+                    } else {
+                        RestStateNotice(snap.rest, retry = { scope.launch { model.load(choresEnabled) } })
+                    }
                 }
             }
-        }
-        items(members, key = { it.id }) { m ->
-            PersonCard(m, snap.card(m.id, m.name), choresEnabled, byPerson[m.id].orEmpty(), timeFmt) { onOpenPerson(m.id) }
+            items(members, key = { it.id }) { m ->
+                PersonCard(m, snap.card(m.id, m.name), choresEnabled, byPerson[m.id].orEmpty(), timeFmt, eventColor) { onOpenPerson(m.id) }
+            }
         }
     }
 }
@@ -192,6 +218,7 @@ private fun PersonCard(
     choresEnabled: Boolean,
     events: List<SyncedEvent>,
     timeFmt: DateTimeFormatter,
+    eventColor: (SyncedEvent) -> String?,
     onClick: () -> Unit,
 ) {
     val tint = colorFromHex(m.colorHex) ?: WF.colors.ink3
@@ -228,15 +255,16 @@ private fun PersonCard(
             } else {
                 events.take(3).forEach { ev ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(width = 3.dp, height = 16.dp).background(tint, CircleShape))
+                        Box(Modifier.size(width = 3.dp, height = 16.dp).background(colorFromHex(eventColor(ev)) ?: tint, CircleShape))
                         Text(
-                            if (ev.allDay) "All day" else WaffledDates.parseInstant(ev.startsAt)?.let(timeFmt::format).orEmpty(),
+                            if (ev.allDay) "All day" else WaffledDates.parseInstant(ev.startsAt, timeFmt.zone)?.let(timeFmt::format).orEmpty(),
                             Modifier.width(62.dp),
                             style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                             color = WF.colors.ink3,
                         )
                         Text(
-                            ev.title,
+                            RhythmMark.prefixed(ev.title, ev.isRhythm),
+                            Modifier.semantics { contentDescription = RhythmMark.accessibilityLabel(ev.title, ev.isRhythm) },
                             style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                             color = WF.colors.ink,
                             maxLines = 1,
