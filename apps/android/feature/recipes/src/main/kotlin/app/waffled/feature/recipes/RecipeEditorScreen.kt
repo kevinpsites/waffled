@@ -127,7 +127,8 @@ fun RecipeEditorScreen(
     var ingestConfig by remember { mutableStateOf<RecipeIngestConfig?>(null) }
     var suggestions by remember { mutableStateOf<RecipeSuggestions?>(null) }
     var suggesting by remember { mutableStateOf(false) }
-    var pendingSection by remember { mutableStateOf<String?>(null) }
+    var newSection by remember { mutableStateOf<String?>(null) }
+    var pinned by remember { mutableStateOf<SectionPin?>(null) }
     var uploadingPhoto by remember { mutableStateOf(false) }
     var showPaste by remember { mutableStateOf(false) }
     var showPhotoImport by remember { mutableStateOf(false) }
@@ -159,7 +160,7 @@ fun RecipeEditorScreen(
             draft.title.trim(),
             named.map { it.name },
             draft.steps.filterNot { it.isBlank }.map { it.instruction },
-        )?.let { suggestions = RecipeSuggestions(it) }
+        )?.let { suggestions = suggestions?.refreshed(it) ?: RecipeSuggestions(it) }
         suggesting = false
     }
 
@@ -385,8 +386,8 @@ fun RecipeEditorScreen(
             // ---- ingredients ----
             EditorCard("Ingredients") {
                 val sectionNames = remember(usedSections) { IngredientSections.names(usedSections) }
-                val runs = remember(draft.ingredients, pendingSection) {
-                    IngredientSections.runs(draft.ingredients, pendingSection)
+                val runs = remember(draft.ingredients, pinned) {
+                    IngredientSections.runs(draft.ingredients, pinned)
                 }
                 runs.forEachIndexed { index, run ->
                     key(run.uids.first()) {
@@ -395,8 +396,9 @@ fun RecipeEditorScreen(
                             SectionInput(
                                 value = run.section,
                                 options = sectionNames,
-                                autoFocus = run.uids.first() == pendingSection,
+                                autoFocus = run.uids.first() == newSection,
                                 onChange = {
+                                    pinned = SectionPin(run.uids.first(), runs.getOrNull(index + 1)?.uids?.first())
                                     draft = draft.copy(
                                         ingredients = IngredientSections.rename(draft.ingredients, run, it),
                                     )
@@ -407,7 +409,7 @@ fun RecipeEditorScreen(
                             key(id) {
                                 val i = draft.ingredients.indexOfFirst { it.uid == id }
                                 val move = { delta: Int ->
-                                    if (pendingSection == id) pendingSection = null
+                                    pinned = pinned?.without(id, run)
                                     draft = draft.copy(
                                         ingredients = IngredientSections.moved(draft.ingredients, id, delta),
                                     )
@@ -420,6 +422,7 @@ fun RecipeEditorScreen(
                                         onMoveUp = { move(-1) },
                                         onMoveDown = { move(1) },
                                         onDelete = {
+                                            pinned = pinned?.without(id, run)
                                             val next = draft.ingredients.filterNot { it.uid == id }
                                             draft = draft.copy(
                                                 ingredients = next.ifEmpty { listOf(EditIngredient(uid())) },
@@ -448,7 +451,8 @@ fun RecipeEditorScreen(
                     AddRowButton("Add section", outlined = true) {
                         val row = EditIngredient(uid())
                         draft = draft.copy(ingredients = draft.ingredients + row)
-                        pendingSection = row.uid
+                        newSection = row.uid
+                        pinned = SectionPin(row.uid)
                     }
                 }
             }
@@ -692,10 +696,10 @@ fun MethodStepRow(
 /** "Add timer", or the running total with its minutes and seconds. */
 @Composable
 private fun StepTimerRow(step: EditStep, onChange: (EditStep) -> Unit) {
-    val total = step.timerSeconds ?: 0
+    val total = step.timerSeconds
     val pill = RoundedCornerShape(WF.radius.pill)
     val label = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-    if (total <= 0) {
+    if (total == null) {
         Text(
             "⏱ Add timer",
             Modifier

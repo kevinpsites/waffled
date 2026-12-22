@@ -7,23 +7,33 @@ import androidx.compose.runtime.Immutable
 data class IngredientRun(val section: String, val uids: List<String>, val hasHeader: Boolean)
 
 /**
+ * The section whose heading is being typed: its first row, and the first row of the section
+ * after it. Both keep starting their own run, whatever the heading reads mid-edit.
+ */
+@Immutable
+data class SectionPin(val first: String, val next: String? = null) {
+    /** The pin once [uid], a row of [run], is deleted or moved away. */
+    fun without(uid: String, run: IngredientRun): SectionPin? = when (uid) {
+        first -> run.uids.firstOrNull { it != uid }?.let { copy(first = it) }
+        next -> copy(next = null)
+        else -> this
+    }
+}
+
+/**
  * The editor's section model. Rows stay one flat list, each carrying its section name, and
  * the list order IS the grouping: a run is whatever consecutive rows share a name.
  */
 object IngredientSections {
 
-    /**
-     * [pendingUid] is the first row of a section just added and not named yet. It always
-     * starts its own run, or a blank heading would merge into the rows above it.
-     */
-    fun runs(rows: List<EditIngredient>, pendingUid: String?): List<IngredientRun> {
+    fun runs(rows: List<EditIngredient>, pin: SectionPin?): List<IngredientRun> {
         val runs = mutableListOf<IngredientRun>()
         for (row in rows) {
             val last = runs.lastOrNull()
-            if (last != null && last.section == row.section && row.uid != pendingUid) {
+            if (last != null && last.section == row.section && row.uid != pin?.first && row.uid != pin?.next) {
                 runs[runs.lastIndex] = last.copy(uids = last.uids + row.uid)
             } else {
-                runs += IngredientRun(row.section, listOf(row.uid), row.section.isNotEmpty() || row.uid == pendingUid)
+                runs += IngredientRun(row.section, listOf(row.uid), row.section.isNotEmpty() || row.uid == pin?.first)
             }
         }
         return runs
@@ -67,6 +77,9 @@ data class RecipeSuggestions(
 ) {
     /** A field key ("cuisine"), or "dietary:", "veg:" or "tag:" and the value. */
     fun dismiss(key: String): RecipeSuggestions = copy(dismissed = dismissed + key.lowercase())
+
+    /** A new answer for the same recipe; what was waved away stays away. */
+    fun refreshed(next: RecipeMetadataSuggestion): RecipeSuggestions = copy(suggestion = next)
 
     fun scalar(draft: RecipeEditorDraft, key: String): String? {
         if (key.lowercase() in dismissed || !draft.meta[key].isNullOrBlank()) return null
@@ -123,4 +136,5 @@ fun EditStep.withTimerMinutes(minutes: Int): EditStep =
 fun EditStep.withTimerSeconds(seconds: Int): EditStep =
     withTimer((timerSeconds ?: 0) / 60 * 60 + seconds.coerceIn(0, 59))
 
-private fun EditStep.withTimer(total: Int): EditStep = copy(timerSeconds = total.takeIf { it > 0 })
+/** 0 is kept while editing, so "0 min" can still be given its seconds; the body drops it. */
+private fun EditStep.withTimer(total: Int): EditStep = copy(timerSeconds = total)

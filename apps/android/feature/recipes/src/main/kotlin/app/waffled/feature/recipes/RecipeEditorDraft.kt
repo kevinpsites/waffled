@@ -213,7 +213,7 @@ data class RecipeEditorDraft(
                 buildJsonObject {
                     put("instruction", s.instruction.trim())
                     put("ingredients", strings(lines))
-                    put("timerSeconds", s.timerSeconds?.let(::JsonPrimitive) ?: JsonNull)
+                    put("timerSeconds", s.timerSeconds?.takeIf { it > 0 }?.let(::JsonPrimitive) ?: JsonNull)
                 }
             },
         )
@@ -255,7 +255,7 @@ data class RecipeEditorDraft(
             val ings = detail.ingredients.map { EditIngredient.of(it, uid()) }
                 .ifEmpty { listOf(EditIngredient(uid())) }
             val steps = detail.steps
-                .map { EditStep.seed(uid(), it.instruction, it.ingredients, ings, it.timerSeconds) }
+                .map { EditStep.seed(uid(), it.instruction, it.ingredients, ings, it.timerSeconds?.takeIf { t -> t > 0 }) }
                 .ifEmpty { listOf(EditStep(uid())) }
             return RecipeEditorDraft(
                 editingId = r.id,

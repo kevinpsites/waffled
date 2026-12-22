@@ -1,5 +1,7 @@
 package app.waffled.feature.recipes
 
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -18,7 +20,7 @@ class RecipeEditorFormTest {
 
     @Test
     fun consecutiveRowsShareOneRun() {
-        val runs = IngredientSections.runs(rows, pendingUid = null)
+        val runs = IngredientSections.runs(rows, null)
         assertEquals(listOf("", "Sauce", "Slaw"), runs.map { it.section })
         assertEquals(listOf(listOf("a"), listOf("b", "c"), listOf("d")), runs.map { it.uids })
         assertEquals(listOf(false, true, true), runs.map { it.hasHeader })
@@ -27,15 +29,34 @@ class RecipeEditorFormTest {
     /** The same name further down is a separate run: list order is the grouping. */
     @Test
     fun aRepeatedNameLaterOnIsItsOwnRun() {
-        val runs = IngredientSections.runs(rows + ing("e", "Sauce"), pendingUid = null)
+        val runs = IngredientSections.runs(rows + ing("e", "Sauce"), null)
         assertEquals(4, runs.size)
     }
 
     @Test
     fun aJustAddedSectionKeepsItsOwnHeaderWhileItsNameIsBlank() {
-        val runs = IngredientSections.runs(listOf(ing("a"), ing("b")), pendingUid = "b")
+        val runs = IngredientSections.runs(listOf(ing("a"), ing("b")), SectionPin("b"))
         assertEquals(listOf(listOf("a"), listOf("b")), runs.map { it.uids })
         assertEquals(listOf(false, true), runs.map { it.hasHeader })
+    }
+
+    @Test
+    fun aHeadingBeingRetypedKeepsItsRowsWhateverItsTextIsMeanwhile() {
+        val pin = SectionPin(first = "b", next = "d")
+        val sauce = IngredientSections.runs(rows, null)[1]
+        for (typed in listOf("", "Slaw")) {
+            val runs = IngredientSections.runs(IngredientSections.rename(rows, sauce, typed), pin)
+            assertEquals(listOf(listOf("a"), listOf("b", "c"), listOf("d")), runs.map { it.uids }, typed)
+            assertEquals(listOf(false, true, true), runs.map { it.hasHeader }, typed)
+        }
+    }
+
+    @Test
+    fun deletingTheFirstRowOfAnUnnamedSectionKeepsItsHeading() {
+        val run = IngredientRun("", listOf("b", "c"), hasHeader = true)
+        assertEquals(SectionPin("c", "d"), SectionPin("b", "d").without("b", run))
+        assertEquals(SectionPin("b", null), SectionPin("b", "d").without("d", run))
+        assertNull(SectionPin("b", null).without("b", run.copy(uids = listOf("b"))))
     }
 
     @Test
@@ -111,6 +132,13 @@ class RecipeEditorFormTest {
     }
 
     @Test
+    fun aDismissedSuggestionStaysGoneWhenTheAiAnswersAgain() {
+        val s = RecipeSuggestions(suggested).dismiss("cuisine").refreshed(suggested.copy(protein = "egg"))
+        assertNull(s.scalar(draft, "cuisine"))
+        assertEquals("egg", s.scalar(RecipeEditorDraft(), "protein"))
+    }
+
+    @Test
     fun keepAllTakesEveryVisibleSuggestionAndNothingElse() {
         val kept = RecipeSuggestions(suggested).dismiss("tag:quick").keepAll(draft)
         assertEquals(mapOf("protein" to "beef", "cuisine" to "Thai"), kept.meta)
@@ -144,6 +172,14 @@ class RecipeEditorFormTest {
         val s = EditStep("1", timerSeconds = 90)
         assertEquals(330, s.withTimerMinutes(5).timerSeconds)
         assertEquals(119, s.withTimerSeconds(75).timerSeconds)
-        assertNull(EditStep("1", timerSeconds = 60).withTimerMinutes(0).timerSeconds)
+    }
+
+    @Test
+    fun aTimerAtZeroStaysOpenForItsSecondsButIsNotSaved() {
+        val zero = EditStep("1", instruction = "Rest", timerSeconds = 60).withTimerMinutes(0)
+        assertEquals(0, zero.timerSeconds)
+        assertEquals(30, zero.withTimerSeconds(30).timerSeconds)
+        val step = RecipeEditorDraft(title = "x", steps = listOf(zero)).body()["steps"]!!.jsonArray.single().jsonObject
+        assertEquals("null", step["timerSeconds"].toString())
     }
 }
