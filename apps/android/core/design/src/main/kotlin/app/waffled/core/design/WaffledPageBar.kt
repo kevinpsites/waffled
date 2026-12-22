@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * A phone page's one-row bar: Back, a centred title, and the page's own actions — the iOS
- * inline navigation bar. [sideRoom] keeps a long title clear of whichever side is wider.
+ * inline navigation bar. A sheet puts its Cancel in [leading] instead of Back. [sideRoom] keeps a long title clear of whichever side is wider.
  */
 @Composable
 fun WaffledPageBar(
@@ -36,6 +36,7 @@ fun WaffledPageBar(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     sideRoom: Dp = 48.dp,
+    leading: @Composable () -> Unit = {},
     actions: @Composable () -> Unit = {},
 ) {
     Box(
@@ -62,6 +63,7 @@ fun WaffledPageBar(
                 onClick = it,
             )
         }
+        Box(Modifier.align(Alignment.CenterStart)) { leading() }
         Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) { actions() }
     }
 }

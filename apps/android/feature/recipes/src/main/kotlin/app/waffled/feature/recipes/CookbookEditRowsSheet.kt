@@ -74,8 +74,12 @@ internal fun CookbookEditRowsSheet(
     }
 
     CookbookPageDialog(onBack = onDismiss) {
-        WaffledPageBar("Edit rows", onBack = null, sideRoom = 120.dp) {
-            CookbookBarAction("Cancel", onClick = onDismiss)
+        WaffledPageBar(
+            "Edit rows",
+            onBack = null,
+            sideRoom = 72.dp,
+            leading = { CookbookBarAction("Cancel", onClick = onDismiss) },
+        ) {
             CookbookBarAction("Save", strong = true, enabled = !saving) {
                 saving = true
                 failed = false

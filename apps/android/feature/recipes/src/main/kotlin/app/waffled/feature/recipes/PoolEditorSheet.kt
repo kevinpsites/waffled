@@ -2,7 +2,6 @@ package app.waffled.feature.recipes
 
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -113,16 +112,15 @@ internal fun PoolEditorSheet(
     }
 
     CookbookPageDialog(onBack = onDismiss) {
-        Box {
-            WaffledPageBar("Shuffle a ${role.label.lowercase()}", onBack = null, sideRoom = 84.dp) {
-                CookbookBarAction("Save", strong = true, enabled = pool != null) {
-                    pool?.let(onSave)
-                    onDismiss()
-                }
-            }
-            // The bar's own left slot only takes a back arrow.
-            Box(Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                CookbookBarAction("Cancel", onClick = onDismiss)
+        WaffledPageBar(
+            "Shuffle a ${role.label.lowercase()}",
+            onBack = null,
+            sideRoom = 84.dp,
+            leading = { CookbookBarAction("Cancel", onClick = onDismiss) },
+        ) {
+            CookbookBarAction("Save", strong = true, enabled = pool != null) {
+                pool?.let(onSave)
+                onDismiss()
             }
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
