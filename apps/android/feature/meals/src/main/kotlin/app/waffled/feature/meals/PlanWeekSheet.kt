@@ -555,7 +555,7 @@ internal fun PlanReviewFrame(
         }
         PlanApplyBar(
             isBusy = applying,
-            isDisabled = suggestions.isEmpty() || applying || redrafting,
+            isDisabled = !model.canApply || applying || redrafting,
             label = applyLabel,
             onClick = onApply,
         )

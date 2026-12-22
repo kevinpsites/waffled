@@ -122,8 +122,9 @@ object MealPlanApply {
             ops.add(setOp(card))
             touched.add(card.date)
         }
+        val shown = suggestions.map { it.date }.toSet()
         for (date in skipped.sorted()) {
-            if (date !in plannedDates) continue
+            if (date !in plannedDates || date in shown) continue
             ops.add(Op.Clear(date = date, mealType = "dinner"))
             // A cleared night's shopping has to come back OFF the list, so its week is
             // every bit as "touched" as one that gained a dinner.

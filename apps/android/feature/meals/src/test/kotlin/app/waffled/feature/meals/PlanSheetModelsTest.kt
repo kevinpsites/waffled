@@ -511,6 +511,24 @@ class PlanSheetModelsTest {
         assertTrue(rebuilds.any { it.contains("weekStart=2026-08-30") })
     }
 
+    /** The server lists every planned night as existing, the ones skipped here included. */
+    @Test
+    fun `planning again leaves a skipped night off the review and still clears it`() = runTest {
+        val model = draftedMonth()
+        model.skip(model.suggestions.value.last())
+        harness.enqueueJson(monthDraft)
+        model.suggest()
+        harness.takeRequest()
+        assertEquals(listOf("2026-09-02"), model.suggestions.value.map { it.date })
+
+        repeat(4) { harness.enqueueJson("{}") }
+        model.apply()
+
+        val writes = (1..2).map { harness.takeRequest() }
+        assertEquals(listOf("POST", "DELETE"), writes.map { it.method })
+        assertContains(writes[1].path.orEmpty(), "date=2026-09-16")
+    }
+
     /**
      * Skipping a night that was never planned needs no clear — there is nothing to clear —
      * and the one already-planned night is untouched, so the whole apply sends NOTHING.

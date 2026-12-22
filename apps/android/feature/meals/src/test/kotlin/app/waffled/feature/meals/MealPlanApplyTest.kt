@@ -69,6 +69,18 @@ class MealPlanApplyTest {
         assertTrue(lastMutation < firstRebuild)
     }
 
+    @Test
+    fun `a night with a card is never cleared`() {
+        val date = "2026-09-16"
+        fun clears(dirty: Set<String>) = MealPlanApply.month(
+            suggestions = listOf(card(date, "Kept")),
+            plannedDates = setOf(date), dirty = dirty, skipped = setOf(date),
+            firstDay = HouseholdWeekStart.Sunday,
+        ).filterIsInstance<MealPlanApply.Op.Clear>()
+        assertEquals(emptyList(), clears(dirty = emptySet()))
+        assertEquals(emptyList(), clears(dirty = setOf(date)))
+    }
+
     /**
      * A night the user skipped that WAS planned has to be cleared — and its week rebuilt,
      * or its shopping stays on the list for a dinner nobody is cooking.

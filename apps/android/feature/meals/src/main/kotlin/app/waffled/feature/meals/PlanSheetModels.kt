@@ -57,6 +57,9 @@ abstract class PlanSheetModel(
     val unlockedDates: List<String>
         get() = _suggestions.value.map { it.date }.filterNot { it in _locked.value }
 
+    /** Whether applying would send anything. */
+    open val canApply: Boolean get() = _suggestions.value.isNotEmpty()
+
     fun toggleLock(date: String) {
         _locked.value = _locked.value.let { if (date in it) it - date else it + date }
     }
@@ -410,6 +413,10 @@ class PlanMonthModel(
         _skipped.value = _skipped.value + card.date
     }
 
+    /** Skipping every night still leaves the planned ones to clear. */
+    override val canApply: Boolean
+        get() = super.canApply || _skipped.value.any { it in _plannedDates.value }
+
     /**
      * An already-planned night must be REWRITTEN once its dish has changed, or the apply
      * would leave the old dinner in place.
@@ -468,8 +475,10 @@ class PlanMonthModel(
                 // were already planned (editable, badged "Was planned").
                 _plannedDates.value = result.existing.map { it.date }.toSet()
                 _dirty.value = emptySet()
-                _suggestions.value = (result.suggestions + result.existing).sortedBy { it.date }
-                _phase.value = if (_suggestions.value.isEmpty()) PlanPhase.Empty else PlanPhase.Review
+                // The server's existing nights include the ones skipped here, until Save clears them.
+                _suggestions.value = (result.suggestions + result.existing)
+                    .filterNot { it.date in _skipped.value }.sortedBy { it.date }
+                _phase.value = if (canApply) PlanPhase.Review else PlanPhase.Empty
             } else {
                 // No library fill or de-duping here: a month is a rotation, so repeats are
                 // the plan's to make, and a night it skipped keeps its dinner.
