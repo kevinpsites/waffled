@@ -36,8 +36,10 @@ data class CaptureEnvironment(
     val pantryOn: Boolean = false,
     /** `ModuleGate.rewardsOn(subEnabled)` — chores on AND the rewards sub-flag. */
     val rewardsOn: Boolean = true,
+    /** The signed-in person with their permissions; [members] come from sync and carry none. */
+    val viewer: Person? = null,
 ) {
-    val currentPerson: Person? get() = members.firstOrNull { it.id == currentPersonId }
+    val currentPerson: Person? get() = viewer ?: members.firstOrNull { it.id == currentPersonId }
 
     fun can(capability: String): Boolean = currentPerson?.can(capability) == true
 
@@ -148,6 +150,9 @@ data class CaptureUiState(
             (draft.kind != "list" || draft.listName.isNotBlank()) &&
             !personBlocked && !goalBlocked && !pantryBlocked && !rewardBlocked
 
+    /** The server refuses a chore reward from anyone else, so it is neither shown nor sent. */
+    val canSetChoreReward: Boolean get() = environment.can(Capability.CHORE_MANAGE)
+
     val rewardLabel: String get() = currencies.firstOrNull { it.key == draft.taskCurrency }?.label ?: "Stars"
 
     val addLabel: String
@@ -207,7 +212,7 @@ data class CaptureUiState(
                 }
             }
             "task" -> (draft.person ?: "Up for grabs") +
-                (if (draft.taskStars > 0) " · ${draft.taskStars} ${rewardLabel.lowercase()}" else "")
+                (if (canSetChoreReward && draft.taskStars > 0) " · ${draft.taskStars} ${rewardLabel.lowercase()}" else "")
             "grocery" -> if (draft.quantity.isEmpty()) "Adds to the grocery list" else "${draft.quantity} · grocery list"
             "list" -> if (draft.listName.isEmpty()) "Adds to a list" else "Adds to ${draft.listName}"
             "meal" -> "${draft.mealSlot.replaceFirstChar { it.uppercase() }} · ${fmt(draft.mealDate, "EEE, MMM d")}"
@@ -283,6 +288,21 @@ object CaptureKinds {
 }
 
 /**
+ * Writes a one-off event straight to the device's synced database, so capture works offline.
+ * `app` adapts it from the sync manager. False = nothing was written, so ask the server.
+ */
+fun interface CaptureEventWriter {
+    suspend fun createEvent(
+        title: String,
+        startsAtIso: String,
+        endsAtIso: String?,
+        allDay: Boolean,
+        personIds: List<String>,
+        timezone: String,
+    ): Boolean
+}
+
+/**
  * The "Add anything" sheet's state machine — the port of the logic in iOS `CaptureSheet`.
  *
  * Parse is two-stage: the on-device [CaptureHeuristic] answers instantly when confident,
@@ -293,6 +313,7 @@ class CaptureModel(
     private val service: CaptureService,
     private val scope: CoroutineScope,
     private val refreshBus: RefreshBus? = null,
+    private val eventWriter: CaptureEventWriter? = null,
     private val now: () -> Instant = Instant::now,
 ) {
     private val _state = MutableStateFlow(CaptureUiState())
@@ -516,12 +537,17 @@ class CaptureModel(
                 val start = (if (d.allDay) d.eventDate.atTime(LocalTime.NOON) else d.eventDate.atTime(d.eventTime)).atZone(e.zone)
                 val rrule = d.repeat.rrule(d.eventDate)
                 val until = if (rrule != null && d.untilOn) d.until.atTime(23, 59).atZone(e.zone).toInstant().toString() else null
+                val startsAt = start.toInstant().toString()
+                val endsAt = if (d.allDay) null else start.plusHours(1).toInstant().toString()
+                val people = listOfNotNull(e.member(d.person)?.id)
+                // Only the server can expand a rule, so a repeating event always goes there.
+                if (rrule == null && eventWriter?.createEvent(name, startsAt, endsAt, d.allDay, people, e.zone.id) == true) return null
                 service.createEvent(
                     title = name,
-                    startsAtIso = start.toInstant().toString(),
-                    endsAtIso = if (d.allDay) null else start.plusHours(1).toInstant().toString(),
+                    startsAtIso = startsAt,
+                    endsAtIso = endsAt,
                     allDay = d.allDay,
-                    personIds = listOfNotNull(e.member(d.person)?.id),
+                    personIds = people,
                     timezone = e.zone.id,
                     rrule = rrule,
                     recurrenceEndAt = until,
@@ -533,7 +559,14 @@ class CaptureModel(
                 RefreshDomain.Lists
             }
             "task" -> {
-                service.createChore(name, e.member(d.person)?.id, d.taskStars.takeIf { it > 0 }, d.taskCurrency, d.taskRrule)
+                val rewards = _state.value.canSetChoreReward
+                service.createChore(
+                    name,
+                    e.member(d.person)?.id,
+                    d.taskStars.takeIf { rewards && it > 0 },
+                    d.taskCurrency.takeIf { rewards },
+                    d.taskRrule,
+                )
                 RefreshDomain.Chores
             }
             "meal" -> {

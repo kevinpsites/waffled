@@ -62,7 +62,7 @@ private class FakeService : CaptureService {
         record("createEvent", mapOf("title" to title, "startsAt" to startsAtIso, "endsAt" to endsAtIso, "allDay" to allDay, "personIds" to personIds, "rrule" to rrule, "until" to recurrenceEndAt))
     override suspend fun addGroceryItem(name: String) = record("addGroceryItem", mapOf("name" to name))
     override suspend fun createChore(title: String, personId: String?, rewardAmount: Int?, rewardCurrency: String?, rrule: String?) =
-        record("createChore", mapOf("title" to title, "personId" to personId, "rewardAmount" to rewardAmount, "rrule" to rrule))
+        record("createChore", mapOf("title" to title, "personId" to personId, "rewardAmount" to rewardAmount, "rewardCurrency" to rewardCurrency, "rrule" to rrule))
     override suspend fun planMeal(date: String, mealType: String, recipeId: String?, title: String?) =
         record("planMeal", mapOf("date" to date, "mealType" to mealType, "recipeId" to recipeId, "title" to title))
     override suspend fun createList(name: String): CaptureList {
@@ -100,10 +100,10 @@ private fun env(
     rewardsOn: Boolean = true,
 ) = CaptureEnvironment(listOf(kevin, wally), current.id, zone, goalsOn, pantryOn, rewardsOn)
 
-private class Rig(scope: TestScope, environment: CaptureEnvironment = env()) {
+private class Rig(scope: TestScope, environment: CaptureEnvironment = env(), writer: CaptureEventWriter? = null) {
     val service = FakeService()
     val bus = RefreshBus()
-    val model = CaptureModel(service, scope, bus) { now }.also { it.updateEnvironment(environment) }
+    val model = CaptureModel(service, scope, bus, writer) { now }.also { it.updateEnvironment(environment) }
     val s get() = model.state.value
 }
 
@@ -476,5 +476,86 @@ class CaptureModelCopyTest {
         assertEquals("", r.s.text)
         assertEquals(CapturePhase.Input, r.s.phase)
         assertEquals(CaptureDraft(), r.s.draft)
+    }
+}
+
+/** What a commit writes on the device, and what a viewer without chore.manage may send. */
+class CaptureOfflineEventTest {
+
+    private class FakeWriter(val accepts: Boolean) : CaptureEventWriter {
+        val written = mutableListOf<List<Any?>>()
+        override suspend fun createEvent(
+            title: String,
+            startsAtIso: String,
+            endsAtIso: String?,
+            allDay: Boolean,
+            personIds: List<String>,
+            timezone: String,
+        ): Boolean {
+            written += listOf(title, startsAtIso, endsAtIso, allDay, personIds, timezone)
+            return accepts
+        }
+    }
+
+    private fun TestScope.commit(text: String, writer: CaptureEventWriter?): Rig {
+        val r = Rig(this, writer = writer)
+        typeAndParse(r, text)
+        r.model.commit()
+        advanceUntilIdle()
+        return r
+    }
+
+    @Test fun `a one-off event is written on the device and never needs the server`() = runTest {
+        val writer = FakeWriter(accepts = true)
+        val r = commit("Soccer Tue 4pm for Wally", writer)
+        assertEquals(
+            listOf<Any?>("Soccer", "2026-06-16T22:00:00Z", "2026-06-16T23:00:00Z", false, listOf("p-wally"), "America/Denver"),
+            writer.written.single(),
+        )
+        assertFalse("createEvent" in r.service.calls)
+        assertTrue(r.s.done)
+    }
+
+    @Test fun `a repeating event goes to the server, which expands the rule`() = runTest {
+        val writer = FakeWriter(accepts = true)
+        val r = commit("soccer every Tuesday at 4pm for Wally", writer)
+        assertTrue(writer.written.isEmpty())
+        assertEquals("FREQ=WEEKLY;BYDAY=TU", r.service.last("createEvent")["rrule"])
+    }
+
+    @Test fun `with no local database the event still goes to the server`() = runTest {
+        for (writer in listOf(null, FakeWriter(accepts = false))) {
+            val r = commit("Soccer Tue 4pm for Wally", writer)
+            assertEquals("Soccer", r.service.last("createEvent")["title"])
+            assertTrue(r.s.done)
+        }
+    }
+}
+
+class CaptureChoreRewardTest {
+
+    @Test fun `only someone who manages chores can put a reward on one`() = runTest {
+        for ((person, allowed) in listOf(kevin to true, wally to false)) {
+            val r = rig(env(current = person))
+            typeAndParse(r, "chore walk the dog for Wally 5 stars")
+            assertEquals(allowed, r.s.canSetChoreReward)
+            assertEquals(if (allowed) "Wally · 5 stars" else "Wally", r.s.glanceDetail)
+
+            r.model.commit()
+            advanceUntilIdle()
+            val sent = r.service.last("createChore")
+            assertEquals(if (allowed) 5 else null, sent["rewardAmount"])
+            if (!allowed) assertNull(sent["rewardCurrency"])
+        }
+    }
+}
+
+class CaptureViewerTest {
+    @Test
+    fun permissionsComeFromTheSignedInPersonNotTheSyncedRow() {
+        val synced = Person(id = "p1", name = "Jerry")
+        val env = CaptureEnvironment(members = listOf(synced), currentPersonId = "p1", viewer = synced.copy(isAdmin = true))
+        assertTrue(env.can("chore.manage"))
+        assertFalse(env.copy(viewer = null).can("chore.manage"))
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -95,9 +96,14 @@ import java.util.Locale
 
 /** A [CaptureModel] scoped to the caller's composition. */
 @Composable
-fun rememberCaptureModel(service: CaptureService, refreshBus: RefreshBus?): CaptureModel {
+fun rememberCaptureModel(
+    service: CaptureService,
+    refreshBus: RefreshBus?,
+    /** Saves one-off events offline; null always asks the server. */
+    eventWriter: CaptureEventWriter? = null,
+): CaptureModel {
     val scope = rememberCoroutineScope()
-    return remember(service, refreshBus) { CaptureModel(service, scope, refreshBus) }
+    return remember(service, refreshBus, eventWriter) { CaptureModel(service, scope, refreshBus, eventWriter) }
 }
 
 /**
@@ -121,7 +127,8 @@ fun CaptureSheet(
         sheetState = sheetState,
         containerColor = WF.colors.canvas,
     ) {
-        CaptureSheetContent(model, environment, onDismiss, autoDictate)
+        // Full height, so the sheet doesn't jump between the input, the preview and the editor.
+        Box(Modifier.fillMaxHeight()) { CaptureSheetContent(model, environment, onDismiss, autoDictate) }
     }
 }
 
@@ -204,7 +211,7 @@ fun CaptureSheetContent(
 @Composable
 private fun Header(onCancel: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(WaffledIcons.Sparkles, contentDescription = null, tint = WF.colors.ai, modifier = Modifier.size(15.dp))
+        Icon(WaffledIcons.Sparkles, contentDescription = null, tint = WF.colors.ai, modifier = Modifier.size(19.dp))
         Text("Add with AI", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = WF.colors.ai)
         Spacer(Modifier.weight(1f))
         Text(
@@ -266,7 +273,7 @@ private fun InputView(
                     WaffledIcons.Mic,
                     contentDescription = if (listening) "Stop dictation" else "Dictate",
                     tint = if (listening) Color.White else WF.colors.ink2,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(19.dp),
                 )
             }
         }
@@ -443,14 +450,16 @@ private fun KindFields(state: CaptureUiState, model: CaptureModel) {
         }
         "task" -> {
             PersonChips(state, noneLabel = "🙌 Up for grabs") { p -> edit { it.copy(person = p) } }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(state.rewardLabel, style = label13, color = WF.colors.ink2)
-                Stepper(d.taskStars) { v -> edit { it.copy(taskStars = v) } }
-                if (state.currencies.size > 1) {
-                    MenuChip(
-                        label = state.currencies.firstOrNull { it.key == d.taskCurrency }?.displaySymbol ?: "★",
-                        options = state.currencies.map { "${it.displaySymbol} ${it.displayLabel}" to it.key },
-                    ) { k -> edit { it.copy(taskCurrency = k) } }
+            if (state.canSetChoreReward) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.rewardLabel, style = label13, color = WF.colors.ink2)
+                    Stepper(d.taskStars) { v -> edit { it.copy(taskStars = v) } }
+                    if (state.currencies.size > 1) {
+                        MenuChip(
+                            label = state.currencies.firstOrNull { it.key == d.taskCurrency }?.displaySymbol ?: "★",
+                            options = state.currencies.map { "${it.displaySymbol} ${it.displayLabel}" to it.key },
+                        ) { k -> edit { it.copy(taskCurrency = k) } }
+                    }
                 }
             }
         }
