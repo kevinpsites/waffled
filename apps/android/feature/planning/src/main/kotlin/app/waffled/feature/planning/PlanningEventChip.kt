@@ -44,13 +44,8 @@ fun PlanningEventChip(
     zone: ZoneId,
     modifier: Modifier = Modifier,
 ) {
-    val people = EventPeople(
-        ownerPersonId = event.personId,
-        ownerColorHex = owner?.colorHex,
-        ownerAvatarEmoji = owner?.avatarEmoji,
-    )
     val paint = EventChipPaint.of(
-        color = palette.color(people, fallback = WF.colors.ink3),
+        color = palette.color(planningEventPeople(event, owner), fallback = WF.colors.ink3),
         style = palette.style,
         ink = WF.colors.ink,
         isDark = WF.colors.isDark,
@@ -90,3 +85,11 @@ private fun timeLabel(event: SyncedEvent, zone: ZoneId): String {
     val start = WaffledDates.parseInstant(event.startsAt, zone) ?: return ""
     return EventEnd.timeLabel(start.atZone(zone).toLocalTime())
 }
+
+/** The colour inputs, participants included: an event with everyone on it is the family's. */
+internal fun planningEventPeople(event: SyncedEvent, owner: Person?) = EventPeople(
+    ownerPersonId = event.personId,
+    ownerColorHex = owner?.colorHex,
+    ownerAvatarEmoji = owner?.avatarEmoji,
+    participantIds = event.participantIds.toSet(),
+)

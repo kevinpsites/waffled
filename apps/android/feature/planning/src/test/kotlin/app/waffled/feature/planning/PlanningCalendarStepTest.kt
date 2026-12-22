@@ -1,5 +1,6 @@
 package app.waffled.feature.planning
 
+import app.waffled.feature.calendar.EventPalette
 import app.waffled.core.sync.EventBucketing
 import app.waffled.core.sync.SyncedEvent
 import app.waffled.feature.planning.steps.PlanningCalendarComposer
@@ -112,5 +113,15 @@ class PlanningCalendarStepTest {
         model.recordEventAdded()
         assertEquals<Map<String, Any>>(mapOf("added" to JsonPrimitive(2)), model.decisionData)
         assertNull(model.decisionData["routes"])
+    }
+}
+
+class PlanningEventChipTest {
+    /** The chip paints a whole-family event in the household's colour, as the calendar does. */
+    @Test fun `an event with everyone on it is a family event`() {
+        val palette = EventPalette(memberIds = setOf("a", "b"), familyHex = "#123456")
+        val event = SyncedEvent(id = "e", householdId = "h", title = "Dinner", startsAt = null, personId = "a", participantIds = listOf("a", "b"))
+        assertEquals("#123456", palette.hex(planningEventPeople(event, null)))
+        assertFalse(palette.isFamilyEvent(planningEventPeople(event.copy(participantIds = listOf("a")), null)))
     }
 }

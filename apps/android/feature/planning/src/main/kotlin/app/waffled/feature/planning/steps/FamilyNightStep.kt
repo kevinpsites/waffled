@@ -1,5 +1,6 @@
 package app.waffled.feature.planning.steps
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -114,6 +115,7 @@ fun FamilyNightStepBody(props: PlanningStepProps) {
         scope.launch { if (model.write(body, props.weekStart)) props.refresh() }
     }
 
+    val palette by rememberPlanningCalendarModel(props.env).palette.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         state.errorMessage?.let { DismissibleErrorBanner(message = it, onDismiss = model::dismissError) }
         val board = state.board
@@ -124,7 +126,7 @@ fun FamilyNightStepBody(props: PlanningStepProps) {
                     state = state,
                     disabled = disabled,
                     picking = picking,
-                    palette = remember(members) { EventPalette(memberIds = members.mapTo(mutableSetOf()) { it.id }) },
+                    palette = palette,
                     zone = zone,
                     weekStart = props.weekStart,
                     save = ::save,
