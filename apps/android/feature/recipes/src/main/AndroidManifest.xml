@@ -34,6 +34,7 @@
             <intent-filter>
                 <action android:name="app.waffled.feature.recipes.COOK_TIMER" />
                 <action android:name="app.waffled.feature.recipes.COOK_TIMER_STOP" />
+                <action android:name="app.waffled.feature.recipes.COOK_TIMER_CLEARED" />
             </intent-filter>
         </receiver>
 

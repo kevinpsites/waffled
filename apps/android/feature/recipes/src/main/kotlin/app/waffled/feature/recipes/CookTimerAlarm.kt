@@ -99,6 +99,8 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
 
         internal const val EXTRA_NAME = "cookTimerName"
         internal const val ACTION_FIRE = "app.waffled.feature.recipes.COOK_TIMER"
+        internal const val ACTION_CLEARED = "app.waffled.feature.recipes.COOK_TIMER_CLEARED"
+        internal const val EXTRA_RUNG_AT = "cookTimerRungAt"
         internal const val ACTION_STOP = "app.waffled.feature.recipes.COOK_TIMER_STOP"
 
         /** The live session, when this process has one; without it Stop edits the saved session. */
@@ -194,12 +196,13 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
             val name = fire.getStringExtra(EXTRA_NAME) ?: "Cook"
             val timerId = fire.getStringExtra(CookTimerLink.KEY_TIMER) ?: return false
             ensureChannel(context)
-            val stop = PendingIntent.getBroadcast(
+            fun answer(action: String) = PendingIntent.getBroadcast(
                 context,
                 requestCode(timerId),
                 Intent(context, CookTimerReceiver::class.java)
-                    .setAction(ACTION_STOP)
-                    .putExtra(CookTimerLink.KEY_TIMER, timerId),
+                    .setAction(action)
+                    .putExtra(CookTimerLink.KEY_TIMER, timerId)
+                    .putExtra(EXTRA_RUNG_AT, System.currentTimeMillis()),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val alert = Notification.Builder(context, CHANNEL_ID)
@@ -211,8 +214,8 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setTimeoutAfter(RING_MS)
-                .setDeleteIntent(stop)
-                .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+                .setDeleteIntent(answer(ACTION_CLEARED))
+                .addAction(Notification.Action.Builder(null, "Stop", answer(ACTION_STOP)).build())
                 .apply { openAppIntent(context, fire)?.let(::setContentIntent) }
                 .build()
             alert.flags = alert.flags or Notification.FLAG_INSISTENT
@@ -267,6 +270,12 @@ class CookTimerReceiver : BroadcastReceiver() {
         val timerId = intent.getStringExtra(CookTimerLink.KEY_TIMER) ?: return
         when (intent.action) {
             CookTimerAlarm.ACTION_STOP -> CookTimerAlarm.stopTimer(context, timerId)
+            // Android says "cleared" for a swipe and for its own timeout alike. Only a swipe is
+            // an answer: a timer that rang unheard is still up when the cook comes back.
+            CookTimerAlarm.ACTION_CLEARED -> {
+                val rungFor = System.currentTimeMillis() - intent.getLongExtra(CookTimerAlarm.EXTRA_RUNG_AT, 0)
+                if (rungFor < CookTimerAlarm.RING_MS) CookTimerAlarm.stopTimer(context, timerId)
+            }
             // Cook Mode may have taken this one over, or paused it, as the alarm came due.
             CookTimerAlarm.ACTION_FIRE ->
                 if (SharedPrefsCookStateStore(context).load()?.awaits(timerId) == true) CookTimerAlarm.post(context, intent)
