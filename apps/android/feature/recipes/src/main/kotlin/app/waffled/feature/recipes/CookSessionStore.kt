@@ -1,14 +1,22 @@
 package app.waffled.feature.recipes
 
 import androidx.compose.runtime.Immutable
-import kotlinx.coroutines.CancellationException
+import app.waffled.core.food.RecipeCookDTO
+import app.waffled.core.network.RefreshBus
+import app.waffled.core.network.RefreshDomain
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import java.time.LocalDate
 
 /**
  * The endpoints Cook Mode needs, as a seam so the store is drivable from a JVM test.
@@ -17,16 +25,30 @@ import kotlinx.serialization.Serializable
 interface CookApi {
     suspend fun recipeDetail(id: String): RecipeDetailDTO
     suspend fun meal(id: String): MealDTO
-    suspend fun markCooked(id: String)
+
+    /** Log one recipe's cook with its date, note and ratings. */
+    suspend fun logCook(recipeId: String, body: JsonObject)
+
+    /** Log a planned night, which logs every dish on it. */
+    suspend fun markNightCooked(entryId: String, body: JsonObject)
+
+    /** Newest first. */
+    suspend fun recipeCooks(recipeId: String): List<RecipeCookDTO>
     suspend fun pantryForRecipe(recipeId: String): List<RecipeMatch>
 
     companion object {
         fun live(api: RecipesApi): CookApi = object : CookApi {
             override suspend fun recipeDetail(id: String) = api.detail(id)
             override suspend fun meal(id: String) = api.meal(id)
-            override suspend fun markCooked(id: String) {
-                api.markCooked(id)
+            override suspend fun logCook(recipeId: String, body: JsonObject) {
+                api.logCook(recipeId, body)
             }
+
+            override suspend fun markNightCooked(entryId: String, body: JsonObject) {
+                api.food.markNightCooked(entryId, body)
+            }
+
+            override suspend fun recipeCooks(recipeId: String) = api.food.recipeCooks(recipeId)
 
             override suspend fun pantryForRecipe(recipeId: String) = api.pantryForRecipe(recipeId)
         }
@@ -48,8 +70,14 @@ interface CookAlarm {
      */
     fun schedule(timer: CookTimer, link: CookTimerLink)
 
-    /** Drop a pending alert. */
+    /** Drop a pending alert, and silence one that is ringing. */
     fun cancel(timerId: String)
+
+    /** Ring for this timer now. False when notifications are off. */
+    fun ring(timer: CookTimer, link: CookTimerLink): Boolean = false
+
+    /** [handler] hears a timer id each time its alert is stopped from outside the app. */
+    fun onStopped(handler: (String) -> Unit) = Unit
 
     /** Silence anything currently ringing (leaving Cook Mode). */
     fun stop()
@@ -80,7 +108,14 @@ interface CookStateStore {
 data class CookPersistedState(
     val session: CookSession? = null,
     val timers: List<CookTimer> = emptyList(),
-)
+    /** Dishes already logged by a "Mark cooked" that failed part way. */
+    val loggedDishIds: Set<String> = emptySet(),
+) {
+    fun without(timerId: String) = copy(timers = timers.filterNot { it.id == timerId })
+
+    /** Is this timer still counting towards its alert? Not once paused, removed or ringing on screen. */
+    fun awaits(timerId: String): Boolean = timers.any { it.id == timerId && it.running && !it.firing }
+}
 
 /** An in-memory store — the default, and what the tests drive. */
 class InMemoryCookStateStore(private var state: CookPersistedState? = null) : CookStateStore {
@@ -128,7 +163,13 @@ class CookSessionStore(
     private val now: () -> Long = System::currentTimeMillis,
     /** Timer ids are opaque; injectable so a test gets deterministic ones. */
     private val newTimerId: () -> String = { "waffled.cook." + java.util.UUID.randomUUID() },
+    /** Bumped once a cook is logged, so the Plan and Cookbook stop offering that night. */
+    private val refreshBus: RefreshBus? = null,
 ) {
+
+    init {
+        alarm.onStopped { id -> timers.firstOrNull { it.id == id }?.let(::removeTimer) }
+    }
 
     /** Everything Cook Mode repaints from, in one value. */
     @Immutable
@@ -141,7 +182,19 @@ class CookSessionStore(
          * every second; [dishTimers] slices it when a single dish is what's wanted.
          */
         val timers: List<CookTimer> = emptyList(),
+        /** "Note from last time", by dish. */
+        val lastNotes: Map<String, LastCookNote> = emptyMap(),
+        /** The notification is ringing for the app, so the in-app chime stays quiet. */
+        val handedOff: Boolean = false,
     )
+
+    /** Set between a successful log and the rate sheet closing; see [completeAfterLog]. */
+    private var logged = false
+    private var loggedDishIds: Set<String> = emptySet()
+    private var pantryCandidate: CookDish? = null
+
+    /** Ringing timers whose notification [tick] has already silenced. */
+    private val silenced = mutableSetOf<String>()
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
@@ -149,7 +202,7 @@ class CookSessionStore(
     /**
      * A recipe's cook that needs a "Used from your pantry" confirm.
      *
-     * Set by [finish] when the server finds on-hand pantry matches. The confirm sheet
+     * Set by [completeAfterLog] when the server finds on-hand pantry matches. The confirm sheet
      * itself belongs to the pantry feature, so this is left for the host to present — see
      * the module's public surface.
      */
@@ -208,9 +261,10 @@ class CookSessionStore(
         if (saved.session == null) return
         val t = now()
         _state.value = State(
-            session = saved.session,
+            session = saved.session.withVisitsInferred(),
             timers = saved.timers.map { if (it.hasElapsed(t)) it.copy(firing = true) else it },
         )
+        loggedDishIds = saved.loggedDishIds
     }
 
     // ---- starting --------------------------------------------------------------
@@ -229,13 +283,15 @@ class CookSessionStore(
         title: String,
         steps: List<RecipeStepDTO>,
         ingredients: List<RecipeIngredientDTO>,
+        entryId: String? = null,
     ) {
         if (session?.contains(id) == true) {
+            if (!isPlate) takeOnNight(entryId)
             switchToDish(id)
             return
         }
         val dish = CookDish(id = id, title = title, steps = steps, ingredients = ingredients)
-        val s = CookSession.of(null, title, listOf(dish)) ?: return
+        val s = CookSession.of(null, title, listOf(dish), entryId) ?: return
         start(s)
     }
 
@@ -248,8 +304,25 @@ class CookSessionStore(
      */
     fun start(session: CookSession) {
         for (t in timers) alarm.cancel(t.id)
+        forgetLog()
         _state.value = State(session = session, timers = emptyList())
         persist()
+    }
+
+    /** The cook already under way is started again, now as a planned night. */
+    private fun takeOnNight(entryId: String?) {
+        if (entryId != null) mutate { it.copy(entryId = entryId) }
+    }
+
+    /** Each dish's newest cook note. The screen asks, so a restored session gets them too. */
+    suspend fun loadNotes() = coroutineScope {
+        val today = LocalDate.now()
+        for (id in dishes.map { it.id }.filterNot(_state.value.lastNotes::containsKey)) {
+            launch {
+                val note = attempt { api.recipeCooks(id) }?.let { CookNotes.latest(it, today) } ?: return@launch
+                _state.update { if (it.session?.contains(id) == true) it.copy(lastNotes = it.lastNotes + (id to note)) else it }
+            }
+        }
     }
 
     /**
@@ -259,19 +332,20 @@ class CookSessionStore(
      * moment Cook Mode opens — a four-dish plate fetched serially is four round-trips of
      * staring at a spinner. Re-starting the plate already cooking is a no-op (timers +
      * per-dish progress kept); a dish whose recipe won't load is skipped by
-     * [CookSession.plate].
+     * [CookSession.plate]. [entryId] is the planned night, when started from the Plan.
      */
-    suspend fun startPlate(meal: MealDTO) {
-        if (session?.plateId == meal.id) return
-        val s = CookSession.plate(meal, methods(meal)) ?: return
+    suspend fun startPlate(meal: MealDTO, entryId: String? = null) {
+        if (session?.plateId == meal.id) return takeOnNight(entryId)
+        val plate = meal.withPoolPicks
+        val s = CookSession.plate(plate, methods(plate), entryId) ?: return
         start(s)
     }
 
     /** Same, given only the plate's id (a plate card, or a tapped timer notification). */
-    suspend fun startPlate(mealId: String) {
-        if (session?.plateId == mealId) return
-        val meal = runCatching { api.meal(mealId) }.getOrNull() ?: return
-        startPlate(meal)
+    suspend fun startPlate(mealId: String, entryId: String? = null) {
+        if (session?.plateId == mealId) return takeOnNight(entryId)
+        val meal = attempt { api.meal(mealId) } ?: return
+        startPlate(meal, entryId)
     }
 
     /**
@@ -282,7 +356,7 @@ class CookSessionStore(
     private suspend fun methods(meal: MealDTO): Map<String, CookMethod> = coroutineScope {
         meal.recipes.map { d ->
             async {
-                val detail = runCatching { api.recipeDetail(d.recipeId) }.getOrNull()
+                val detail = attempt { api.recipeDetail(d.recipeId) }
                 d.recipeId to detail?.let {
                     CookMethod(it.recipe.title, it.steps, it.ingredients)
                 }
@@ -367,11 +441,14 @@ class CookSessionStore(
             alarm.cancel(t.id)
             return
         }
-        alarm.schedule(t, CookTimerLink(t.dishId, t.stepIndex, session?.plateId))
+        alarm.schedule(t, linkTo(t))
     }
+
+    private fun linkTo(t: CookTimer) = CookTimerLink(t.dishId, t.stepIndex, session?.plateId)
 
     /** Replace one timer in the flat list and re-sync its alert. */
     private fun replace(t: CookTimer) {
+        silenced -= t.id
         _state.value = _state.value.copy(timers = timers.map { if (it.id == t.id) t else it })
         schedule(t)
         persist()
@@ -384,20 +461,31 @@ class CookSessionStore(
     fun addMinute(t: CookTimer) = replace(t.plusMinute(now()))
 
     /**
-     * Re-read every running timer against the clock and mark the newly-due ones ringing.
-     *
-     * The single place elapsing is decided — driven by the on-screen ticker while Cook Mode
-     * is up, and once on [restore] so a timer that came due while the process was dead
-     * comes back already ringing.
+     * Mark the timers that have come due as ringing, on Cook Mode's behalf: the caller is
+     * on screen, so its chime takes over from any notification already ringing.
      */
     fun tick(): Boolean {
         val t = now()
-        if (timers.none { it.hasElapsed(t) }) return false
-        _state.value = _state.value.copy(
-            timers = timers.map { if (it.hasElapsed(t)) it.copy(firing = true) else it },
-        )
-        persist()
-        return true
+        val due = timers.any { it.hasElapsed(t) }
+        if (due) {
+            _state.value = _state.value.copy(
+                timers = timers.map { if (it.hasElapsed(t)) it.copy(firing = true) else it },
+            )
+            // Saved before the alert goes, so one landing now sees the timer is taken.
+            persist()
+        }
+        for (ringing in timers) if (ringing.firing && silenced.add(ringing.id)) alarm.cancel(ringing.id)
+        if (_state.value.handedOff) _state.value = _state.value.copy(handedOff = false)
+        return due
+    }
+
+    /** Cook Mode left the screen: a ringing timer goes on ringing from its notification. */
+    fun onHidden() {
+        val ringing = timers.filter { it.firing }
+        if (ringing.isEmpty()) return
+        val rung = ringing.map { alarm.ring(it, linkTo(it)) }
+        silenced.clear()
+        _state.value = _state.value.copy(handedOff = rung.all { it })
     }
 
     /** Drop a timer and its pending alert (dock ✕ / alarm Dismiss). */
@@ -418,6 +506,7 @@ class CookSessionStore(
      * single recipe — and present that.
      */
     suspend fun openFromNotification(link: CookTimerLink) {
+        if (session == null) restore()
         if (session?.contains(link.dishId) == true) {
             mutate { it.jump(link.dishId, link.stepIndex) }
             return
@@ -429,7 +518,7 @@ class CookSessionStore(
                 return
             }
         }
-        val d = runCatching { api.recipeDetail(link.dishId) }.getOrNull() ?: return
+        val d = attempt { api.recipeDetail(link.dishId) } ?: return
         start(link.dishId, d.recipe.title, d.steps, d.ingredients)
         mutate { it.jump(link.dishId, link.stepIndex) }
     }
@@ -441,38 +530,70 @@ class CookSessionStore(
     fun end() {
         for (t in timers) alarm.cancel(t.id)
         alarm.stop()
+        val changed = logged || loggedDishIds.isNotEmpty()
+        forgetLog()
         _state.value = State()
         persist()
+        if (changed) refreshBus?.bump(RefreshDomain.Meals)
+    }
+
+    // ---- marking cooked --------------------------------------------------------
+
+    val primaryAction: CookSession.PrimaryAction
+        get() = session?.primaryAction ?: CookSession.PrimaryAction.MarkCooked
+
+    fun status(dishId: String): String = session?.status(dishId).orEmpty()
+
+    /** "Next dish" from a dish's last step on a plate. */
+    fun finishDish() = mutate { it.finishDish() }
+
+    /**
+     * Log the cook from the rate-and-note sheet ([CookDraft.createBody]), once per cook.
+     * Cook Mode stays up until the sheet closes and calls [completeAfterLog]. False keeps
+     * the sheet open to retry.
+     */
+    suspend fun logCook(body: JsonObject): Boolean = withContext(NonCancellable) {
+        val s = session ?: return@withContext false
+        val sent = attempt {
+            when (val target = s.logTarget) {
+                is CookSession.LogTarget.Night -> api.markNightCooked(target.entryId, body)
+                is CookSession.LogTarget.Recipes -> for (id in target.ids - loggedDishIds) {
+                    api.logCook(id, body)
+                    loggedDishIds = loggedDishIds + id
+                    persist()
+                }
+            }
+        }
+        if (sent == null) return@withContext false
+        // Per recipe, so a plate offers it for the dish on screen: several dishes' matches
+        // could use one pantry item twice.
+        pantryCandidate = s.activeDish.takeIf { CookDraft.offersPantryUpdate(body) }
+        logged = true
+        persist()
+        true
     }
 
     /**
-     * Finish & mark cooked (last step). Records the cook of the dish **on screen** by id —
-     * independent of the (possibly torn-down) recipe detail — closes Cook Mode, then offers
-     * the "Used from your pantry" reconcile when the server finds on-hand matches.
-     *
-     * NOTE: on a plate this finishes the *session*, marking the dish you're looking at
-     * cooked. Finishing one dish and rolling on to the next (with a reconcile each) is
-     * deliberately out of scope: the reconcile is per recipe, and combining several dishes'
-     * matches risks double-decrementing a shared pantry item.
+     * The rate sheet closed. After a log, close Cook Mode and offer the pantry update;
+     * after Cancel, stay on the last step with nothing logged.
      */
-    suspend fun finish() {
-        val dish = session?.activeDish
-        if (dish == null) {
-            end()
-            return
+    suspend fun completeAfterLog() {
+        if (!logged) return
+        val dish = pantryCandidate
+        end()
+        if (dish == null) return
+        // Closing Cook Mode ends the scope this runs in.
+        withContext(NonCancellable) {
+            val matches = attempt { api.pantryForRecipe(dish.id) }.orEmpty()
+            if (matches.isNotEmpty()) _pendingPantryReconcile.value = PantryReconcile(dish.id, dish.title, matches)
         }
-        val id = dish.id
-        val title = dish.title
-        end() // close Cook Mode straight away
-        try {
-            runCatching { api.markCooked(id) }
-            val matches = runCatching { api.pantryForRecipe(id) }.getOrNull().orEmpty()
-            if (matches.isNotEmpty()) {
-                _pendingPantryReconcile.value = PantryReconcile(id, title, matches)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        }
+    }
+
+    private fun forgetLog() {
+        logged = false
+        loggedDishIds = emptySet()
+        pantryCandidate = null
+        silenced.clear()
     }
 
     /** The host has presented (or dismissed) the reconcile sheet. */
@@ -492,6 +613,7 @@ class CookSessionStore(
 
     private fun persist() {
         val s = _state.value
-        persistence.save(if (s.session == null) null else CookPersistedState(s.session, s.timers))
+        // A logged cook is over, even while its sheet is still closing.
+        persistence.save(if (s.session == null || logged) null else CookPersistedState(s.session, s.timers, loggedDishIds))
     }
 }

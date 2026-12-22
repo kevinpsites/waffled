@@ -292,7 +292,7 @@ fun CookModeScreen(
                 isLast = isLast,
                 onBack = { store.index = session.index - 1 },
                 onNext = { store.index = session.index + 1 },
-                onFinish = { scope.launch { store.finish() } },
+                onFinish = { },
             )
         }
 

@@ -1,7 +1,9 @@
 package app.waffled.feature.recipes
 
 import androidx.compose.runtime.Immutable
+import app.waffled.core.food.RecipeCookDTO
 import kotlinx.serialization.Serializable
+import java.time.LocalDate
 import kotlin.math.roundToInt
 
 /**
@@ -43,6 +45,10 @@ data class CookDish(
      * is. Session-only: nothing about a tick is written to the server.
      */
     val ticked: Set<String> = emptySet(),
+    /** Opened at least once; a tab that never was reads "not started". */
+    val visited: Boolean = false,
+    /** Stepped through to the end on a plate ("Next dish" from its last step). */
+    val done: Boolean = false,
 ) {
     /** Clamp a step to one this dish actually has. */
     fun clamp(i: Int): Int = if (steps.isEmpty()) 0 else i.coerceIn(0, steps.size - 1)
@@ -83,6 +89,8 @@ data class CookSession(
      * on, nothing else remembers.
      */
     val returnMark: Mark? = null,
+    /** The planned night being cooked; its presence decides [logTarget]. */
+    val entryId: String? = null,
 ) {
 
     @Immutable
@@ -90,6 +98,58 @@ data class CookSession(
     data class Mark(val dishId: String, val step: Int)
 
     val isPlate: Boolean get() = plateId != null
+
+    enum class PrimaryAction { Next, NextDish, MarkCooked }
+
+    /**
+     * The nav bar's forward button: Next, then on a plate "Next dish" until the last
+     * unfinished dish, whose last step is "Mark cooked".
+     */
+    val primaryAction: PrimaryAction
+        get() {
+            val dish = activeDish ?: return PrimaryAction.MarkCooked
+            return when {
+                dish.index < dish.steps.size - 1 -> PrimaryAction.Next
+                isPlate && dishes.any { !it.done && it.id != activeDishId } -> PrimaryAction.NextDish
+                else -> PrimaryAction.MarkCooked
+            }
+        }
+
+    /** Mark the dish on screen done and bring up the next unfinished one, wrapping. */
+    fun finishDish(): CookSession {
+        val i = activeSlot
+        if (i < 0) return this
+        val finished = copy(dishes = dishes.map { if (it.id == activeDishId) it.copy(done = true) else it })
+        val next = (finished.dishes.drop(i + 1) + finished.dishes.take(i)).firstOrNull { !it.done }
+        return next?.let { finished.activate(it.id) } ?: finished
+    }
+
+    /** A dish tab's progress: "step 2 of 5", "not started" or "✓ done". */
+    fun status(dishId: String): String {
+        val d = dishes.firstOrNull { it.id == dishId } ?: return ""
+        return when {
+            d.done -> "✓ done"
+            !d.visited || d.steps.isEmpty() -> "not started"
+            else -> "step ${d.index + 1} of ${d.steps.size}"
+        }
+    }
+
+    /**
+     * How "Mark cooked" is logged. Exactly one path per cook: a night logs every dish
+     * itself, so posting the recipes too would count each cook twice.
+     */
+    sealed interface LogTarget {
+        data class Night(val entryId: String) : LogTarget
+        data class Recipes(val ids: List<String>) : LogTarget
+    }
+
+    val logTarget: LogTarget
+        get() = entryId?.let { LogTarget.Night(it) } ?: LogTarget.Recipes(dishes.map { it.id })
+
+    /** A session saved before dishes recorded [CookDish.visited]. */
+    internal fun withVisitsInferred(): CookSession = copy(
+        dishes = dishes.map { if (it.id == activeDishId || it.index > 0) it.copy(visited = true) else it },
+    )
 
     private val activeSlot: Int get() = dishes.indexOfFirst { it.id == activeDishId }
     val activeDish: CookDish? get() = dishes.getOrNull(activeSlot)
@@ -125,7 +185,7 @@ data class CookSession(
         val i = activeSlot
         if (i < 0) return this
         val updated = dishes.toMutableList()
-        updated[i] = updated[i].copy(index = updated[i].clamp(newIndex))
+        updated[i] = updated[i].copy(index = updated[i].clamp(newIndex), visited = true)
         return copy(dishes = updated)
     }
 
@@ -134,7 +194,11 @@ data class CookSession(
      * isn't part of this session.
      */
     fun activate(dishId: String): CookSession? =
-        if (contains(dishId)) copy(activeDishId = dishId) else null
+        if (!contains(dishId)) null
+        else copy(
+            activeDishId = dishId,
+            dishes = dishes.map { if (it.id == dishId) it.copy(visited = true) else it },
+        )
 
     /**
      * Go to a dish AND a step inside it — what a fired timer, or a tap in the dock, does.
@@ -152,7 +216,7 @@ data class CookSession(
         // "back" to the step you're reading would be noise.
         val moved = wasDish != dishId || wasStep != clamped
         val updated = dishes.toMutableList()
-        updated[i] = updated[i].copy(index = clamped)
+        updated[i] = updated[i].copy(index = clamped, visited = true)
         return copy(
             dishes = updated,
             activeDishId = dishId,
@@ -244,9 +308,10 @@ data class CookSession(
         }
 
         /** null when there's nothing to cook — a session always has at least one dish. */
-        fun of(plateId: String?, title: String, dishes: List<CookDish>): CookSession? {
+        fun of(plateId: String?, title: String, dishes: List<CookDish>, entryId: String? = null): CookSession? {
             val first = dishes.firstOrNull() ?: return null
-            return CookSession(plateId, title, dishes, first.id)
+            val opened = listOf(first.copy(visited = true)) + dishes.drop(1)
+            return CookSession(plateId, title, opened, first.id, entryId = entryId)
         }
 
         /**
@@ -267,7 +332,7 @@ data class CookSession(
          * is skipped rather than sinking the plate: one unreachable side shouldn't stop you
          * cooking dinner. null ⇒ nothing loaded, so there is nothing to cook.
          */
-        fun plate(meal: MealDTO, methods: Map<String, CookMethod>): CookSession? {
+        fun plate(meal: MealDTO, methods: Map<String, CookMethod>, entryId: String? = null): CookSession? {
             val dishes = meal.recipes
                 .sortedBy { it.sortOrder }
                 .mapNotNull { d ->
@@ -280,8 +345,20 @@ data class CookSession(
                         ingredients = m.ingredients,
                     )
                 }
-            return of(meal.id, meal.name, dishes)
+            return of(meal.id, meal.name, dishes, entryId)
         }
+    }
+}
+
+/** "Note from last time" in Cook Mode: the newest cook that left a note. */
+@Immutable
+data class LastCookNote(val text: String, val cookedOn: String, val dateLabel: String)
+
+object CookNotes {
+    /** [cooks] arrive newest first. */
+    fun latest(cooks: List<RecipeCookDTO>, today: LocalDate): LastCookNote? = cooks.firstNotNullOfOrNull { c ->
+        c.note?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { LastCookNote(it, c.cookedOn, CookLogFormat.dateLabel(c.cookedOn, today)) }
     }
 }
 

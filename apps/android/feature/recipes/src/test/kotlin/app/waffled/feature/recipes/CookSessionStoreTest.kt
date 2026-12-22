@@ -1,6 +1,12 @@
 package app.waffled.feature.recipes
 
+import app.waffled.core.food.MealSlotDTO
+import app.waffled.core.food.RecipeCookDTO
+import app.waffled.core.network.RefreshBus
+import app.waffled.core.network.RefreshDomain
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -18,43 +24,6 @@ import kotlin.test.assertTrue
 class CookSessionStoreTest {
 
     // ---- fakes -----------------------------------------------------------------
-
-    private class FakeAlarm : CookAlarm {
-        val scheduled = mutableListOf<Pair<String, CookTimerLink>>()
-        val cancelled = mutableListOf<String>()
-        var stopped = 0
-
-        override fun schedule(timer: CookTimer, link: CookTimerLink) {
-            scheduled += timer.id to link
-        }
-
-        override fun cancel(timerId: String) {
-            cancelled += timerId
-        }
-
-        override fun stop() {
-            stopped += 1
-        }
-    }
-
-    private class FakeCookApi(
-        val details: Map<String, RecipeDetailDTO> = emptyMap(),
-        val meals: Map<String, MealDTO> = emptyMap(),
-    ) : CookApi {
-        val cooked = mutableListOf<String>()
-        var matches: List<RecipeMatch> = emptyList()
-
-        override suspend fun recipeDetail(id: String) =
-            details[id] ?: error("no such recipe $id")
-
-        override suspend fun meal(id: String) = meals[id] ?: error("no such meal $id")
-
-        override suspend fun markCooked(id: String) {
-            cooked += id
-        }
-
-        override suspend fun pantryForRecipe(recipeId: String) = matches
-    }
 
     /** A clock the test moves by hand. */
     private class FakeClock(var millis: Long = 0L) {
@@ -75,19 +44,21 @@ class CookSessionStoreTest {
     )
 
     private var timerSeq = 0
-    private val alarm = FakeAlarm()
+    private val alarm = CookFakes.Alarm()
     private val clock = FakeClock()
     private val persistence = InMemoryCookStateStore()
+    private val bus = RefreshBus()
 
-    private fun store(api: CookApi = FakeCookApi()) = CookSessionStore(
+    private fun store(api: CookApi = CookFakes.Api()) = CookSessionStore(
         api = api,
         alarm = alarm,
         persistence = persistence,
         now = clock::invoke,
         newTimerId = { "t${++timerSeq}" },
+        refreshBus = bus,
     )
 
-    private fun plateStore(api: CookApi = FakeCookApi()): CookSessionStore {
+    private fun plateStore(api: CookApi = CookFakes.Api()): CookSessionStore {
         val s = store(api)
         s.start(
             CookSession.of(
@@ -235,7 +206,7 @@ class CookSessionStoreTest {
             id = "plate-9", name = "Taco Night",
             recipes = listOf(MealDishDTO("r1", "Tacos", role = "main", sortOrder = 0)),
         )
-        val api = FakeCookApi(
+        val api = CookFakes.Api(
             details = mapOf(
                 "r1" to RecipeDetailDTO(
                     recipe = RecipeSummary("r1", "Tacos"),
@@ -256,7 +227,7 @@ class CookSessionStoreTest {
     /** With no plate named, the single recipe is fetched instead. */
     @Test
     fun aNotificationForALoneRecipeFetchesJustThatRecipe() = runTest {
-        val api = FakeCookApi(
+        val api = CookFakes.Api(
             details = mapOf(
                 "r1" to RecipeDetailDTO(
                     recipe = RecipeSummary("r1", "Tacos"),
@@ -284,7 +255,7 @@ class CookSessionStoreTest {
                 MealDishDTO("main", "BBQ Chicken", role = "main", sortOrder = 1),
             ),
         )
-        val api = FakeCookApi(
+        val api = CookFakes.Api(
             details = mapOf(
                 "main" to RecipeDetailDTO(RecipeSummary("main", "BBQ Chicken"), steps = listOf(step(1, "a"))),
                 "side" to RecipeDetailDTO(RecipeSummary("side", "Potato Salad"), steps = listOf(step(1, "b"))),
@@ -490,47 +461,323 @@ class CookSessionStoreTest {
         assertNull(store().startTimer(600, stepIndex = 0, stepNumber = 1))
     }
 
-    // ---- finishing -------------------------------------------------------------
+    // ---- marking cooked ----------------------------------------------------------
 
-    /**
-     * Finishing records the cook of the dish on screen by id — independent of any screen
-     * that may already be torn down — and offers the pantry reconcile only when the server
-     * actually matched something.
-     */
+    private val body = buildJsonObject { put("taste", 5) }
+    private val refreshed get() = bus.revisionOf(RefreshDomain.Meals)
+
+    private fun nightStore(api: CookApi) = store(api).also {
+        it.start(CookSession.of("m1", "Shrimp night", listOf(dish("main", "Shrimp"), dish("side", "Rice")), entryId = "e1")!!)
+    }
+
     @Test
-    fun finishingMarksTheDishOnScreenCookedAndOffersTheReconcile() = runTest {
-        val api = FakeCookApi()
-        api.matches = listOf(RecipeMatch(id = "p1", name = "Beef", suggested = "used_up"))
+    fun aPlannedNightLogsOnceAndNeverPerRecipe() = runTest {
+        val api = CookFakes.Api()
+        val store = nightStore(api)
+        assertTrue(store.logCook(body))
+        assertEquals(listOf("""night e1 {"taste":5}"""), api.logged)
+
+        // The rate sheet is still closing over Cook Mode.
+        assertTrue(store.isActive)
+        store.completeAfterLog()
+        assertFalse(store.isActive)
+        assertEquals(1, refreshed)
+        assertEquals(1, alarm.stopped)
+    }
+
+    @Test
+    fun withoutANightEveryDishIsLogged() = runTest {
+        val api = CookFakes.Api()
+        val store = plateStore(api)
+        assertTrue(store.logCook(body))
+        assertEquals(listOf("""recipe main {"taste":5}""", """recipe side {"taste":5}"""), api.logged)
+    }
+
+    @Test
+    fun aRetryAfterAPartialFailureSkipsWhatWasLogged() = runTest {
+        val api = CookFakes.Api().apply { failOn = setOf("side") }
+        val store = plateStore(api)
+        assertFalse(store.logCook(body))
+        assertTrue(store.isActive)
+
+        // Even when the app was killed between the two tries.
+        api.failOn = emptySet()
+        val revived = store(api).also { it.restore() }
+        assertTrue(revived.logCook(body))
+        assertEquals(listOf("recipe main", "recipe side"), api.logged.map { it.substringBefore(" {") })
+        revived.completeAfterLog()
+        assertEquals(1, refreshed)
+    }
+
+    /** Leaving after a partial log still changed what the Plan and Cookbook show. */
+    @Test
+    fun leavingAfterAPartialLogStillRefreshesMeals() = runTest {
+        val api = CookFakes.Api().apply { failOn = setOf("side") }
+        val store = plateStore(api)
+        store.logCook(body)
+        store.end()
+        assertEquals(1, refreshed)
+    }
+
+    @Test
+    fun cancellingTheRateSheetStaysOnTheLastStep() = runTest {
+        val store = plateStore()
+        store.index = 3
+        store.completeAfterLog()
+        assertTrue(store.isActive)
+        assertEquals(3, store.index)
+        assertEquals(0, refreshed)
+    }
+
+    /** Killed while the sheet was closing: the cook is logged, so it must not come back to be logged again. */
+    @Test
+    fun aLoggedCookDoesNotComeBackAfterTheProcessDies() = runTest {
+        val store = plateStore()
+        store.logCook(body)
+        store.index = 1
+        val revived = store().also { it.restore() }
+        assertFalse(revived.isActive)
+    }
+
+    @Test
+    fun aNewSessionForgetsTheLastOnesLog() = runTest {
+        val api = CookFakes.Api().apply { failOn = setOf("side") }
+        val store = plateStore(api)
+        store.logCook(body)
+        store.end()
+        api.failOn = emptySet()
+        api.logged.clear()
+        store.start("main", "BBQ Chicken", listOf(step(1, "a")), emptyList())
+        store.completeAfterLog()
+        assertTrue(store.isActive)
+        store.logCook(body)
+        assertEquals(1, api.logged.size)
+    }
+
+    /** The offer is for the dish on screen; several dishes' matches could use one item twice. */
+    @Test
+    fun cookingTodayOffersThePantryForTheDishOnScreen() = runTest {
+        val api = CookFakes.Api()
+        api.matches = listOf(RecipeMatch(id = "p1", name = "Potatoes", suggested = "used_up"))
         val store = plateStore(api)
         store.switchToDish("side")
+        store.logCook(body)
+        assertNull(store.pendingPantryReconcile.value)
+        store.completeAfterLog()
 
-        store.finish()
-
-        assertEquals(listOf("side"), api.cooked)
-        assertFalse(store.isActive)
+        assertEquals(listOf("side"), api.matchedFor)
         assertEquals("Potato Salad", store.pendingPantryReconcile.value?.title)
         store.clearPantryReconcile()
         assertNull(store.pendingPantryReconcile.value)
     }
 
-    /** No matches (or the pantry module off) ⇒ no sheet at all. */
     @Test
-    fun finishingWithNoPantryMatchesOffersNothing() = runTest {
-        val api = FakeCookApi()
-        val store = plateStore(api)
-        store.finish()
-        assertEquals(listOf("main"), api.cooked)
+    fun noMatchesOffersNothing() = runTest {
+        val store = plateStore()
+        store.logCook(body)
+        store.completeAfterLog()
         assertNull(store.pendingPantryReconcile.value)
     }
 
-    /** Finishing with nothing cooking just closes. */
     @Test
-    fun finishingAnEmptySessionJustCloses() = runTest {
-        val api = FakeCookApi()
+    fun aCookOnAnotherDayDoesNotTouchThePantry() = runTest {
+        val api = CookFakes.Api()
+        api.matches = listOf(RecipeMatch(id = "p1", name = "Potatoes", suggested = "used_up"))
+        val store = plateStore(api)
+        store.logCook(buildJsonObject { put("date", "2026-11-01") })
+        store.completeAfterLog()
+        assertTrue(api.matchedFor.isEmpty())
+        assertNull(store.pendingPantryReconcile.value)
+    }
+
+    @Test
+    fun withNothingCookingThereIsNothingToLog() = runTest {
+        assertFalse(store().logCook(body))
+    }
+
+    // ---- the planned night -----------------------------------------------------
+
+    @Test
+    fun startingFromThePlanKeepsTheNight() = runTest {
+        val store = store()
+        store.start("r1", "Tacos", listOf(step(1, "a")), emptyList(), entryId = "e7")
+        assertEquals("e7", store.session?.entryId)
+
+        val meal = MealDTO(id = "m9", recipes = listOf(MealDishDTO("r2", "Slaw")))
+        val api = CookFakes.Api(details = mapOf("r2" to RecipeDetailDTO(RecipeSummary("r2", "Slaw"))), meals = mapOf("m9" to meal))
+        val plates = store(api)
+        plates.startPlate("m9", entryId = "e8")
+        assertEquals("e8", plates.session?.entryId)
+        val revived = store(api).also { it.restore() }
+        assertEquals("e8", revived.session?.entryId)
+    }
+
+    /** Opened from the Cookbook first, then started from the Plan: it is tonight's dinner. */
+    @Test
+    fun startingTheSameCookFromThePlanTakesOnTheNight() = runTest {
+        val store = store()
+        store.start("r1", "Tacos", listOf(step(1, "a")), emptyList())
+        store.startTimer(60, 0, 1)
+        store.start("r1", "Tacos", listOf(step(1, "a")), emptyList(), entryId = "e7")
+        assertEquals("e7", store.session?.entryId)
+        assertEquals(1, store.timers.size)
+        store.start("r1", "Tacos", listOf(step(1, "a")), emptyList())
+        assertEquals("e7", store.session?.entryId)
+
+        // One dish of a plate being a planned night doesn't make the plate that night.
+        val plate = plateStore()
+        plate.start("side", "Potato Salad", emptyList(), emptyList(), entryId = "e9")
+        assertNull(plate.session?.entryId)
+        plate.startPlate(MealDTO(id = "plate-1"), entryId = "e10")
+        assertEquals("e10", plate.session?.entryId)
+    }
+
+    @Test
+    fun aPlateCooksItsPoolPicksToo() = runTest {
+        val meal = MealDTO(
+            id = "m9",
+            recipes = listOf(MealDishDTO("r1", "Shrimp", role = "main", sortOrder = 0)),
+            slots = listOf(MealSlotDTO("pool", sortOrder = 1, id = "s", picks = listOf(MealSlotDTO.Pick(0, "r5", "Bok choy")))),
+        )
+        val api = CookFakes.Api(details = listOf("r1", "r5").associateWith { RecipeDetailDTO(RecipeSummary(it, it)) })
         val store = store(api)
-        store.finish()
-        assertFalse(store.isActive)
-        assertTrue(api.cooked.isEmpty())
+        store.startPlate(meal)
+        assertEquals(listOf("r1", "r5"), store.dishes.map { it.id })
+    }
+
+    // ---- notes from last time --------------------------------------------------
+
+    @Test
+    fun eachDishLoadsItsLastNote() = runTest {
+        val api = CookFakes.Api().apply {
+            cooks = mapOf("side" to listOf(RecipeCookDTO("c1", "2026-11-18", note = "More salt")))
+        }
+        val store = plateStore(api)
+        store.loadNotes()
+        assertEquals(setOf("side"), store.state.value.lastNotes.keys)
+        assertEquals("More salt", store.state.value.lastNotes["side"]?.text)
+
+        store.start("other", "Pancakes", emptyList(), emptyList())
+        assertTrue(store.state.value.lastNotes.isEmpty())
+    }
+
+    @Test
+    fun finishingADishMovesOnAndIsRemembered() {
+        val store = plateStore()
+        store.index = 3
+        store.finishDish()
+        assertEquals("side", store.activeDishId)
+        assertEquals("✓ done", store.status("main"))
+        val revived = store().also { it.restore() }
+        assertEquals("✓ done", revived.status("main"))
+    }
+
+    // ---- who rings: Cook Mode or the notification --------------------------------
+
+    private fun ringingStore(): CookSessionStore {
+        val store = plateStore()
+        store.startTimer(60, stepIndex = 0, stepNumber = 1)
+        clock.millis = 60_000L
+        return store
+    }
+
+    /** On screen the in-app chime answers, so the notification must not ring over it. */
+    @Test
+    fun aTimerDueOnScreenSilencesItsNotification() {
+        val store = ringingStore()
+        val id = store.timers.single().id
+        assertTrue(alarm.cancelled.isEmpty())
+        store.tick()
+        store.tick()
+        assertEquals(listOf(id), alarm.cancelled)
+        assertFalse(store.state.value.handedOff)
+    }
+
+    @Test
+    fun leavingTheAppHandsARingingTimerToTheNotification() {
+        val store = ringingStore()
+        store.tick()
+        val id = store.timers.single().id
+        store.onHidden()
+        assertEquals(listOf(id), alarm.rung)
+        assertTrue(store.state.value.handedOff)
+
+        alarm.cancelled.clear()
+        store.tick()
+        assertEquals(listOf(id), alarm.cancelled)
+        assertFalse(store.state.value.handedOff)
+        assertTrue(store.timers.single().firing)
+    }
+
+    /** With notifications off the chime is all there is. */
+    @Test
+    fun theChimeKeepsGoingWhenTheNotificationCannotRing() {
+        val store = ringingStore()
+        store.tick()
+        alarm.canRing = false
+        store.onHidden()
+        assertFalse(store.state.value.handedOff)
+    }
+
+    @Test
+    fun leavingWithNothingRingingRingsNothing() {
+        plateStore().also { it.startTimer(60, 0, 1) }.onHidden()
+        assertTrue(alarm.rung.isEmpty())
+    }
+
+    @Test
+    fun aTimerThatFiredWhileTheAppWasDeadIsSilencedOnReturn() {
+        ringingStore()
+        val revived = store().also { it.restore() }
+        revived.tick()
+        assertEquals(1, alarm.cancelled.size)
+    }
+
+    @Test
+    fun stopOnTheNotificationRemovesTheTimer() {
+        val store = ringingStore()
+        val id = store.timers.single().id
+        alarm.tapStop(id)
+        assertTrue(store.timers.isEmpty())
+        assertTrue(store.isActive)
+        val revived = store().also { it.restore() }
+        assertTrue(revived.timers.isEmpty())
+        alarm.tapStop("unknown")
+    }
+
+    /** Stop with no live app edits what is on disk. */
+    @Test
+    fun aStoppedTimerLeavesTheSavedSession() {
+        val saved = CookPersistedState(plateStore().session, listOf(ringingStore().timers.single()))
+        assertTrue(saved.without(saved.timers.single().id).timers.isEmpty())
+        assertEquals(saved, saved.without("unknown"))
+    }
+
+    /** The alarm can come due just as Cook Mode takes over, or after a pause. */
+    @Test
+    fun onlyATimerStillWaitingPostsItsNotification() {
+        val store = ringingStore()
+        val id = store.timers.single().id
+        fun rings() = persistence.load()!!.awaits(id)
+        assertTrue(rings())
+        store.tick()
+        assertFalse(rings())
+        store.addMinute(store.timers.single())
+        assertTrue(rings())
+        store.pauseTimer(store.timers.single())
+        assertFalse(rings())
+        assertFalse(CookPersistedState().awaits(id))
+    }
+
+    @Test
+    fun aNotificationTapBringsBackTheSavedSession() = runTest {
+        val first = ringingStore()
+        first.switchToDish("side")
+        val revived = store()
+        revived.openFromNotification(CookTimerLink("main", 0, "plate-1"))
+        assertEquals(2, revived.dishes.size)
+        assertEquals("main", revived.activeDishId)
+        assertTrue(revived.timers.single().firing)
     }
 
     @Test
