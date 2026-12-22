@@ -19,11 +19,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -33,15 +35,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -227,7 +232,11 @@ fun TonightCard(
                 modifier = Modifier
                     .width(104.dp)
                     .fillMaxHeight()
-                    .background(mealPanelBrush(meal.eatingOut)),
+                    .background(
+                        Brush.linearGradient(
+                            if (meal.eatingOut) WF.colors.mealPanelOut else WF.colors.mealPanel,
+                        ),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(meal.emoji, style = TextStyle(fontSize = 36.sp))
@@ -269,19 +278,6 @@ fun TonightCard(
             )
         }
     }
-}
-
-/**
- * The tonight panel's wash.
- *
- * iOS hardcodes two literal gradients here; Android may not (see the design rules), so
- * these are tinted from the semantic tokens instead — `info` for an eating-out night,
- * `primary` for a cooking one. They adapt across themes, which the literals didn't.
- */
-@Composable
-private fun mealPanelBrush(eatingOut: Boolean): Brush {
-    val hue = if (eatingOut) WF.colors.info else WF.colors.primary
-    return Brush.linearGradient(listOf(hue.copy(alpha = 0.16f), hue.copy(alpha = 0.34f)))
 }
 
 @Composable
@@ -373,18 +369,7 @@ fun ChoresCard(
             }
             if (total > 0) {
                 ProgressBar(value = done.toDouble() / total)
-                Row {
-                    Text(
-                        text = "$done of $total · ",
-                        style = TextStyle(fontSize = 12.5.sp),
-                        color = WF.colors.ink3,
-                    )
-                    Text(
-                        text = "★ $stars",
-                        style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.gold,
-                    )
-                }
+                ChoreTally(done, total, stars)
             } else {
                 Text(
                     // "No chores today" is only true on an authoritative answer.
@@ -395,6 +380,20 @@ fun ChoresCard(
             }
         }
     }
+}
+
+/** "2 of 5 · ★ 12", one line of text so both halves share a baseline. */
+@Composable
+private fun ChoreTally(done: Int, total: Int, stars: Int) {
+    val gold = SpanStyle(fontWeight = FontWeight.Bold, color = WF.colors.gold)
+    Text(
+        text = buildAnnotatedString {
+            append("$done of $total · ")
+            withStyle(gold) { append("★ $stars") }
+        },
+        style = TextStyle(fontSize = 12.5.sp),
+        color = WF.colors.ink3,
+    )
 }
 
 /**
@@ -434,15 +433,20 @@ fun ChorePersonMenu(
                 modifier = Modifier.size(14.dp),
             )
         }
+        val selectedMark: @Composable () -> Unit = {
+            Icon(Icons.Filled.Check, contentDescription = "Selected", tint = WF.colors.primary)
+        }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text("Family") },
                 leadingIcon = { Icon(Icons.Filled.Groups, contentDescription = null) },
+                trailingIcon = if (selected == null) selectedMark else null,
                 onClick = { open = false; onPick(DashboardModel.FAMILY_CHORES_KEY) },
             )
             people.forEach { p ->
                 DropdownMenuItem(
                     text = { Text("${p.emoji ?: "🙂"} ${p.name}") },
+                    trailingIcon = if (selected?.id == p.id) selectedMark else null,
                     onClick = { open = false; onPick(p.id) },
                 )
             }
@@ -464,6 +468,8 @@ fun PersonChoresCard(
     onTick: (TodayApi.ChoreInstance) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A reward currency's emoji, by key. */
+    currencySymbol: (String?) -> String = { "⭐" },
 ) {
     WaffledCard(modifier = modifier, padding = 15.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -488,18 +494,7 @@ fun PersonChoresCard(
             }
             if (summary != null && summary.total > 0) {
                 ProgressBar(value = summary.done.toDouble() / summary.total)
-                Row {
-                    Text(
-                        text = "${summary.done} of ${summary.total} · ",
-                        style = TextStyle(fontSize = 12.5.sp),
-                        color = WF.colors.ink3,
-                    )
-                    Text(
-                        text = "★ ${summary.stars}",
-                        style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.gold,
-                    )
-                }
+                ChoreTally(summary.done, summary.total, summary.stars)
             }
             RestStateNotice(state, retry = onRetry, compact = true)
             if (rows.isEmpty()) {
@@ -511,7 +506,7 @@ fun PersonChoresCard(
                 )
             } else {
                 Column {
-                    rows.forEach { row -> ChoreCheckRow(row, onTap = { onTick(row) }) }
+                    rows.forEach { row -> ChoreCheckRow(row, currencySymbol, onTap = { onTick(row) }) }
                 }
             }
         }
@@ -520,7 +515,11 @@ fun PersonChoresCard(
 
 /** A tickable chore line: tick, title, reward. */
 @Composable
-private fun ChoreCheckRow(chore: TodayApi.ChoreInstance, onTap: () -> Unit) {
+private fun ChoreCheckRow(
+    chore: TodayApi.ChoreInstance,
+    currencySymbol: (String?) -> String,
+    onTap: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -543,12 +542,17 @@ private fun ChoreCheckRow(chore: TodayApi.ChoreInstance, onTap: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
         if (chore.rewardAmount > 0) {
-            // Today has no currency list, so every reward reads in the default star.
-            Text(
-                text = "★ ${chore.rewardAmount}",
-                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                color = WF.colors.ink3,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(currencySymbol(chore.rewardCurrency), style = TextStyle(fontSize = 11.sp))
+                Text(
+                    text = "${chore.rewardAmount}",
+                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    color = WF.colors.ink3,
+                )
+            }
         }
     }
 }
@@ -575,7 +579,7 @@ private fun ChoreTick(chore: TodayApi.ChoreInstance) {
                 modifier = Modifier.size(22.dp),
             )
             else -> Icon(
-                imageVector = Icons.Filled.CheckCircleOutline,
+                imageVector = Icons.Filled.RadioButtonUnchecked,
                 contentDescription = "Mark done",
                 tint = WF.colors.ink3,
                 modifier = Modifier.size(22.dp),
@@ -659,7 +663,12 @@ fun ReviewEventsBanner(
             contentAlignment = Alignment.Center,
         ) {
             // White on a saturated AI gradient — the one case a literal white is right.
-            Text("✨", style = TextStyle(fontSize = 18.sp), color = Color.White)
+            Icon(
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(

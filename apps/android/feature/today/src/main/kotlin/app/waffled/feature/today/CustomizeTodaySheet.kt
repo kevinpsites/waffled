@@ -1,45 +1,55 @@
 package app.waffled.feature.today
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.waffled.core.design.WaffledSwitch
+import androidx.compose.ui.zIndex
 import app.waffled.core.design.SectionLabel
+import app.waffled.core.design.SegmentedRow
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledPrimaryCTA
+import app.waffled.core.design.WaffledSwitch
 import kotlinx.coroutines.launch
 
 /**
@@ -93,16 +103,11 @@ fun CustomizeTodaySheet(
             )
 
             if (canEditFamily) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf("user" to "Just me", "family" to "Everyone")
-                        .forEachIndexed { index, (value, label) ->
-                            SegmentedButton(
-                                selected = tier == value,
-                                onClick = { tier = value },
-                                shape = SegmentedButtonDefaults.itemShape(index, 2),
-                            ) { Text(label) }
-                        }
-                }
+                SegmentedRow(
+                    options = listOf("Just me", "Everyone"),
+                    selectedIndex = if (tier == "family") 1 else 0,
+                    onSelect = { tier = if (it == 1) "family" else "user" },
+                )
                 Text(
                     text = if (tier == "family") {
                         "Sets the default Today layout for everyone in the household."
@@ -114,28 +119,46 @@ fun CustomizeTodaySheet(
                 )
             }
 
-            SectionLabel("Reorder · toggle to show or hide")
+            SectionLabel("Drag to reorder · toggle to show or hide")
 
-            LazyColumn(
-                // A bounded max height rather than `weight`: this Column sits in the sheet's
-                // content slot, and if that slot ever hands down an unbounded height a
-                // weighted child measures from minHeight — i.e. to nothing, leaving the
-                // sheet with a Save button and no cards to arrange.
-                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                contentPadding = PaddingValues(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            var held by remember { mutableStateOf<String?>(null) }
+            var heldOffset by remember { mutableFloatStateOf(0f) }
+            var rowHeight by remember { mutableIntStateOf(0) }
+
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
             ) {
-                itemsIndexed(draftOrder, key = { _, key -> key }) { index, key ->
-                    CardToggleRow(
-                        label = TodayCards.label(key),
-                        isShown = key !in draftHidden,
-                        canMoveUp = index > 0,
-                        canMoveDown = index < draftOrder.lastIndex,
-                        onToggle = { on ->
-                            draftHidden = if (on) draftHidden - key else draftHidden + key
-                        },
-                        onMove = { delta -> draftOrder = TodayCards.moved(draftOrder, index, delta) },
-                    )
+                draftOrder.forEach { card ->
+                    // Keyed, so a row keeps its gesture while it changes places.
+                    key(card) {
+                        CardToggleRow(
+                            label = TodayCards.label(card),
+                            isShown = card !in draftHidden,
+                            isHeld = held == card,
+                            offset = { if (held == card) heldOffset else 0f },
+                            onToggle = { on ->
+                                draftHidden = if (on) draftHidden - card else draftHidden + card
+                            },
+                            onHold = { holding ->
+                                held = if (holding) card else null
+                                heldOffset = 0f
+                            },
+                            onDrag = { dy ->
+                                val drag = TodayCards.dragged(
+                                    draftOrder, card, heldOffset + dy, rowHeight.toFloat(),
+                                )
+                                draftOrder = drag.order
+                                heldOffset = drag.offset
+                            },
+                            onMove = { delta ->
+                                draftOrder = TodayCards.moved(draftOrder, draftOrder.indexOf(card), delta)
+                            },
+                            modifier = Modifier.onSizeChanged { rowHeight = it.height },
+                        )
+                    }
                 }
             }
 
@@ -157,7 +180,7 @@ fun CustomizeTodaySheet(
                     enabled = !busy,
                 ) {
                     Text(
-                        text = if (tier == "family") "Reset everyone" else "Reset to default",
+                        text = if (tier == "family") "Reset everyone to default" else "Reset to default",
                         color = WF.colors.danger,
                     )
                 }
@@ -167,24 +190,31 @@ fun CustomizeTodaySheet(
 }
 
 /**
- * One card row: its name, up/down move controls, and a show/hide switch.
- *
- * **Up/down buttons rather than drag-to-reorder.** SwiftUI gets `.onMove` from `List` for
- * free; Compose Foundation has no reorderable-list API, and the community libraries that
- * provide one are not in the (frozen) version catalog. Two buttons are also the more
- * accessible control — a drag handle needs custom TalkBack actions to be usable at all.
+ * One card row: its name, a show/hide switch and a drag handle. TalkBack cannot drag, so
+ * the handle also offers "Move up" and "Move down" as actions.
  */
 @Composable
 private fun CardToggleRow(
     label: String,
     isShown: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
+    isHeld: Boolean,
+    offset: () -> Float,
     onToggle: (Boolean) -> Unit,
+    onHold: (Boolean) -> Unit,
+    onDrag: (Float) -> Unit,
     onMove: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    val hold by rememberUpdatedState(onHold)
+    val drag by rememberUpdatedState(onDrag)
+    val shape = RoundedCornerShape(WF.radius.sm)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        modifier = modifier
+            .zIndex(if (isHeld) 1f else 0f)
+            .graphicsLayer { translationY = offset() }
+            .fillMaxWidth()
+            .background(if (isHeld) WF.colors.card else Color.Transparent, shape)
+            .padding(start = WF.spacing.sm, top = 2.dp, bottom = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -194,25 +224,39 @@ private fun CardToggleRow(
             style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
             color = WF.colors.ink,
         )
-        IconButton(onClick = { onMove(-1) }, enabled = canMoveUp) {
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowUp,
-                contentDescription = "Move $label up",
-                tint = if (canMoveUp) WF.colors.ink2 else WF.colors.hair,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        IconButton(onClick = { onMove(1) }, enabled = canMoveDown) {
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowDown,
-                contentDescription = "Move $label down",
-                tint = if (canMoveDown) WF.colors.ink2 else WF.colors.hair,
-                modifier = Modifier.size(20.dp),
-            )
-        }
         WaffledSwitch(
             checked = isShown,
             onCheckedChange = onToggle,
         )
+        Box(
+            Modifier
+                .size(44.dp)
+                .semantics {
+                    contentDescription = "Reorder $label"
+                    customActions = listOf(
+                        CustomAccessibilityAction("Move up") { onMove(-1); true },
+                        CustomAccessibilityAction("Move down") { onMove(1); true },
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures(
+                        onDragStart = { hold(true) },
+                        onDragEnd = { hold(false) },
+                        onDragCancel = { hold(false) },
+                        onVerticalDrag = { change, dy ->
+                            change.consume()
+                            drag(dy)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.DragHandle,
+                contentDescription = null,
+                tint = WF.colors.ink3,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }

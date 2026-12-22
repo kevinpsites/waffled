@@ -197,18 +197,6 @@ class TodayApi(
         /** 0…1 for a progress bar; 0 when there is no positive target. */
         val fraction: Double
             get() = displayTarget?.takeIf { it > 0 }?.let { (displayProgress / it).coerceIn(0.0, 1.0) } ?: 0.0
-
-        /** "this week" etc. for a habit's caption; null for every other type. */
-        val periodLabel: String?
-            get() = if (goalType != "habit") {
-                null
-            } else {
-                when (habitPeriod) {
-                    "day" -> "today"
-                    "month" -> "this month"
-                    else -> "this week"
-                }
-            }
     }
 
     @Serializable

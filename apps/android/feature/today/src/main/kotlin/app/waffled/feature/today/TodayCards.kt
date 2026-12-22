@@ -2,6 +2,7 @@ package app.waffled.feature.today
 
 import app.waffled.core.model.WaffledModule
 import app.waffled.core.sync.ModuleGate
+import kotlin.math.abs
 
 /**
  * The Today dashboard's layout rules — which cards appear, in what order, and which pair
@@ -150,6 +151,28 @@ object TodayCards {
         out[index] = order[target]
         out[target] = order[index]
         return out
+    }
+
+    /** A drag in progress: the order so far, and how far the card sits off its own slot. */
+    data class Drag(val order: List<String>, val offset: Float)
+
+    /**
+     * The card [key] held [offset] away from its slot: past half a row it takes the next
+     * place, and the offset gives up that row so the card stays under the finger.
+     */
+    fun dragged(order: List<String>, key: String, offset: Float, rowHeight: Float): Drag {
+        var index = order.indexOf(key)
+        if (index < 0 || rowHeight <= 0f) return Drag(order, offset)
+        var out = order
+        var left = offset
+        while (abs(left) > rowHeight / 2) {
+            val delta = if (left > 0) 1 else -1
+            if (index + delta !in out.indices) break
+            out = moved(out, index, delta)
+            index += delta
+            left -= delta * rowHeight
+        }
+        return Drag(out, left)
     }
 
     /**

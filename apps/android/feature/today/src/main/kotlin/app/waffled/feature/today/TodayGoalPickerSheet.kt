@@ -1,6 +1,7 @@
 package app.waffled.feature.today
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,12 +28,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.DisclosureChevron
+import app.waffled.core.design.FamilyColor
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmojiTile
 import app.waffled.core.design.wfField
@@ -45,10 +48,9 @@ import app.waffled.core.design.wfField
  * The pin itself is per-device state the caller owns.
  *
  * The goals **hero card** this configures belongs to the goals feature, not to Today — this
- * sheet is public so that module can present it. It also intentionally uses the brand
- * accent rather than iOS's per-category goal palette (`GoalStyle`): that palette lives in
- * the goals feature and inventing a second one here would put two different colours on the
- * same goal.
+ * sheet is public so that module can present it. The category palette, emoji and descriptor
+ * are copies of the goals feature's (`goalCategoryColor`, `goalDescriptor`), which this
+ * module cannot see; keep them in step.
  *
  * A host holding the goals feature's own types maps them in field by field: build each
  * [TodayApi.Goal] with `participantCount` (no participant JSON needed) and each
@@ -113,13 +115,13 @@ fun TodayGoalPickerSheet(
                         horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        DisclosureChevron(isOpen = isOpen)
-                        Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                        if (group.members.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
                             group.members.take(4).forEach { member ->
                                 Box(
                                     modifier = Modifier
                                         .size(22.dp)
-                                        .background(WF.colors.panel, CircleShape),
+                                        .background(WF.colors.panel, CircleShape)
+                                        .border(1.5.dp, WF.colors.canvas, CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
@@ -129,17 +131,27 @@ fun TodayGoalPickerSheet(
                                 }
                             }
                         }
-                        Text(
-                            text = group.title,
-                            modifier = Modifier.weight(1f),
-                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Black),
-                            color = WF.colors.ink,
-                        )
-                        Text(
-                            text = "${group.goals.size}",
-                            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                            color = WF.colors.ink3,
-                        )
+                        // Its own row, so the name can use all the width the count leaves.
+                        Row(
+                            Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = group.title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Black),
+                                color = WF.colors.ink,
+                            )
+                            Text(
+                                text = "${group.goals.size}",
+                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                                color = WF.colors.ink3,
+                            )
+                        }
+                        DisclosureChevron(isOpen = isOpen)
                     }
                 }
 
@@ -147,7 +159,9 @@ fun TodayGoalPickerSheet(
                     group.goals.forEach { goal ->
                         item(key = "g-${goal.id}") {
                             PickerRow(
-                                emoji = goal.emoji ?: "🎯",
+                                modifier = Modifier.padding(start = WF.spacing.xxl),
+                                emoji = goalEmoji(goal),
+                                tint = categoryColor(goal.category),
                                 title = goal.title,
                                 subtitle = goalDescriptor(goal),
                                 selected = selectedId == goal.id,
@@ -162,24 +176,42 @@ fun TodayGoalPickerSheet(
     }
 }
 
-/** "4 of 10 books" / "12-day streak" / the goal's category — whatever we actually know. */
+/** "Count · in books", "Habit · 5× a week", "Total · each logs hours". */
 internal fun goalDescriptor(goal: TodayApi.Goal): String {
-    val target = goal.displayTarget
-    if (target != null && target > 0) {
-        val unit = when {
-            goal.goalType == "checklist" -> " steps"
-            goal.periodLabel != null -> " ${goal.periodLabel}"
-            else -> goal.unit?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
-        }
-        return "${trimNumber(goal.displayProgress)} of ${trimNumber(target)}$unit"
+    val label = when (goal.goalType) {
+        "count" -> "Count"
+        "total" -> "Total"
+        "habit" -> "Habit"
+        "checklist" -> "Milestones"
+        else -> goal.goalType
     }
-    if (goal.streakDays > 0) return "${goal.streakDays}-day streak"
-    return goal.category?.replaceFirstChar(Char::uppercase) ?: "No target set"
+    val quantity = when {
+        goal.goalType == "habit" -> "${goal.habitTargetPerPeriod ?: 0}× a ${goal.habitPeriod ?: "week"}"
+        goal.trackingMode == "each_tracks" -> "each logs ${goal.unit ?: "progress"}"
+        goal.unit != null -> "in ${goal.unit}"
+        else -> "shared total"
+    }
+    return "$label · $quantity"
 }
 
-/** 4.0 → "4", 4.5 → "4.5" — a whole number should not read as a decimal. */
-private fun trimNumber(value: Double): String =
-    if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
+internal fun goalEmoji(goal: TodayApi.Goal): String = goal.emoji ?: when (goal.category) {
+    "physical" -> "🏃"
+    "intellectual" -> "📚"
+    "spiritual" -> "🧘"
+    "creative" -> "🎨"
+    "social" -> "🤝"
+    else -> "🎯"
+}
+
+@Composable
+private fun categoryColor(category: String?): Color = when (category) {
+    "physical" -> FamilyColor.Person3.solid
+    "intellectual" -> FamilyColor.Person1.solid
+    "spiritual" -> FamilyColor.Person4.solid
+    "creative" -> FamilyColor.Person2.solid
+    "social" -> WF.colors.gold
+    else -> WF.colors.primary
+}
 
 @Composable
 private fun PickerRow(
@@ -188,10 +220,13 @@ private fun PickerRow(
     subtitle: String,
     selected: Boolean,
     progress: Double?,
+    modifier: Modifier = Modifier,
+    /** Null for a row that is no goal: a neutral tile. */
+    tint: Color? = null,
     onClick: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .wfField()
             .clickable(onClick = onClick)
@@ -199,7 +234,13 @@ private fun PickerRow(
         horizontalArrangement = Arrangement.spacedBy(WF.spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WaffledEmojiTile(emoji = emoji, size = 20.dp, frame = 42.dp)
+        WaffledEmojiTile(
+            emoji = emoji,
+            size = 20.dp,
+            frame = 42.dp,
+            background = tint?.copy(alpha = 0.14f) ?: WF.colors.panel,
+            cornerRadius = WF.radius.sm,
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = title,
@@ -215,7 +256,9 @@ private fun PickerRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            progress?.let { ProgressBar(value = it, height = 6.dp) }
+            progress?.let {
+                ProgressBar(value = it, tint = tint ?: WF.colors.primary, track = WF.colors.hair, height = 6.dp)
+            }
         }
         if (selected) {
             Icon(

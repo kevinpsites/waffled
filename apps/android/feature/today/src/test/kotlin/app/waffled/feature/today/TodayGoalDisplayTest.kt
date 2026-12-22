@@ -21,7 +21,7 @@ class TodayGoalDisplayTest {
                "habitTargetPerPeriod":5,"periodDone":1,"totalProgress":2,"target":100}""",
         )
         assertEquals(0.2, g.fraction, 1e-9)
-        assertEquals("1 of 5 this week", goalDescriptor(g))
+        assertEquals("Habit · 5× a week", goalDescriptor(g))
     }
 
     /** An older payload without periodDone must read 0, never the lifetime total. */
@@ -35,7 +35,7 @@ class TodayGoalDisplayTest {
     fun aChecklistShowsStepsDone() {
         val g = goal("""{"id":"g","title":"Move","goalType":"checklist","stepTotal":4,"stepDone":2}""")
         assertEquals(0.5, g.fraction, 1e-9)
-        assertEquals("2 of 4 steps", goalDescriptor(g))
+        assertEquals("Milestones · shared total", goalDescriptor(g))
         assertEquals(0.0, goal("""{"id":"g","title":"Empty","goalType":"checklist"}""").fraction)
     }
 
@@ -52,7 +52,6 @@ class TodayGoalDisplayTest {
     fun aTotalGoalIsUnchanged() {
         val g = goal("""{"id":"g","title":"Bike","target":100,"totalProgress":40,"unit":"mi"}""")
         assertEquals(0.4, g.fraction, 1e-9)
-        assertEquals("40 of 100 mi", goalDescriptor(g))
     }
 
     @Test
@@ -68,6 +67,27 @@ class TodayGoalDisplayTest {
             participantCount = 4,
         )
         assertEquals(0.5, g.fraction, 1e-9)
-        assertEquals("24 of 48", goalDescriptor(g))
+    }
+
+    /** The picker says what KIND of goal it is; the bar beside it already says how far along. */
+    @Test
+    fun aGoalIsDescribedByItsKind() {
+        assertEquals("Total · in mi", goalDescriptor(goal("""{"id":"g","title":"Bike","goalType":"total","unit":"mi"}""")))
+        assertEquals("Count · shared total", goalDescriptor(goal("""{"id":"g","title":"Books","goalType":"count"}""")))
+        assertEquals(
+            "Count · each logs books",
+            goalDescriptor(goal("""{"id":"g","title":"B","goalType":"count","unit":"books","trackingMode":"each_tracks"}""")),
+        )
+        assertEquals(
+            "Total · each logs progress",
+            goalDescriptor(goal("""{"id":"g","title":"B","goalType":"total","trackingMode":"each_tracks"}""")),
+        )
+    }
+
+    @Test
+    fun aGoalWithNoEmojiTakesItsCategorys() {
+        assertEquals("📚", goalEmoji(TodayApi.Goal(id = "g", title = "Read", category = "intellectual")))
+        assertEquals("🎯", goalEmoji(TodayApi.Goal(id = "g", title = "Read")))
+        assertEquals("🦉", goalEmoji(TodayApi.Goal(id = "g", title = "Read", category = "intellectual", emoji = "🦉")))
     }
 }

@@ -1,5 +1,7 @@
 package app.waffled.feature.today
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,27 +19,34 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.AICaptureBar
@@ -47,19 +56,18 @@ import app.waffled.core.design.FamilyColor
 import app.waffled.core.design.WF
 import app.waffled.core.model.Person
 import app.waffled.core.model.WaffledModule
-import androidx.compose.runtime.saveable.rememberSaveable
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.RestState
 import app.waffled.core.sync.ModuleGate
 import app.waffled.core.sync.SyncedEvent
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /**
  * Today — the phone home surface. The port of `apps/ios/.../Features/Today/TodayView.swift`.
@@ -122,6 +130,8 @@ fun TodayScreen(
      * the foreground, so a module switched off elsewhere actually disappears.
      */
     onRefreshSurfaces: suspend () -> Unit = {},
+    /** A reward currency's emoji, by key; the rewards feature owns the list. */
+    currencySymbol: (String?) -> String = { "⭐" },
 ) {
     val tonight by dash.tonightSnapshot.collectAsStateWithLifecycle()
     val chores by dash.choresSnapshot.collectAsStateWithLifecycle()
@@ -225,6 +235,7 @@ fun TodayScreen(
             chorePerson?.let { DashboardModel.chores(it.id, choreInstances.value.orEmpty()) }.orEmpty()
         },
         instancesState = choreInstances.rest,
+        currencySymbol = currencySymbol,
         onPick = { picked -> pick = picked; onChorePick(picked) },
         onTick = { chore ->
             if (DashboardModel.needsPhotoToFinish(chore)) {
@@ -252,8 +263,12 @@ fun TodayScreen(
         )
     }
 
+    val listState = rememberLazyListState()
+    val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
+
     Column(modifier.fillMaxSize().background(WF.colors.canvas)) {
         StickyHeader(
+            lifted = scrolled,
             member = greetingMember,
             weather = weather.value,
             zone = zone,
@@ -279,6 +294,7 @@ fun TodayScreen(
             },
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 18.dp,
@@ -390,6 +406,7 @@ private class ChoreCardData(
     val currentPersonId: String?,
     val rows: List<TodayApi.ChoreInstance>,
     val instancesState: RestState,
+    val currencySymbol: (String?) -> String,
     val onPick: (String) -> Unit,
     val onTick: (TodayApi.ChoreInstance) -> Unit,
 )
@@ -431,6 +448,7 @@ private fun CardView(
 
         TodayCards.TONIGHT -> Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             RestStateNotice(cards.tonightState, retry = actions.onRetryDashboard)
+            if (!cards.tonightState.loaded) DinnerLoading()
             TonightCard(
                 meal = cards.tonightMeal,
                 loaded = cards.tonightState.isAuthoritative,
@@ -458,6 +476,7 @@ private fun CardView(
                     onOpenAll = actions.onOpenChores,
                     onTick = c.onTick,
                     onRetry = actions.onRetryDashboard,
+                    currencySymbol = c.currencySymbol,
                 )
             } else {
                 RestStateNotice(cards.choresState, retry = actions.onRetryDashboard, compact = true)
@@ -499,12 +518,26 @@ private fun CardView(
     }
 }
 
+@Composable
+private fun DinnerLoading() {
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CircularProgressIndicator(Modifier.size(20.dp), color = WF.colors.ink3, strokeWidth = 2.dp)
+        Text("Loading dinner…", style = WF.type.bodySmall, color = WF.colors.ink3)
+    }
+}
+
 /**
  * The fixed top of Today: the greeting row and the capture bar, on an opaque canvas so the
  * cards scroll out of sight beneath them.
  */
 @Composable
 private fun StickyHeader(
+    /** Cards have scrolled under it, so it casts a shadow on them. */
+    lifted: Boolean,
     member: Person?,
     weather: TodayApi.Weather?,
     zone: ZoneId,
@@ -517,9 +550,14 @@ private fun StickyHeader(
     // (and the rollover effect re-keys the screen at midnight anyway).
     val now = remember(zone) { Instant.now() }
 
+    val lift by animateDpAsState(if (lifted) 6.dp else 0.dp, tween(200), label = "headerLift")
+
     Column(
         modifier = Modifier
+            // Drawn after the cards, or they would cover its shadow.
+            .zIndex(1f)
             .fillMaxWidth()
+            .shadow(lift, RectangleShape)
             .background(WF.colors.canvas)
             .statusBarsPadding()
             .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 12.dp),

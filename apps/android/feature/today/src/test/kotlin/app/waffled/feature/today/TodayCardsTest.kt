@@ -244,6 +244,51 @@ class TodayCardsTest {
         assertEquals(order, TodayCards.moved(order, 9, 1))
     }
 
+    // ---- dragging in the Customize sheet ----------------------------------------
+
+    private val abc = listOf("agenda", "tonight", "chores")
+
+    /** Under half a row the card only follows the finger. */
+    @Test
+    fun aShortDragKeepsTheOrder() {
+        assertEquals(TodayCards.Drag(abc, 20f), TodayCards.dragged(abc, "agenda", 20f, rowHeight = 50f))
+    }
+
+    /** Past half a row it takes the next place, and the leftover keeps it under the finger. */
+    @Test
+    fun aDragPastHalfARowTakesThatPlace() {
+        assertEquals(
+            TodayCards.Drag(listOf("tonight", "agenda", "chores"), -20f),
+            TodayCards.dragged(abc, "agenda", 30f, rowHeight = 50f),
+        )
+        assertEquals(
+            TodayCards.Drag(listOf("agenda", "chores", "tonight"), 20f),
+            TodayCards.dragged(abc, "chores", -30f, rowHeight = 50f),
+        )
+    }
+
+    /** One fast drag event can cross several rows. */
+    @Test
+    fun aFastDragCrossesSeveralRows() {
+        assertEquals(
+            TodayCards.Drag(listOf("tonight", "chores", "agenda"), 0f),
+            TodayCards.dragged(abc, "agenda", 100f, rowHeight = 50f),
+        )
+    }
+
+    @Test
+    fun draggingPastTheEndStaysAtTheEnd() {
+        assertEquals(abc, TodayCards.dragged(abc, "chores", 400f, rowHeight = 50f).order)
+        assertEquals(abc, TodayCards.dragged(abc, "agenda", -400f, rowHeight = 50f).order)
+    }
+
+    /** Before the first layout there is no row height to measure against. */
+    @Test
+    fun anUnmeasuredRowNeverMoves() {
+        assertEquals(abc, TodayCards.dragged(abc, "agenda", 400f, rowHeight = 0f).order)
+        assertEquals(abc, TodayCards.dragged(abc, "unknown", 400f, rowHeight = 50f).order)
+    }
+
     // ---- labels -----------------------------------------------------------------
 
     /** Every key the layout can carry needs a label for the Customize sheet. */

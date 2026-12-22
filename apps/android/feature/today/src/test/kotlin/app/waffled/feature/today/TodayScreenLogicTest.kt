@@ -6,48 +6,15 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The picker's per-goal descriptor line. */
-class GoalDescriptorTest {
+/** How full a goal's bar is drawn in the picker. */
+class GoalFractionTest {
 
-    private fun goal(
-        target: Double? = null,
-        progress: Double = 0.0,
-        unit: String? = null,
-        streakDays: Int = 0,
-        category: String? = null,
-    ) = TodayApi.Goal(
-        id = "g", title = "t", unit = unit, target = target,
-        totalProgress = progress, streakDays = streakDays, category = category,
-    )
-
-    @Test
-    fun aTargetGoalReadsAsProgressOfTarget() {
-        assertEquals("4 of 10 books", goalDescriptor(goal(target = 10.0, progress = 4.0, unit = "books")))
-    }
-
-    /** A whole number must not read as a decimal — "4", never "4.0". */
-    @Test
-    fun wholeNumbersLoseTheirDecimal() {
-        assertEquals("4 of 10", goalDescriptor(goal(target = 10.0, progress = 4.0)))
-        assertEquals("4.5 of 10", goalDescriptor(goal(target = 10.0, progress = 4.5)))
-    }
-
-    /** A target-less goal has no computable percentage, so it falls back to the streak. */
-    @Test
-    fun aTargetLessGoalFallsBackToItsStreak() {
-        assertEquals("12-day streak", goalDescriptor(goal(streakDays = 12)))
-    }
-
-    @Test
-    fun withNeitherItShowsTheCategory() {
-        assertEquals("Fitness", goalDescriptor(goal(category = "fitness")))
-        assertEquals("No target set", goalDescriptor(goal()))
-    }
+    private fun goal(target: Double, progress: Double) =
+        TodayApi.Goal(id = "g", title = "t", target = target, totalProgress = progress)
 
     /** A zero target is not a target — dividing by it would be a crash or a bogus 100%. */
     @Test
     fun aZeroTargetIsNotATarget() {
-        assertEquals("No target set", goalDescriptor(goal(target = 0.0)))
         assertEquals(0.0, goal(target = 0.0, progress = 5.0).fraction)
     }
 
