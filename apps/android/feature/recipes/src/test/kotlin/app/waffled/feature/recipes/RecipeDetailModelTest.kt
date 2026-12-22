@@ -182,6 +182,59 @@ class RecipeDetailModelTest {
         assertEquals("Tacos", m.recipe.title)
     }
 
+    /** Editing needs the real rows: an editor seeded without them would save the recipe empty. */
+    @Test
+    fun aRecipeIsEditableOnlyOnceItHasLoaded() = runTest {
+        val m = model(tacos)
+        assertNull(m.state.value.editable)
+        harness.enqueueError(400, "BadRequest")
+        m.load()
+        assertNull(m.state.value.editable)
+        // A recipe can really have no rows.
+        harness.enqueueJson("""{"recipe":{"id":"r1","title":"Tacos"},"ingredients":[],"steps":[]}""")
+        m.load()
+        assertEquals("r1", m.state.value.editable?.recipe?.id)
+        harness.enqueueError(400, "BadRequest")
+        m.load()
+        assertEquals("r1", m.state.value.editable?.recipe?.id)
+    }
+
+    /** A page behind another is rebuilt on Back, with a new model. */
+    @Test
+    fun servingsAndTicksCarryOverToARebuiltPage() {
+        val m = model(tacos)
+        m.setServings(6)
+        m.toggleChecked("i1")
+        m.toggleChecked("i2")
+        val back = model(tacos)
+        back.restoreProgress(m.progress())
+        assertEquals(6, back.currentServings)
+        assertEquals(setOf("i1", "i2"), back.state.value.checked)
+
+        val untouched = model(tacos)
+        untouched.restoreProgress(model(tacos).progress())
+        assertNull(untouched.state.value.servings)
+        assertTrue(untouched.state.value.checked.isEmpty())
+    }
+
+    @Test
+    fun anUntouchedNotesDraftFollowsTheRecipe() {
+        val opened = NotesDraft.of("old")
+        assertEquals(NotesDraft.of("new"), opened.synced("new"))
+        assertEquals(NotesDraft.of(""), opened.synced(null))
+        assertEquals(NotesDraft.of("loaded"), NotesDraft.of(null).synced("loaded"))
+    }
+
+    @Test
+    fun aTypedNotesDraftIsKeptUntilItIsSaved() {
+        val typed = NotesDraft.of("old").copy(text = "mine")
+        assertEquals(typed, typed.synced("new"))
+        val saved = typed.synced("mine")
+        assertEquals("later", saved.synced("later").text)
+        val cleared = NotesDraft.of("old").copy(text = "")
+        assertEquals("", cleared.synced("new").text)
+    }
+
     /** Recording a view can never surface as an error on the recipe being read. */
     @Test
     fun recordingAViewSwallowsFailure() = runTest {

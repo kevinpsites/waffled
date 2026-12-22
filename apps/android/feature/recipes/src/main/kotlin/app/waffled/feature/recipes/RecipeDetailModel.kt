@@ -7,10 +7,14 @@ import app.waffled.core.food.RecipePairingsDTO
 import app.waffled.core.network.MediaUrl
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -25,6 +29,22 @@ data class CookLogRow(val id: String, val line: String, val ratings: String?)
 
 @Immutable
 data class LoggedCook(val cook: RecipeCookDTO, val row: CookLogRow, val dateLabel: String)
+
+/**
+ * "Your notes" being typed. It opens on the library's copy, which may be old, so an untouched
+ * draft ([text] still equal to [base]) follows what loads and a typed one never changes.
+ */
+@Immutable
+data class NotesDraft(val text: String, val base: String) {
+    fun synced(notes: String?): NotesDraft {
+        val now = notes.orEmpty()
+        return if (text == base || text == now) of(now) else this
+    }
+
+    companion object {
+        fun of(notes: String?): NotesDraft = notes.orEmpty().let { NotesDraft(it, it) }
+    }
+}
 
 /** One metadata chip on the detail header. */
 @Immutable
@@ -70,7 +90,7 @@ class RecipeDetailModel(
         val message: String? = null,
         /** null = the recipe's own; otherwise the scaler's current value. */
         val servings: Int? = null,
-        /** Local check-off while shopping or cooking. Deliberately not persisted. */
+        /** Local check-off while shopping or cooking. Kept while the page is open, never sent. */
         val checked: Set<String> = emptySet(),
         val busy: Boolean = false,
         /** Null until loaded, and on a server without a cook log, which hides the section. */
@@ -79,7 +99,13 @@ class RecipeDetailModel(
         val pairings: RecipePairingsDTO? = null,
         /** "Nov 18", shown until the log itself has loaded. */
         val lastCooked: String? = null,
-    )
+        /** Set by the first load that works, and kept if a later one fails. */
+        val loadedOnce: Boolean = false,
+    ) {
+        /** What the editor opens on. Null until loaded: a save replaces the rows it was given. */
+        val editable: RecipeDetailDTO?
+            get() = if (loadedOnce) RecipeDetailDTO(recipe, ingredients, steps) else null
+    }
 
     private val _state = MutableStateFlow(State(recipe = summary, lastCooked = lastCooked(summary)))
     val state: StateFlow<State> = _state.asStateFlow()
@@ -148,8 +174,13 @@ class RecipeDetailModel(
     // ---- loading ---------------------------------------------------------------
 
     suspend fun load() {
+        fetchDetail()
+    }
+
+    /** False ⇒ the page still shows what it had. */
+    private suspend fun fetchDetail(): Boolean {
         _state.update { it.copy(loading = true) }
-        val d = runCatching { api.detail(id) }.getOrNull()
+        val d = attempt { api.detail(id) }.getOrNull()
         _state.update {
             if (d == null) {
                 it.copy(loading = false, error = true)
@@ -164,9 +195,26 @@ class RecipeDetailModel(
                     toBuyNames = d.toBuyNames.orEmpty(),
                     loading = false,
                     error = false,
+                    loadedOnce = true,
                 )
             }
         }
+        return d != null
+    }
+
+    /** `runCatching`, except that a caller who has left stops here instead of seeing a failure. */
+    private suspend fun <T> attempt(block: suspend () -> T): Result<T> =
+        runCatching { block() }.onFailure { currentCoroutineContext().ensureActive() }
+
+    /**
+     * A write in full: its follow-up reads and refreshes too, even when the page or sheet that
+     * asked is closed meanwhile. That caller is then not told, since its next step would close
+     * whatever is open by now.
+     */
+    private suspend fun <T> write(block: suspend () -> T): T {
+        val result = withContext(NonCancellable) { block() }
+        currentCoroutineContext().ensureActive()
+        return result
     }
 
     /**
@@ -180,7 +228,7 @@ class RecipeDetailModel(
     // ---- writes ----------------------------------------------------------------
 
     /** Optimistic: paint the flip immediately, undo it if the PATCH is refused. */
-    suspend fun toggleFavorite() {
+    suspend fun toggleFavorite() = write {
         val next = !recipe.isFavorite
         _state.update { it.copy(recipe = it.recipe.copy(isFavorite = next)) }
         val updated = runCatching { api.setFavorite(id, next) }.getOrNull()
@@ -197,49 +245,49 @@ class RecipeDetailModel(
     }
 
     suspend fun loadPairings() {
-        val pairings = runCatching { api.food.recipePairings(id) }.getOrNull()
+        val pairings = attempt { api.food.recipePairings(id) }.getOrNull()
         _state.update { it.copy(pairings = pairings) }
     }
 
     /** [body] is a `CookDraft.createBody`. False ⇒ nothing was logged. */
-    suspend fun logCook(body: JsonObject): Boolean {
-        val logged = runCatching { api.logCook(id, body) }.getOrNull() ?: return false
+    suspend fun logCook(body: JsonObject): Boolean = write {
+        val logged = runCatching { api.logCook(id, body) }.getOrNull() ?: return@write false
         adopt(logged.recipe)
         _state.update { it.copy(message = "Logged — nice work.") }
         fetchCooks()?.let { fresh -> _state.update { it.copy(cooks = fresh) } }
         if (CookDraft.offersPantryUpdate(body)) {
             pendingPantry = runCatching { api.pantryForRecipe(id) }.getOrNull().orEmpty()
         }
-        return true
+        true
     }
 
     /** [body] is a `CookDraft.editBody`. */
-    suspend fun editCook(cookId: String, body: JsonObject): Boolean {
-        val updated = runCatching { api.food.updateCook(id, cookId, body) }.getOrNull() ?: return false
+    suspend fun editCook(cookId: String, body: JsonObject): Boolean = write {
+        val updated = runCatching { api.food.updateCook(id, cookId, body) }.getOrNull() ?: return@write false
         val fresh = fetchCooks()
         _state.update { s ->
             s.copy(cooks = fresh ?: s.cooks?.map { if (it.cook.id == cookId) logged(updated) else it })
         }
         reloadAfterCookChange()
-        return true
+        true
     }
 
-    suspend fun deleteCook(cookId: String): Boolean {
-        if (runCatching { api.food.deleteCook(id, cookId) }.isFailure) return false
-        _state.update { s -> s.copy(cooks = s.cooks?.filter { it.cook.id != cookId }) }
+    suspend fun deleteCook(cookId: String): Boolean = write {
+        if (runCatching { api.food.deleteCook(id, cookId) }.isFailure) return@write false
         reloadAfterCookChange()
-        return true
+        // Last: the row's own sheet closes with it.
+        _state.update { s -> s.copy(cooks = s.cooks?.filter { it.cook.id != cookId }) }
+        true
     }
 
     /** The shown ratings, count and last-cooked date may all have moved. */
     private suspend fun reloadAfterCookChange() {
-        load()
-        library?.apply(recipe)
+        if (fetchDetail()) library?.apply(recipe)
         refreshBus?.bump(RefreshDomain.Meals)
     }
 
     private suspend fun fetchCooks(): List<LoggedCook>? =
-        runCatching { api.food.recipeCooks(id) }.getOrNull()?.map(::logged)
+        attempt { api.food.recipeCooks(id) }.getOrNull()?.map(::logged)
 
     private fun logged(cook: RecipeCookDTO): LoggedCook {
         val date = CookLogFormat.dateLabel(cook.cookedOn, LocalDate.now())
@@ -257,7 +305,7 @@ class RecipeDetailModel(
     }
 
     /** The To try band's Keep. */
-    suspend fun keep() {
+    suspend fun keep() = write {
         val body = buildJsonObject { put("toTry", false) }
         if (!saved(runCatching { api.saveRecipeContent(id, body) })) {
             _state.update { it.copy(message = "Couldn’t keep this recipe. Try again.") }
@@ -287,7 +335,7 @@ class RecipeDetailModel(
 
     /** False ⇒ nothing was saved, so the editor stays open with the typed text in it. */
     suspend fun saveNotes(text: String): Boolean =
-        saved(runCatching { api.updateRecipe(id, userNotes = text) })
+        write { saved(runCatching { api.updateRecipe(id, userNotes = text) }) }
 
     suspend fun saveStepNote(step: Int, note: String): Boolean =
         patch(RecipeOverrideEdits.withStepNote(recipe.overrides, step, note))
@@ -296,7 +344,7 @@ class RecipeDetailModel(
         patch(RecipeOverrideEdits.withSub(recipe.overrides, ingredientName, value))
 
     private suspend fun patch(overrides: JsonObject): Boolean =
-        saved(runCatching { api.updateRecipe(id, overrides = overrides) })
+        write { saved(runCatching { api.updateRecipe(id, overrides = overrides) }) }
 
     private fun saved(result: Result<RecipeSummary>): Boolean {
         result.getOrNull()?.let(::adopt)
@@ -312,8 +360,8 @@ class RecipeDetailModel(
      * the rest later), so a permanent "Added ✓" would describe the button as finished when
      * it isn't. The banner reports each add instead.
      */
-    suspend fun addToGrocery(ingredientIds: List<String>) {
-        if (_state.value.busy || ingredientIds.isEmpty()) return
+    suspend fun addToGrocery(ingredientIds: List<String>) = write {
+        if (_state.value.busy || ingredientIds.isEmpty()) return@write
         _state.update { it.copy(busy = true) }
         val added = runCatching { api.groceryFromRecipe(id, ingredientIds = ingredientIds) }
         _state.update {
@@ -338,19 +386,19 @@ class RecipeDetailModel(
      * `(date, mealType)` REPLACES server-side rather than duplicating, so re-scheduling
      * the same night is idempotent.
      */
-    suspend fun schedule(date: String, mealType: String): Boolean {
+    suspend fun schedule(date: String, mealType: String): Boolean = write {
         val ok = runCatching { api.planRecipe(date, mealType, recipeId = id) }.isSuccess
         if (ok) {
             val day = LocalDate.parse(date).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
             _state.update { it.copy(message = "Scheduled for $day $mealType.") }
             refreshBus?.bump(RefreshDomain.Meals)
         }
-        return ok
+        ok
     }
 
     /** The Markdown the share sheet sends. Null ⇒ the server couldn't compile it. */
     suspend fun shareMarkdown(): RecipeMarkdown? {
-        val md = runCatching { api.markdown(id) }.getOrNull()
+        val md = attempt { api.markdown(id) }.getOrNull()
         if (md == null) {
             _state.update { it.copy(message = "Couldn’t prepare the recipe to share — try again.") }
         }
@@ -358,7 +406,7 @@ class RecipeDetailModel(
     }
 
     /** Returns true when the recipe is gone and the screen should pop. */
-    suspend fun delete(): Boolean {
+    suspend fun delete(): Boolean = write {
         val ok = runCatching { api.deleteRecipe(id) }.isSuccess
         if (ok) {
             library?.remove(id)
@@ -366,7 +414,7 @@ class RecipeDetailModel(
         } else {
             _state.update { it.copy(message = "Couldn’t delete the recipe. Try again.") }
         }
-        return ok
+        ok
     }
 
     // ---- local UI state --------------------------------------------------------
@@ -378,6 +426,15 @@ class RecipeDetailModel(
             checked = if (ingredientId in it.checked) it.checked - ingredientId
             else it.checked + ingredientId,
         )
+    }
+
+    /** The scaler and the check-offs as a saved-state bundle holds them: servings, then ids. */
+    fun progress(): ArrayList<String> = with(_state.value) {
+        ArrayList(listOf(servings?.toString().orEmpty()) + checked)
+    }
+
+    fun restoreProgress(saved: List<String>) = _state.update {
+        it.copy(servings = saved.firstOrNull()?.toIntOrNull(), checked = saved.drop(1).toSet())
     }
 
     fun clearMessage() = _state.update { it.copy(message = null) }

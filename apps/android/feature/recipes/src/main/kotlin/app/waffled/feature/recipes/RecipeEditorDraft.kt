@@ -174,6 +174,7 @@ data class RecipeEditorDraft(
     val notes: String = "",
     /** An external image link, or the resolved URL of an existing photo. */
     val imageUrl: String = "",
+    val loadedImageUrl: String? = null,
     /** Set once a picked photo has been uploaded; wins over [imageUrl]. */
     val storageKey: String? = null,
     val contentType: String? = null,
@@ -183,6 +184,10 @@ data class RecipeEditorDraft(
 
     val creating: Boolean get() = editingId == null
     val canSave: Boolean get() = title.isNotBlank()
+
+    /** The first row to be saved whose amount is typed but isn't a number. */
+    val unreadableAmount: EditIngredient?
+        get() = ingredients.firstOrNull { !it.isBlank && it.amount.isNotBlank() && RecipeAmount.parse(it.amount) == null }
 
     /** The course the cook chose, which an AI guess then leaves alone. */
     fun withCourse(key: String): RecipeEditorDraft = copy(course = key, courseTouched = true)
@@ -226,7 +231,14 @@ data class RecipeEditorDraft(
                 put("contentType", JsonNull)
             }
 
-            else -> put("imageUrl", link)
+            else -> {
+                put("imageUrl", link)
+                // The server shows a stored upload over a link, so a new link has to drop it.
+                if (!creating && link != loadedImageUrl.orEmpty().trim()) {
+                    put("storageKey", JsonNull)
+                    put("contentType", JsonNull)
+                }
+            }
         }
     }
 
@@ -252,7 +264,7 @@ data class RecipeEditorDraft(
             buildJsonObject {
                 put("name", g.name.trim())
                 put("sortOrder", i)
-                put("amount", g.amount.trim().toDoubleOrNull()?.let(::JsonPrimitive) ?: JsonNull)
+                put("amount", RecipeAmount.parse(g.amount)?.let(::JsonPrimitive) ?: JsonNull)
                 put("unit", strOrNull(g.unit))
                 put("prepNote", strOrNull(g.prepNote))
                 put("section", strOrNull(g.section))
@@ -353,6 +365,7 @@ data class RecipeEditorDraft(
                 tags = r.tags.orEmpty(),
                 notes = r.notes.orEmpty(),
                 imageUrl = r.imageUrl.orEmpty(),
+                loadedImageUrl = r.imageUrl,
                 ingredients = ings,
                 steps = steps,
             )
@@ -369,7 +382,7 @@ data class RecipeEditorDraft(
             val ings = parsed.ingredients.map { EditIngredient.of(it, uid()) }
                 .ifEmpty { listOf(EditIngredient(uid())) }
             val steps = parsed.steps
-                .map { EditStep.seed(uid(), it.instruction, it.ingredients.orEmpty(), ings) }
+                .map { EditStep.seed(uid(), it.instruction, it.ingredients.orEmpty(), ings, it.timerSeconds?.takeIf { t -> t > 0 }) }
                 .ifEmpty { listOf(EditStep(uid())) }
             return base.copy(
                 title = m.title.ifBlank { base.title },

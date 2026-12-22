@@ -111,7 +111,9 @@ import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledJson
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -214,7 +216,8 @@ fun RecipeEditorScreen(
         sheet = firstSheet
         out()
     }
-    BackHandler { close(onCancel) }
+    // Leaving mid-save would hide whether it worked.
+    BackHandler { if (!saving) close(onCancel) }
 
     val titleFocus = if (isCreating && startImport == null) rememberInitialFocus() else null
 
@@ -278,24 +281,6 @@ fun RecipeEditorScreen(
         }
     }
 
-    fun save() {
-        saving = true
-        errorText = null
-        scope.launch {
-            val id = draft.editingId
-            val saved = runCatching {
-                if (id == null) api.createRecipe(draft.body()) else api.saveRecipeContent(id, draft.body())
-            }.getOrNull()
-            saving = false
-            if (saved == null) {
-                errorText = "Couldn’t save the recipe — please try again."
-            } else {
-                refreshBus?.bump(RefreshDomain.Meals)
-                close { onSaved(saved) }
-            }
-        }
-    }
-
     // ---- ingredient rows and their dragging ----
 
     val listState = rememberLazyListState()
@@ -305,6 +290,32 @@ fun RecipeEditorScreen(
     val named = remember(draft.ingredients) { draft.ingredients.filterNot { it.isBlank } }
     val sectionNames = remember(usedSections) { IngredientSections.names(usedSections) }
     var focusAmount by remember { mutableStateOf<String?>(null) }
+
+    fun save() {
+        draft.unreadableAmount?.let { row ->
+            errorText = "Can’t read the amount “${row.amount.trim()}” for ${row.name.trim()}. Use a number like 1.5 or 1 1/2."
+            focusAmount = row.uid
+            return
+        }
+        saving = true
+        errorText = null
+        scope.launch {
+            val id = draft.editingId
+            val body = draft.body()
+            val saved = withContext(NonCancellable) {
+                runCatching { if (id == null) api.createRecipe(body) else api.saveRecipeContent(id, body) }
+                    .onSuccess { refreshBus?.bump(RefreshDomain.Meals) }
+                    .getOrNull()
+            }
+            ensureActive()
+            saving = false
+            if (saved == null) {
+                errorText = "Couldn’t save the recipe — please try again."
+            } else {
+                close { onSaved(saved) }
+            }
+        }
+    }
 
     // The list keeps its first visible row in place by key, so a drag that moves that row
     // would scroll the page along with it.
@@ -383,7 +394,8 @@ fun RecipeEditorScreen(
         EditorTopBar(
             title = if (isCreating) "New recipe" else if (keepOnSave) "Edit, then keep" else "Edit recipe",
             saving = saving,
-            canSave = draft.canSave && !saving,
+            // Saving before the upload lands would leave the photo out.
+            canSave = draft.canSave && !saving && !uploadingPhoto,
             onCancel = { close(onCancel) },
             onSave = ::save,
         )
@@ -603,7 +615,9 @@ private fun EditorTopBar(title: String, saving: Boolean, canSave: Boolean, onCan
         Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onCancel) { Text("Cancel", style = WF.type.size(15.sp), color = WF.colors.ink2) }
+        TextButton(onCancel, enabled = !saving) {
+            Text("Cancel", style = WF.type.size(15.sp), color = if (saving) WF.colors.ink3 else WF.colors.ink2)
+        }
         Text(
             title,
             Modifier.weight(1f),
