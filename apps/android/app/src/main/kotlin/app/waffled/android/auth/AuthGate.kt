@@ -2,9 +2,6 @@ package app.waffled.android.auth
 
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,18 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
-import app.waffled.core.design.WF
-import app.waffled.core.design.WaffledLoading
 import app.waffled.feature.kiosk.KioskCodeEntrySheet
 import app.waffled.feature.kiosk.KioskShellLayout
 
@@ -56,14 +48,7 @@ fun AuthGate(
     var settingUpKiosk by rememberSaveable { mutableStateOf(false) }
 
     when (val p = phase) {
-        SessionPhase.Loading -> Box(
-            Modifier
-                .fillMaxSize()
-                .background(WF.colors.canvas),
-            contentAlignment = Alignment.Center,
-        ) {
-            WaffledLoading(top = 0.dp)
-        }
+        SessionPhase.Loading -> SplashView()
 
         is SessionPhase.SignedOut -> LoginScreen(
             state = login,
