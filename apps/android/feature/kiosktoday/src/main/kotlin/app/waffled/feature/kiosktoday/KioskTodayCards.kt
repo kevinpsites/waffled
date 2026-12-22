@@ -40,6 +40,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -54,6 +56,7 @@ import app.waffled.core.design.wfShadow1
 import app.waffled.core.model.Person
 import app.waffled.core.network.RestState
 import app.waffled.core.sync.SyncedEvent
+import app.waffled.feature.calendar.RhythmMark
 import app.waffled.feature.lists.ListItemDTO
 import app.waffled.feature.lists.PantryBadgeChip
 import app.waffled.feature.today.RestStateNotice
@@ -232,7 +235,8 @@ private fun EventRow(ev: SyncedEvent, zone: ZoneId, person: Person?, colorHex: S
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                ev.title,
+                RhythmMark.prefixed(ev.title, ev.isRhythm),
+                Modifier.semantics { contentDescription = RhythmMark.accessibilityLabel(ev.title, ev.isRhythm) },
                 style = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.SemiBold),
                 color = WF.colors.ink,
                 maxLines = 1,

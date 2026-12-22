@@ -81,7 +81,7 @@ internal fun SpotlightCard(
  * offline vs. sign-in-required.
  */
 @Composable
-internal fun FamilyRestNotice(
+fun FamilyRestNotice(
     visible: Boolean,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,

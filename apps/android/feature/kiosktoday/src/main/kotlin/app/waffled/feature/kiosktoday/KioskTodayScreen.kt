@@ -63,6 +63,7 @@ import app.waffled.core.sync.SyncedEvent
 import app.waffled.feature.calendar.CountdownsCard
 import app.waffled.feature.calendar.CountdownsModel
 import app.waffled.feature.family.ApprovalsModel
+import app.waffled.feature.family.FamilyRestNotice
 import app.waffled.feature.familynight.FamilyNightCard
 import app.waffled.feature.familynight.FamilyNightModel
 import app.waffled.feature.goals.GoalHeroCard
@@ -375,6 +376,7 @@ fun KioskTodayScreen(
                 recapTitles = if (modules.isOn(WaffledModule.Goals)) recap.value.orEmpty().map { it.title } else emptyList(),
                 suggestionTitles = if (modules.isOn(WaffledModule.Goals)) suggestions.value.orEmpty().map { it.title } else emptyList(),
                 onOpenApprovals = onOpenApprovals,
+                onRetryApprovals = { scope.launch { reloadApprovals() } },
                 onOpenReview = onOpenReview,
             )
             Row(
@@ -404,6 +406,7 @@ private fun Banners(
     recapTitles: List<String>,
     suggestionTitles: List<String>,
     onOpenApprovals: () -> Unit,
+    onRetryApprovals: () -> Unit,
     onOpenReview: () -> Unit,
 ) {
     val queue = approvals?.state?.collectAsStateWithLifecycle()?.value
@@ -421,6 +424,7 @@ private fun Banners(
                 iconFill = SolidColor(WF.colors.gold),
                 onClick = onOpenApprovals,
             )
+            FamilyRestNotice(visible = !queue.loading && !queue.isAuthoritative, onRetry = onRetryApprovals)
         }
         if (reviewBar) {
             KioskBanner(
