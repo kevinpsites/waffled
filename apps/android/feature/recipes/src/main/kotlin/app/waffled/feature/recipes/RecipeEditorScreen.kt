@@ -281,7 +281,22 @@ fun RecipeEditorScreen(
         }
     }
 
+    // ---- ingredient rows and their dragging ----
+
+    val listState = rememberLazyListState()
+    val runs = remember(draft.ingredients, pinned) { IngredientSections.runs(draft.ingredients, pinned) }
+    val ingredientItems = remember(runs) { IngredientItem.of(runs) }
+    val byUid = remember(draft.ingredients) { draft.ingredients.withIndex().associate { it.value.uid to it.index } }
+    val named = remember(draft.ingredients) { draft.ingredients.filterNot { it.isBlank } }
+    val sectionNames = remember(usedSections) { IngredientSections.names(usedSections) }
+    var focusAmount by remember { mutableStateOf<String?>(null) }
+
     fun save() {
+        draft.unreadableAmount?.let { row ->
+            errorText = "Can’t read the amount “${row.amount.trim()}” for ${row.name.trim()}. Use a number like 1.5 or 1 1/2."
+            focusAmount = row.uid
+            return
+        }
         saving = true
         errorText = null
         scope.launch {
@@ -301,16 +316,6 @@ fun RecipeEditorScreen(
             }
         }
     }
-
-    // ---- ingredient rows and their dragging ----
-
-    val listState = rememberLazyListState()
-    val runs = remember(draft.ingredients, pinned) { IngredientSections.runs(draft.ingredients, pinned) }
-    val ingredientItems = remember(runs) { IngredientItem.of(runs) }
-    val byUid = remember(draft.ingredients) { draft.ingredients.withIndex().associate { it.value.uid to it.index } }
-    val named = remember(draft.ingredients) { draft.ingredients.filterNot { it.isBlank } }
-    val sectionNames = remember(usedSections) { IngredientSections.names(usedSections) }
-    var focusAmount by remember { mutableStateOf<String?>(null) }
 
     // The list keeps its first visible row in place by key, so a drag that moves that row
     // would scroll the page along with it.
@@ -389,7 +394,8 @@ fun RecipeEditorScreen(
         EditorTopBar(
             title = if (isCreating) "New recipe" else if (keepOnSave) "Edit, then keep" else "Edit recipe",
             saving = saving,
-            canSave = draft.canSave && !saving,
+            // Saving before the upload lands would leave the photo out.
+            canSave = draft.canSave && !saving && !uploadingPhoto,
             onCancel = { close(onCancel) },
             onSave = ::save,
         )

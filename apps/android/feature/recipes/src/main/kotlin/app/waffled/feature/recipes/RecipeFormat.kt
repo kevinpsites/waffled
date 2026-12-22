@@ -37,6 +37,20 @@ object RecipeAmount {
         return if (trimmed == floor(trimmed)) trimmed.toInt().toString() else trimmed.toString()
     }
 
+    private val commaDecimal = Regex("""\d*,\d+""")
+    private val thousands = Regex("""[1-9]\d{0,2},\d{3}""")
+    private val readable = Regex("""[\d.\s/¼½¾⅓⅔⅛⅜⅝⅞]+""")
+
+    /**
+     * What someone typed: "1.5", "0,5", "1/2", "1 1/2", "1½". Null when it is no one number,
+     * which includes "1,250": a thousand to one cook and one and a quarter to another.
+     */
+    fun parse(typed: String): Double? {
+        val text = typed.trim().replace('⁄', '/')
+        val number = if (commaDecimal.matches(text) && !thousands.matches(text)) text.replace(',', '.') else text
+        return if (readable.matches(number)) StepChipText.parse(number) else null
+    }
+
     /** The whole "1½ cup" line, amount and unit together. */
     fun line(amount: Double?, unit: String?): String {
         val a = format(amount)

@@ -1,5 +1,6 @@
 package app.waffled.feature.recipes
 
+import app.waffled.core.network.WaffledJson
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -173,6 +174,77 @@ class RecipeEditorLogicTest {
         val silent = RecipeEditorDraft.hydrated(base, ParsedRecipe(ParsedRecipe.Meta(title = "Flan", mealType = "dinner", sourceName = "")), uid)
         assertEquals("main", silent.course)
         assertEquals("Grandma", silent.source)
+    }
+
+    /** Pasted markdown and photos carry the same step timers the server found in the text. */
+    @Test
+    fun anImportKeepsItsStepTimers() {
+        val parsed = WaffledJson.decodeFromString<ParsedRecipe>(
+            """{"recipe":{"title":"Flan"},"steps":[{"instruction":"Bake","ingredients":[],"timerSeconds":600},
+                {"instruction":"Cool","ingredients":[],"timerSeconds":null}]}""",
+        )
+        assertEquals(listOf(600, null), RecipeEditorDraft.hydrated(RecipeEditorDraft.create(uid), parsed, uid).steps.map { it.timerSeconds })
+    }
+
+    // ---- the photo -------------------------------------------------------------
+
+    private fun withPhoto(url: String?) = RecipeEditorDraft.edit(
+        RecipeDetailDTO(RecipeSummary(id = "r1", title = "Rice", imageUrl = url)), uid,
+    )
+
+    /** The server shows an uploaded photo over a link, so a new link has to drop the upload. */
+    @Test
+    fun aNewImageLinkDropsTheUploadedPhoto() {
+        val body = withPhoto("/media/k").withImageLink(" https://example.com/a.jpg ").body()
+        assertEquals(JsonPrimitive("https://example.com/a.jpg"), body["imageUrl"])
+        assertEquals(JsonNull, body["storageKey"])
+        assertEquals(JsonNull, body["contentType"])
+        assertTrue("storageKey" in withPhoto(null).withImageLink("https://example.com/a.jpg").body())
+    }
+
+    @Test
+    fun anUnchangedPhotoKeepsItsUpload() {
+        val d = withPhoto("/media/k")
+        for (same in listOf(d, d.withImageLink("https://x").withImageLink("/media/k"))) {
+            assertFalse("storageKey" in same.body())
+            assertFalse("contentType" in same.body())
+        }
+    }
+
+    // ---- amounts ---------------------------------------------------------------
+
+    @Test
+    fun anAmountReadsTheWayACookTypesIt() {
+        val typed = mapOf(
+            "2" to 2.0, "1.5" to 1.5, ".5" to 0.5, "0,5" to 0.5, "1,25" to 1.25, "0,125" to 0.125,
+            "1/2" to 0.5, "1 1/2" to 1.5, "1⁄2" to 0.5, "½" to 0.5, "1½" to 1.5, "1 ½" to 1.5, " 3 " to 3.0,
+        )
+        for ((text, amount) in typed) assertEquals(amount, RecipeAmount.parse(text), text)
+    }
+
+    /** "1,250" is a thousand to one cook and one and a quarter to another. */
+    @Test
+    fun anAmountThatIsNoOneNumberIsNotGuessed() {
+        for (text in listOf("", "a few", "2-3", "1/0", "1/", "1f", "NaN", "-1", "1,250", "1.2.3")) assertNull(RecipeAmount.parse(text), text)
+    }
+
+    @Test
+    fun aTypedFractionIsSavedAsItsAmount() {
+        val d = RecipeEditorDraft.create(uid).copy(ingredients = listOf(EditIngredient("a", "1 1/2", "cup", "rice")))
+        val row = d.body()["ingredients"]!!.jsonArray.single() as JsonObject
+        assertEquals(JsonPrimitive(1.5), row["amount"])
+        assertNull(d.unreadableAmount)
+    }
+
+    /** Saving it would drop what was typed. A row with no name isn't saved at all. */
+    @Test
+    fun theFirstAmountThatCannotBeReadIsNamed() {
+        val rows = listOf(
+            EditIngredient("a", "lots", name = " "),
+            EditIngredient("b", " ", name = "salt"),
+            EditIngredient("c", "a few", name = "limes"),
+        )
+        assertEquals("c", RecipeEditorDraft.create(uid).copy(ingredients = rows).unreadableAmount?.uid)
     }
 
     // ---- surviving a rotation --------------------------------------------------

@@ -268,7 +268,11 @@ data class ParsedRecipe(
     )
 
     @Serializable
-    data class Step(val instruction: String = "", val ingredients: List<String>? = null)
+    data class Step(
+        val instruction: String = "",
+        val ingredients: List<String>? = null,
+        val timerSeconds: Int? = null,
+    )
 }
 
 /**
