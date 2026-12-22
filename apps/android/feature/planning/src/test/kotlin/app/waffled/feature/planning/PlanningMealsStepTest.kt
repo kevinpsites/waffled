@@ -873,6 +873,15 @@ class PlanningMealsPlannerTest {
         assertEquals(listOf("2026-09-09", "2026-09-11", "2026-09-12"), model.current.filled.map { it.date })
     }
 
+    @Test fun `a fill that fails keeps the reviewed plan open`() = runTest {
+        val feed = MealsFeed().apply { fillFails = true }
+        val model = feed.model()
+        model.load(W, emptyList())
+        model.openPlanner()
+        assertFalse(model.applyPlan(W, listOf(planCard("2026-09-09", "Sheet-pan chicken", "r-sheet"))))
+        assertTrue(model.current.plannerOpen)
+    }
+
     @Test fun `an approved week that narrows to nothing is never sent`() = runTest {
         val feed = MealsFeed()
         val model = feed.model()

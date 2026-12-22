@@ -169,6 +169,7 @@ fun CookModeScreen(
                 progress = { if (session.steps.isEmpty()) 0f else (session.index + 1f) / session.steps.size },
                 color = WF.colors.primary,
                 trackColor = WF.colors.line,
+                gapSize = 0.dp,
                 drawStopIndicator = {},
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
             )

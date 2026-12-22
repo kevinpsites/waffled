@@ -315,13 +315,15 @@ class PlanningMealsModel(
     /** Applied through THIS STEP's fill, which alone refuses a decided night and returns a receipt. */
     suspend fun applyPlan(weekStart: String, approved: List<PlanCardDTO>): Boolean {
         val cards = PlanningMealsPlan.cards(approved, current.emptyDates)
-        _state.update { it.copy(plannerOpen = false) }
         // NEVER `cards: []`: the route answers 200 having written nothing.
         if (cards.isEmpty()) {
-            _state.update { it.copy(errorMessage = "Nothing in that plan landed on an empty night — the week was left as it is.") }
+            _state.update { it.copy(plannerOpen = false, errorMessage = "Nothing in that plan landed on an empty night — the week was left as it is.") }
             return false
         }
-        return planTheRest(weekStart, cards)
+        // A failed fill leaves the planner open, or the reviewed draft would be lost with it.
+        val landed = planTheRest(weekStart, cards)
+        if (landed) _state.update { it.copy(plannerOpen = false) }
+        return landed
     }
 
     // ---- the fill and its undo ----

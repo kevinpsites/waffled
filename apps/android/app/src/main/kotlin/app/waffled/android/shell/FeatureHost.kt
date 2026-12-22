@@ -699,7 +699,8 @@ private fun PantryPlanWeek(container: AppContainer, names: List<String>, onDone:
     val zone by container.syncManager.householdZone.collectAsStateWithLifecycle()
     val members by container.syncManager.members.collectAsStateWithLifecycle()
     val library by container.recipesModel.state.collectAsStateWithLifecycle()
-    val start = (weekStart ?: HouseholdWeekStart.parse(null)).weekStart(LocalDate.now(zone))
+    // Held while open: a new week starting underneath would drop the draft.
+    val start = remember(weekStart, zone) { (weekStart ?: HouseholdWeekStart.parse(null)).weekStart(LocalDate.now(zone)) }
     PlanWeekSheet(
         start = MealsFormat.ymd(start),
         weekDays = MealsFormat.weekDays(start),
