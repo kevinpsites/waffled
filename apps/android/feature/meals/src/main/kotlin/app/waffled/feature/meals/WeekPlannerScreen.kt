@@ -249,7 +249,7 @@ private fun DayCard(
                     SectionLabel(slot)
                     val night = day.night(slot)
                     if (night != null) PlanNightRow(night, busyPick, actions, drag, large = slot == "dinner")
-                    else DashedAddTile("Add $slot", Modifier.fillMaxWidth().height(64.dp)) { onAdd(slot) }
+                    else DashedAddTile("Add $slot", Modifier.fillMaxWidth().heightIn(min = 64.dp)) { onAdd(slot) }
                 }
             }
         }

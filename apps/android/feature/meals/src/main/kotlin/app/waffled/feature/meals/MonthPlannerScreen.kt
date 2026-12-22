@@ -448,7 +448,7 @@ private fun ChosenDayCard(
             }
             val night = day.night
             if (night != null) PlanNightRow(night, busyPick, actions, drag = null)
-            else DashedAddTile("Add dinner", Modifier.fillMaxWidth().height(64.dp), onClick = onAdd)
+            else DashedAddTile("Add dinner", Modifier.fillMaxWidth().heightIn(min = 64.dp), onClick = onAdd)
         }
     }
 }
