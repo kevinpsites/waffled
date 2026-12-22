@@ -60,6 +60,10 @@ fun WaffledTextField(
             )
         }
 
+        // Shared with the placeholder, whose line would otherwise be taller and sit off the text.
+        val style = LocalTextStyle.current.merge(
+            TextStyle(fontSize = WF.type.body.fontSize, color = WF.colors.ink),
+        )
         Box(
             Modifier
                 .fillMaxWidth()
@@ -73,9 +77,7 @@ fun WaffledTextField(
                 onValueChange = onValueChange,
                 enabled = enabled,
                 singleLine = singleLine,
-                textStyle = LocalTextStyle.current.merge(
-                    TextStyle(fontSize = WF.type.body.fontSize, color = WF.colors.ink),
-                ),
+                textStyle = style,
                 cursorBrush = SolidColor(WF.colors.primary),
                 keyboardOptions = keyboardOptions,
                 keyboardActions = keyboardActions,
@@ -87,7 +89,7 @@ fun WaffledTextField(
                     // A Box, so the placeholder and the text share one baseline.
                     Box(contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
                         if (value.isEmpty() && placeholder != null) {
-                            Text(placeholder, style = WF.type.body, color = WF.colors.ink3)
+                            Text(placeholder, style = style, color = WF.colors.ink3)
                         }
                         inner()
                     }
