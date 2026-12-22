@@ -6,13 +6,11 @@ worktrees that all merge into **one branch and one PR**.
 
 Status legend: ✅ verified on this machine · 🚧 planned · 🔄 in progress · ⚠️ decision needed
 
-> **Where we are (2026-10-07).** Phase 0 and Waves A, B, B.5, C, E and D are merged on
-> `android-port` (a phone app at near-full iOS parity plus the tablet kiosk). Weekly
-> Planning is finished in parallel and ships in this release. **Phase 5** (integration and
-> release plumbing) is in progress: `./waffled release` bumps the Android version, CI has a
-> Gradle job, and the docs are updated. Health Connect is deliberately not in this release
-> (§7.2). The branch sat idle from 2026-08-21 while `main` moved 922 commits (v0.13.1 →
-> v0.15.3); §9 records the reconciliation.
+> **Where we are (2026-12-22).** Every phase is done on `android-port`: the phone app at iOS
+> parity and the tablet kiosk, merged with `main` including the Cookbook redesign.
+> `./waffled release` bumps the Android version, CI has a Gradle job, and the docs are updated.
+> Health Connect is deliberately not in this release (§7.2). §9 records how the branch was
+> reconciled with `main`.
 
 ---
 
@@ -671,7 +669,7 @@ LOC — 56% of all feature code.**
 | `feature:kiosktoday` | `KioskDashboard` |
 | `feature:kioskcalendar` | `KioskCalendarView` |
 
-### Phase 5 — integration & release plumbing (serial) 🔄 in progress
+### Phase 5 — integration & release plumbing (serial) ✅
 
 1. Merge every feature branch into `android-port`; resolve; full `./gradlew test` +
    `assembleDebug`; install on the emulator **and** on the physical device.
