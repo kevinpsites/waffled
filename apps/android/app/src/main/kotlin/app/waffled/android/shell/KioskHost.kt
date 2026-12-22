@@ -147,6 +147,7 @@ private fun KioskPageBody(
 
 @Composable
 private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navigateTo: (KioskNav) -> Unit) {
+    val surfaceRev by container.surfaceRev.collectAsStateWithLifecycle()
     val sync = container.syncManager
     val eventsByDay by sync.eventsByDay.collectAsStateWithLifecycle()
     val zone by sync.householdZone.collectAsStateWithLifecycle()
@@ -226,6 +227,7 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
                     env = container.planningEnv(true),
                     onOpen = { navigateTo(KioskNav.Planning) },
                     kiosk = true,
+                    refreshKey = surfaceRev,
                 )
             }
         } else {
