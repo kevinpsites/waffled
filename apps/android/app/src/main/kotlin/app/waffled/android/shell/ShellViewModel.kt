@@ -12,6 +12,20 @@ import androidx.lifecycle.ViewModel
  * A process death still lands on Today, as iOS does.
  */
 class ShellViewModel : ViewModel() {
+    private var owner: Any? = null
+
+    /** Whoever signs in next, or the next household, starts on Today: the open pages are the last one's. */
+    fun begin(session: Any) {
+        if (owner === session) return
+        if (owner != null) {
+            nav = NavState(tab = TAB_TODAY)
+            kioskStacks = KioskPageStacks()
+            pendingEventId = null
+            kioskNavRequest = null
+        }
+        owner = session
+    }
+
     var nav by mutableStateOf(NavState<AppRoute>(tab = TAB_TODAY))
 
     /** An event the Calendar tab opens on arrival; cleared once its detail is showing. */

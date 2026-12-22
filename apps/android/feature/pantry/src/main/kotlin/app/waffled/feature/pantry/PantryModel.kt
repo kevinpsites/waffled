@@ -1,5 +1,6 @@
 package app.waffled.feature.pantry
 
+import app.waffled.core.network.RestFetch
 import androidx.compose.runtime.Immutable
 import app.waffled.core.network.MediaUrl
 import app.waffled.core.network.RefreshBus
@@ -183,7 +184,7 @@ class PantryModel(
     suspend fun load() {
         _loading.value = true
         try {
-            val fetched = runCatching { api.list() }
+            val fetched = RestFetch.result { api.list() }
             fetched.getOrNull()?.let { response ->
                 _config.value = response
                 domain.succeeded(derive(response.items, response))

@@ -1,5 +1,6 @@
 package app.waffled.feature.rewards
 
+import app.waffled.core.network.RestFetch
 import androidx.compose.runtime.Immutable
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
@@ -112,7 +113,7 @@ class RewardsModel(
     suspend fun load() {
         _loading.value = true
         try {
-            val fetched = runCatching {
+            val fetched = RestFetch.result {
                 coroutineScope {
                     val balances = async { api.balances() }
                     val catalog = async { api.catalog() }
@@ -129,7 +130,7 @@ class RewardsModel(
                     people = balances.people,
                     rewards = catalog.sortedBy { it.sortOrder },
                     pending = pending,
-                    archived = runCatching { api.archivedRewards() }.getOrDefault(emptyList()),
+                    archived = RestFetch.result { api.archivedRewards() }.getOrDefault(emptyList()),
                 )
             }
             // RestDomain contract: a real value replaces; null means the fetch FAILED —
@@ -137,7 +138,7 @@ class RewardsModel(
             // it loaded so we don't sit on a spinner forever.
             domain.apply(next)
             // Best-effort: the shop works without trading, so a failure keeps the last rates.
-            runCatching { api.conversions() }.onSuccess { _conversions.value = it }
+            RestFetch.result { api.conversions() }.onSuccess { _conversions.value = it }
         } finally {
             _loading.value = false
         }

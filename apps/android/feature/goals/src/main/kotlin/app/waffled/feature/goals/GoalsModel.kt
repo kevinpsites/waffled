@@ -1,5 +1,7 @@
 package app.waffled.feature.goals
 
+import kotlinx.coroutines.CancellationException
+import app.waffled.core.network.RestFetch
 import androidx.compose.runtime.Immutable
 import app.waffled.core.model.GoalSeries
 import app.waffled.core.network.RefreshBus
@@ -95,7 +97,13 @@ class GoalsModel(
     /** Fetch the lists, keep or re-pick the selection, then load that list's goals. */
     suspend fun loadLists() {
         _state.value = _state.value.copy(loading = true)
-        val fetched = runCatching { api.goalLists() }
+        val fetched = try {
+            RestFetch.result { api.goalLists() }
+        } catch (e: CancellationException) {
+            // Whoever asked has left; the next visit loads again.
+            _state.value = _state.value.copy(loading = _state.value.lists.isEmpty())
+            throw e
+        }
         val lists = fetched.getOrNull()
         if (lists == null) {
             _state.value = _state.value.copy(loading = false, error = true)
@@ -132,7 +140,7 @@ class GoalsModel(
             _state.value = _state.value.copy(goals = emptyList())
             return
         }
-        val fetched = runCatching { api.goalsIn(listId) }
+        val fetched = RestFetch.result { api.goalsIn(listId) }
         _state.value = fetched.getOrNull()
             ?.let { _state.value.copy(goals = it, error = false) }
             // Keep the goals already on screen: a card must never blank on a flaky network.
@@ -259,7 +267,7 @@ class GoalDetailModel(
      */
     suspend fun load() {
         _state.value = _state.value.copy(loading = true)
-        val fetched = runCatching {
+        val fetched = RestFetch.result {
             coroutineScope {
                 val detail = async { api.goalDetail(goal.id) }
                 // Only the editor's group picker reads the lists, so a failed read must not

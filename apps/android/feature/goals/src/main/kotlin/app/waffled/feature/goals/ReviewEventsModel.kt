@@ -1,5 +1,6 @@
 package app.waffled.feature.goals
 
+import app.waffled.core.network.RestFetch
 import androidx.compose.runtime.Immutable
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
@@ -102,7 +103,7 @@ class ReviewEventsModel(
      */
     suspend fun load() {
         _state.value = _state.value.copy(loading = true)
-        val fetched = runCatching {
+        val fetched = RestFetch.result {
             coroutineScope {
                 val recap = async { api.recap() }
                 val suggestions = async { api.suggestions() }

@@ -1,5 +1,6 @@
 package app.waffled.feature.calendar
 
+import app.waffled.core.network.RestFetch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -89,7 +90,7 @@ class CountdownsModel(
     enum class MutationOutcome { Refreshed, SavedButRefreshFailed }
 
     private suspend fun refresh(): Boolean {
-        val response = runCatching { fetchCountdowns() }.getOrNull()
+        val response = RestFetch.result { fetchCountdowns() }.getOrNull()
         response?.let {
             setItems(it.items)
             _sleeps.value = it.sleeps

@@ -1,5 +1,10 @@
 package app.waffled.feature.rewards
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.Dispatchers
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledHttp
@@ -386,5 +391,15 @@ class RewardsModelTest {
         """
 
         const val PENDING = """{"redemptions":[$REDEMPTION]}"""
+    }
+
+    @Test
+    fun leavingDuringALoadIsNotAFailedLoad() = runTest {
+        routes["/api/balances"] = MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)
+        val leaving = launch(Dispatchers.Default) { model.load() }
+        withContext(Dispatchers.Default) { while (paths.isEmpty()) delay(5) }
+        leaving.cancelAndJoin()
+        assertFalse(model.error)
+        assertFalse(model.loaded)
     }
 }

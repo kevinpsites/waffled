@@ -1,5 +1,6 @@
 package app.waffled.feature.goals
 
+import app.waffled.core.network.RestFetch
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -89,7 +90,7 @@ class GoalLogHostModel(
     /** Only the detail is required; the note chips and today are best-effort. */
     suspend fun load(meId: String?) {
         _state.value = _state.value.copy(loading = true)
-        val fetched = runCatching {
+        val fetched = RestFetch.result {
             coroutineScope {
                 val detail = async { api.goalDetail(goalId) }
                 val notes = async { runCatching { api.noteSuggestions(goalId, meId) }.getOrDefault(emptyList()) }

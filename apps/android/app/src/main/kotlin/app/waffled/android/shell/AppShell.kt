@@ -68,6 +68,7 @@ fun AppShell(
     val revisions by container.refreshBus.state.collectAsStateWithLifecycle()
     val tabs = remember(modules) { FlexSlot.tabs(modules) }
     val shell: ShellViewModel = viewModel()
+    remember(sessionScope) { shell.begin(sessionScope) }
     var nav by shell::nav
     var cookShown by rememberSaveable { mutableStateOf(false) }
     // null = closed; otherwise whether the mic starts on open.

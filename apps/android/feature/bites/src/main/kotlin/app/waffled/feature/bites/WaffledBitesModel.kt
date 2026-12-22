@@ -1,5 +1,6 @@
 package app.waffled.feature.bites
 
+import app.waffled.core.network.RestFetch
 import androidx.compose.runtime.Immutable
 import app.waffled.feature.bites.WaffledBitesApi.CountdownAction
 import app.waffled.feature.bites.WaffledBitesApi.CountdownKind
@@ -50,8 +51,7 @@ class WaffledBitesModel(
 
     suspend fun load() {
         val generation = ++loadGeneration
-        val result = runCatching { api.device(personId) }
-        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        val result = RestFetch.result { api.device(personId) }
         if (generation != loadGeneration) return
         _state.update { s ->
             val next = result.fold(

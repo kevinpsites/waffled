@@ -1,5 +1,6 @@
 package app.waffled.android.session
 
+import app.waffled.core.network.RestFetch
 import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.model.Person
 import app.waffled.core.sync.SyncManager
@@ -41,7 +42,7 @@ class IdentityStore(
 
     /** Read once and on every deliberate refresh. A failed read keeps what we had. */
     suspend fun load() {
-        val id = runCatching { api.identity() }.getOrNull() ?: return
+        val id = RestFetch.result { api.identity() }.getOrNull() ?: return
         sync.setGrants(id.person)
         _rewardsEnabled.value = id.rewardsEnabled
         _restWeekStart.value = id.weekStart
@@ -49,7 +50,7 @@ class IdentityStore(
         sync.setModules(id.modules)
         id.timezone?.let { tz -> runCatching { ZoneId.of(tz) }.getOrNull()?.let(sync::setHouseholdZone) }
         if (sync.members.value.isEmpty()) {
-            runCatching { api.persons() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let(sync::setMembers)
+            RestFetch.result { api.persons() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let(sync::setMembers)
         }
     }
 

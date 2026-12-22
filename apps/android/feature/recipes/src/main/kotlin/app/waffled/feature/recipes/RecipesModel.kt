@@ -1,5 +1,7 @@
 package app.waffled.feature.recipes
 
+import kotlinx.coroutines.CancellationException
+import app.waffled.core.network.RestFetch
 import androidx.compose.runtime.Immutable
 import app.waffled.core.model.RecipeRef
 import app.waffled.core.network.MediaUrl
@@ -81,10 +83,16 @@ class RecipesModel(
         _state.value = _state.value.copy(loading = true)
         // Plates come from a different endpoint, and a server predating Meal Builder
         // simply has none — which must not blank the recipes alongside them.
-        val (r, m) = coroutineScope {
-            val fetchedRecipes = async { runCatching { api.library() }.getOrNull() }
-            val fetchedMeals = async { runCatching { api.savedMeals() }.getOrNull() }
-            fetchedRecipes.await() to fetchedMeals.await()
+        val (r, m) = try {
+            coroutineScope {
+                val fetchedRecipes = async { RestFetch.result { api.library() }.getOrNull() }
+                val fetchedMeals = async { RestFetch.result { api.savedMeals() }.getOrNull() }
+                fetchedRecipes.await() to fetchedMeals.await()
+            }
+        } catch (e: CancellationException) {
+            // Whoever asked has left; the next visit loads again.
+            _state.value = _state.value.copy(loading = _state.value.recipes.isEmpty())
+            throw e
         }
         val nextRecipes = r ?: _state.value.recipes
         val nextMeals = m.orEmpty()

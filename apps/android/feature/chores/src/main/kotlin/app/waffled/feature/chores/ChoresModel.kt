@@ -1,5 +1,6 @@
 package app.waffled.feature.chores
 
+import app.waffled.core.network.RestFetch
 import androidx.compose.runtime.Immutable
 import app.waffled.core.model.Person
 import app.waffled.core.network.MediaUrl
@@ -231,7 +232,7 @@ class ChoresModel(
     suspend fun load() {
         _loading.value = true
         try {
-            val fetched = runCatching { api.instances(_date.value) }
+            val fetched = RestFetch.result { api.instances(_date.value) }
             // RestDomain contract: a real list (even an empty one) replaces; null means
             // the fetch FAILED — keep what we had so a flaky network never blanks the
             // board, but still mark it loaded so we don't sit on a spinner forever.
@@ -244,13 +245,13 @@ class ChoresModel(
 
     /** The approvals queue. Safe to call for anyone — the server scopes what it returns. */
     suspend fun loadAwaiting() {
-        runCatching { api.awaiting() }
+        RestFetch.result { api.awaiting() }
             .onSuccess { _awaiting.value = toRows(it) }
     }
 
     /** The household's reward currencies. Loaded once; failure just leaves the star. */
     suspend fun loadCurrencies() {
-        runCatching { api.currencies() }.onSuccess { _currencies.value = it }
+        RestFetch.result { api.currencies() }.onSuccess { _currencies.value = it }
     }
 
     suspend fun shift(days: Int) {

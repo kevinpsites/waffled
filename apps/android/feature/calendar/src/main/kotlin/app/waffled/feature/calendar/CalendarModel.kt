@@ -1,5 +1,6 @@
 package app.waffled.feature.calendar
 
+import app.waffled.core.network.RestFetch
 import androidx.compose.runtime.Immutable
 import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.model.Person
@@ -113,13 +114,13 @@ class CalendarModel(
      * colours or a stale zone never look like a clean load. Returns whether both reads landed.
      */
     suspend fun refresh(api: CalendarApi): Boolean {
-        val settings = runCatching { api.householdSettings() }
+        val settings = RestFetch.result { api.householdSettings() }
         settings.getOrNull()?.let {
             setZone(it.zone)
             setMembers(it.members)
             setRestWeekStart(it.weekStart)
         }
-        val display = runCatching { api.householdDisplay() }
+        val display = RestFetch.result { api.householdDisplay() }
         display.getOrNull()?.let(::setDisplay)
 
         val failure = settings.exceptionOrNull() ?: display.exceptionOrNull()

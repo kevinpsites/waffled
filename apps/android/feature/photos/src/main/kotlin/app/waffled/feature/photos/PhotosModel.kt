@@ -1,5 +1,6 @@
 package app.waffled.feature.photos
 
+import app.waffled.core.network.RestFetch
 import androidx.compose.runtime.Immutable
 import app.waffled.core.network.MediaUrl
 import app.waffled.core.network.RefreshBus
@@ -101,7 +102,7 @@ class PhotosModel(
         val generation = loadGeneration.incrementAndGet()
         _loading.value = true
         try {
-            val rows = runCatching { api.list().map(::toRow) }
+            val rows = RestFetch.result { api.list().map(::toRow) }
             if (generation != loadGeneration.get()) return
             // RestDomain contract: a real list (even an empty one) replaces; null means
             // the fetch FAILED — keep what we had so a flaky network never blanks the

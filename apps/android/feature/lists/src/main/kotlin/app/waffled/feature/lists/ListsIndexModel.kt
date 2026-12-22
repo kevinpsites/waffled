@@ -1,5 +1,7 @@
 package app.waffled.feature.lists
 
+import kotlinx.coroutines.CancellationException
+import app.waffled.core.network.RestFetch
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,8 +44,10 @@ class ListsIndexModel(
         _loading.value = true
         try {
             _lists.value = api.lists()
-            _templates.value = runCatching { api.templates() }.getOrDefault(emptyList())
+            _templates.value = RestFetch.result { api.templates() }.getOrDefault(emptyList())
             _error.value = false
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             _error.value = true
         } finally {
