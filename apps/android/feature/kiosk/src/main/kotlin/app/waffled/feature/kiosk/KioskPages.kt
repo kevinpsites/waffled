@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.FamilyColor
+import app.waffled.core.design.KioskHeaderButton
+import app.waffled.core.design.KioskPageHeader
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.WaffledLoading
@@ -66,37 +68,6 @@ import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-/** A serif title + subtitle header for kiosk pages, with an optional trailing action. */
-@Composable
-fun KioskPageHeader(
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    trailing: @Composable RowScope.() -> Unit = {},
-) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = WF.type.serif(34.sp), color = WF.colors.ink)
-            Text(subtitle, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink3)
-        }
-        Spacer(Modifier.width(12.dp))
-        trailing()
-    }
-}
-
-/** The coral pill action for a page header's trailing slot. White on the saturated fill. */
-@Composable
-fun KioskHeaderButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Row(
-        Modifier.clip(CircleShape).background(WF.colors.primary).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(14.dp))
-        Text(label, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold), color = Color.White)
-    }
-}
 
 /** The kiosk-sized card surface (iOS `KioskCard`): a [WaffledCard] with roomier padding. */
 @Composable

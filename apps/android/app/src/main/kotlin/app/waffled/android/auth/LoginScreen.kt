@@ -33,7 +33,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.waffled.android.R
+import app.waffled.core.design.R
 import app.waffled.core.auth.AuthStatus
 import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.WF

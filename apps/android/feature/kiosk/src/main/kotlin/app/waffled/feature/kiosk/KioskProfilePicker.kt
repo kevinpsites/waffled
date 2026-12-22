@@ -58,6 +58,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.WF
+import app.waffled.core.design.WaffledMark
 import app.waffled.core.design.WaffledLoading
 import app.waffled.core.design.WaffledTextField
 import app.waffled.core.design.wfShadow1
@@ -147,7 +148,7 @@ fun KioskProfilePicker(kiosk: KioskMode, server: KioskServerAddress, modifier: M
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                KioskMark(80.dp)
+                WaffledMark(80.dp)
                 Text(modeState.deviceLabel ?: "Family hub", style = WF.type.serif(34.sp, FontWeight.Bold), color = WF.colors.ink)
                 Text("Who’s using the tablet?", style = TextStyle(fontSize = 18.sp), color = WF.colors.ink3)
             }
@@ -365,12 +366,6 @@ internal fun CloseButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
         modifier.size(40.dp).clip(CircleShape).background(WF.colors.card2).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(Icons.Filled.Close, "Close", tint = WF.colors.ink2, modifier = Modifier.size(16.dp)) }
-}
-
-/** The Waffled mark. Android has no bundled mark asset yet, so this matches LoginScreen. */
-@Composable
-internal fun KioskMark(size: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
-    Text("🧇", modifier, style = TextStyle(fontSize = (size.value * 0.8f).sp))
 }
 
 /**

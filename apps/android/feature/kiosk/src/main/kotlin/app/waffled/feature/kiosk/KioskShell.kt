@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.WF
+import app.waffled.core.design.WaffledMark
 import app.waffled.core.design.WaffledIcons
 import app.waffled.core.design.wfShadow1
 import app.waffled.core.model.Person
@@ -451,7 +452,7 @@ fun KioskBootCover(stalled: Boolean, detail: String?, onRetry: () -> Unit, onSig
                 label = "pulse",
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                KioskMark(116.dp, Modifier.scale(pulse))
+                WaffledMark(116.dp, Modifier.scale(pulse))
                 Text("Setting up your family hub…", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink3)
             }
         } else {
@@ -460,7 +461,7 @@ fun KioskBootCover(stalled: Boolean, detail: String?, onRetry: () -> Unit, onSig
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                KioskMark(96.dp, Modifier.alpha(0.7f))
+                WaffledMark(96.dp, Modifier.alpha(0.7f))
                 Text("Couldn’t reach your hub", style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink)
                 Text(
                     "Still connecting to sync. Check this device’s Server address and your network — or sign out and back in.",

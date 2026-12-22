@@ -72,6 +72,7 @@ fun KioskHost(container: AppContainer, shell: ShellViewModel, actions: ShellActi
         KioskNav.Settings to page(KioskNav.Settings) { a, _ -> RouteHost(AppRoute.Settings(), container, a, showBack = false) },
     )
 
+    val motion by container.devicePrefs.screensaverMotion.collectAsStateWithLifecycle()
     KioskRoot(
         sync = sync,
         kiosk = container.kioskMode,
@@ -83,6 +84,7 @@ fun KioskHost(container: AppContainer, shell: ShellViewModel, actions: ShellActi
         onCapture = onCapture,
         onRetry = { container.restartSync() },
         onSignOut = actions.signOut,
+        screensaverMotion = motion,
         requestedNav = shell.kioskNavRequest,
         onRequestedNavConsumed = { shell.kioskNavRequest = null },
     )

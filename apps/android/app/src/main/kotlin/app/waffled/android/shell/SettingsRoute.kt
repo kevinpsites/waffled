@@ -6,7 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
-import app.waffled.android.R
+import app.waffled.core.design.R
 import app.waffled.android.BuildConfig
 import app.waffled.feature.familynight.FamilyNightSettingsModel
 import app.waffled.feature.familynight.FamilyNightSettingsScreen
