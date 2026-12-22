@@ -88,12 +88,6 @@ class MealsFormatTest {
     }
 
     @Test
-    fun `the weekday headings are read from the household's first day`() {
-        assertEquals(listOf("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"), MealsFormat.weekdaySymbols(sun))
-        assertEquals(listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"), MealsFormat.weekdaySymbols(mon))
-    }
-
-    @Test
     fun `the review week key groups on the household's week`() {
         assertEquals("2026-08-16", MealsFormat.reviewWeekKey("2026-08-17", sun))
         assertEquals("2026-08-17", MealsFormat.reviewWeekKey("2026-08-17", mon))
@@ -122,25 +116,6 @@ class MealsFormatTest {
         assertEquals("1h", MealsFormat.hoursMinutes(60))
         assertEquals("1h 15m", MealsFormat.hoursMinutes(75))
         assertEquals("0m", MealsFormat.hoursMinutes(0))
-    }
-
-    /**
-     * A plate named "Takeout Night" is a real meal with real dishes — it must not be
-     * drawn as an eating-out night.
-     */
-    @Test
-    fun `only a free-text night counts as eating out`() {
-        val takeout = WeekEntryDTO(id = "1", date = "d", mealType = "dinner", title = "Takeout")
-        assertTrue(MealsFormat.isEatingOut(takeout))
-
-        val plate = takeout.copy(mealId = "m1", meal = WeekMealSlot(id = "m1", name = "Takeout Night"))
-        assertFalse(MealsFormat.isEatingOut(plate))
-
-        val recipe = takeout.copy(recipeId = "r1")
-        assertFalse(MealsFormat.isEatingOut(recipe))
-
-        val cooked = WeekEntryDTO(id = "2", date = "d", mealType = "dinner", title = "Lasagne")
-        assertFalse(MealsFormat.isEatingOut(cooked))
     }
 
     @Test

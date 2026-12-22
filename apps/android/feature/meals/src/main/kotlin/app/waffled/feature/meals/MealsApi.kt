@@ -1,5 +1,6 @@
 package app.waffled.feature.meals
 
+import app.waffled.core.food.PlanEntryKind
 import app.waffled.core.network.TokenProvider
 import app.waffled.core.network.WaffledApiException
 import app.waffled.core.network.WaffledHttp
@@ -43,7 +44,15 @@ class MealsApi(
     private val tokens: TokenProvider,
 ) {
 
-    @Serializable private data class WeekEnvelope(val entries: List<WeekEntryDTO> = emptyList())
+    @Serializable
+    private data class WeekEnvelope(
+        val entries: List<WeekEntryDTO> = emptyList(),
+        val grocery: GroceryCountDTO? = null,
+    )
+
+    /** A planned window plus the grocery count, null while the Lists module is off. */
+    data class WeekPlan(val entries: List<WeekEntryDTO>, val grocery: GroceryCountDTO?)
+
     @Serializable private data class MealsEnvelope(val meals: List<MealDTO> = emptyList())
     @Serializable private data class MealEnvelope(val meal: MealDTO)
     @Serializable private data class AddedEnvelope(val added: Int = 0)
@@ -62,6 +71,14 @@ class MealsApi(
             parameter("start", start)
             if (days != null) parameter("days", days)
         }.entries
+
+    /** [mealsWeek] with how much is left to buy for the household week [start] falls in. */
+    suspend fun mealsWeekPlan(start: String, days: Int? = null): WeekPlan =
+        send<WeekEnvelope>(HttpMethod.Get, "api/meals/week") {
+            parameter("start", start)
+            if (days != null) parameter("days", days)
+            parameter("grocery", 1)
+        }.let { WeekPlan(it.entries, it.grocery) }
 
     /**
      * [mealsWeek], or null when the fetch failed.
@@ -87,6 +104,10 @@ class MealsApi(
     suspend fun meal(id: String): MealDTO =
         send<MealEnvelope>(HttpMethod.Get, "api/meals/$id").meal
 
+    /** One recipe's library fields, for a dish the picker just handed back. */
+    suspend fun recipe(id: String): RecipeSummary =
+        send<RecipeEnvelope>(HttpMethod.Get, "api/recipes/$id").recipe
+
     // ---- planning one slot ------------------------------------------------------
 
     /**
@@ -98,7 +119,9 @@ class MealsApi(
      * the row, so renaming the plate would stop showing here.
      *
      * Every key omitted is written as null server-side, which is exactly what makes
-     * replacing a recipe night with free text actually clear the recipe.
+     * replacing a recipe night with free text actually clear the recipe. [detail] is the
+     * exception: absent, the server keeps the night's old line while its kind is unchanged,
+     * so [writeDetail] sends it even when null.
      */
     suspend fun planMeal(
         date: String,
@@ -107,6 +130,9 @@ class MealsApi(
         title: String? = null,
         cookPersonId: String? = null,
         mealId: String? = null,
+        kind: String? = null,
+        detail: String? = null,
+        writeDetail: Boolean = false,
     ) {
         sendUnit(HttpMethod.Post, "api/meals/plan") {
             jsonBody(
@@ -116,6 +142,8 @@ class MealsApi(
                     if (recipeId != null) put("recipeId", recipeId)
                     if (mealId != null) put("mealId", mealId)
                     if (title != null) put("title", title)
+                    if (kind != null) put("kind", kind)
+                    if (writeDetail) put("detail", detail)
                     if (cookPersonId != null) put("cookPersonId", cookPersonId)
                 },
             )
@@ -148,15 +176,18 @@ class MealsApi(
      */
     suspend fun perform(op: MealPlanSwap.Op) {
         val e = op.entry ?: return clearMeal(op.date, op.mealType)
-        // Recipe, plate, or neither. Only that last case needs a title.
-        val freeText = e.recipeId == null && !e.isMealBacked
+        // Recipe, plate, or neither. Only that last case needs a title and a kind.
+        val kind = PlanEntryKind.of(e).takeUnless { it.cooks }
         planMeal(
             date = op.date,
             mealType = op.mealType,
             recipeId = e.recipeId,
-            title = if (freeText) (e.title ?: e.displayTitle) else null,
+            title = kind?.let { e.title ?: it.label },
             cookPersonId = e.cook?.personId,
             mealId = e.mealId,
+            kind = kind?.wire,
+            detail = e.detail,
+            writeDetail = true,
         )
     }
 
@@ -164,7 +195,10 @@ class MealsApi(
     suspend fun perform(op: MealPlanApply.Op) {
         when (op) {
             is MealPlanApply.Op.Set ->
-                planMeal(op.date, op.mealType, recipeId = op.recipeId, title = op.title, mealId = op.mealId)
+                planMeal(op.date, op.mealType, recipeId = op.recipeId, title = op.title)
+            is MealPlanApply.Op.Placeholder ->
+                planMeal(op.date, op.mealType, title = op.title, kind = op.kind, detail = op.detail, writeDetail = true)
+            is MealPlanApply.Op.SchedulePlate -> scheduleMeal(op.mealId, op.date, op.mealType)
             is MealPlanApply.Op.Clear -> clearMeal(op.date, op.mealType)
             is MealPlanApply.Op.Rebuild -> rebuildGrocery(op.weekStart)
         }

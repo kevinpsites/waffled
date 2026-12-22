@@ -17,6 +17,10 @@ typealias WeekMealDish = app.waffled.core.food.WeekMealDish
 typealias WeekMealSlot = app.waffled.core.food.WeekMealSlot
 typealias WeekEntryDTO = app.waffled.core.food.WeekEntryDTO
 
+/** How much is left to buy for one household week. */
+@Serializable
+data class GroceryCountDTO(val weekStart: String, val toBuy: Int = 0)
+
 /**
  * One AI-suggested meal for a night (mirrors the server `PlanCard`).
  *
@@ -178,6 +182,10 @@ val WeekEntryDTO.platePlaceholder: MealDTO?
             dishes = it.recipes,
         )
     }
+
+/** GET /api/recipes/:id, without the ingredients and steps the planner doesn't need. */
+@Serializable
+internal data class RecipeEnvelope(val recipe: RecipeSummary)
 
 /**
  * A recipe as the library lists it.

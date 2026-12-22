@@ -1,5 +1,10 @@
 package app.waffled.feature.meals
 
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonNull
+import app.waffled.core.network.WaffledJson
 import app.waffled.core.network.WaffledHttp
 import app.waffled.core.testing.ApiTestHarness
 import io.ktor.client.HttpClient
@@ -204,6 +209,82 @@ class MealsApiTest {
         assertFalse(body.contains(""""title""""))
     }
 
+    private suspend fun moveBody(entry: WeekEntryDTO): JsonObject {
+        harness.enqueueJson("""{"entry":{"id":"e1","date":"2026-07-15","mealType":"dinner"}}""")
+        api.perform(MealPlanSwap.Op("2026-07-15", "dinner", entry))
+        return WaffledJson.parseToJsonElement(lastBody()).jsonObject
+    }
+
+    /** The kind is sent as well as the words: "Monk's delivery night" would be guessed wrong. */
+    @Test
+    fun `a moved eating-out night keeps its kind and detail`() = runTest {
+        val body = moveBody(
+            WeekEntryDTO("e1", "2026-07-13", "dinner", title = "Eating out", kind = "eating_out", detail = "Monk’s Café"),
+        )
+        assertEquals("Eating out", body["title"]?.jsonPrimitive?.content)
+        assertEquals("eating_out", body["kind"]?.jsonPrimitive?.content)
+        assertEquals("Monk’s Café", body["detail"]?.jsonPrimitive?.content)
+    }
+
+    /**
+     * The server keeps the target's old line when `detail` is absent and the kind matches, so
+     * a night with no line has to clear it.
+     */
+    @Test
+    fun `a moved night with no detail clears the line the target had`() = runTest {
+        val leftovers = moveBody(WeekEntryDTO("e1", "2026-07-13", "dinner", title = "Leftovers", kind = "leftovers"))
+        assertEquals(JsonNull, leftovers["detail"])
+        val recipe = moveBody(WeekEntryDTO("e1", "2026-07-13", "dinner", recipeId = "r1", kind = "recipe"))
+        assertEquals(JsonNull, recipe["detail"])
+        assertFalse("kind" in recipe)
+        assertFalse("title" in recipe)
+    }
+
+    /** A recipe night whose recipe was deleted reads as a note, and the server refuses nothing else. */
+    @Test
+    fun `a moved night whose recipe is gone is written as a note`() = runTest {
+        val body = moveBody(WeekEntryDTO("e1", "2026-07-13", "dinner", kind = "recipe"))
+        assertEquals("note", body["kind"]?.jsonPrimitive?.content)
+        assertEquals("Note", body["title"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `a placeholder night sends its kind and always its detail`() = runTest {
+        repeat(2) { harness.enqueueJson("""{"entry":{"id":"e1","date":"2026-07-13","mealType":"dinner"}}""") }
+        api.perform(MealPlanApply.Op.Placeholder("2026-07-13", "dinner", "eating_out", "Eating out", "Monk’s Café"))
+        api.perform(MealPlanApply.Op.Placeholder("2026-07-13", "dinner", "note", "Takeout Tuesday", null))
+
+        val first = WaffledJson.parseToJsonElement(lastBody()).jsonObject
+        assertEquals("eating_out", first["kind"]?.jsonPrimitive?.content)
+        assertEquals("Monk’s Café", first["detail"]?.jsonPrimitive?.content)
+        val second = WaffledJson.parseToJsonElement(lastBody()).jsonObject
+        assertEquals("Takeout Tuesday", second["title"]?.jsonPrimitive?.content)
+        assertEquals(JsonNull, second["detail"])
+    }
+
+    @Test
+    fun `a picked plate goes through schedule, which copies a saved one`() = runTest {
+        harness.enqueueJson("{}")
+        api.perform(MealPlanApply.Op.SchedulePlate("m1", "2026-07-13", "dinner"))
+        assertEquals("/api/meals/m1/schedule", harness.takeRequest().path)
+    }
+
+    // ---- the grocery count -----------------------------------------------------
+
+    @Test
+    fun `the plan asks for the grocery count and reads it present, null or absent`() = runTest {
+        harness.enqueueJson("""{"start":"2026-12-06","entries":[],"grocery":{"weekStart":"2026-12-06","toBuy":14}}""")
+        harness.enqueueJson("""{"start":"2026-12-06","entries":[],"grocery":null}""")
+        harness.enqueueJson("""{"start":"2026-12-06","entries":[]}""")
+
+        assertEquals(GroceryCountDTO("2026-12-06", 14), api.mealsWeekPlan("2026-12-06").grocery)
+        assertEquals("/api/meals/week?start=2026-12-06&grocery=1", harness.takeRequest().path)
+        // null = the Lists module is off, so the Plan hides its button.
+        assertEquals(null, api.mealsWeekPlan("2026-12-06", days = 1).grocery)
+        assertEquals("/api/meals/week?start=2026-12-06&days=1&grocery=1", harness.takeRequest().path)
+        assertEquals(null, api.mealsWeekPlan("2026-12-06").grocery)
+    }
+
     @Test
     fun `performing a move op with a null entry clears the slot`() = runTest {
         harness.enqueueJson("", status = 204)
@@ -230,6 +311,38 @@ class MealsApiTest {
     }
 
     // ---- drafting ---------------------------------------------------------------
+
+    @Test
+    fun `a minimal month request sends only its start and guardrails`() = runTest {
+        harness.enqueueJson("""{"start":"2026-12-01"}""")
+        api.planMonth(
+            start = "2026-12-01", weekdays = emptyList(), skipDates = null, dates = null, cookingFor = null,
+            keepInMind = "", useUp = emptyList(), avoidTitles = null, allowRepeats = false, repeatGapDays = 14,
+            weekdayThemes = emptyMap(), weeknightMaxMin = null, leftovers = true,
+        )
+        assertEquals(
+            WaffledJson.parseToJsonElement("""{"start":"2026-12-01","allowRepeats":false,"repeatGapDays":14,"leftovers":true}"""),
+            WaffledJson.parseToJsonElement(lastBody()),
+        )
+    }
+
+    @Test
+    fun `a filled month request sends every field`() = runTest {
+        harness.enqueueJson("""{"start":"2026-12-01"}""")
+        api.planMonth(
+            start = "2026-12-01", weekdays = listOf(1, 3), skipDates = listOf("2026-12-25"), dates = listOf("2026-12-02"),
+            cookingFor = 4, keepInMind = "no nuts", useUp = listOf("kale"), avoidTitles = listOf("Tacos"),
+            allowRepeats = true, repeatGapDays = 7, weekdayThemes = mapOf("1" to "pasta"), weeknightMaxMin = 30, leftovers = false,
+        )
+        assertEquals(
+            WaffledJson.parseToJsonElement(
+                """{"start":"2026-12-01","weekdays":[1,3],"skipDates":["2026-12-25"],"dates":["2026-12-02"],"cookingFor":4,
+                    "keepInMind":"no nuts","useUp":["kale"],"avoidTitles":["Tacos"],"allowRepeats":true,"repeatGapDays":7,
+                    "weekdayThemes":{"1":"pasta"},"weeknightMaxMin":30,"leftovers":false}""",
+            ),
+            WaffledJson.parseToJsonElement(lastBody()),
+        )
+    }
 
     @Test
     fun `planWeek sends the guardrails and omits the empty ones`() = runTest {

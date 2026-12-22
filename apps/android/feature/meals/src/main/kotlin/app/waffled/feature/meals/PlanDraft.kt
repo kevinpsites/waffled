@@ -119,11 +119,8 @@ object PlanDraft {
 /**
  * Where a planned meal may be moved to.
  *
- * The planner offers an explicit "Move to…" list rather than a drag. iOS uses a custom
- * non-text UTI so a TextField can't intercept the drop; Compose has no equivalent
- * payload-typing trick and its drag-and-drop modifiers are still experimental, so a drag
- * here would be both fragile and worse to use one-handed. Which slots the list contains
- * is logic, not layout, so it lives here and is tested.
+ * The "Move to…" list is the drag's counterpart for TalkBack and for one hand. Which slots
+ * it contains is logic, not layout, so it lives here and is tested.
  */
 object MoveTargets {
 

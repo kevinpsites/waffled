@@ -1,6 +1,7 @@
 package app.waffled.feature.meals
 
 import org.junit.Test
+import app.waffled.core.food.NightDish
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -349,5 +350,21 @@ class MealPlanSwapPlateTest {
         assertNotNull(target)
         assertEquals("m1", target.mealId)
         assertEquals(2, target.dishCount)
+    }
+
+    /** The card draws its picks from the entry, so they travel; cooked belongs to its night. */
+    @Test
+    fun `a moved night keeps its kind, detail and dishes but not its cooked status`() {
+        val plate = plateEntry("2026-07-13", "dinner", "Shrimp night", "m1").copy(
+            kind = "meal", detail = "Shrimp · White rice", status = "cooked",
+            dishes = listOf(NightDish(recipeId = "r3", title = "Bok choy", source = "pick", slotId = "s3", pickIndex = 0, locked = true)),
+        )
+        val moved = MealPlanSwap.apply(listOf(plate), "2026-07-13", "dinner", "2026-07-15", "dinner")
+            ?.at("2026-07-15", "dinner")
+        assertNotNull(moved)
+        assertEquals("meal", moved.kind)
+        assertEquals("Shrimp · White rice", moved.detail)
+        assertEquals("s3", moved.dishes?.first()?.slotId)
+        assertNull(moved.status)
     }
 }

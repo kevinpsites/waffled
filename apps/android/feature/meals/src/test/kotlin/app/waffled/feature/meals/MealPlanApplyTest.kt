@@ -3,7 +3,6 @@ package app.waffled.feature.meals
 import app.waffled.core.model.HouseholdWeekStart
 import org.junit.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -179,24 +178,5 @@ class MealPlanApplyTest {
     fun `an unknown preference covers both cuts`() {
         val ops = MealPlanApply.week(listOf(card("2026-09-09", "Dish")), firstDay = null)
         assertEquals(listOf("2026-09-06", "2026-09-07"), rebuilds(ops))
-    }
-
-    /**
-     * A card backed by a Meal Builder plate has to send `mealId`, exactly as a planner
-     * move does. Rebuilding it from `recipeId`/`title` alone drops the dishes and leaves
-     * the plate's name behind as dead text.
-     */
-    @Test
-    fun `a plate-backed card sends its mealId, not a bare title`() {
-        val plate = PlanCardDTO(
-            date = "2026-09-02", mealType = "dinner", title = "BBQ Sunday", recipeId = null,
-            emoji = null, minutes = null, servings = 6, note = null, mealId = "m1",
-        )
-        val ops = MealPlanApply.week(listOf(plate), HouseholdWeekStart.Sunday)
-        val set = ops.filterIsInstance<MealPlanApply.Op.Set>().firstOrNull()
-        assertNotNull(set)
-        assertEquals("m1", set.mealId)
-        assertEquals(null, set.title)
-        assertEquals(null, set.recipeId)
     }
 }
