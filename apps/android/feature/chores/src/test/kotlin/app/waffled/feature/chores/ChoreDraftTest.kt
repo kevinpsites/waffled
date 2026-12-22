@@ -202,4 +202,21 @@ class ChoreDraftTest {
         assertEquals("2026-10-07", draft.dueOn)
         assertEquals("", ChoreDraft.forNew(null, "2026-10-07").title)
     }
+
+    /** A reward is currency: without chore.manage the server refuses the whole save over it. */
+    @Test
+    fun `without permission to set a reward none is sent`() {
+        val body = ChoreDraft(title = "x", rewardAmount = 5, currencyKey = "sticks")
+            .toBody(currencyCount = 2, canSetReward = false)
+
+        assertFalse(body.containsKey("rewardAmount"))
+        assertFalse(body.containsKey("rewardCurrency"))
+        assertEquals(JsonPrimitive("x"), body["title"])
+    }
+
+    @Test
+    fun `a new chore starts at one star only for someone who may set a reward`() {
+        assertEquals(1, ChoreDraft.forNew(null, "2026-12-22").rewardAmount)
+        assertEquals(0, ChoreDraft.forNew(null, "2026-12-22", canSetReward = false).rewardAmount)
+    }
 }

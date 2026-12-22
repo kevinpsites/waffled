@@ -44,6 +44,10 @@ data class ChorePermissions(
     fun canReassign(status: String): Boolean =
         canManage && status == ChoresApi.STATUS_PENDING
 
+    /** Who may be named as having done an up-for-grabs chore: anyone for a manager, else only you. */
+    fun claimCandidates(members: List<Person>, viewerId: String?): List<Person> =
+        if (canManage) members else members.filter { it.id == viewerId }
+
     companion object {
         /** Nothing granted — the state a shared device shows before anyone claims it. */
         val NONE = ChorePermissions(canManage = false, canApprove = false)

@@ -107,6 +107,23 @@ object ChoreDates {
             .format(time.atDate(EPOCH_DAY).atZone(UTC))
     }
 
+    /** "Dec 22, 2026". Unparseable input is returned unchanged. */
+    fun dayLabel(date: String, locale: Locale = Locale.getDefault()): String =
+        parse(date)?.let { format(it, "MMM d, yyyy", locale) } ?: date
+
+    /** The strip at the leading edge, in dp, that the system back gesture owns. */
+    private const val BACK_EDGE = 30f
+
+    /**
+     * The day step for a drag, in dp: `+1` when flicked left, `-1` right, null when it is too
+     * small, too vertical, or started where the back gesture lives.
+     */
+    fun swipeStep(startX: Float, dx: Float, dy: Float): Int? = when {
+        startX < BACK_EDGE || abs(dx) <= 50f || abs(dx) <= abs(dy) * 1.5f -> null
+        dx < 0 -> 1
+        else -> -1
+    }
+
     private fun parse(date: String?): LocalDate? =
         runCatching { LocalDate.parse(date?.trim().orEmpty()) }.getOrNull()
 

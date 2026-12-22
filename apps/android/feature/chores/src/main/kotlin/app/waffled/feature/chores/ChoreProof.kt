@@ -1,8 +1,10 @@
 package app.waffled.feature.chores
 
+import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,8 +55,8 @@ import java.io.File
  * Port of `apps/ios/.../Features/Chores/ChoreProof.swift`. iOS wraps
  * `UIImagePickerController`; here the library path is the **system photo picker**
  * (`PickVisualMedia`), which needs no runtime permission, and the camera path is
- * `TakePicture`, which likewise needs no `CAMERA` permission as long as the app doesn't
- * declare one — it hands off to the user's camera app.
+ * `TakePicture`, which hands off to the user's camera app. The app declares `CAMERA` for
+ * the pantry scanner, so launching that without the grant throws `SecurityException`.
  */
 
 // ---------------------------------------------------------------------------
@@ -70,6 +72,9 @@ object ChoreProofCapture {
      */
     fun cameraAvailable(context: Context): Boolean =
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+
+    fun cameraGranted(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     /**
      * A content URI for the camera app to write into.
@@ -102,6 +107,8 @@ fun ChoreProofChoiceSheet(
     onTakePhoto: () -> Unit,
     onChooseFromLibrary: () -> Unit,
     onDismiss: () -> Unit,
+    /** The person said no to the camera; the library still works. */
+    cameraDenied: Boolean = false,
 ) {
     val context = LocalContext.current
     ModalBottomSheet(
@@ -126,6 +133,14 @@ fun ChoreProofChoiceSheet(
                     icon = Icons.Filled.PhotoCamera,
                     label = "Take Photo",
                     onClick = onTakePhoto,
+                )
+            }
+            if (cameraDenied) {
+                Text(
+                    text = "Waffled can’t use the camera. Allow it in your phone’s Settings, " +
+                        "or choose a photo from your library.",
+                    style = WF.type.bodySmall,
+                    color = WF.colors.danger,
                 )
             }
             ProofChoiceRow(
@@ -271,6 +286,7 @@ private fun ProofActionButton(
 fun ChoreProofReview(
     row: ChoreRow,
     memberColorHex: String?,
+    memberEmoji: String?,
     coin: String?,
     canDecide: Boolean,
     onApprove: () -> Unit,
@@ -294,7 +310,7 @@ fun ChoreProofReview(
                 horizontalArrangement = Arrangement.spacedBy(WF.spacing.lg),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AvatarFromHex(colorHex = memberColorHex, emoji = row.emoji ?: "🙂", size = 40.dp)
+                AvatarFromHex(colorHex = memberColorHex, emoji = memberEmoji ?: "🙂", size = 40.dp)
                 ProofHeaderText(
                     overline = "${row.personName ?: "Someone"} finished",
                     title = row.title,

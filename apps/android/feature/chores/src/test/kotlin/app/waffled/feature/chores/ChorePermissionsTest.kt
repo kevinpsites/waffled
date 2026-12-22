@@ -3,6 +3,7 @@ package app.waffled.feature.chores
 import app.waffled.core.model.Capability
 import app.waffled.core.model.Person
 import org.junit.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -99,5 +100,19 @@ class ChorePermissionsTest {
         assertFalse(manager.canReassign(status = "done"))
         assertFalse(manager.canReassign(status = "awaiting"))
         assertFalse(ChorePermissions(canManage = false, canApprove = true).canReassign("pending"))
+    }
+
+    @Test
+    fun `a manager may say anyone did an up-for-grabs chore`() {
+        val household = listOf(person(), Person(id = "p2", name = "George"))
+        val gates = ChorePermissions.of(person(capabilities = arrayOf(Capability.CHORE_MANAGE)))
+        assertEquals(listOf("p1", "p2"), gates.claimCandidates(household, viewerId = "p1").map { it.id })
+    }
+
+    @Test
+    fun `everyone else may only claim for themselves`() {
+        val household = listOf(person(), Person(id = "p2", name = "George"))
+        assertEquals(listOf("p1"), ChorePermissions.NONE.claimCandidates(household, viewerId = "p1").map { it.id })
+        assertTrue(ChorePermissions.NONE.claimCandidates(household, viewerId = null).isEmpty())
     }
 }

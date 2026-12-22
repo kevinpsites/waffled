@@ -1,5 +1,6 @@
 package app.waffled.feature.chores
 
+import android.Manifest
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -20,17 +21,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CheckCircleOutline
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -109,6 +112,9 @@ fun ChoresScreen(
     val rows = snapshot.value.orEmpty()
     val permissions = remember(viewer) { ChorePermissions.of(viewer) }
     val columns = remember(rows, members) { ChoreColumns.build(rows, members) }
+    val claimCandidates = remember(permissions, members, viewer) {
+        permissions.claimCandidates(members, viewer?.id)
+    }
     // Recomputed only when the day changes, never per row.
     val meta = remember(date) { model.meta() }
 
@@ -145,8 +151,23 @@ fun ChoresScreen(
         if (saved && uri != null && target != null) proofPreview = ProofPreview(uri, target)
     }
 
+    fun openCamera() {
+        val uri = ChoreProofCapture.newImageUri(context)
+        cameraUri = uri
+        cameraLauncher.launch(uri)
+    }
+
+    var cameraDenied by remember { mutableStateOf(false) }
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        cameraDenied = !granted
+        if (granted && proofTarget != null) openCamera()
+    }
+
     fun startProof(row: ChoreRow, claimFor: String? = null) {
         model.dismissProofError()
+        cameraDenied = false
         proofTarget = ProofTarget(row, claimFor)
     }
 
@@ -154,6 +175,16 @@ fun ChoresScreen(
         if (rows.isEmpty()) model.load()
         model.loadCurrencies()
         model.loadAwaiting()
+    }
+
+    // The queue loads after the board and is inserted above it, and a keyed lazy list then
+    // holds its place, hiding the card just off the top.
+    val listState = rememberLazyListState()
+    val showApprovals = permissions.canApprove && awaiting.isNotEmpty()
+    LaunchedEffect(showApprovals) {
+        if (showApprovals && listState.firstVisibleItemIndex <= 1 && listState.firstVisibleItemScrollOffset == 0) {
+            listState.scrollToItem(0)
+        }
     }
 
     Box(
@@ -201,7 +232,10 @@ fun ChoresScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .daySwipe { scope.launch { model.shift(it) } },
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
@@ -220,7 +254,7 @@ fun ChoresScreen(
                         }
                     }
 
-                    if (permissions.canApprove && awaiting.isNotEmpty()) {
+                    if (showApprovals) {
                         item(key = "approvals") {
                             ApprovalsCard(
                                 rows = awaiting,
@@ -265,11 +299,14 @@ fun ChoresScreen(
                         ChoreColumnCard(
                             column = column,
                             permissions = permissions,
-                            members = members,
+                            claimCandidates = claimCandidates,
                             isCollapsed = column.id in collapsed,
                             claimingId = claiming,
                             isToday = meta.isToday,
-                            coinFor = { row -> coinLabel(row, model) },
+                            coinFor = { row ->
+                                "${model.currencySymbol(row.rewardCurrency)} ${row.rewardAmount}"
+                                    .takeIf { row.rewardAmount > 0 }
+                            },
                             onToggleCollapsed = {
                                 collapsed = if (column.id in collapsed) {
                                     collapsed - column.id
@@ -331,6 +368,7 @@ fun ChoresScreen(
             },
             currencies = currencies,
             initialDate = date,
+            canSetReward = permissions.canManage,
             onSave = { choreId, body -> model.save(choreId, body) },
             onDelete = { choreId, body -> model.delete(choreId, body) },
             onDismiss = { editor = null },
@@ -338,9 +376,11 @@ fun ChoresScreen(
     }
 
     reviewing?.let { row ->
+        val member = members.firstOrNull { it.id == row.personId }
         ChoreProofReview(
             row = row,
-            memberColorHex = members.firstOrNull { it.id == row.personId }?.colorHex,
+            memberColorHex = member?.colorHex,
+            memberEmoji = member?.displayEmoji,
             coin = coinLabel(row, model),
             canDecide = permissions.canDecide(row.status),
             onApprove = {
@@ -372,10 +412,10 @@ fun ChoresScreen(
     // The source choice only shows while nothing has been captured yet.
     if (proofTarget != null && proofPreview == null) {
         ChoreProofChoiceSheet(
+            cameraDenied = cameraDenied,
             onTakePhoto = {
-                val uri = ChoreProofCapture.newImageUri(context)
-                cameraUri = uri
-                cameraLauncher.launch(uri)
+                if (ChoreProofCapture.cameraGranted(context)) openCamera()
+                else cameraPermission.launch(Manifest.permission.CAMERA)
             },
             onChooseFromLibrary = {
                 libraryPicker.launch(
@@ -407,7 +447,7 @@ fun ChoresScreen(
                             contentType = it.contentType,
                             claimFor = preview.target.claimFor,
                         )
-                    }
+                    }.onFailure { model.proofUnreadable() }
                     uploadingProof = false
                     proofPreview = null
                 }
@@ -542,9 +582,10 @@ private fun ApprovalsCard(
                         horizontalArrangement = Arrangement.spacedBy(WF.spacing.md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val member = members.firstOrNull { it.id == row.personId }
                         AvatarFromHex(
-                            colorHex = members.firstOrNull { it.id == row.personId }?.colorHex,
-                            emoji = row.emoji ?: "🙂",
+                            colorHex = member?.colorHex,
+                            emoji = member?.displayEmoji ?: "🙂",
                             size = 36.dp,
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -591,7 +632,7 @@ private fun ApprovalsCard(
 private fun ChoreColumnCard(
     column: ChoreColumn,
     permissions: ChorePermissions,
-    members: List<Person>,
+    claimCandidates: List<Person>,
     isCollapsed: Boolean,
     claimingId: String?,
     isToday: Boolean,
@@ -653,7 +694,7 @@ private fun ChoreColumnCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = if (column.allDone) Icons.Filled.CheckCircle else Icons.Filled.CheckCircleOutline,
+                    imageVector = if (column.allDone) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                     contentDescription = null,
                     // `success` is the finished-work colour across the app.
                     tint = if (column.allDone) WF.colors.success else WF.colors.ink3,
@@ -672,7 +713,7 @@ private fun ChoreColumnCard(
 
         if (column.isGrabs && column.items.isNotEmpty()) {
             Text(
-                text = "Tap the hand to say who did it.",
+                text = "Tap to claim it.",
                 modifier = Modifier.padding(top = WF.spacing.xxs, bottom = 2.dp),
                 style = WF.type.micro,
                 color = WF.colors.ink3,
@@ -685,7 +726,7 @@ private fun ChoreColumnCard(
                 row = row,
                 isGrabs = column.isGrabs,
                 permissions = permissions,
-                members = members,
+                claimCandidates = claimCandidates,
                 coin = coinFor(row),
                 isClaiming = claimingId == row.id,
                 onTick = { onTick(row) },
@@ -739,7 +780,7 @@ private fun ChoreRowItem(
     row: ChoreRow,
     isGrabs: Boolean,
     permissions: ChorePermissions,
-    members: List<Person>,
+    claimCandidates: List<Person>,
     coin: String?,
     isClaiming: Boolean,
     onTick: () -> Unit,
@@ -836,7 +877,7 @@ private fun ChoreRowItem(
                 // same job with one tap, and Compose's drag-and-drop APIs are still
                 // experimental.
                 Icon(
-                    imageVector = Icons.Filled.PanTool,
+                    imageVector = Icons.Filled.SwapHoriz,
                     contentDescription = "Move to someone else",
                     tint = WF.colors.ink3,
                     modifier = Modifier
@@ -859,7 +900,7 @@ private fun ChoreRowItem(
         }
 
         if (isGrabs && isClaiming) {
-            ClaimPicker(members = members, onPick = onClaim, onCancel = onCancelClaim)
+            ClaimPicker(members = claimCandidates, onPick = onClaim, onCancel = onCancelClaim)
         }
     }
 }
@@ -897,7 +938,7 @@ private fun ChoreTick(row: ChoreRow, isGrabs: Boolean, onClick: () -> Unit) {
                 modifier = Modifier.size(20.dp),
             )
             else -> Icon(
-                imageVector = Icons.Filled.CheckCircleOutline,
+                imageVector = Icons.Outlined.RadioButtonUnchecked,
                 contentDescription = "Mark done",
                 tint = WF.colors.ink3,
                 modifier = Modifier.size(22.dp),

@@ -222,6 +222,7 @@ fun TasksStepBody(props: PlanningStepProps) {
         ChoreEditSheet(
             target = target,
             assignableMembers = assignable,
+            canSetReward = canAssign,
             currencies = currencies,
             initialDate = day,
             onSave = { id, body -> model.saveFromComposer(id, body) },

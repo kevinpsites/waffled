@@ -16,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.RemoveCircle
@@ -33,6 +32,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import app.waffled.core.model.EmojiInput
 import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.SectionLabel
+import app.waffled.core.design.SegmentedRow
 import app.waffled.core.design.WF
 import app.waffled.core.design.WeekdayToggleChip
 import app.waffled.core.design.colorFromHex
@@ -102,6 +105,8 @@ fun ChoreEditSheet(
     initialTitle: String? = null,
     /** False hides the Delete control (Weekly Planning's Tasks step). */
     canDelete: Boolean = true,
+    /** A reward is currency, so only a chore.manage holder sets one; the server refuses it otherwise. */
+    canSetReward: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
 
@@ -117,7 +122,8 @@ fun ChoreEditSheet(
             when (target) {
                 is ChoreEditorTarget.Edit -> ChoreDraft.from(target.row.instance)
                 // A new chore defaults to a one-off due on the day being viewed.
-                is ChoreEditorTarget.New -> ChoreDraft.forNew(target.personId, initialDate, initialTitle)
+                is ChoreEditorTarget.New ->
+                    ChoreDraft.forNew(target.personId, initialDate, initialTitle, canSetReward)
             },
         )
     }
@@ -127,6 +133,7 @@ fun ChoreEditSheet(
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var scopeAction by remember { mutableStateOf<ChoreScopeAction?>(null) }
+    val titleFocus = remember { FocusRequester() }
 
     fun performSave(body: JsonObject, choreScope: ChoreScope) {
         scope.launch {
@@ -173,11 +180,13 @@ fun ChoreEditSheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(20.dp)
-                .padding(bottom = 40.dp),
+                .sheetFormScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 60.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            if (!editing) LaunchedEffect(Unit) { titleFocus.requestFocus() }
+
             // Header
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onDismiss) {
@@ -198,7 +207,7 @@ fun ChoreEditSheet(
                         // the way out.
                         val body = draft
                             .copy(assigneeIsAdult = assigneeIsAdult)
-                            .toBody(currencyCount = currencies.size)
+                            .toBody(currencyCount = currencies.size, canSetReward = canSetReward)
                         if (editing && ChoreScopePolicy.asksOnSave(originalRrule, editInstanceId)) {
                             scopeAction = ChoreScopeAction.Save(
                                 body = body,
@@ -243,6 +252,7 @@ fun ChoreEditSheet(
                         value = draft.title,
                         onValueChange = { draft = draft.copy(title = it) },
                         placeholder = "Feed the dog",
+                        focusRequester = titleFocus,
                     )
                 }
                 Column(
@@ -264,22 +274,16 @@ fun ChoreEditSheet(
             // ---- repeats ----
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 SectionLabel("Repeats")
-                Row(horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm)) {
-                    RepeatChip("Just once", draft.repeat == ChoreRepeat.Once, Modifier.weight(1f)) {
-                        draft = draft.copy(repeat = ChoreRepeat.Once)
-                    }
-                    RepeatChip("Every day", draft.repeat == ChoreRepeat.Daily, Modifier.weight(1f)) {
-                        draft = draft.copy(repeat = ChoreRepeat.Daily)
-                    }
-                    RepeatChip("Certain days", draft.repeat == ChoreRepeat.Weekly, Modifier.weight(1f)) {
-                        draft = draft.copy(repeat = ChoreRepeat.Weekly)
-                    }
-                }
+                SegmentedRow(
+                    options = listOf("Just once", "Every day", "Certain days"),
+                    selectedIndex = draft.repeat.ordinal,
+                    onSelect = { draft = draft.copy(repeat = ChoreRepeat.entries[it]) },
+                )
 
                 if (draft.repeat == ChoreRepeat.Once) {
                     FieldRow(
                         label = "On",
-                        value = draft.dueOn ?: initialDate,
+                        value = ChoreDates.dayLabel(draft.dueOn ?: initialDate),
                         onClick = { showDatePicker = true },
                     )
                 }
@@ -345,7 +349,7 @@ fun ChoreEditSheet(
             }
 
             // ---- reward ----
-            Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.lg)) {
+            if (canSetReward) Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.lg)) {
                 if (currencies.size > 1) {
                     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         SectionLabel("Reward")
@@ -606,6 +610,7 @@ private fun ChoreTextField(
     placeholder: String,
     modifier: Modifier = Modifier,
     centered: Boolean = false,
+    focusRequester: FocusRequester? = null,
 ) {
     Box(
         modifier = modifier
@@ -618,7 +623,9 @@ private fun ChoreTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier),
             textStyle = TextStyle(
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -692,32 +699,6 @@ private fun ToggleField(
         WaffledSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-        )
-    }
-}
-
-@Composable
-private fun RepeatChip(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = modifier
-            .wfChip(selected = selected)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 9.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            maxLines = 1,
-            style = TextStyle(
-                fontSize = 12.5.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            ),
-            color = if (selected) WF.colors.ink else WF.colors.ink2,
         )
     }
 }

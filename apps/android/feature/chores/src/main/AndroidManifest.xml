@@ -7,8 +7,9 @@
       this feature so it cannot collide with another module's provider, and the files live
       in the cache directory: they exist only long enough to be encoded and uploaded.
 
-      No CAMERA permission is declared on purpose — `TakePicture` hands off to the user's
-      own camera app, and declaring the permission would make the OS demand it at runtime.
+      The pantry scanner declares CAMERA, which reaches the merged manifest. Once an app
+      declares it, handing off to the camera app also needs it granted, so proof capture
+      asks for it first.
     -->
     <application>
         <provider

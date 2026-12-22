@@ -109,12 +109,15 @@ data class ChoreDraft(
      * defaultable field it was silently left at 1 — which dropped `rewardCurrency` from
      * every save the user hadn't explicitly re-picked a currency in, quietly moving an
      * edited chore onto the household default.
+     *
+     * Without [canSetReward] the reward keys are left out, so an edit keeps the chore's
+     * reward; the server refuses the whole save if they are sent.
      */
-    fun toBody(currencyCount: Int): JsonObject = buildJsonObject {
+    fun toBody(currencyCount: Int, canSetReward: Boolean = true): JsonObject = buildJsonObject {
         put("title", JsonPrimitive(title.trim()))
         put("emoji", emoji.trim().takeIf { it.isNotEmpty() }?.let(::JsonPrimitive) ?: JsonNull)
         put("personId", personId?.let(::JsonPrimitive) ?: JsonNull)
-        put("rewardAmount", JsonPrimitive(rewardAmount))
+        if (canSetReward) put("rewardAmount", JsonPrimitive(rewardAmount))
         put("rrule", ChoreRrule.build(repeat, days)?.let(::JsonPrimitive) ?: JsonNull)
         put("dueTime", dueTime?.let(::JsonPrimitive) ?: JsonNull)
         // A parent doesn't need another parent's OK, so approval is meaningless for an
@@ -125,7 +128,7 @@ data class ChoreDraft(
 
         // Only send a currency when the household actually has more than one; otherwise
         // the backend's default is the better answer.
-        if (currencyCount > 1 && currencyKey != null) {
+        if (canSetReward && currencyCount > 1 && currencyKey != null) {
             put("rewardCurrency", JsonPrimitive(currencyKey))
         }
 
@@ -139,8 +142,18 @@ data class ChoreDraft(
 
     companion object {
         /** A new chore: a one-off due on the day being viewed, optionally prefilled. */
-        fun forNew(personId: String?, dueOn: String, prefillTitle: String? = null): ChoreDraft =
-            ChoreDraft(title = prefillTitle.orEmpty(), personId = personId, repeat = ChoreRepeat.Once, dueOn = dueOn)
+        fun forNew(
+            personId: String?,
+            dueOn: String,
+            prefillTitle: String? = null,
+            canSetReward: Boolean = true,
+        ): ChoreDraft = ChoreDraft(
+            title = prefillTitle.orEmpty(),
+            personId = personId,
+            repeat = ChoreRepeat.Once,
+            dueOn = dueOn,
+            rewardAmount = if (canSetReward) 1 else 0,
+        )
 
         /** Seed the editor from an existing instance. */
         fun from(instance: ChoresApi.ChoreInstance): ChoreDraft {

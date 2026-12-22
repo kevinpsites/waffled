@@ -491,4 +491,14 @@ class ChoresModelTest {
     }
 
     private fun person(id: String, name: String) = Person(id = id, name = name)
+
+    @Test
+    fun `a photo that cannot be read says so`() = runTest {
+        val model = model()
+        model.proofUnreadable()
+        assertEquals("Couldn’t read that photo — please try another.", model.proofError.value)
+
+        model.dismissProofError()
+        assertEquals(null, model.proofError.value)
+    }
 }

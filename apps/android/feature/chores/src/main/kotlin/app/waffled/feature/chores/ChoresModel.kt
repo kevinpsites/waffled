@@ -217,6 +217,11 @@ class ChoresModel(
         return match?.symbol ?: "⭐"
     }
 
+    /** The picked or taken photo couldn't be decoded, so nothing was sent. */
+    fun proofUnreadable() {
+        _proofError.value = "Couldn’t read that photo — please try another."
+    }
+
     fun dismissProofError() {
         _proofError.value = null
     }

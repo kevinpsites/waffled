@@ -172,6 +172,7 @@ fun RecapStepBody(props: PlanningStepProps) {
                 ChoreEditSheet(
                     target = ChoreEditorTarget.New(personId = null),
                     assignableMembers = assignable,
+                    canSetReward = env.sync.can("chore.manage"),
                     currencies = currencies,
                     initialDate = day.toString(),
                     onSave = { _, body -> model.saveChoreFromNote(body) },
