@@ -1,5 +1,6 @@
 package app.waffled.feature.recipes
 
+import app.waffled.core.food.FoodApi
 import app.waffled.core.network.TokenProvider
 import app.waffled.core.network.WaffledHttp
 import io.ktor.client.HttpClient
@@ -50,6 +51,8 @@ class RecipesApi(
     private val client: HttpClient,
     private val tokens: TokenProvider,
 ) {
+    /** The cook log, pairings and collections, over the same client. */
+    internal val food: FoodApi by lazy { FoodApi(client, tokens) }
 
     /** Base64 image bytes ready to POST — what `MediaImageEncoder.encode` produces. */
     data class EncodedImage(val data: String, val contentType: String)
@@ -126,6 +129,10 @@ class RecipesApi(
     /** Mark a recipe cooked (bumps the count + timestamp); returns the updated recipe. */
     suspend fun markCooked(id: String): RecipeSummary =
         send<RecipeEnvelope>(HttpMethod.Post, "api/recipes/$id/cooked").recipe
+
+    /** Log a cook with its optional date, note and ratings (`CookDraft.createBody`). */
+    suspend fun logCook(id: String, body: JsonObject): CookLogged =
+        send(HttpMethod.Post, "api/recipes/$id/cooked") { jsonBody(body) }
 
     /**
      * Patch a recipe's user notes and/or its full overrides blob (tags, dietary,

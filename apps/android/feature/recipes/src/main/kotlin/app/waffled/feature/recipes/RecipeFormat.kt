@@ -1,10 +1,11 @@
 package app.waffled.feature.recipes
 
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
- * Whole-number + common-fraction amount formatting (½ ¼ ¾ ⅓ ⅔), shared by the detail
+ * Whole-number + common-fraction amount formatting (½ ¼ ¾ ⅓ ⅔ and the eighths), shared by the detail
  * screen, the grocery picker and cook mode — the Kotlin port of `RecipeAmount` in
  * `apps/ios/.../Features/Meals/RecipeDetailView.swift`.
  *
@@ -13,11 +14,15 @@ import kotlin.math.roundToInt
  */
 object RecipeAmount {
 
+    /** Matched before rounding: 0.125 and 0.13 share the same cents. */
+    private val eighths = mapOf(0.125 to "⅛", 0.375 to "⅜", 0.625 to "⅝", 0.875 to "⅞")
+
     fun format(n: Double?): String {
         if (n == null || n <= 0) return ""
         val whole = floor(n).toInt()
-        val cents = ((n - whole) * 100).roundToInt()
-        val glyph = when (cents) {
+        val fraction = n - whole
+        val cents = (fraction * 100).roundToInt()
+        val glyph = eighths.entries.firstOrNull { abs(it.key - fraction) < 0.004 }?.value ?: when (cents) {
             50 -> "½"
             25 -> "¼"
             75 -> "¾"

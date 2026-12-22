@@ -5,6 +5,7 @@ import app.waffled.core.food.CookbookRatings
 import app.waffled.core.food.LenientSerializer
 import app.waffled.core.food.LossyListSerializer
 import app.waffled.core.food.MealSlotDTO
+import app.waffled.core.food.RecipeCookDTO
 import kotlinx.serialization.Serializable
 
 /**
@@ -104,6 +105,11 @@ data class RecipeSummary(
     val totalTimeMinutes: Int?
         get() = ((prepTimeMinutes ?: 0) + (cookTimeMinutes ?: 0)).takeIf { it > 0 }
 
+    /** A response without [collectionIds] carries none of the extras, so keep the loaded ones. */
+    fun keepingExtras(old: RecipeSummary): RecipeSummary =
+        if (collectionIds != null) this
+        else copy(ratings = old.ratings, collectionIds = old.collectionIds, meals = old.meals)
+
     companion object {
         /**
          * A minimal placeholder for an instant recipe-detail header when only partial
@@ -193,6 +199,10 @@ data class RecipeDetailDTO(
     /** The names behind [toBuy] — with the pantry on, the *unmatched* subset. */
     val toBuyNames: List<String>? = null,
 )
+
+/** `POST /api/recipes/:id/cooked`. [cook] is null from a server that predates the cook log. */
+@Serializable
+data class CookLogged(val recipe: RecipeSummary, val cook: RecipeCookDTO? = null)
 
 /** The recipe compiled into the blessed Markdown format, plus a suggested filename. */
 @Serializable
