@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -131,6 +133,8 @@ fun ApprovalsScreen(
     currencySymbol: (String?) -> String,
     modifier: Modifier = Modifier,
     proofThumb: (@Composable (FamilyApi.ChoreInstance) -> Unit)? = null,
+    /** The tablet: each row holds its own buttons, and no tab bar floats over the page. */
+    kiosk: Boolean = false,
 ) {
     val s by model.state.collectAsStateWithLifecycle()
     val coroutines = rememberCoroutineScope()
@@ -145,14 +149,17 @@ fun ApprovalsScreen(
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { coroutines.launch { refreshing = true; load(); refreshing = false } },
-        modifier = modifier.fillMaxSize().background(WF.colors.canvas),
+        modifier = modifier
+            .fillMaxSize()
+            .background(WF.colors.canvas)
+            .then(if (kiosk) Modifier.recalculateWindowInsets().navigationBarsPadding() else Modifier),
     ) {
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
-                .padding(bottom = WF.spacing.tabBarClearance),
+                .padding(bottom = if (kiosk) 8.dp else WF.spacing.tabBarClearance),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (s.loading && s.isEmpty) {
@@ -177,6 +184,7 @@ fun ApprovalsScreen(
                         what = "${r.emoji ?: "🎁"} ${r.title}",
                         coin = "${r.cost}${currencySymbol(r.currency)}",
                         denyLabel = "Deny",
+                        kiosk = kiosk,
                         onDeny = { coroutines.launch { model.decideRedemption(r.id, approve = false) } },
                         onApprove = { coroutines.launch { model.decideRedemption(r.id, approve = true) } },
                     )
@@ -192,6 +200,7 @@ fun ApprovalsScreen(
                         what = "${c.emoji ?: "🧹"} ${c.choreTitle}",
                         coin = if (c.rewardAmount > 0) "${c.rewardAmount}${currencySymbol(c.rewardCurrency)}" else null,
                         denyLabel = "Not yet",
+                        kiosk = kiosk,
                         trailing = proofThumb?.let { thumb -> { thumb(c) } },
                         onDeny = { coroutines.launch { model.decideChore(c.id, approve = false) } },
                         onApprove = { coroutines.launch { model.decideChore(c.id, approve = true) } },
@@ -210,6 +219,7 @@ private fun ApprovalRow(
     what: String,
     coin: String?,
     denyLabel: String,
+    kiosk: Boolean,
     onDeny: () -> Unit,
     onApprove: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
@@ -242,8 +252,9 @@ private fun ApprovalRow(
                     }
                 }
                 trailing?.invoke()
+                if (kiosk) ApprovalActionPair(denyLabel = denyLabel, isKiosk = true, onDeny = onDeny, onApprove = onApprove)
             }
-            ApprovalActionPair(denyLabel = denyLabel, isKiosk = false, onDeny = onDeny, onApprove = onApprove)
+            if (!kiosk) ApprovalActionPair(denyLabel = denyLabel, isKiosk = false, onDeny = onDeny, onApprove = onApprove)
         }
     }
 }
