@@ -1,6 +1,7 @@
 package app.waffled.feature.settingshousehold
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -39,11 +40,13 @@ fun NotificationsSettingsPanel(reminders: EventReminders, modifier: Modifier = M
     val context = LocalContext.current
     val prefs by reminders.prefs.collectAsState()
     var allowed by remember { mutableStateOf(notificationsAllowed(context)) }
+    var onTime by remember { mutableStateOf(exactAlarmsAllowed(context)) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         allowed = notificationsAllowed(context)
         reminders.refresh()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        onTime = exactAlarmsAllowed(context)
         allowed = notificationsAllowed(context)
         reminders.refresh()
     }
@@ -73,20 +76,34 @@ fun NotificationsSettingsPanel(reminders: EventReminders, modifier: Modifier = M
 
         if (prefs.enabled && !allowed) {
             FlatCard {
-                Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    RowLabel("Notifications are turned off", "Allow Waffled to send notifications in Android Settings to get reminders.")
-                    Text(
-                        "Open Settings",
-                        Modifier.clickable {
-                            context.startActivity(
-                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        },
-                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                        color = WF.colors.primary,
+                SystemSettingsAsk(
+                    "Notifications are turned off",
+                    "Allow Waffled to send notifications in Android Settings to get reminders.",
+                    "Open Settings",
+                ) {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
+                }
+            }
+        }
+
+        if (prefs.enabled && allowed && !onTime && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            FlatCard {
+                SystemSettingsAsk(
+                    "Reminders can come late",
+                    "Android may hold a reminder back by up to an hour. To get them on time, allow alarms for Waffled.",
+                    "Allow alarms",
+                ) {
+                    // Some builds have no such page.
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                .setData(Uri.parse("package:${context.packageName}")),
+                        )
+                    }
                 }
             }
         }
@@ -113,6 +130,20 @@ fun NotificationsSettingsPanel(reminders: EventReminders, modifier: Modifier = M
             }
             Caption("Reminders cover your upcoming events. Recurring events and chore reminders are coming separately.")
         }
+    }
+}
+
+/** Something only Android's own settings can change, with the way there. */
+@Composable
+private fun SystemSettingsAsk(title: String, detail: String, action: String, onAction: () -> Unit) {
+    Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RowLabel(title, detail)
+        Text(
+            action,
+            Modifier.clickable(onClick = onAction),
+            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            color = WF.colors.primary,
+        )
     }
 }
 

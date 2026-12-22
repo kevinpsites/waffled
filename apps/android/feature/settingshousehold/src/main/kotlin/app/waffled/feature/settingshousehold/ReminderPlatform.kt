@@ -42,8 +42,8 @@ class SharedPrefsReminderStore(context: Context) : ReminderPrefsStore {
  * [ReminderAlarms] over the framework `AlarmManager`. AlarmManager can't list what is
  * pending, so the ids we've set are remembered alongside.
  *
- * Exact when the phone allows it (the access Cook Mode's timers ask for). Without it Doze may
- * shift a reminder by a few minutes, which is not worth asking for on its own.
+ * Exact when the phone allows it. Without that access Android may deliver up to an hour late,
+ * so the Notifications page asks for it.
  */
 class AlarmManagerReminderAlarms(context: Context) : ReminderAlarms {
     private val ctx = context.applicationContext
@@ -56,7 +56,7 @@ class AlarmManagerReminderAlarms(context: Context) : ReminderAlarms {
     @Synchronized
     override fun schedule(reminder: PlannedReminder) {
         val at = reminder.fireAt.toEpochMilli()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
+        if (exactAlarmsAllowed(ctx)) {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(reminder))
         } else {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(reminder))
@@ -215,6 +215,11 @@ fun EventReminders.Companion.create(context: Context): EventReminders {
         permitted = { notificationsAllowed(app) },
     )
 }
+
+/** Denied by default from Android 14; always allowed below 12. */
+internal fun exactAlarmsAllowed(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
 /** POST_NOTIFICATIONS is a runtime permission from API 33; below it, only the app toggle matters. */
 fun notificationsAllowed(context: Context): Boolean {
