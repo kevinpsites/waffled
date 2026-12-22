@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -259,6 +260,7 @@ fun PantrySettingsPanel(
                         Text(
                             "Add",
                             modifier = Modifier
+                                .alpha(if (canAdd) 1f else 0.5f)
                                 .clip(RoundedCornerShape(WF.radius.pill))
                                 .background(if (canAdd) WF.colors.primary else WF.colors.ink3)
                                 .clickable(enabled = canAdd, onClick = ::addLocation)
