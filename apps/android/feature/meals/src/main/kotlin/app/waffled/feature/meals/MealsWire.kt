@@ -10,109 +10,12 @@ import kotlinx.serialization.Serializable
  * recipe it uses `app.waffled.core.model.RecipeRef` or the summary below.
  */
 
-/** Who is cooking a planned slot. */
-@Serializable
-data class WeekCookDTO(
-    val personId: String? = null,
-    val name: String? = null,
-    val avatarEmoji: String? = null,
-    val colorHex: String? = null,
-)
-
-/** The recipe behind a recipe-backed slot, as the week endpoint inlines it. */
-@Serializable
-data class WeekRecipeInfo(
-    val title: String? = null,
-    val emoji: String? = null,
-    val category: String? = null,
-    val prepTimeMinutes: Int? = null,
-    val cookTimeMinutes: Int? = null,
-    val servings: Int? = null,
-    val imageUrl: String? = null,
-)
-
-/** One dish on a plate, as the week endpoint inlines it. */
-@Serializable
-data class WeekMealDish(
-    val recipeId: String,
-    val title: String? = null,
-    val emoji: String? = null,
-    val role: String = "",
-    val sortOrder: Int = 0,
-)
-
-/**
- * The plate behind a meal-backed slot, carrying its dishes so the week grid can render
- * "BBQ Sunday · 4 dishes" instead of an empty slot.
- *
- * [name] is nullable because the server builds this off a left join that excludes
- * soft-deleted plates: an entry pointing at one serialises `name: null`. Required, that
- * single row would throw and take the WHOLE week fetch with it — blanking the week grid,
- * the month grid and the tonight card at once.
- */
-@Serializable
-data class WeekMealSlot(
-    val id: String,
-    val name: String? = null,
-    val servings: Int? = null,
-    val recipes: List<WeekMealDish> = emptyList(),
-)
-
-/**
- * One dinner/lunch/etc. slot in the planned week.
- *
- * A slot points at EITHER a single recipe ([recipeId]) or a Meal Builder plate
- * ([mealId]). **Never decide what a slot means by testing [recipeId] alone** — it is
- * null for a meal-backed slot, which on the web silently broke four surfaces at once.
- * Use [isMealBacked].
- */
-@Serializable
-data class WeekEntryDTO(
-    val id: String,
-    val date: String,
-    val mealType: String,
-    val title: String? = null,
-    val recipeId: String? = null,
-    val mealId: String? = null,
-    val meal: WeekMealSlot? = null,
-    val recipe: WeekRecipeInfo? = null,
-    val cook: WeekCookDTO? = null,
-) {
-    /** The recipe title, the plate's name, the free-text title, or a placeholder. */
-    val displayTitle: String
-        get() = recipe?.title ?: meal?.name ?: title ?: "Planned meal"
-
-    /**
-     * This slot holds a plate rather than a single recipe.
-     *
-     * Gate on THIS, not on `recipeId != null`: a plate-backed slot has no `recipeId`, so
-     * a `recipeId` test reads it as "nothing planned here" and the tap goes dead.
-     */
-    val isMealBacked: Boolean get() = mealId != null
-
-    /** How many dishes the plate has (0 for an ordinary single-recipe slot). */
-    val dishCount: Int get() = meal?.recipes?.size ?: 0
-
-    /**
-     * Whether tapping this slot has anything to open — a recipe OR a plate. The
-     * free-text "eating out" entries have neither and stay inert.
-     */
-    val isOpenable: Boolean get() = recipeId != null || isMealBacked
-
-    /** The emoji to draw for this slot, falling back to the generic plate. */
-    val displayEmoji: String get() = recipe?.emoji ?: meal?.recipes?.firstOrNull()?.emoji ?: "🍽️"
-
-    /**
-     * A copy of this entry relocated to another slot — recipe, **plate**, free-text
-     * title and cook all travel with it (mirrors what the server keeps on an upsert).
-     *
-     * The plate has to be carried explicitly: a slot backed by a plate has no
-     * [recipeId], so rebuilding the entry from the recipe fields alone drops the dishes
-     * and leaves the plate's name behind as dead text — a four-dish dinner silently
-     * becomes a bare title the moment it is moved.
-     */
-    fun movedTo(date: String, slot: String): WeekEntryDTO = copy(date = date, mealType = slot)
-}
+// A planned slot is shared with the Cookbook and Weekly Planning, so it lives in core:food.
+typealias WeekCookDTO = app.waffled.core.food.WeekCookDTO
+typealias WeekRecipeInfo = app.waffled.core.food.WeekRecipeInfo
+typealias WeekMealDish = app.waffled.core.food.WeekMealDish
+typealias WeekMealSlot = app.waffled.core.food.WeekMealSlot
+typealias WeekEntryDTO = app.waffled.core.food.WeekEntryDTO
 
 /**
  * One AI-suggested meal for a night (mirrors the server `PlanCard`).
@@ -131,6 +34,9 @@ data class PlanCardDTO(
     val servings: Int? = null,
     val note: String? = null,
     val mealId: String? = null,
+    /** A night picked by hand with no recipe (eating out, a typed dish) and its one line. */
+    val kind: String? = null,
+    val detail: String? = null,
 ) {
     val key: String get() = "$date|$mealType|$title"
 }

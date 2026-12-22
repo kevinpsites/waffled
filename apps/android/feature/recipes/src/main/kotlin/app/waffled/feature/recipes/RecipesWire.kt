@@ -1,5 +1,10 @@
 package app.waffled.feature.recipes
 
+import app.waffled.core.food.CookbookMealCard
+import app.waffled.core.food.CookbookRatings
+import app.waffled.core.food.LenientSerializer
+import app.waffled.core.food.LossyListSerializer
+import app.waffled.core.food.MealSlotDTO
 import kotlinx.serialization.Serializable
 
 /**
@@ -86,6 +91,14 @@ data class RecipeSummary(
     /** The user's own notes (a top-level column, not part of [overrides]). */
     val userNotes: String? = null,
     val overrides: RecipeOverrides? = null,
+    /** `main` | `side` | `dessert` | `snack`. */
+    val course: String? = null,
+    val toTry: Boolean? = null,
+    val ratings: CookbookRatings? = null,
+    // These two come from GET, POST and PATCH of one recipe and from Mark cooked, not the list.
+    val collectionIds: List<String>? = null,
+    @Serializable(with = LossyListSerializer::class)
+    val meals: List<CookbookMealCard> = emptyList(),
 ) {
     /** Total active time = prep + cook (the library card's "🕐"), or null if neither is set. */
     val totalTimeMinutes: Int?
@@ -344,6 +357,18 @@ data class MealDTO(
     val toBuy: Int = 0,
     val toBuyNames: List<String> = emptyList(),
     val recipes: List<MealDishDTO> = emptyList(),
+    /**
+     * Fixed and pool slots in one order; a planned night's pool slots carry its picks.
+     * Null from a server that predates slots.
+     */
+    @Serializable(with = LossySlots::class)
+    val slots: List<MealSlotDTO>? = null,
+    /** Set on a planned night's copy: the template it was scheduled from. */
+    val templateId: String? = null,
+    /** Inherited from the fixed recipes. */
+    val tags: List<String>? = null,
+    val cookedCount: Int? = null,
+    val lastCookedOn: String? = null,
 ) {
     /** The plate's dishes filed under one role, in plate order. */
     fun dishes(role: String): List<MealDishDTO> = recipes.filter { it.role == role }
@@ -405,3 +430,5 @@ sealed interface CookAssignment {
     /** Assign this person. */
     data class Person(val personId: String) : CookAssignment
 }
+
+internal object LossySlots : LenientSerializer<List<MealSlotDTO>>(LossyListSerializer(MealSlotDTO.serializer()))

@@ -21,6 +21,18 @@ object RecipeGradient {
 
     fun brush(category: String?): Brush = Brush.linearGradient(stops(category))
 
+    /** A recipe's course on the same palette: mains warm, sides green, sweets gold. */
+    fun courseStops(course: String?): List<Color> = stops(category(course))
+
+    fun courseEmoji(course: String?): String = emoji(category(course))
+
+    private fun category(course: String?): String? = when (course?.lowercase()) {
+        "main" -> "dinner"
+        "side" -> "lunch"
+        "dessert", "snack" -> "dessert"
+        else -> course
+    }
+
     fun emoji(category: String?): String = when (category?.lowercase()) {
         "breakfast" -> "🥞"
         "lunch" -> "🥗"

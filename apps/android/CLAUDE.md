@@ -95,6 +95,10 @@ Every one of these exists because a feature would otherwise hand-roll it N times
 | Dates | `WaffledDates` (in **`core:model`**) — `parseInstant`, `localDay(zone)`, cached `formatter`, `noonIso` |
 | API tests | `ApiTestHarness` in `core:testing` — MockWebServer + token/server fakes; `enqueueNoContent()` for 204s |
 | Segmented control | `SegmentedRow` |
+| A planned night, Cookbook cards, meal slots | the types in **`core:food`** (`WeekEntryDTO`, `PlanEntryKind`, `CookbookCard`, `MealSlotDTO`) and `FoodApi`; what a night picker hands back is `PlanSlotPick.Choice` |
+| Shelves, food tiles, action pills, ratings | `ShelfComponents.kt` / `DetailComponents.kt` in `core:design`. A tile's photo loads through `LocalMediaRequest`, so don't pass a base URL down to it |
+| Drag to reorder a `LazyColumn` | `rememberReorderState` + `reorderItem` / `reorderHandle` in `core:design`; keep a menu way to move too |
+| JSON lists that may grow new shapes | `@Serializable(with = LossyListSerializer::class)`: an element this build can't read is dropped, not the whole response |
 | Household week start | `HouseholdWeekStart.parse(SyncManager.householdWeekStart.value)` (in `core:model`; the value is null until the first sync and `parse(null)` gives the default) — `weekStart(date)`, `rotated(labels)`, `monthLeadCells(first)`. Never cut a household week on the device locale |
 
 **`refreshAccessToken(failedToken)` takes the token the failed request actually sent.**

@@ -187,13 +187,18 @@ enum class FamilyColor(
     val solid: Color,
     private val tintLight: Color,
     private val tintDark: Color,
+    private val textLight: Color,
+    private val textDark: Color,
 ) {
-    Person1(hex(0x2F7FED), hex(0xE7F0FE), hex(0x2F7FED, 0.20f)),
-    Person2(hex(0xE0548B), hex(0xFCE9F1), hex(0xE0548B, 0.22f)),
-    Person3(hex(0x25A368), hex(0xE4F5EC), hex(0x25A368, 0.20f)),
-    Person4(hex(0x8A5CF0), hex(0xF0E9FD), hex(0x8A5CF0, 0.22f));
+    Person1(hex(0x2F7FED), hex(0xE7F0FE), hex(0x2F7FED, 0.20f), hex(0x1559B8), hex(0x6BA6FF)),
+    Person2(hex(0xE0548B), hex(0xFCE9F1), hex(0xE0548B, 0.22f), hex(0xB22F66), hex(0xEC7FAE)),
+    Person3(hex(0x25A368), hex(0xE4F5EC), hex(0x25A368, 0.20f), hex(0x167A4A), hex(0x34B87A)),
+    Person4(hex(0x8A5CF0), hex(0xF0E9FD), hex(0x8A5CF0, 0.22f), hex(0x6A3FC4), hex(0xB9A3F5));
 
     fun tint(isDark: Boolean): Color = if (isDark) tintDark else tintLight
+
+    /** Text on [tint]: deeper in light, lifted in dark. */
+    fun text(isDark: Boolean): Color = if (isDark) textDark else textLight
 
     companion object {
         /** Stable slot assignment, matching the iOS ordering. */

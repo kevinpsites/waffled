@@ -38,6 +38,15 @@ class ThemeTokensTest {
         assertEquals(LightColors.heroGreenInk, DarkColors.heroGreenInk)
     }
 
+    @Test
+    fun personTextLiftsInDark() {
+        assertEquals(rgbOf(0x15, 0x59, 0xB8), rgb(FamilyColor.Person1.text(false)))
+        assertEquals(rgbOf(0x6B, 0xA6, 0xFF), rgb(FamilyColor.Person1.text(true)))
+        assertEquals(rgbOf(0xB2, 0x2F, 0x66), rgb(FamilyColor.Person2.text(false)))
+        assertEquals(rgbOf(0x34, 0xB8, 0x7A), rgb(FamilyColor.Person3.text(true)))
+        assertEquals(rgbOf(0x6A, 0x3F, 0xC4), rgb(FamilyColor.Person4.text(false)))
+    }
+
     // ---- surfaces + ink mirror the source of truth ----
 
     @Test

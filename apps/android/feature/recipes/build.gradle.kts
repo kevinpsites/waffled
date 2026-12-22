@@ -23,6 +23,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:design"))
     implementation(project(":core:network"))
+    implementation(project(":core:food"))
     implementation(project(":core:sync"))
 
     implementation(libs.androidx.lifecycle.viewmodel.compose)

@@ -1,5 +1,7 @@
 package app.waffled.android
 
+import coil3.request.ImageRequest
+import androidx.compose.runtime.remember
 import android.app.Application
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -11,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +25,10 @@ import app.waffled.android.shell.AppRoute
 import app.waffled.android.shell.AppShell
 import app.waffled.android.shell.LaunchRequest
 import app.waffled.android.shell.TAB_TODAY
+import app.waffled.core.design.LocalMediaRequest
+import app.waffled.core.design.WaffledImages
 import app.waffled.core.design.WaffledTheme
+import app.waffled.core.network.MediaUrl
 import app.waffled.feature.recipes.cookTimerLinkFrom
 import app.waffled.feature.settingshousehold.EventReminderReceiver
 import kotlinx.coroutines.launch
@@ -77,16 +83,24 @@ class MainActivity : ComponentActivity() {
                 }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
+            val media: (String) -> ImageRequest? = remember(container) {
+                { path ->
+                    MediaUrl.resolve(path, container.serverAddress.baseUrl())
+                        ?.let { WaffledImages.request(applicationContext, it, MediaUrl.cacheKey(path)) }
+                }
+            }
             WaffledTheme(darkTheme = dark) {
-                // A paired shared kiosk shows its profile picker instead of the login screen.
-                KioskGate(container.kioskMode, container.kioskServerAddress) {
-                    AuthGate(container) {
-                        AppShell(
-                            container = container,
-                            launch = launchRequest,
-                            onLaunchHandled = { launchRequest = null },
-                            isTablet = tablet,
-                        )
+                CompositionLocalProvider(LocalMediaRequest provides media) {
+                    // A paired shared kiosk shows its profile picker instead of the login screen.
+                    KioskGate(container.kioskMode, container.kioskServerAddress) {
+                        AuthGate(container) {
+                            AppShell(
+                                container = container,
+                                launch = launchRequest,
+                                onLaunchHandled = { launchRequest = null },
+                                isTablet = tablet,
+                            )
+                        }
                     }
                 }
             }
