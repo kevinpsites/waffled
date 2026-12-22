@@ -3,8 +3,13 @@ package app.waffled.android.shell
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -157,10 +162,15 @@ fun AppShell(
     ) {
         // Full-screen editors, like the iOS covers: their own footer sits where the bar would be.
         val coversTabBar = nav.top is AppRoute.MealBuilder || nav.top is AppRoute.RecipeEditor
+        val strip = rememberSyncStrip(sync).takeUnless { shellCovered || coversTabBar }
+        // A recipe's photo runs up behind the status bar; its own bar clears it. Under a strip
+        // it starts below, like every other page.
+        val padsTop = strip != null || !(shellCovered || nav.top is AppRoute.Recipe)
+        Column(behindCook.fillMaxSize()) {
+        Box(if (padsTop) Modifier.statusBarsPadding() else Modifier) { OfflineBanner(strip) }
         Box(
-            behindCook.fillMaxSize()
-                // A recipe's photo runs up behind the status bar; its own bar clears it.
-                .then(if (shellCovered || nav.top is AppRoute.Recipe) Modifier else Modifier.statusBarsPadding())
+            Modifier.weight(1f).fillMaxWidth()
+                .then(if (padsTop) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)
                 // The meal builder's dark bar runs to the bottom edge and pads itself.
                 .then(if (nav.top is AppRoute.RecipeEditor) Modifier.navigationBarsPadding() else Modifier),
         ) {
@@ -172,6 +182,7 @@ fun AppShell(
             SavedPage(saveable, pageModels, nav.slot, nav.pageSlots) {
                 if (top == null) TabRoot(nav.tab, container, actions) else RouteHost(top, container, actions)
             }
+        }
         }
 
         if (!coversTabBar && !shellCovered) WaffledTabBar(
