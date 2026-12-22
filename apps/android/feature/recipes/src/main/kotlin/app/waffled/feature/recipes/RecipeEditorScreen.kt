@@ -1,6 +1,7 @@
 package app.waffled.feature.recipes
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -183,11 +184,15 @@ fun RecipeEditorScreen(
     val context = LocalContext.current
     val uid = remember { { UUID.randomUUID().toString() } }
 
-    var draft by rememberSaveable(editing?.recipe?.id, stateSaver = DraftSaver) {
-        mutableStateOf(
-            if (editing == null) RecipeEditorDraft.create(uid) else RecipeEditorDraft.edit(editing, uid, keepOnSave),
-        )
+    fun freshDraft() =
+        if (editing == null) RecipeEditorDraft.create(uid) else RecipeEditorDraft.edit(editing, uid, keepOnSave)
+    val firstSheet = when (startImport.takeIf { editing == null }) {
+        RecipeImportStart.Photo -> EditorSheet.Photo
+        RecipeImportStart.Describe -> EditorSheet.Describe
+        null -> null
     }
+
+    var draft by rememberSaveable(editing?.recipe?.id, stateSaver = DraftSaver) { mutableStateOf(freshDraft()) }
     var saving by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var usedSections by remember { mutableStateOf(emptyList<String>()) }
@@ -199,15 +204,18 @@ fun RecipeEditorScreen(
     var pinned by rememberSaveable(stateSaver = PinSaver) { mutableStateOf<SectionPin?>(null) }
     var uploadingPhoto by remember { mutableStateOf(false) }
     val isCreating = draft.creating
-    var sheet by rememberSaveable {
-        mutableStateOf(
-            when (startImport.takeIf { isCreating }) {
-                RecipeImportStart.Photo -> EditorSheet.Photo
-                RecipeImportStart.Describe -> EditorSheet.Describe
-                null -> null
-            },
-        )
+    var sheet by rememberSaveable { mutableStateOf(firstSheet) }
+
+    // A host may keep a closed screen's saved state, and the next "New recipe" must not open
+    // on this one's draft. Every way out goes through here.
+    fun close(out: () -> Unit) {
+        draft = freshDraft()
+        pinned = null
+        sheet = firstSheet
+        out()
     }
+    BackHandler { close(onCancel) }
+
     val titleFocus = if (isCreating && startImport == null) rememberInitialFocus() else null
 
     LaunchedEffect(Unit) { usedSections = runCatching { api.sections() }.getOrNull().orEmpty() }
@@ -283,7 +291,7 @@ fun RecipeEditorScreen(
                 errorText = "Couldn’t save the recipe — please try again."
             } else {
                 refreshBus?.bump(RefreshDomain.Meals)
-                onSaved(saved)
+                close { onSaved(saved) }
             }
         }
     }
@@ -376,7 +384,7 @@ fun RecipeEditorScreen(
             title = if (isCreating) "New recipe" else if (keepOnSave) "Edit, then keep" else "Edit recipe",
             saving = saving,
             canSave = draft.canSave && !saving,
-            onCancel = onCancel,
+            onCancel = { close(onCancel) },
             onSave = ::save,
         )
         // Outside the list, so a failed save is seen from anywhere in the form.
