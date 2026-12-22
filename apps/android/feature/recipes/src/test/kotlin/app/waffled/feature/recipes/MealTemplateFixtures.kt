@@ -31,5 +31,5 @@ fun shrimpTemplate(templateId: String? = null, withPool: Boolean = true): MealDT
     )
 }
 
-fun pairings(json: String): List<RecipePairingDTO> =
+fun pairingsOf(json: String): List<RecipePairingDTO> =
     WaffledJson.decodeFromString<RecipePairingsDTO>("""{"pairings":$json,"suggestions":[]}""").pairings

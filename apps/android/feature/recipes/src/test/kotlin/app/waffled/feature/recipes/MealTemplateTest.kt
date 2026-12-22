@@ -221,7 +221,7 @@ class MealTemplateTest {
 
     @Test
     fun listsTheMainsPairingsNotAlreadyOnTheMeal() {
-        val p = pairings(
+        val p = pairingsOf(
             """[{"id":"p1","recipe":{"id":"r9","title":"Egg drop soup","course":"side"},"tag":null},
                 {"id":"p2","recipe":null,"tag":"green veg"},
                 {"id":"p3","recipe":{"id":"r2","title":"White rice","course":"side"},"tag":null},
@@ -235,14 +235,14 @@ class MealTemplateTest {
 
     @Test
     fun aRecipeInAHandPickedPoolIsAlreadyOnTheMeal() {
-        val p = pairings("""[{"id":"p1","recipe":{"id":"r9","title":"Soup"},"tag":null}]""")
+        val p = pairingsOf("""[{"id":"p1","recipe":{"id":"r9","title":"Soup"},"tag":null}]""")
         val picked = TemplateSlot.pool("s", SlotRole.Side, MealPool.Recipes(listOf("r9")), listOf("Soup"))
         assertTrue(MealTemplate.suggestions(p, listOf(picked)).isEmpty())
     }
 
     @Test
     fun aDessertPairingSuggestsADessertSlot() {
-        val p = pairings("""[{"id":"p1","recipe":{"id":"d1","title":"Mochi","course":"dessert"},"tag":null}]""")
+        val p = pairingsOf("""[{"id":"p1","recipe":{"id":"d1","title":"Mochi","course":"dessert"},"tag":null}]""")
         assertEquals(SlotRole.Dessert, MealTemplate.suggestions(p, emptyList()).first().role)
     }
 
