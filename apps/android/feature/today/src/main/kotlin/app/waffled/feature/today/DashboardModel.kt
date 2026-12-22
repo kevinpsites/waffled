@@ -33,6 +33,8 @@ data class TonightMeal(
     val mealId: String?,
     /** How many dishes the plate has (0 for a single-recipe or free-text night). */
     val dishCount: Int,
+    /** The planned night, so cooking from this card logs the night and not only its recipes. */
+    val entryId: String? = null,
 ) {
     /** Tonight is a plate rather than a single recipe. */
     val isMealBacked: Boolean get() = mealId != null
@@ -53,7 +55,7 @@ data class TonightMeal(
      */
     val recipeSummary: TonightRecipe?
         get() = recipeId?.let {
-            TonightRecipe(it, title, emoji, category, cookTimeMinutes, servings)
+            TonightRecipe(it, title, emoji, category, cookTimeMinutes, servings, entryId)
         }
 
     companion object {
@@ -78,6 +80,7 @@ data class TonightMeal(
                 category = entry.recipe?.category,
                 mealId = entry.mealId,
                 dishCount = entry.meal?.recipes?.size ?: 0,
+                entryId = entry.id,
             )
         }
 
@@ -109,6 +112,7 @@ data class TonightRecipe(
     val category: String?,
     val cookTimeMinutes: Int?,
     val servings: Int?,
+    val entryId: String? = null,
 )
 
 /**

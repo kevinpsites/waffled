@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
 import app.waffled.core.design.WF
@@ -147,13 +148,16 @@ fun AppShell(
     BackHandler(enabled = !isTablet && !cookShown && nav.top != null) { actions.pop() }
     BackHandler(enabled = cookShown && cook.session != null) { cookShown = false }
 
+    // Cook Mode covers the shell, so TalkBack must not reach what is under it.
+    val behindCook = if (cookShown && cook.session != null) Modifier.clearAndSetSemantics {} else Modifier
     if (isTablet) {
         Box(Modifier.fillMaxSize().background(WF.colors.canvas)) {
-            KioskHost(container, shell, actions, onCapture = { capture = false })
+            Box(behindCook) { KioskHost(container, shell, actions, onCapture = { capture = false }) }
             if (cookShown && cook.session != null) {
                 CookModeScreen(
                     store = container.cookStore,
                     modifier = Modifier.fillMaxSize().background(WF.colors.canvas),
+                    kiosk = true,
                 )
             }
         }
@@ -165,7 +169,7 @@ fun AppShell(
         // Full-screen editors, like the iOS covers: their own footer sits where the bar would be.
         val coversTabBar = nav.top is AppRoute.MealBuilder || nav.top is AppRoute.RecipeEditor
         Box(
-            Modifier.fillMaxSize()
+            behindCook.fillMaxSize()
                 // A recipe's photo runs up behind the status bar; its own bar clears it.
                 .then(if (shellCovered || nav.top is AppRoute.Recipe) Modifier else Modifier.statusBarsPadding())
                 .then(if (coversTabBar) Modifier.navigationBarsPadding() else Modifier),
@@ -185,7 +189,7 @@ fun AppShell(
             selected = tabs.firstOrNull { it.id == nav.tab } ?: tabs.first(),
             onSelect = { actions.selectTab(it.id) },
             onCapture = { capture = false },
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = behindCook.align(Alignment.BottomCenter),
             familyBadge = approvalBadgeCount(approvals, modules, rewardsOn, viewer),
         )
 

@@ -24,8 +24,8 @@ internal fun nightPicker(container: AppContainer): NightPicker =
 /** Cook a planned night; [entryId] is what lets finishing mark that night cooked. */
 internal fun cookNight(container: AppContainer, actions: ShellActions, target: CookTarget, entryId: String?) {
     when (target) {
-        is CookTarget.Plate -> actions.cook { startPlate(target.meal) }
-        is CookTarget.Meal -> actions.cook { startPlate(target.id) }
+        is CookTarget.Plate -> actions.cook { startPlate(target.meal, entryId) }
+        is CookTarget.Meal -> actions.cook { startPlate(target.id, entryId) }
         is CookTarget.Recipe -> actions.push(
             AppRoute.Recipe(knownRecipe(container, target.id), autoCook = true, cookEntryId = entryId),
         )

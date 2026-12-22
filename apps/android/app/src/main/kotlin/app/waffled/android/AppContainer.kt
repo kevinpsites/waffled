@@ -379,6 +379,7 @@ class AppContainer(context: Context) {
             api = CookApi.live(recipesApi),
             alarm = CookTimerAlarm(appContext),
             persistence = SharedPrefsCookStateStore(appContext),
+            refreshBus = refreshBus,
         )
     }
 

@@ -524,7 +524,7 @@ fun RouteHost(
                 modifier = modifier,
                 onBack = actions.pop,
                 onCook = { s ->
-                    actions.cook { start(s.recipe.id, s.recipe.title, s.steps, s.ingredients) }
+                    actions.cook { start(s.recipe.id, s.recipe.title, s.steps, s.ingredients, route.cookEntryId) }
                 },
                 onEdit = { actions.push(AppRoute.RecipeEditor(it)) },
                 onBuildMealAround = {
@@ -617,6 +617,7 @@ fun RouteHost(
                 onAddDish = { picking = it },
                 onCookPlate = { meal -> actions.cook { startPlate(meal) } },
                 householdWeekStart = weekStart,
+                onOpenRecipe = { actions.push(AppRoute.Recipe(knownRecipe(container, it.id, it.title.orEmpty(), it.emoji))) },
             )
             picking?.let { role ->
                 RecipePickerSheet(

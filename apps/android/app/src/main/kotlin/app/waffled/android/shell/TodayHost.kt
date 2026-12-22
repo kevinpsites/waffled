@@ -176,11 +176,11 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
         onOpenRecipe = { r ->
             actions.push(AppRoute.Recipe(r.asSummary()))
         },
-        onCookRecipe = { r -> actions.push(AppRoute.Recipe(r.asSummary(), autoCook = true)) },
+        onCookRecipe = { r -> actions.push(AppRoute.Recipe(r.asSummary(), autoCook = true, cookEntryId = r.entryId)) },
         onOpenMeal = { m ->
             m.mealId?.let { actions.push(AppRoute.Meal(MealsMeal.placeholder(id = it, name = m.title, servings = m.servings ?: 4))) }
         },
-        onCookMeal = { m -> m.mealId?.let { id -> actions.cook { startPlate(id) } } },
+        onCookMeal = { m -> m.mealId?.let { id -> actions.cook { startPlate(id, m.entryId) } } },
         chorePick = chorePick,
         onChorePick = {
             chorePick = it

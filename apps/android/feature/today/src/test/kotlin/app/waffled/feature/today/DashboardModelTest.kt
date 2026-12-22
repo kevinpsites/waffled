@@ -304,12 +304,20 @@ class DashboardModelRefreshTest {
 class TonightMealPlateTest {
 
     @Test
+    fun aRecipeNightCarriesItsEntryToCookMode() {
+        val night = dinner(TODAY, title = "Tacos")
+        assertEquals(night.id, TonightMeal(night).entryId)
+    }
+
+    @Test
     fun aPlateNightIsCookableAndNamed() {
-        val t = TonightMeal(plateDinner(TODAY))
+        val night = plateDinner(TODAY)
+        val t = TonightMeal(night)
         assertEquals("BBQ Sunday", t.title)
         assertTrue(t.isMealBacked)
         assertEquals("m1", t.mealId)
         assertEquals(3, t.dishCount)
+        assertEquals(night.id, t.entryId)
         // The card's action gate: there IS something to open here.
         assertTrue(t.isCookable)
         assertFalse(t.eatingOut)
