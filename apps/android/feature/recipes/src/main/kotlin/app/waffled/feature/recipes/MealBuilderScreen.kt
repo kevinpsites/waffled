@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -239,7 +240,8 @@ fun MealBuilderScreen(
                 onSchedule = { scheduling = true },
                 onCook = onCookPlate?.let { cook ->
                     {
-                        val plate = model.meal
+                        // The typed name may still be on its way to the server.
+                        val plate = model.meal?.copy(name = model.displayName)
                         leave()
                         plate?.let(cook)
                     }
@@ -659,13 +661,15 @@ private fun BarButton(
             .background(if (filled) WF.colors.primary else WF.colors.onInk.copy(alpha = 0.14f), shape)
             .clip(shape)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(horizontal = 6.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-            textAlign = TextAlign.Center,
+            // Three of these share a phone's width; one that wrapped would be taller.
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 15.sp),
             // Coral stays saturated in both themes, so white is correct on it; the ghost
             // button sits on ink and must use onInk.
             color = if (filled) Color.White else WF.colors.onInk,
