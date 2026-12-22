@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -140,6 +141,31 @@ fun TagChip(
             )
         }
     }
+}
+
+/** iOS `WaffledPillButton`: a small secondary action, filled when it is the likely one. */
+@Composable
+internal fun RecipePillButton(
+    label: String,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    filled: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(WF.radius.pill)
+    Text(
+        label,
+        modifier
+            .background(if (filled) tint else WF.colors.card, shape)
+            .then(if (filled) Modifier else Modifier.border(1.dp, WF.colors.hair, shape))
+            .clip(shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+        color = if (!filled) tint else if (tint == WF.colors.ink) WF.colors.onInk else Color.White,
+        maxLines = 1,
+    )
 }
 
 /** One "🌍 mexican" fragment of a card's meta line. */

@@ -67,22 +67,6 @@ class RecipeOverrideEditsTest {
         assertFalse("subs" in body)
     }
 
-    @Test
-    fun replacesTheUsersTagsAndDietary() {
-        val body = RecipeOverrideEdits.withTags(current, listOf("quick"), listOf("vegan"))
-        assertEquals("quick", body["addedTags"]!!.jsonArray.single().jsonPrimitive.content)
-        assertEquals("vegan", body["dietary"]!!.jsonArray.single().jsonPrimitive.content)
-        // removedTags is not what this editor touches, so it rides along unchanged.
-        assertEquals("spicy", body["removedTags"]!!.jsonArray.single().jsonPrimitive.content)
-    }
-
-    @Test
-    fun clearingEveryTagDropsTheKeys() {
-        val body = RecipeOverrideEdits.withTags(current, emptyList(), emptyList())
-        assertFalse("addedTags" in body)
-        assertFalse("dietary" in body)
-    }
-
     /** A recipe that has never been edited starts from nothing rather than crashing. */
     @Test
     fun editsARecipeWithNoOverridesYet() {

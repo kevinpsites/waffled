@@ -1,6 +1,9 @@
 package app.waffled.feature.recipes
 
 import androidx.compose.runtime.Immutable
+import app.waffled.core.food.FoodApi
+import app.waffled.core.food.RecipeCookDTO
+import app.waffled.core.food.RecipePairingsDTO
 import app.waffled.core.network.MediaUrl
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
@@ -8,9 +11,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
+
+/** What one line of the cook log says, worked out once per load rather than per frame. */
+@Immutable
+data class CookLogRow(val id: String, val line: String, val ratings: String?)
+
+@Immutable
+data class LoggedCook(val cook: RecipeCookDTO, val row: CookLogRow, val dateLabel: String)
 
 /** One metadata chip on the detail header. */
 @Immutable
@@ -52,16 +66,22 @@ class RecipeDetailModel(
         val toBuyNames: List<String> = emptyList(),
         val loading: Boolean = true,
         val error: Boolean = false,
-        /** The transient line above the "Mark cooked" button. */
+        /** The transient line under the title band's buttons. */
         val message: String? = null,
         /** null = the recipe's own; otherwise the scaler's current value. */
         val servings: Int? = null,
         /** Local check-off while shopping or cooking. Deliberately not persisted. */
         val checked: Set<String> = emptySet(),
         val busy: Boolean = false,
+        /** Null until loaded, and on a server without a cook log, which hides the section. */
+        val cooks: List<LoggedCook>? = null,
+        /** Null until loaded, and on a server without pairings, which hides the section. */
+        val pairings: RecipePairingsDTO? = null,
+        /** "Nov 18", shown until the log itself has loaded. */
+        val lastCooked: String? = null,
     )
 
-    private val _state = MutableStateFlow(State(recipe = summary))
+    private val _state = MutableStateFlow(State(recipe = summary, lastCooked = lastCooked(summary)))
     val state: StateFlow<State> = _state.asStateFlow()
 
     private val _pantryReconcile = MutableStateFlow<List<RecipeMatch>>(emptyList())
@@ -88,28 +108,7 @@ class RecipeDetailModel(
 
     // ---- derived, pure ---------------------------------------------------------
 
-    /**
-     * The displayable chips, most meaningful first, so the three shown before "+N more"
-     * are the useful ones. Free-text hashtags are split out to [hashtags] and rendered as
-     * a quiet line instead — tags should not shout over the recipe.
-     *
-     * Favourite is deliberately absent: it is the heart in the toolbar, and a chip saying
-     * the same thing is noise.
-     */
-    val chips: List<RecipeChip>
-        get() = buildList {
-            val r = recipe
-            if (r.cookedCount == 0) add(RecipeChip("🆕 New", TagStyle.New))
-            r.effort?.let { add(RecipeChip("⏱️ $it", TagStyle.Plain)) }
-            for (v in r.vegetables.orEmpty()) add(RecipeChip("🥬 $v", TagStyle.Veg))
-            r.collection?.let { add(RecipeChip("📁 $it", TagStyle.Collection)) }
-            r.cuisine?.let { add(RecipeChip("🌍 $it", TagStyle.Plain)) }
-            r.mealType?.let { add(RecipeChip(it.replace("-", " "), TagStyle.Plain)) }
-            r.protein?.let { add(RecipeChip("🥩 $it", TagStyle.Plain)) }
-            r.base?.let { add(RecipeChip("🍚 $it", TagStyle.Plain)) }
-            r.cookMethod?.let { add(RecipeChip("🍳 $it", TagStyle.Plain)) }
-            for (d in r.dietary.orEmpty()) add(RecipeChip(d, TagStyle.Dietary))
-        }
+    val chips: List<RecipeChip> get() = RecipeDetailChips.chips(recipe)
 
     val hashtags: List<String> get() = recipe.tags.orEmpty()
 
@@ -128,9 +127,9 @@ class RecipeDetailModel(
     fun subFor(ingredient: RecipeIngredientDTO): String? =
         recipe.overrides?.subs?.get(RecipeOverrideEdits.subKey(ingredient.name))?.takeIf { it.isNotEmpty() }
 
-    /** "1½ cup", already scaled by the servings ratio. */
-    fun amountText(ingredient: RecipeIngredientDTO): String =
-        RecipeAmount.line(ingredient.amount?.times(ratio), ingredient.unit)
+    /** "1½ cups", scaled by the servings ratio; [system] null leaves the unit as written. */
+    fun amountText(ingredient: RecipeIngredientDTO, system: MeasureSystem? = null): String =
+        RecipeUnits.format(ingredient.amount, ingredient.unit, ratio, system)
 
     /** "flour, sifted" — the name with its prep note, when there is one. */
     fun nameText(ingredient: RecipeIngredientDTO): String =
@@ -157,6 +156,7 @@ class RecipeDetailModel(
             } else {
                 it.copy(
                     recipe = d.recipe,
+                    lastCooked = lastCooked(d.recipe),
                     ingredients = d.ingredients,
                     steps = d.steps,
                     onHand = d.onHand,
@@ -191,14 +191,90 @@ class RecipeDetailModel(
         }
     }
 
-    suspend fun markCooked() {
-        val updated = runCatching { api.markCooked(id) }.getOrNull() ?: return
-        adopt(updated)
-        _state.update { it.copy(message = "Marked as cooked — nice work.") }
-        // If the pantry has on-hand items this recipe likely used, offer to update it.
-        val matches = runCatching { api.pantryForRecipe(id) }.getOrNull().orEmpty()
-        if (matches.isNotEmpty()) _pantryReconcile.value = matches
+    suspend fun loadCooks() {
+        val cooks = fetchCooks()
+        _state.update { it.copy(cooks = cooks) }
     }
+
+    suspend fun loadPairings() {
+        val pairings = runCatching { api.food.recipePairings(id) }.getOrNull()
+        _state.update { it.copy(pairings = pairings) }
+    }
+
+    /** [body] is a `CookDraft.createBody`. False ⇒ nothing was logged. */
+    suspend fun logCook(body: JsonObject): Boolean {
+        val logged = runCatching { api.logCook(id, body) }.getOrNull() ?: return false
+        adopt(logged.recipe)
+        _state.update { it.copy(message = "Logged — nice work.") }
+        fetchCooks()?.let { fresh -> _state.update { it.copy(cooks = fresh) } }
+        if (CookDraft.offersPantryUpdate(body)) {
+            pendingPantry = runCatching { api.pantryForRecipe(id) }.getOrNull().orEmpty()
+        }
+        return true
+    }
+
+    /** [body] is a `CookDraft.editBody`. */
+    suspend fun editCook(cookId: String, body: JsonObject): Boolean {
+        val updated = runCatching { api.food.updateCook(id, cookId, body) }.getOrNull() ?: return false
+        val fresh = fetchCooks()
+        _state.update { s ->
+            s.copy(cooks = fresh ?: s.cooks?.map { if (it.cook.id == cookId) logged(updated) else it })
+        }
+        reloadAfterCookChange()
+        return true
+    }
+
+    suspend fun deleteCook(cookId: String): Boolean {
+        if (runCatching { api.food.deleteCook(id, cookId) }.isFailure) return false
+        _state.update { s -> s.copy(cooks = s.cooks?.filter { it.cook.id != cookId }) }
+        reloadAfterCookChange()
+        return true
+    }
+
+    /** The shown ratings, count and last-cooked date may all have moved. */
+    private suspend fun reloadAfterCookChange() {
+        load()
+        library?.apply(recipe)
+        refreshBus?.bump(RefreshDomain.Meals)
+    }
+
+    private suspend fun fetchCooks(): List<LoggedCook>? =
+        runCatching { api.food.recipeCooks(id) }.getOrNull()?.map(::logged)
+
+    private fun logged(cook: RecipeCookDTO): LoggedCook {
+        val date = CookLogFormat.dateLabel(cook.cookedOn, LocalDate.now())
+        val line = listOfNotNull(date, cook.note?.takeIf { it.isNotBlank() }).joinToString(" · ")
+        return LoggedCook(cook, CookLogRow(cook.id, line, CookLogFormat.ratings(cook.taste, cook.filling, cook.cost)), date)
+    }
+
+    /** Pantry matches found while the rate-and-note sheet was up. */
+    private var pendingPantry: List<RecipeMatch> = emptyList()
+
+    /** The rate-and-note sheet is gone, so the pantry one can open without stacking on it. */
+    fun cookSheetClosed() {
+        if (pendingPantry.isNotEmpty()) _pantryReconcile.value = pendingPantry
+        pendingPantry = emptyList()
+    }
+
+    /** The To try band's Keep. */
+    suspend fun keep() {
+        val body = buildJsonObject { put("toTry", false) }
+        if (!saved(runCatching { api.saveRecipeContent(id, body) })) {
+            _state.update { it.copy(message = "Couldn’t keep this recipe. Try again.") }
+        }
+    }
+
+    /** The collection sheet saves each toggle itself; this only keeps the page in step. */
+    fun collectionsChanged(ids: List<String>) = _state.update { it.copy(recipe = it.recipe.copy(collectionIds = ids)) }
+
+    fun collectionsSaved() {
+        refreshBus?.bump(RefreshDomain.Meals)
+    }
+
+    /** What the collection and pairings sheets talk to. */
+    internal val food: FoodApi get() = api.food
+
+    fun pairingsSaved(pairings: RecipePairingsDTO) = _state.update { it.copy(pairings = pairings) }
 
     fun clearPantryReconcile() {
         _pantryReconcile.value = emptyList()
@@ -219,10 +295,7 @@ class RecipeDetailModel(
     suspend fun saveSub(ingredientName: String, value: String): Boolean =
         patch(RecipeOverrideEdits.withSub(recipe.overrides, ingredientName, value))
 
-    suspend fun saveTags(addedTags: List<String>, dietary: List<String>): Boolean =
-        patch(RecipeOverrideEdits.withTags(recipe.overrides, addedTags, dietary))
-
-    private suspend fun patch(overrides: kotlinx.serialization.json.JsonObject): Boolean =
+    private suspend fun patch(overrides: JsonObject): Boolean =
         saved(runCatching { api.updateRecipe(id, overrides = overrides) })
 
     private fun saved(result: Result<RecipeSummary>): Boolean {
@@ -311,10 +384,16 @@ class RecipeDetailModel(
 
     /** Adopt a freshly-patched summary into local state + the library list. */
     private fun adopt(updated: RecipeSummary) {
-        _state.update { it.copy(recipe = updated) }
-        library?.apply(updated)
+        _state.update { s ->
+            val merged = updated.keepingExtras(s.recipe)
+            s.copy(recipe = merged, lastCooked = lastCooked(merged))
+        }
+        library?.apply(recipe)
         refreshBus?.bump(RefreshDomain.Meals)
     }
+
+    private fun lastCooked(r: RecipeSummary): String? =
+        CookLogFormat.lastCooked(r.lastCookedAt, LocalDate.now(), ZoneId.systemDefault())
 
     /** Re-seed from an editor save without a round-trip. */
     fun adoptEdited(updated: RecipeSummary) = adopt(updated)

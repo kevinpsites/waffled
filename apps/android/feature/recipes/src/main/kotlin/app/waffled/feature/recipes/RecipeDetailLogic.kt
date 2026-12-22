@@ -1,5 +1,6 @@
 package app.waffled.feature.recipes
 
+import app.waffled.core.food.CookbookMealCard
 import app.waffled.core.food.CookbookRatings
 import app.waffled.core.food.CookbookRecipeCard
 import app.waffled.core.food.RecipePairingDTO
@@ -78,6 +79,10 @@ object RecipeDetailCopy {
         minutes(card.totalMinutes),
         if (card.cookedCount == 0) "Not cooked yet" else "Cooked ${card.cookedCount}×",
     ).joinToString(" · ")
+
+    fun mealLine(card: CookbookMealCard): String =
+        (card.dishes.mapNotNull { it.title } + card.pools.map { "shuffled ${it.label.lowercase()}" })
+            .joinToString(" · ").ifEmpty { "No dishes yet" }
 
     /** The To try band: null once the recipe is kept. */
     fun toTry(toTry: Boolean?, cookedCount: Int): Band? {

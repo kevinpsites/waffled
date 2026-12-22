@@ -35,16 +35,6 @@ object RecipeOverrideEdits {
         return body(current, subs = subs)
     }
 
-    /**
-     * Replace the user's own tags and dietary flags.
-     *
-     * [addedTags] is the user-added set only — the server merges it with the source's own
-     * tags — so writing the *merged* list back would silently re-add a tag the user just
-     * removed from the source.
-     */
-    fun withTags(current: RecipeOverrides?, addedTags: List<String>, dietary: List<String>): JsonObject =
-        body(current, addedTags = addedTags, dietary = dietary)
-
     /** Rebuild the whole blob, overriding only the named parts and leaving out the empty ones. */
     private fun body(
         current: RecipeOverrides?,
