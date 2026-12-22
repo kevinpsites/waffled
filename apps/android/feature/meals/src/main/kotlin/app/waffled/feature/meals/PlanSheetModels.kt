@@ -8,6 +8,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -30,6 +31,7 @@ abstract class PlanSheetModel(
     protected val _via = MutableStateFlow<String?>(null)
     protected val _errorMessage = MutableStateFlow<String?>(null)
     protected val _notice = MutableStateFlow<String?>(null)
+    protected val _applyError = MutableStateFlow<String?>(null)
 
     /** Dish titles shuffled away — kept out of later drafts. */
     protected val rejected = LinkedHashSet<String>()
@@ -43,6 +45,9 @@ abstract class PlanSheetModel(
     val via: StateFlow<String?> = _via.asStateFlow()
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
     val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    /** Why the last apply didn't finish, beside the button that retries it. */
+    val applyError: StateFlow<String?> = _applyError.asStateFlow()
 
     /** "Use up first" chips and the half-typed entry behind them. */
     val useUp = MutableStateFlow<List<String>>(emptyList())
@@ -172,12 +177,41 @@ abstract class PlanSheetModel(
     /** Re-draft [dates], avoiding [avoid] this once on top of everything [rejected]. */
     protected abstract suspend fun redraft(dates: List<String>, avoid: List<String>)
 
+    /** What each slot last took from this sheet, so a retry sends only what is missing. */
+    private val landed = mutableMapOf<String, MealPlanApply.Op>()
+
+    /** Grocery weeks still to build for nights that were written. */
+    private val unbuilt = sortedSetOf<String>()
+
+    /** [op] reached the server. */
+    protected open fun onLanded(op: MealPlanApply.Op) = Unit
+
     /**
-     * Send [ops] in order. Finishes even when the sheet goes away: stopping part-way would
-     * leave nights planned with no grocery list built for them.
+     * Send [ops], writes before rebuilds, and answer whether everything landed. Finishes even
+     * when the sheet goes away: stopping part-way would leave nights with no grocery list.
      */
-    protected suspend fun send(ops: List<MealPlanApply.Op>) = withContext(NonCancellable) {
-        for (op in ops) attempt { api.perform(op) }
+    protected suspend fun send(ops: List<MealPlanApply.Op>): Boolean = withContext(NonCancellable) {
+        val writes = ops.filter { it.slot != null && landed[it.slot] != it }
+        if (writes.isNotEmpty()) ops.forEach { if (it is MealPlanApply.Op.Rebuild) unbuilt += it.weekStart }
+        val missed = api.slotWrites.withLock {
+            writes.count { op ->
+                val slot = op.slot!!
+                landed.remove(slot)
+                val ok = attempt { api.perform(op) }.isSuccess
+                if (ok) {
+                    landed[slot] = op
+                    onLanded(op)
+                }
+                !ok
+            }
+        }
+        unbuilt.removeAll(unbuilt.toList().filter { attempt { api.rebuildGrocery(it) }.isSuccess }.toSet())
+        _applyError.value = when {
+            missed > 0 -> "Some nights didn’t save. Check your connection and try again."
+            unbuilt.isNotEmpty() -> "The nights are saved, but the grocery list didn’t build. Try again."
+            else -> null
+        }
+        missed == 0 && unbuilt.isEmpty()
     }
 
     /** [runCatching] that lets a cancelled caller stop instead of reading it as a refusal. */
@@ -326,15 +360,17 @@ class PlanWeekModel(
         }
     }
 
-    /** Send the plan: to the host's own endpoint when it has one, else night by night. */
+    /** Send the plan, to the host's own endpoint when it has one. False keeps the review up to retry. */
     suspend fun apply(): Boolean {
         _applying.value = true
+        _applyError.value = null
         return try {
             if (onApply != null) {
-                withContext(NonCancellable) { onApply.invoke(_suggestions.value) }
+                val taken = withContext(NonCancellable) { attempt { onApply.invoke(_suggestions.value) }.getOrDefault(false) }
+                if (!taken) _applyError.value = "Couldn’t save the plan. Check your connection and try again."
+                taken
             } else {
                 send(MealPlanApply.week(_suggestions.value, householdWeekStart))
-                true
             }
         } finally {
             _applying.value = false
@@ -495,10 +531,11 @@ class PlanMonthModel(
         }
     }
 
-    /** Send the month; [MealPlanApply.month] decides which nights and grocery weeks go out. */
+    /** Send the month; [MealPlanApply.month] decides which nights and grocery weeks go out. False: retry. */
     suspend fun apply(): Boolean {
         _applying.value = true
-        try {
+        _applyError.value = null
+        return try {
             send(
                 MealPlanApply.month(
                     suggestions = _suggestions.value,
@@ -511,6 +548,21 @@ class PlanMonthModel(
         } finally {
             _applying.value = false
         }
-        return true
+    }
+
+    /** A night that landed is planned like any other now: skipping it clears it, an edit rewrites it. */
+    override fun onLanded(op: MealPlanApply.Op) {
+        when (op) {
+            is MealPlanApply.Op.Clear -> _plannedDates.value = _plannedDates.value - op.date
+            is MealPlanApply.Op.Rebuild -> Unit
+            is MealPlanApply.Op.Set -> landedOn(op.date)
+            is MealPlanApply.Op.Placeholder -> landedOn(op.date)
+            is MealPlanApply.Op.SchedulePlate -> landedOn(op.date)
+        }
+    }
+
+    private fun landedOn(date: String) {
+        _plannedDates.value = _plannedDates.value + date
+        _dirty.value = _dirty.value - date
     }
 }

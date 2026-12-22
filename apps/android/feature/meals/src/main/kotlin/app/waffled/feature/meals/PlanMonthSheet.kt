@@ -38,7 +38,9 @@ import app.waffled.core.design.WaffledMenuPill
 import app.waffled.core.design.WaffledTextField
 import app.waffled.core.design.WeekdayToggleChip
 import app.waffled.core.model.RecipeRef
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The AI "Plan my month ✨" flow: guardrails (weeknights, rotation and gap, quick weeknights,
@@ -84,9 +86,9 @@ fun PlanMonthSheet(
         review = {
             MonthReview(model, nightPicker, kiosk) {
                 scope.launch {
-                    model.apply()
-                    onApplied()
-                    onDismiss()
+                    // See PlanWeekSheet: the planner behind refreshes even after a partial apply.
+                    val saved = withContext(NonCancellable) { model.apply().also { onApplied() } }
+                    if (saved) onDismiss()
                 }
             }
         },
@@ -311,14 +313,14 @@ private fun MonthReview(model: PlanMonthModel, nightPicker: NightPicker, kiosk: 
                         isBusy = card.date in drafting,
                         metaTags = night.tags,
                         belowTitleNote = null,
-                        actionsDisabled = redrafting || isLocked,
+                        actionsDisabled = redrafting || applying || isLocked,
                         onSwap = { scope.launch { model.swap(card) } },
                         onPick = { sheets.pick = card.date },
                         onMove = { sheets.move = card.date },
                         onToggleLock = { model.toggleLock(card.date) },
                         modifier = Modifier.reviewCard(drag, card.date),
-                        onSkip = { model.skip(card) },
-                        drag = drag.takeUnless { isLocked || redrafting },
+                        onSkip = { if (!applying) model.skip(card) },
+                        drag = drag.takeUnless { isLocked || redrafting || applying },
                         isDragTarget = drag.hovered == card.date && !isLocked,
                     )
                 }

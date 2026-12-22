@@ -324,6 +324,77 @@ class PlanSheetModelsTest {
         assertEquals(setOf("Tacos"), avoided())
     }
 
+    private fun sent() = harness.takeRequest().let { it.method to it.path.orEmpty().substringBefore('?') to it.body.readUtf8() }
+
+    @Test
+    fun `an apply that partly fails says so, and a retry sends only what is missing`() = runTest {
+        val model = twoNightWeek()
+        harness.enqueueJson("{}")
+        harness.enqueueError(500, "ServerError")
+        harness.enqueueJson("{}") // the list for what did land
+        assertFalse(model.apply())
+        assertNotNull(model.applyError.value)
+        assertFalse(model.applying.value)
+        assertEquals(2, model.suggestions.value.size)
+        assertContains(sent().second, "2026-09-07")
+        assertContains(sent().second, "2026-09-08")
+        assertContains(sent().first.second, "rebuild")
+
+        repeat(2) { harness.enqueueJson("{}") }
+        assertTrue(model.apply())
+        assertNull(model.applyError.value)
+        assertContains(sent().second, "2026-09-08")
+        assertContains(sent().first.second, "rebuild")
+        assertEquals(6, harness.requestCount)
+    }
+
+    @Test
+    fun `a grocery list that didn't build is retried without rewriting the nights`() = runTest {
+        val model = twoNightWeek()
+        repeat(2) { harness.enqueueJson("{}") }
+        harness.enqueueError(500, "ServerError")
+        assertFalse(model.apply())
+        assertContains(model.applyError.value.orEmpty(), "grocery list")
+        repeat(3) { sent() }
+
+        harness.enqueueJson("{}")
+        assertTrue(model.apply())
+        assertContains(sent().first.second, "rebuild")
+        assertEquals(5, harness.requestCount)
+    }
+
+    @Test
+    fun `a night changed after it landed is written again`() = runTest {
+        val model = twoNightWeek()
+        harness.enqueueJson("{}")
+        harness.enqueueError(500, "ServerError")
+        harness.enqueueJson("{}")
+        model.apply()
+        repeat(3) { sent() }
+
+        model.choose("2026-09-07", PlanSlotPick.Choice.Typed("Pizza"))
+        repeat(3) { harness.enqueueJson("{}") }
+        assertTrue(model.apply())
+        assertContains(sent().second, "Pizza")
+        assertContains(sent().second, "Curry")
+    }
+
+    @Test
+    fun `a host that refuses the plan keeps the review`() = runTest {
+        var answer = false
+        val model = PlanWeekModel(
+            api = api, libraryRecipes = pool, householdWeekStart = HouseholdWeekStart.Sunday,
+            familySize = 4, start = "2026-09-06",
+            weekDays = MealsFormat.weekDays(LocalDate.parse("2026-09-06")),
+            onApply = { answer },
+        )
+        assertFalse(model.apply())
+        assertNotNull(model.applyError.value)
+        answer = true
+        assertTrue(model.apply())
+        assertNull(model.applyError.value)
+    }
+
     /** Closing the sheet mid-apply must not leave half a week written and no list built. */
     @Test
     fun `an apply finishes after its caller goes away`() = runTest {
@@ -509,6 +580,27 @@ class PlanSheetModelsTest {
         val rebuilds = requests.drop(2).map { it.path.orEmpty() }
         assertTrue(rebuilds.any { it.contains("weekStart=2026-09-13") })
         assertTrue(rebuilds.any { it.contains("weekStart=2026-08-30") })
+    }
+
+    /** A night that landed before the failure is on the plan now, so dropping it must clear it. */
+    @Test
+    fun `skipping a month night that already landed clears it on the retry`() = runTest {
+        val model = draftedMonth()
+        model.skip(model.suggestions.value.last())
+        harness.enqueueJson("{}") // the new night lands
+        harness.enqueueError(500, "ServerError") // the clear doesn't
+        repeat(2) { harness.enqueueJson("{}") }
+        assertFalse(model.apply())
+        repeat(4) { harness.takeRequest() }
+
+        model.skip(model.suggestions.value.single())
+        repeat(4) { harness.enqueueJson("{}") }
+        assertTrue(model.apply())
+
+        val clears = (1..2).map { harness.takeRequest() }
+        assertEquals(listOf("DELETE", "DELETE"), clears.map { it.method })
+        assertContains(clears[0].path.orEmpty(), "date=2026-09-02")
+        assertContains(clears[1].path.orEmpty(), "date=2026-09-16")
     }
 
     /** The server lists every planned night as existing, the ones skipped here included. */

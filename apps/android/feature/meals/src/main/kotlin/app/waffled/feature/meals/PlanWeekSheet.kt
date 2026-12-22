@@ -60,7 +60,9 @@ import app.waffled.core.design.WaffledFieldCard
 import app.waffled.core.design.WaffledTextField
 import app.waffled.core.design.WeekdayToggleChip
 import app.waffled.core.model.RecipeRef
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import app.waffled.core.design.RecipeGradient
 
@@ -96,7 +98,7 @@ fun PlanWeekSheet(
     note: String? = null,
     /**
      * Where an approved week goes INSTEAD of the per-slot writes. When set, [onApplied] is
-     * not called: the host owns the write and its own refresh.
+     * not called: the host owns the write and its own refresh. False keeps the sheet open.
      */
     onApply: (suspend (List<PlanCardDTO>) -> Boolean)? = null,
 ) {
@@ -131,9 +133,11 @@ fun PlanWeekSheet(
         review = {
             WeekReview(model, nightPicker, recipePreview, kiosk) {
                 scope.launch {
-                    model.apply()
-                    if (onApply == null) onApplied()
-                    onDismiss()
+                    // Told even after a partial apply, or when the sheet is swiped away meanwhile.
+                    val saved = withContext(NonCancellable) {
+                        model.apply().also { if (onApply == null) onApplied() }
+                    }
+                    if (saved) onDismiss()
                 }
             }
         },
@@ -407,7 +411,7 @@ private fun WeekReview(
                 isBusy = card.date in drafting,
                 metaTags = night.tags,
                 belowTitleNote = card.note,
-                actionsDisabled = redrafting || isLocked,
+                actionsDisabled = redrafting || applying || isLocked,
                 onSwap = { scope.launch { model.swap(card) } },
                 onPick = { sheets.pick = card.date },
                 onMove = { sheets.move = card.date },
@@ -419,7 +423,7 @@ private fun WeekReview(
                     card.recipeId != null && recipePreview != null -> ({ sheets.preview = card.recipeId })
                     else -> null
                 },
-                drag = drag.takeUnless { isLocked || redrafting },
+                drag = drag.takeUnless { isLocked || redrafting || applying },
                 isDragTarget = drag.hovered == card.date && !isLocked,
             )
         }
@@ -515,6 +519,7 @@ internal fun PlanReviewFrame(
     val redrafting by model.redrafting.collectAsStateWithLifecycle()
     val applying by model.applying.collectAsStateWithLifecycle()
     val notice by model.notice.collectAsStateWithLifecycle()
+    val applyError by model.applyError.collectAsStateWithLifecycle()
     val grid = rememberLazyGridState()
 
     Column(Modifier.fillMaxSize()) {
@@ -553,6 +558,7 @@ internal fun PlanReviewFrame(
                 )
             }
         }
+        applyError?.let { PlanNotice(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) }
         PlanApplyBar(
             isBusy = applying,
             isDisabled = !model.canApply || applying || redrafting,

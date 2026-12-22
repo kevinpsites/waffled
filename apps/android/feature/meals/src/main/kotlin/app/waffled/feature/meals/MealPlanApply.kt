@@ -40,6 +40,16 @@ object MealPlanApply {
         data class Clear(val date: String, val mealType: String) : Op
 
         data class Rebuild(val weekStart: String) : Op
+
+        /** The slot this writes; null for a rebuild. */
+        val slot: String?
+            get() = when (this) {
+                is Set -> "$date|$mealType"
+                is Placeholder -> "$date|$mealType"
+                is SchedulePlate -> "$date|$mealType"
+                is Clear -> "$date|$mealType"
+                is Rebuild -> null
+            }
     }
 
     /** A planner night picked as a whole plate. */
