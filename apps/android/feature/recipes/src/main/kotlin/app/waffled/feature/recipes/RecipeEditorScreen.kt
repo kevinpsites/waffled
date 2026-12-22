@@ -9,97 +9,158 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.waffled.core.model.EmojiInput
-import app.waffled.core.design.SectionLabel
+import androidx.compose.ui.zIndex
+import app.waffled.core.design.ReorderState
+import app.waffled.core.design.SegmentedRow
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.WaffledTextField
+import app.waffled.core.design.rememberReorderState
+import app.waffled.core.design.reorderHandle
+import app.waffled.core.design.reorderItem
 import app.waffled.core.design.wfChip
+import app.waffled.core.design.wfDashedBorder
+import app.waffled.core.food.CollectionDTO
+import app.waffled.core.model.EmojiInput
 import app.waffled.core.network.MediaImageEncoder
 import app.waffled.core.network.MediaUrl
+import app.waffled.core.network.RefreshBus
+import app.waffled.core.network.RefreshDomain
+import app.waffled.core.network.WaffledJson
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.runtime.key
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import app.waffled.core.design.wfDashedBorder
+
+/** An import sheet to open straight away, for the To try shelf's Photo and Describe. */
+enum class RecipeImportStart { Photo, Describe }
+
+private enum class EditorSheet { Paste, Photo, Describe, Collections }
+
+private val DraftSaver = Saver<RecipeEditorDraft, String>(
+    save = { it.saved() },
+    restore = { RecipeEditorDraft.restore(it) },
+)
+private val PinSaver = Saver<SectionPin?, String>(
+    save = { pin -> pin?.let { WaffledJson.encodeToString(SectionPin.serializer(), it) }.orEmpty() },
+    restore = { saved -> saved.ifEmpty { null }?.let { WaffledJson.decodeFromString(SectionPin.serializer(), it) } },
+)
+
+private val EDITOR_MAX_WIDTH = 760.dp
+
+/** Lazy items before the first ingredient: the intro, Basics, Details and the card's title. */
+private const val ITEMS_BEFORE_INGREDIENTS = 4
+
+/** What the ingredients card lists, in order: a section heading or a row. */
+private sealed interface IngredientItem {
+    val key: String
+
+    data class Heading(val run: IngredientRun, val next: String?, val divided: Boolean) : IngredientItem {
+        override val key get() = HEADING + run.uids.first()
+    }
+
+    data class Row(val uid: String, val run: IngredientRun, val divided: Boolean) : IngredientItem {
+        override val key get() = ROW + uid
+    }
+
+    companion object {
+        const val HEADING = "section:"
+        const val ROW = "ingredient:"
+
+        fun of(runs: List<IngredientRun>): List<IngredientItem> = runs.flatMapIndexed { i, run ->
+            val heading = if (run.hasHeader) listOf(Heading(run, runs.getOrNull(i + 1)?.uids?.first(), i > 0)) else emptyList()
+            heading + run.uids.mapIndexed { n, uid -> Row(uid, run, divided = i > 0 && n == 0 && !run.hasHeader) }
+        }
+    }
+}
+
+private const val STEP = "step:"
 
 /**
- * Create or edit a recipe — the phone layout of iOS `RecipeEditorView`.
- *
- * The basics, the AI-assisted Details (which auto-fill cuisine / protein / tags from the
- * title + ingredients + steps), the ingredient rows with their section names, and the
- * method steps — including the web's "ingredients used per step" with an editable per-step
- * amount ("½ the soy sauce here, the rest later").
- *
- * Everything that has a rule lives in [RecipeEditorDraft], which is where the two quiet
- * traps are tested: clearing the photo must null the storage key, and every optional field
- * must go out explicitly because the save REPLACES.
+ * Create or edit a recipe, on a phone or a tablet. Everything with a rule lives in
+ * [RecipeEditorDraft] and [IngredientSections]; this draws them.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -109,6 +170,12 @@ fun RecipeEditorScreen(
     /** null ⇒ creating a new recipe. */
     editing: RecipeDetailDTO? = null,
     baseUrl: String = "",
+    /** "Edit, then keep" from To try: saving also takes the recipe off the shelf. */
+    keepOnSave: Boolean = false,
+    /** For a new recipe: the import sheet to open first. */
+    startImport: RecipeImportStart? = null,
+    /** Told about a save, so the shelves and the recipe page refetch. */
+    refreshBus: RefreshBus? = null,
     onCancel: () -> Unit = {},
     onSaved: (RecipeSummary) -> Unit = {},
 ) {
@@ -116,30 +183,39 @@ fun RecipeEditorScreen(
     val context = LocalContext.current
     val uid = remember { { UUID.randomUUID().toString() } }
 
-    var draft by remember(editing?.recipe?.id) {
+    var draft by rememberSaveable(editing?.recipe?.id, stateSaver = DraftSaver) {
         mutableStateOf(
-            if (editing == null) RecipeEditorDraft.create(uid) else RecipeEditorDraft.edit(editing, uid),
+            if (editing == null) RecipeEditorDraft.create(uid) else RecipeEditorDraft.edit(editing, uid, keepOnSave),
         )
     }
     var saving by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var usedSections by remember { mutableStateOf(emptyList<String>()) }
+    var collections by remember { mutableStateOf(emptyList<CollectionDTO>()) }
     var ingestConfig by remember { mutableStateOf<RecipeIngestConfig?>(null) }
     var suggestions by remember { mutableStateOf<RecipeSuggestions?>(null) }
     var suggesting by remember { mutableStateOf(false) }
     var newSection by remember { mutableStateOf<String?>(null) }
-    var pinned by remember { mutableStateOf<SectionPin?>(null) }
+    var pinned by rememberSaveable(stateSaver = PinSaver) { mutableStateOf<SectionPin?>(null) }
     var uploadingPhoto by remember { mutableStateOf(false) }
-    var showPaste by remember { mutableStateOf(false) }
-    var showPhotoImport by remember { mutableStateOf(false) }
-    var showDescribe by remember { mutableStateOf(false) }
-    val isCreating = draft.editingId == null
-    val titleFocus = if (isCreating) rememberInitialFocus() else null
+    val isCreating = draft.creating
+    var sheet by rememberSaveable {
+        mutableStateOf(
+            when (startImport.takeIf { isCreating }) {
+                RecipeImportStart.Photo -> EditorSheet.Photo
+                RecipeImportStart.Describe -> EditorSheet.Describe
+                null -> null
+            },
+        )
+    }
+    val titleFocus = if (isCreating && startImport == null) rememberInitialFocus() else null
 
-    // The household's existing section names, for the section autocomplete.
     LaunchedEffect(Unit) { usedSections = runCatching { api.sections() }.getOrNull().orEmpty() }
-    // Which AI import paths this household can use. Failure → null, so only "Paste
-    // markdown" shows, which is the graceful answer when no provider is configured.
+    // Names for the Collections chips. One made in the sheet is new, so ask again when it closes.
+    LaunchedEffect(sheet == EditorSheet.Collections) {
+        if (sheet != EditorSheet.Collections) runCatching { api.food.collections() }.onSuccess { collections = it }
+    }
+    // Which AI import paths this household can use. A failure leaves only "Paste markdown".
     LaunchedEffect(isCreating) {
         if (isCreating) ingestConfig = runCatching { api.ingestConfig() }.getOrNull()
     }
@@ -169,6 +245,7 @@ fun RecipeEditorScreen(
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         uploadingPhoto = true
+        errorText = null
         scope.launch {
             // Encoded with the SHARED encoder — it downscales, walks a JPEG quality ladder
             // and stays under the server's 10 MB cap. Never roll another one.
@@ -193,276 +270,260 @@ fun RecipeEditorScreen(
         }
     }
 
+    fun save() {
+        saving = true
+        errorText = null
+        scope.launch {
+            val id = draft.editingId
+            val saved = runCatching {
+                if (id == null) api.createRecipe(draft.body()) else api.saveRecipeContent(id, draft.body())
+            }.getOrNull()
+            saving = false
+            if (saved == null) {
+                errorText = "Couldn’t save the recipe — please try again."
+            } else {
+                refreshBus?.bump(RefreshDomain.Meals)
+                onSaved(saved)
+            }
+        }
+    }
+
+    // ---- ingredient rows and their dragging ----
+
+    val listState = rememberLazyListState()
+    val runs = remember(draft.ingredients, pinned) { IngredientSections.runs(draft.ingredients, pinned) }
+    val ingredientItems = remember(runs) { IngredientItem.of(runs) }
+    val byUid = remember(draft.ingredients) { draft.ingredients.withIndex().associate { it.value.uid to it.index } }
+    val named = remember(draft.ingredients) { draft.ingredients.filterNot { it.isBlank } }
+    val sectionNames = remember(usedSections) { IngredientSections.names(usedSections) }
+    var focusAmount by remember { mutableStateOf<String?>(null) }
+
+    // The list keeps its first visible row in place by key, so a drag that moves that row
+    // would scroll the page along with it.
+    fun holdScroll(vararg keys: String) {
+        val first = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == listState.firstVisibleItemIndex }?.key
+        if (first in keys) listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+    }
+
+    val ingredientDrag = rememberReorderState(
+        listState,
+        canPass = { it is String && (it.startsWith(IngredientItem.ROW) || it.startsWith(IngredientItem.HEADING)) },
+    ) { from, to ->
+        from as String
+        to as String
+        holdScroll(from, to)
+        val header = to.startsWith(IngredientItem.HEADING)
+        val over = to.removePrefix(if (header) IngredientItem.HEADING else IngredientItem.ROW)
+        val (rows, pin) = IngredientSections.dragged(draft.ingredients, pinned, from.removePrefix(IngredientItem.ROW), over, header)
+        pinned = pin
+        draft = draft.copy(ingredients = rows)
+    }
+    val stepDrag = rememberReorderState(listState, canPass = { it is String && it.startsWith(STEP) }) { from, to ->
+        from as String
+        to as String
+        holdScroll(from, to)
+        draft = draft.copy(steps = draft.steps.dragged(from.removePrefix(STEP), to.removePrefix(STEP)))
+    }
+
+    fun addIngredient() {
+        val id = uid()
+        draft = draft.copy(ingredients = IngredientSections.added(draft.ingredients, id))
+        focusAmount = id
+    }
+
+    // Return on a row goes to the next one's amount, adding a row past the last.
+    fun advance(from: String) {
+        val next = draft.ingredients.getOrNull(draft.ingredients.indexOfFirst { it.uid == from } + 1)
+        if (next == null) addIngredient() else focusAmount = next.uid
+    }
+
+    // A row off screen isn't composed, so bring it in. One that is on screen has taken the
+    // focus and cleared the request within those two frames, which ends this.
+    LaunchedEffect(focusAmount) {
+        val key = IngredientItem.ROW + (focusAmount ?: return@LaunchedEffect)
+        repeat(2) { withFrameNanos { } }
+        val index = IngredientItem.of(IngredientSections.runs(draft.ingredients, pinned)).indexOfFirst { it.key == key }
+        val shown = listState.layoutInfo.visibleItemsInfo.any { it.key == key }
+        if (index >= 0 && !shown) listState.animateScrollToItem(ITEMS_BEFORE_INGREDIENTS + index)
+    }
+
+    fun deleteIngredient(id: String, run: IngredientRun) {
+        pinned = pinned?.without(id, run)
+        val next = draft.ingredients.filterNot { it.uid == id }
+        draft = draft.copy(
+            ingredients = next.ifEmpty { listOf(EditIngredient(uid())) },
+            // A step pointing at a deleted row would compose a blank line.
+            steps = draft.steps.map { s -> s.copy(picks = s.picks.filterNot { it.ingredientUid == id }) },
+        )
+    }
+
+    fun moveIngredient(id: String, delta: Int) {
+        val rows = IngredientSections.moved(draft.ingredients, id, delta)
+        pinned = pinned?.moved(id, delta, runs, rows)
+        draft = draft.copy(ingredients = rows)
+    }
+
     Column(
         modifier
             .fillMaxSize()
             .background(WF.colors.canvas)
+            .recalculateWindowInsets()
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        EditorTopBar(
+            title = if (isCreating) "New recipe" else if (keepOnSave) "Edit, then keep" else "Edit recipe",
+            saving = saving,
+            canSave = draft.canSave && !saving,
+            onCancel = onCancel,
+            onSave = ::save,
+        )
+        // Outside the list, so a failed save is seen from anywhere in the form.
+        errorText?.let {
             Text(
-                text = "Cancel",
-                modifier = Modifier.clickable(onClick = onCancel),
-                style = TextStyle(fontSize = 15.sp),
-                color = WF.colors.ink2,
-            )
-            Text(
-                text = if (isCreating) "New recipe" else "Edit recipe",
-                modifier = Modifier.weight(1f),
-                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
-                color = WF.colors.ink,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = if (saving) "Saving…" else "Save",
-                modifier = Modifier.clickable(enabled = draft.canSave && !saving) {
-                    saving = true
-                    errorText = null
-                    scope.launch {
-                        val id = draft.editingId
-                        val saved = runCatching {
-                            if (id == null) api.createRecipe(draft.body())
-                            else api.saveRecipeContent(id, draft.body())
-                        }.getOrNull()
-                        saving = false
-                        if (saved == null) errorText = "Couldn’t save the recipe — please try again."
-                        else onSaved(saved)
-                    }
-                },
-                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                color = if (draft.canSave && !saving) WF.colors.primary else WF.colors.ink3,
+                it,
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                style = WF.type.size(13.sp, FontWeight.SemiBold),
+                color = WF.colors.primaryD,
             )
         }
 
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 40.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            errorText?.let {
-                Text(
-                    it,
-                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                    color = WF.colors.primaryD,
-                )
+            item(key = "intro") {
+                EditorSection {
+                    if (isCreating) ImportBar(ingestConfig) { sheet = it }
+                    ToTryCard(draft.saveToTry) { draft = draft.copy(saveToTry = it) }
+                    if (!isCreating && keepOnSave) {
+                        Text(
+                            "Saving replaces the imported version and keeps it in your cookbook. The source link is kept.",
+                            style = WF.type.size(13.sp),
+                            color = WF.colors.ink2,
+                        )
+                    }
+                }
             }
 
-            // "Build it by hand, or start from…" — new recipes only. Paste-markdown is
-            // always offered; the AI paths appear only when the household's provider
-            // supports them.
-            if (isCreating) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Build it by hand, or start from…",
-                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.ink3,
-                    )
+            item(key = "basics") {
+                EditorSection {
+                    EditorCard("Basics") {
+                        BasicsFields(
+                            draft = draft,
+                            suggestedCourse = suggestions?.course(draft),
+                            titleFocus = titleFocus,
+                            onTitleDone = { focusAmount = draft.ingredients.firstOrNull()?.uid },
+                            onDismissCourse = { suggestions = suggestions?.dismiss("course") },
+                            onChange = { draft = it },
+                        )
+                    }
+                }
+            }
+
+            item(key = "details") {
+                EditorSection {
+                    EditorCard("Details") {
+                        DetailsFields(
+                            draft = draft,
+                            suggestions = suggestions,
+                            suggesting = suggesting,
+                            onSuggestions = { suggestions = it },
+                            onChange = { draft = it },
+                        )
+                        CollectionsField(
+                            ids = draft.collectionIds,
+                            collections = collections,
+                            onRemove = { id -> draft = draft.copy(collectionIds = draft.collectionIds.orEmpty() - id) },
+                            onAdd = { sheet = EditorSheet.Collections },
+                        )
+                        PhotoField(
+                            link = draft.imageUrl,
+                            resolvedUrl = MediaUrl.resolve(draft.imageUrl, baseUrl),
+                            cacheKey = MediaUrl.cacheKey(draft.imageUrl),
+                            uploading = uploadingPhoto,
+                            onLink = { draft = draft.withImageLink(it) },
+                            onPick = {
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Ingredients and steps are items of this list, not of a card, so they can be
+            // dragged; each draws its slice of the card behind it.
+            item(key = "ingredients:title") { CardSlice(CardEdge.Top) { CardTitle("Ingredients") } }
+            items(ingredientItems, key = { it.key }, contentType = { it::class }) { item ->
+                when (item) {
+                    is IngredientItem.Heading -> CardSlice(CardEdge.Middle) {
+                        val first = item.run.uids.first()
+                        SectionDivider(item.divided)
+                        SectionInput(
+                            value = item.run.section,
+                            options = sectionNames,
+                            autoFocus = first == newSection,
+                            onFocused = { newSection = null },
+                            onChange = {
+                                pinned = SectionPin(first, item.next)
+                                draft = draft.copy(ingredients = IngredientSections.rename(draft.ingredients, item.run, it))
+                            },
+                        )
+                    }
+
+                    is IngredientItem.Row -> CardSlice(CardEdge.Middle, ingredientDrag, item.key) {
+                        val i = byUid[item.uid] ?: return@CardSlice
+                        SectionDivider(item.divided)
+                        IngredientRowView(
+                            ingredient = draft.ingredients[i],
+                            controls = EditorRowControls(
+                                canMoveUp = i > 0,
+                                canMoveDown = i < draft.ingredients.lastIndex,
+                                onMoveUp = { moveIngredient(item.uid, -1) },
+                                onMoveDown = { moveIngredient(item.uid, 1) },
+                                onDelete = { deleteIngredient(item.uid, item.run) },
+                            ),
+                            grip = { DragGrip(ingredientDrag, item.key) },
+                            focusAmount = focusAmount == item.uid,
+                            onAmountFocused = { focusAmount = null },
+                            onAdvance = { advance(item.uid) },
+                            onChange = { updated ->
+                                draft = draft.copy(
+                                    ingredients = draft.ingredients.map { if (it.uid == item.uid) updated else it },
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+            item(key = "ingredients:add") {
+                CardSlice(CardEdge.Bottom) {
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (ingestConfig?.vision == true) {
-                            OutlinePill("📷  From a photo") { showPhotoImport = true }
+                        AddRowButton("Add ingredient", onClick = ::addIngredient)
+                        AddRowButton("Add section", outlined = true) {
+                            val row = EditIngredient(uid())
+                            draft = draft.copy(ingredients = draft.ingredients + row)
+                            newSection = row.uid
+                            pinned = SectionPin(row.uid)
                         }
-                        if (ingestConfig?.text == true) {
-                            OutlinePill("🎙  Describe it") { showDescribe = true }
-                        }
-                        OutlinePill("📋  Paste markdown") { showPaste = true }
                     }
                 }
             }
 
-            // ---- basics ----
-            EditorCard("Basics") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    WaffledTextField(
-                        value = draft.emoji,
-                        onValueChange = { draft = draft.copy(emoji = EmojiInput.clamp(it)) },
-                        label = "EMOJI",
-                        placeholder = "🍽️",
-                        modifier = Modifier.width(74.dp),
-                        fill = WF.colors.panel,
-                    )
-                    WaffledTextField(
-                        value = draft.title,
-                        onValueChange = { draft = draft.copy(title = it) },
-                        label = "TITLE",
-                        placeholder = "Recipe title",
-                        modifier = Modifier.weight(1f).then(
-                            if (titleFocus != null) Modifier.focusRequester(titleFocus) else Modifier,
-                        ),
-                        fill = WF.colors.panel,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    NumberField("SERVINGS", draft.servings, Modifier.weight(1f)) {
-                        draft = draft.copy(servings = it)
-                    }
-                    NumberField("PREP (MIN)", draft.prep, Modifier.weight(1f)) {
-                        draft = draft.copy(prep = it)
-                    }
-                    NumberField("COOK (MIN)", draft.cook, Modifier.weight(1f)) {
-                        draft = draft.copy(cook = it)
-                    }
-                }
-            }
-
-            // ---- details ----
-            EditorCard("Details") {
-                val open = suggestions
-                if (suggesting) {
-                    DetailsHint("✨ Thinking…")
-                } else if (open != null && open.any(draft)) {
-                    DetailsHint("✨ Keep all suggestions") {
-                        draft = open.keepAll(draft)
-                        suggestions = null
-                    }
-                }
-                for (pair in RecipeEditorDraft.SCALAR_FIELDS.chunked(2)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (field in pair) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                WaffledTextField(
-                                    value = draft.meta[field.key].orEmpty(),
-                                    onValueChange = { draft = draft.copy(meta = draft.meta + (field.key to it)) },
-                                    label = field.label,
-                                    placeholder = field.placeholder,
-                                    fill = WF.colors.panel,
-                                )
-                                open?.scalar(draft, field.key)?.let { value ->
-                                    SuggestionChip(
-                                        value,
-                                        onDismiss = { suggestions = open.dismiss(field.key) },
-                                    ) { draft = draft.copy(meta = draft.meta + (field.key to value)) }
-                                }
-                            }
-                        }
-                    }
-                }
-                ChipEditorField(
-                    label = "DIETARY",
-                    items = draft.dietary,
-                    placeholder = "gluten-free, vegan…",
-                    suggestions = open?.dietary(draft).orEmpty(),
-                    onDismiss = { suggestions = open?.dismiss("dietary:$it") },
-                    onChange = { draft = draft.copy(dietary = it) },
-                )
-                ChipEditorField(
-                    label = "VEGETABLES",
-                    items = draft.vegetables,
-                    placeholder = "spinach, tomato…",
-                    suggestions = open?.vegetables(draft).orEmpty(),
-                    onDismiss = { suggestions = open?.dismiss("veg:$it") },
-                    onChange = { draft = draft.copy(vegetables = it) },
-                )
-                ChipEditorField(
-                    label = "TAGS",
-                    items = draft.tags,
-                    placeholder = "family-favorite…",
-                    suggestions = open?.tags(draft).orEmpty(),
-                    onDismiss = { suggestions = open?.dismiss("tag:$it") },
-                    onChange = { draft = draft.copy(tags = it) },
-                )
-                PhotoField(
-                    link = draft.imageUrl,
-                    resolvedUrl = MediaUrl.resolve(draft.imageUrl, baseUrl),
-                    cacheKey = MediaUrl.cacheKey(draft.imageUrl),
-                    uploading = uploadingPhoto,
-                    onLink = { draft = draft.withImageLink(it) },
-                    onPick = {
-                        photoPicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
-                    },
-                )
-            }
-
-            // ---- ingredients ----
-            EditorCard("Ingredients") {
-                val sectionNames = remember(usedSections) { IngredientSections.names(usedSections) }
-                val runs = remember(draft.ingredients, pinned) {
-                    IngredientSections.runs(draft.ingredients, pinned)
-                }
-                runs.forEachIndexed { index, run ->
-                    key(run.uids.first()) {
-                        if (index > 0) HorizontalDivider(color = WF.colors.hair)
-                        if (run.hasHeader) {
-                            SectionInput(
-                                value = run.section,
-                                options = sectionNames,
-                                autoFocus = run.uids.first() == newSection,
-                                onChange = {
-                                    pinned = SectionPin(run.uids.first(), runs.getOrNull(index + 1)?.uids?.first())
-                                    draft = draft.copy(
-                                        ingredients = IngredientSections.rename(draft.ingredients, run, it),
-                                    )
-                                },
-                            )
-                        }
-                        for (id in run.uids) {
-                            key(id) {
-                                val i = draft.ingredients.indexOfFirst { it.uid == id }
-                                val move = { delta: Int ->
-                                    val rows = IngredientSections.moved(draft.ingredients, id, delta)
-                                    pinned = pinned?.moved(id, delta, runs, rows)
-                                    draft = draft.copy(ingredients = rows)
-                                }
-                                IngredientRowView(
-                                    ingredient = draft.ingredients[i],
-                                    controls = EditorRowControls(
-                                        canMoveUp = i > 0,
-                                        canMoveDown = i < draft.ingredients.lastIndex,
-                                        onMoveUp = { move(-1) },
-                                        onMoveDown = { move(1) },
-                                        onDelete = {
-                                            pinned = pinned?.without(id, run)
-                                            val next = draft.ingredients.filterNot { it.uid == id }
-                                            draft = draft.copy(
-                                                ingredients = next.ifEmpty { listOf(EditIngredient(uid())) },
-                                                // A step pointing at a deleted row would
-                                                // compose a blank line; drop those picks too.
-                                                steps = draft.steps.map { s ->
-                                                    s.copy(picks = s.picks.filterNot { it.ingredientUid == id })
-                                                },
-                                            )
-                                        },
-                                    ),
-                                    onChange = { updated ->
-                                        draft = draft.copy(
-                                            ingredients = draft.ingredients.map { if (it.uid == id) updated else it },
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AddRowButton("Add ingredient") {
-                        draft = draft.copy(ingredients = IngredientSections.added(draft.ingredients, uid()))
-                    }
-                    AddRowButton("Add section", outlined = true) {
-                        val row = EditIngredient(uid())
-                        draft = draft.copy(ingredients = draft.ingredients + row)
-                        newSection = row.uid
-                        pinned = SectionPin(row.uid)
-                    }
-                }
-            }
-
-            // ---- method ----
-            EditorCard("Method") {
-                draft.steps.forEachIndexed { i, step ->
+            item(key = "method:title") { CardSlice(CardEdge.Top) { CardTitle("Method") } }
+            itemsIndexed(draft.steps, key = { _, step -> STEP + step.uid }) { i, step ->
+                CardSlice(CardEdge.Middle, stepDrag, STEP + step.uid) {
                     MethodStepRow(
                         number = i + 1,
                         step = step,
-                        ingredients = draft.ingredients.filterNot { it.isBlank },
+                        ingredients = named,
                         controls = EditorRowControls(
                             canMoveUp = i > 0,
                             canMoveDown = i < draft.steps.lastIndex,
@@ -473,61 +534,358 @@ fun RecipeEditorScreen(
                                 draft = draft.copy(steps = next.ifEmpty { listOf(EditStep(uid())) })
                             },
                         ),
+                        grip = { DragGrip(stepDrag, STEP + step.uid) },
                         onChange = { updated ->
                             draft = draft.copy(steps = draft.steps.map { if (it.uid == step.uid) updated else it })
                         },
                     )
                 }
-                AddRowButton("Add step") {
-                    draft = draft.copy(steps = draft.steps + EditStep(uid()))
+            }
+            item(key = "method:add") {
+                CardSlice(CardEdge.Bottom) {
+                    AddRowButton("Add step") { draft = draft.copy(steps = draft.steps + EditStep(uid())) }
                 }
             }
 
-            // ---- notes ----
-            EditorCard("Notes") {
-                WaffledTextField(
-                    value = draft.notes,
-                    onValueChange = { draft = draft.copy(notes = it) },
-                    placeholder = "Anything worth remembering…",
-                    fill = WF.colors.panel,
-                    singleLine = false,
-                    minHeight = 80.dp,
-                )
+            item(key = "notes") {
+                EditorSection {
+                    EditorCard("Notes") {
+                        WaffledTextField(
+                            value = draft.notes,
+                            onValueChange = { draft = draft.copy(notes = it) },
+                            placeholder = "Anything worth remembering…",
+                            fill = WF.colors.panel,
+                            singleLine = false,
+                            minHeight = 80.dp,
+                        )
+                    }
+                }
             }
         }
     }
 
-    if (showPaste) {
-        PasteMarkdownSheet(
-            api = api,
-            onDismiss = { showPaste = false },
-            onParsed = {
-                draft = RecipeEditorDraft.hydrated(draft, it, uid)
-                showPaste = false
-            },
-        )
+    val closeSheet = { sheet = null }
+    val fill = { parsed: ParsedRecipe ->
+        draft = RecipeEditorDraft.hydrated(draft, parsed, uid)
+        pinned = null
+        sheet = null
     }
-    if (showPhotoImport) {
-        PhotoImportSheet(
-            api = api,
-            onDismiss = { showPhotoImport = false },
-            onParsed = {
-                draft = RecipeEditorDraft.hydrated(draft, it, uid)
-                showPhotoImport = false
-            },
+    when (sheet) {
+        EditorSheet.Paste -> PasteMarkdownSheet(api, closeSheet, fill)
+        EditorSheet.Photo -> PhotoImportSheet(api, closeSheet, fill)
+        EditorSheet.Describe -> DescribeRecipeSheet(api, closeSheet, fill)
+        EditorSheet.Collections -> AddToCollectionSheet(
+            food = api.food,
+            recipeId = null,
+            recipeTitle = draft.title.ifBlank { "This recipe" },
+            selected = draft.collectionIds.orEmpty(),
+            onChange = { draft = draft.copy(collectionIds = it) },
+            onDismiss = closeSheet,
         )
+
+        null -> Unit
     }
-    if (showDescribe) {
-        DescribeRecipeSheet(
-            api = api,
-            onDismiss = { showDescribe = false },
-            onParsed = {
-                draft = RecipeEditorDraft.hydrated(draft, it, uid)
-                showDescribe = false
-            },
+}
+
+// ---- the page's parts --------------------------------------------------------
+
+@Composable
+private fun EditorTopBar(title: String, saving: Boolean, canSave: Boolean, onCancel: () -> Unit, onSave: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onCancel) { Text("Cancel", style = WF.type.size(15.sp), color = WF.colors.ink2) }
+        Text(
+            title,
+            Modifier.weight(1f),
+            style = WF.type.size(16.sp, FontWeight.Bold),
+            color = WF.colors.ink,
+            textAlign = TextAlign.Center,
+        )
+        TextButton(onSave, enabled = canSave) {
+            Text(
+                if (saving) "Saving…" else "Save",
+                style = WF.type.size(15.sp, FontWeight.SemiBold),
+                color = if (canSave) WF.colors.primaryD else WF.colors.ink3,
+            )
+        }
+    }
+}
+
+/** One or more whole cards in the list, at the form's width. */
+@Composable
+private fun EditorSection(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.widthIn(max = EDITOR_MAX_WIDTH).fillMaxWidth().padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        content = content,
+    )
+}
+
+private enum class CardEdge { Top, Middle, Bottom }
+
+/**
+ * A list item drawn as a piece of one card. While dragged, the content floats and the card
+ * behind it stays, so no hole opens.
+ */
+@Composable
+private fun CardSlice(
+    edge: CardEdge,
+    drag: ReorderState? = null,
+    key: String = "",
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val r = WF.radius.lg
+    val dragging = drag != null && drag.draggingKey == key
+    val shape = when (edge) {
+        CardEdge.Top -> RoundedCornerShape(topStart = r, topEnd = r)
+        CardEdge.Middle -> RectangleShape
+        CardEdge.Bottom -> RoundedCornerShape(bottomStart = r, bottomEnd = r)
+    }
+    Box(
+        Modifier
+            .zIndex(if (dragging) 1f else 0f)
+            .widthIn(max = EDITOR_MAX_WIDTH)
+            .fillMaxWidth()
+            .padding(bottom = if (edge == CardEdge.Bottom) 16.dp else 0.dp)
+            .background(WF.colors.card, shape),
+    ) {
+        Column(
+            Modifier
+                .then(if (drag != null) Modifier.reorderItem(drag, key) else Modifier)
+                .then(if (dragging) Modifier.background(WF.colors.card, RoundedCornerShape(WF.radius.sm)) else Modifier)
+                .fillMaxWidth()
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = if (edge == CardEdge.Top) 16.dp else 5.dp,
+                    bottom = if (edge == CardEdge.Bottom) 16.dp else 5.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content,
         )
     }
 }
+
+@Composable
+private fun CardTitle(text: String) =
+    Text(text, style = WF.type.size(16.sp, FontWeight.Bold), color = WF.colors.ink)
+
+@Composable
+private fun SectionDivider(shown: Boolean) {
+    if (shown) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = WF.colors.hair)
+}
+
+/** Starts the drag at once: a long press would fight the text fields beside it. */
+@Composable
+private fun DragGrip(drag: ReorderState, key: String) {
+    Box(
+        Modifier.size(width = 32.dp, height = 44.dp).reorderHandle(drag, key, longPress = false),
+        contentAlignment = Alignment.Center,
+    ) {
+        // No description: TalkBack moves a row with the arrows beside it.
+        Icon(Icons.Filled.DragHandle, null, tint = WF.colors.ink3, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Paste-markdown is always offered; the AI ones only when the household's provider can. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ImportBar(config: RecipeIngestConfig?, onOpen: (EditorSheet) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Build it by hand, or start from…",
+            style = WF.type.size(13.sp, FontWeight.Bold),
+            color = WF.colors.ink3,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (config?.vision == true) {
+                OutlinePill("From a photo", Icons.Filled.CameraAlt) { onOpen(EditorSheet.Photo) }
+            }
+            if (config?.text == true) OutlinePill("Describe it", Icons.Filled.Mic) { onOpen(EditorSheet.Describe) }
+            OutlinePill("Paste markdown", Icons.Filled.ContentPaste) { onOpen(EditorSheet.Paste) }
+        }
+    }
+}
+
+@Composable
+private fun ToTryCard(on: Boolean, onChange: (Boolean) -> Unit) = WaffledCard {
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("Save to To try", style = WF.type.size(15.sp, FontWeight.SemiBold), color = WF.colors.ink)
+            Text(
+                if (on) "It waits on the To try shelf until you cook it and keep it."
+                else "It goes straight into your cookbook.",
+                style = WF.type.size(13.sp),
+                color = WF.colors.ink2,
+            )
+        }
+        WaffledSwitch(checked = on, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun BasicsFields(
+    draft: RecipeEditorDraft,
+    suggestedCourse: String?,
+    titleFocus: FocusRequester?,
+    onTitleDone: () -> Unit,
+    onDismissCourse: () -> Unit,
+    onChange: (RecipeEditorDraft) -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        WaffledTextField(
+            value = draft.emoji,
+            onValueChange = { onChange(draft.copy(emoji = EmojiInput.clamp(it))) },
+            label = "EMOJI",
+            placeholder = "🍽️",
+            modifier = Modifier.width(74.dp),
+            fill = WF.colors.panel,
+        )
+        WaffledTextField(
+            value = draft.title,
+            onValueChange = { onChange(draft.copy(title = it)) },
+            label = "TITLE",
+            placeholder = "Recipe title",
+            modifier = Modifier.weight(1f).then(
+                if (titleFocus != null) Modifier.focusRequester(titleFocus) else Modifier,
+            ),
+            fill = WF.colors.panel,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Next,
+            ),
+            keyboardActions = KeyboardActions(onNext = { onTitleDone() }),
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FieldLabel("COURSE")
+        SegmentedRow(
+            options = RecipeCourses.ALL.map { it.second },
+            selectedIndex = RecipeCourses.ALL.indexOfFirst { it.first == draft.course },
+            onSelect = { onChange(draft.withCourse(RecipeCourses.ALL[it].first)) },
+        )
+        if (suggestedCourse != null) {
+            SuggestionChip(RecipeCourses.label(suggestedCourse), onDismiss = onDismissCourse) {
+                onChange(draft.withCourse(suggestedCourse))
+            }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        NumberField("SERVINGS", draft.servings, Modifier.weight(1f)) { onChange(draft.copy(servings = it)) }
+        NumberField("PREP (MIN)", draft.prep, Modifier.weight(1f)) { onChange(draft.copy(prep = it)) }
+        NumberField("COOK (MIN)", draft.cook, Modifier.weight(1f)) { onChange(draft.copy(cook = it)) }
+    }
+}
+
+@Composable
+private fun DetailsFields(
+    draft: RecipeEditorDraft,
+    suggestions: RecipeSuggestions?,
+    suggesting: Boolean,
+    onSuggestions: (RecipeSuggestions?) -> Unit,
+    onChange: (RecipeEditorDraft) -> Unit,
+) {
+    if (suggesting) {
+        DetailsHint("✨ Thinking…")
+    } else if (suggestions != null && suggestions.any(draft)) {
+        DetailsHint("✨ Keep all suggestions") {
+            onChange(suggestions.keepAll(draft))
+            onSuggestions(null)
+        }
+    }
+    val fields = RecipeEditorDraft.SCALAR_FIELDS + SOURCE_FIELD
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = ((maxWidth + 12.dp) / 162.dp).toInt().coerceIn(1, 4)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (row in fields.chunked(columns)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (field in row) {
+                        val source = field === SOURCE_FIELD
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            fun set(v: String) =
+                                onChange(if (source) draft.copy(source = v) else draft.copy(meta = draft.meta + (field.key to v)))
+                            WaffledTextField(
+                                value = if (source) draft.source else draft.meta[field.key].orEmpty(),
+                                onValueChange = ::set,
+                                label = field.label,
+                                placeholder = field.placeholder,
+                                fill = WF.colors.panel,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                            )
+                            suggestions?.scalar(draft, field.key)?.let { value ->
+                                SuggestionChip(value, onDismiss = { onSuggestions(suggestions.dismiss(field.key)) }) { set(value) }
+                            }
+                        }
+                    }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+    ChipEditorField(
+        label = "DIETARY",
+        items = draft.dietary,
+        placeholder = "gluten-free, vegan…",
+        suggestions = suggestions?.dietary(draft).orEmpty(),
+        onDismiss = { onSuggestions(suggestions?.dismiss("dietary:$it")) },
+        onChange = { onChange(draft.copy(dietary = it)) },
+    )
+    ChipEditorField(
+        label = "VEGETABLES",
+        items = draft.vegetables,
+        placeholder = "spinach, tomato…",
+        suggestions = suggestions?.vegetables(draft).orEmpty(),
+        onDismiss = { onSuggestions(suggestions?.dismiss("veg:$it")) },
+        onChange = { onChange(draft.copy(vegetables = it)) },
+    )
+    ChipEditorField(
+        label = "TAGS",
+        items = draft.tags,
+        placeholder = "family-favorite…",
+        suggestions = suggestions?.tags(draft).orEmpty(),
+        onDismiss = { onSuggestions(suggestions?.dismiss("tag:$it")) },
+        onChange = { onChange(draft.copy(tags = it)) },
+    )
+}
+
+private val SOURCE_FIELD = ScalarField("source", "SOURCE", "NYT Cooking, Grandma…")
+
+/** The recipe's collections as removable chips. Hidden when it came without them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CollectionsField(
+    ids: List<String>?,
+    collections: List<CollectionDTO>,
+    onRemove: (String) -> Unit,
+    onAdd: () -> Unit,
+) {
+    if (ids == null) return
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        FieldLabel("COLLECTIONS")
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            for (id in ids) {
+                val c = collections.firstOrNull { it.id == id }
+                TagChip("${c?.emoji ?: "📁"} ${c?.name ?: "Collection"}", onRemove = { onRemove(id) })
+            }
+            AddRowButton("Add to collection", onClick = onAdd)
+        }
+    }
+}
+
+@Composable
+private fun FieldLabel(text: String) = Text(text, style = WF.type.micro, color = WF.colors.ink2)
 
 /** The move/delete cluster every editable row carries. */
 @androidx.compose.runtime.Immutable
@@ -539,39 +897,52 @@ data class EditorRowControls(
     val onDelete: () -> Unit,
 )
 
-/**
- * One editable ingredient: amount, unit, name and prep note.
- *
- * Reordering is up/down buttons, not drag: Compose has no `.onMove` for a `Column`, and
- * hand-rolling drag-and-drop is the unbudgeted subproject that burned iOS twice. The
- * *rule* (see [PlateReorder]) is ported; the gesture is not.
- */
+/** One editable ingredient: amount, unit, name and prep note, with a [grip] to drag it by. */
 @Composable
 fun IngredientRowView(
     ingredient: EditIngredient,
     controls: EditorRowControls,
     onChange: (EditIngredient) -> Unit,
     modifier: Modifier = Modifier,
+    grip: @Composable () -> Unit = {},
+    /** Put the cursor in the amount; [onAmountFocused] says it is there. */
+    focusAmount: Boolean = false,
+    onAmountFocused: () -> Unit = {},
+    /** The keyboard's Next on any field after the amount. */
+    onAdvance: () -> Unit = {},
 ) {
+    val amount = remember { FocusRequester() }
+    LaunchedEffect(focusAmount) {
+        if (!focusAmount) return@LaunchedEffect
+        // Asking before the row is laid out is ignored.
+        withFrameNanos { }
+        runCatching { amount.requestFocus() }
+        onAmountFocused()
+    }
+    val next = KeyboardOptions(imeAction = ImeAction.Next)
+    val advance = KeyboardActions(onNext = { onAdvance() })
     Column(
         modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            grip()
             WaffledTextField(
                 value = ingredient.amount,
                 onValueChange = { onChange(ingredient.copy(amount = it)) },
                 placeholder = "2",
                 fill = WF.colors.panel,
-                modifier = Modifier.width(64.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.width(60.dp).focusRequester(amount),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
             )
             WaffledTextField(
                 value = ingredient.unit,
                 onValueChange = { onChange(ingredient.copy(unit = it)) },
                 placeholder = "cups",
                 fill = WF.colors.panel,
-                modifier = Modifier.width(80.dp),
+                modifier = Modifier.width(76.dp),
+                keyboardOptions = next,
+                keyboardActions = advance,
             )
             WaffledTextField(
                 value = ingredient.name,
@@ -579,6 +950,8 @@ fun IngredientRowView(
                 placeholder = "ingredient",
                 fill = WF.colors.panel,
                 modifier = Modifier.weight(1f),
+                keyboardOptions = next,
+                keyboardActions = advance,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -588,6 +961,8 @@ fun IngredientRowView(
                 placeholder = "diced (optional)",
                 fill = WF.colors.panel,
                 modifier = Modifier.weight(1f),
+                keyboardOptions = next,
+                keyboardActions = advance,
             )
             RowControls(controls)
         }
@@ -609,9 +984,17 @@ fun SectionInput(
     modifier: Modifier = Modifier,
     /** For a section just added: focus the empty heading so it can be named right away. */
     autoFocus: Boolean = false,
+    onFocused: () -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
-    val focus = if (autoFocus) rememberInitialFocus() else remember { FocusRequester() }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(autoFocus) {
+        if (!autoFocus) return@LaunchedEffect
+        // Asking before the heading is laid out is ignored.
+        withFrameNanos { }
+        runCatching { focus.requestFocus() }
+        onFocused()
+    }
     var focused by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         WaffledTextField(
@@ -660,12 +1043,14 @@ fun MethodStepRow(
     controls: EditorRowControls,
     onChange: (EditStep) -> Unit,
     modifier: Modifier = Modifier,
+    grip: @Composable () -> Unit = {},
 ) {
     Column(
         modifier.fillMaxWidth().padding(bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            grip()
             Box(
                 Modifier.size(28.dp).background(WF.colors.panel, CircleShape),
                 contentAlignment = Alignment.Center,
@@ -762,7 +1147,7 @@ fun StepTagSection(
     onChange: (EditStep) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var tagging by remember { mutableStateOf(false) }
+    var tagging by rememberSaveable { mutableStateOf(false) }
     val pill = RoundedCornerShape(WF.radius.pill)
     FlowRow(
         modifier.fillMaxWidth(),
@@ -899,7 +1284,7 @@ fun ChipEditorField(
     suggestions: List<String> = emptyList(),
     onDismiss: (String) -> Unit = {},
 ) {
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable { mutableStateOf("") }
 
     fun commit() {
         val v = draft.trim()
@@ -908,7 +1293,7 @@ fun ChipEditorField(
     }
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        SectionLabel(label)
+        FieldLabel(label)
         if (items.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -999,7 +1384,7 @@ private fun RowControls(controls: EditorRowControls) {
 
 @Composable
 private fun GlyphButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -1043,18 +1428,20 @@ private fun AddRowButton(label: String, outlined: Boolean = false, onClick: () -
 }
 
 @Composable
-private fun OutlinePill(label: String, onClick: () -> Unit) {
-    Text(
-        text = label,
-        modifier = Modifier
+private fun OutlinePill(label: String, icon: ImageVector, onClick: () -> Unit) {
+    Row(
+        Modifier
             .background(WF.colors.card, RoundedCornerShape(WF.radius.pill))
             .border(1.dp, WF.colors.hair, RoundedCornerShape(WF.radius.pill))
             .clip(RoundedCornerShape(WF.radius.pill))
             .clickable(onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 8.dp),
-        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
-        color = WF.colors.ink,
-    )
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = WF.colors.ink, modifier = Modifier.size(15.dp))
+        Text(label, style = WF.type.size(13.sp, FontWeight.Bold), color = WF.colors.ink)
+    }
 }
 
 @Composable
@@ -1068,7 +1455,7 @@ private fun NumberField(
         value = value,
         onValueChange = { onChange(it.filter(Char::isDigit)) },
         label = label,
-        placeholder = "—",
+        placeholder = if (label == "SERVINGS") "4" else "",
         modifier = modifier,
         fill = WF.colors.panel,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1079,11 +1466,7 @@ private fun NumberField(
 private fun EditorCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     WaffledCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                title,
-                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
-                color = WF.colors.ink,
-            )
+            CardTitle(title)
             content()
         }
     }

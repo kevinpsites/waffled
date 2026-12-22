@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -127,8 +128,8 @@ fun TagChip(
         modifier = modifier
             .background(bg, shape)
             .then(if (style == TagStyle.Soft) Modifier.border(1.dp, WF.colors.hair, shape) else Modifier)
-            .padding(horizontal = 11.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(horizontal = 11.dp, vertical = if (onRemove == null) 5.dp else 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = text, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold), color = fg)
@@ -137,7 +138,7 @@ fun TagChip(
                 imageVector = Icons.Filled.Close,
                 contentDescription = "Remove $text",
                 tint = WF.colors.ink3,
-                modifier = Modifier.size(12.dp).clickable(onClick = onRemove),
+                modifier = Modifier.size(24.dp).clip(CircleShape).clickable(onClick = onRemove).padding(6.dp),
             )
         }
     }
