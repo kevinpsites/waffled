@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 /** Add or edit a reward currency (admins). The default currency can't be deleted. */
 @Composable
 internal fun CurrencyEditorSheet(
-    api: SettingsApi,
+    writes: CurrencyWrites,
     editing: SettingsApi.Currency?,
     canDelete: Boolean,
     onDone: () -> Unit,
@@ -68,7 +68,7 @@ internal fun CurrencyEditorSheet(
                 error = null
                 scope.launch {
                     val draft = SettingsApi.CurrencyDraft(label, symbol, colorHex, isDefault, spendable)
-                    val ok = runCatching { api.saveCurrency(editing?.key, draft) }.isSuccess
+                    val ok = runCatching { writes.save(editing?.key, draft) }.isSuccess
                     busy = false
                     if (ok) { onDone(); onDismiss() } else error = "Couldn’t save. Check your connection."
                 }
@@ -82,7 +82,7 @@ internal fun CurrencyEditorSheet(
                 busy = true
                 error = null
                 scope.launch {
-                    val failure = runCatching { api.deleteCurrency(editing.key) }.exceptionOrNull()
+                    val failure = runCatching { writes.delete(editing.key) }.exceptionOrNull()
                     busy = false
                     if (failure == null) { onDone(); onDismiss() }
                     else error = CurrencyRules.deleteError((failure as? WaffledApiException)?.userMessage)

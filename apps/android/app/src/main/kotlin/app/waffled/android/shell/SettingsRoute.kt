@@ -131,6 +131,7 @@ fun SettingsRoute(
         extraPanels = panels,
         initialPanel = initialPanel,
         onBack = onBack,
+        bus = bus,
     )
 }
 
