@@ -57,7 +57,8 @@ import androidx.compose.foundation.layout.heightIn
  * dinner-only month view.
  *
  * Tapping a planned night opens its actions (open / change / move / remove); tapping an
- * empty in-month night opens the picker. **Phone layout only.**
+ * empty in-month night opens the picker. With `kiosk` the grid fills the page
+ * ([KioskMonthGrid]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,6 +71,7 @@ fun MonthPlannerScreen(
     onOpenMeal: (MealDTO) -> Unit,
     recipePicker: @Composable (onPick: (RecipeRef) -> Unit, onDismiss: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
+    kiosk: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val entries by model.entries.collectAsStateWithLifecycle()
@@ -86,74 +88,95 @@ fun MonthPlannerScreen(
     var moveSource by remember { mutableStateOf<WeekEntryDTO?>(null) }
     var planningMonth by remember { mutableStateOf(false) }
 
-    PullToRefreshBox(
-        isRefreshing = loading,
-        onRefresh = { scope.launch { model.reloadIfAllowed() } },
-        modifier = modifier.fillMaxSize().background(WF.colors.canvas),
-    ) {
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = 6.dp, bottom = WF.spacing.tabBarClearance,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    val tapCell: (MonthCell) -> Unit = { cell ->
+        val entry = cell.entry
+        when {
+            !cell.inMonth -> Unit
+            entry != null -> actionTarget = entry
+            else -> pickDate = cell.ymd
+        }
+    }
+
+    if (kiosk) {
+        KioskMonthGrid(
+            weeks = weeks,
+            weekdaySymbols = model.weekdaySymbols,
+            monthLabel = model.monthYearLabel,
+            isCurrentMonth = model.isCurrentMonth,
+            moveError = moveError,
+            onDismissMoveError = model::dismissMoveError,
+            onPlanMonth = { planningMonth = true },
+            onStep = { scope.launch { model.step(it) } },
+            onJump = { scope.launch { model.jumpToThisMonth() } },
+            onTap = tapCell,
+            modifier = modifier,
+        )
+    } else {
+        PullToRefreshBox(
+            isRefreshing = loading,
+            onRefresh = { scope.launch { model.reloadIfAllowed() } },
+            modifier = modifier.fillMaxSize().background(WF.colors.canvas),
         ) {
-            item(key = "header") {
-                PeriodHeader(
-                    title = model.monthYearLabel,
-                    jumpLabel = if (model.isCurrentMonth) null else "Jump to this month",
-                    onPrevious = { scope.launch { model.step(-1) } },
-                    onNext = { scope.launch { model.step(1) } },
-                    onJump = { scope.launch { model.jumpToThisMonth() } },
-                )
-            }
-            if (moveError != null) {
-                item(key = "move-error") {
-                    DismissibleErrorBanner(message = moveError.orEmpty(), onDismiss = model::dismissMoveError)
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp, top = 6.dp, bottom = WF.spacing.tabBarClearance,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "header") {
+                    PeriodHeader(
+                        title = model.monthYearLabel,
+                        jumpLabel = if (model.isCurrentMonth) null else "Jump to this month",
+                        onPrevious = { scope.launch { model.step(-1) } },
+                        onNext = { scope.launch { model.step(1) } },
+                        onJump = { scope.launch { model.jumpToThisMonth() } },
+                    )
                 }
-            }
-            item(key = "hint") {
-                Text(
-                    "Dinners for the month · tap to add or open.",
-                    style = WF.type.caption,
-                    color = WF.colors.ink3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            item(key = "plan-cta") {
-                PlanCta("Plan my month", onClick = { planningMonth = true })
-            }
-            item(key = "weekdays") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    model.weekdaySymbols.forEach { symbol ->
-                        Text(
-                            symbol,
-                            modifier = Modifier.weight(1f),
-                            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Black),
-                            color = WF.colors.ink3,
-                            textAlign = TextAlign.Center,
-                        )
+                if (moveError != null) {
+                    item(key = "move-error") {
+                        DismissibleErrorBanner(message = moveError.orEmpty(), onDismiss = model::dismissMoveError)
                     }
                 }
-            }
-            item(key = "grid") {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    weeks.forEach { week ->
-                        // A week is as tall as its longest dinner name, so the cells line up.
-                        Row(
-                            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            week.forEach { cell ->
-                                MonthDayCell(
-                                    cell = cell,
-                                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    onTap = {
-                                        if (!cell.inMonth) return@MonthDayCell
-                                        val entry = cell.entry
-                                        if (entry != null) actionTarget = entry else pickDate = cell.ymd
-                                    },
-                                )
+                item(key = "hint") {
+                    Text(
+                        "Dinners for the month · tap to add or open.",
+                        style = WF.type.caption,
+                        color = WF.colors.ink3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                item(key = "plan-cta") {
+                    PlanCta("Plan my month", onClick = { planningMonth = true })
+                }
+                item(key = "weekdays") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        model.weekdaySymbols.forEach { symbol ->
+                            Text(
+                                symbol,
+                                modifier = Modifier.weight(1f),
+                                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Black),
+                                color = WF.colors.ink3,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+                item(key = "grid") {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        weeks.forEach { week ->
+                            // A week is as tall as its longest dinner name, so the cells line up.
+                            Row(
+                                Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                week.forEach { cell ->
+                                    MonthDayCell(
+                                        cell = cell,
+                                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                                        onTap = { tapCell(cell) },
+                                    )
+                                }
                             }
                         }
                     }

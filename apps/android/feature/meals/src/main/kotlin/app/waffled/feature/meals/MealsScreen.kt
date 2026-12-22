@@ -1,5 +1,8 @@
 package app.waffled.feature.meals
 
+import androidx.compose.foundation.layout.width
+import app.waffled.core.design.KioskPageHeader
+import app.waffled.core.design.SegmentedRow as KioskSegmentedRow
 import app.waffled.core.model.HouseholdWeekStart
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -67,6 +70,8 @@ fun MealsScreen(
     modifier: Modifier = Modifier,
     refreshBus: RefreshBus? = null,
     initialSection: MealsSection = MealsSection.Week,
+    /** The wall-tablet layout: a titled page header over full-page week and month grids. */
+    kiosk: Boolean = false,
 ) {
     var section by rememberSaveable { mutableStateOf(initialSection) }
 
@@ -86,18 +91,33 @@ fun MealsScreen(
     }
 
     Column(modifier.fillMaxSize().background(WF.colors.canvas)) {
-        Box(
-            Modifier
-                .statusBarsPadding()
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-        ) {
-            SegmentedRow(
-                options = MealsSection.entries.map { it.name },
-                selected = section.name,
-                label = { name -> MealsSection.valueOf(name).label },
-                onSelect = { section = MealsSection.valueOf(it) },
-            )
+        if (kiosk) {
+            KioskPageHeader(
+                "Meals",
+                "Plan the week, fill the month, and find something to cook.",
+                Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp),
+            ) {
+                KioskSegmentedRow(
+                    options = MealsSection.entries.map { it.label },
+                    selectedIndex = section.ordinal,
+                    onSelect = { section = MealsSection.entries[it] },
+                    modifier = Modifier.width(300.dp),
+                )
+            }
+        } else {
+            Box(
+                Modifier
+                    .statusBarsPadding()
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                SegmentedRow(
+                    options = MealsSection.entries.map { it.name },
+                    selected = section.name,
+                    label = { name -> MealsSection.valueOf(name).label },
+                    onSelect = { section = MealsSection.valueOf(it) },
+                )
+            }
         }
         when (section) {
             MealsSection.Week -> WeekPlannerScreen(
@@ -108,6 +128,7 @@ fun MealsScreen(
                 onOpenRecipe = onOpenRecipe,
                 onOpenMeal = onOpenMeal,
                 recipePicker = recipePicker,
+                kiosk = kiosk,
             )
             MealsSection.Month -> MonthPlannerScreen(
                 model = monthModel,
@@ -117,6 +138,7 @@ fun MealsScreen(
                 onOpenRecipe = onOpenRecipe,
                 onOpenMeal = onOpenMeal,
                 recipePicker = recipePicker,
+                kiosk = kiosk,
             )
             MealsSection.Recipes -> recipesTab()
         }

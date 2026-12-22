@@ -84,14 +84,13 @@ import androidx.compose.material.icons.outlined.Schedule
 
 /**
  * The Recipes library — the searchable / sortable / filterable card grid, with saved
- * plates in the same grid. The phone layout of iOS `RecipesLibraryView`.
+ * plates in the same grid. Mirrors iOS `RecipesLibraryView`.
  *
  * The same screen doubles as **the picker**: pass [onPickRecipe] and a card calls back
  * instead of opening the detail. That is deliberately one screen rather than two — a
  * picker that browses differently from the library is a second thing to learn.
  *
- * **Scope:** phone layout only (a fixed 2-column grid; the iPad adaptive grid is not
- * ported).
+ * Two columns on a phone; with `kiosk`, as many 220dp columns as fit.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -124,6 +123,7 @@ fun RecipesLibraryScreen(
     /** Seed the library pre-filtered — the "Cook from your pantry" and "🆕 New" deep-links. */
     initialProtein: String? = null,
     initialNewOnly: Boolean = false,
+    kiosk: Boolean = false,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -167,13 +167,13 @@ fun RecipesLibraryScreen(
 
     val grid: @Composable () -> Unit = {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = if (kiosk) GridCells.Adaptive(220.dp) else GridCells.Fixed(2),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
                 top = 10.dp,
-                // Every screen scrolls UNDER the tab bar.
-                bottom = WF.spacing.tabBarClearance,
+                // A phone screen scrolls UNDER the tab bar; the tablet's bar sits outside the page.
+                bottom = if (kiosk) 24.dp else WF.spacing.tabBarClearance,
             ),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

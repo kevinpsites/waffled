@@ -52,8 +52,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
  * The weekly meal planner — a day-by-day list of what is planned, with plan / change /
  * move / clear, and the ✨ "Plan my week" sheet.
  *
- * **Phone layout only.** iOS also has an iPad meal-type x day grid; that is out of scope
- * here and noted in the hand-off.
+ * With `kiosk`, the week is a meal-by-day grid that fills the page ([KioskWeekGrid]).
  *
  * Two seams keep this module independent of the recipes feature: [recipePicker] is a
  * host-supplied picker that answers with a [RecipeRef], and [onOpenRecipe] hands a recipe
@@ -73,6 +72,7 @@ fun WeekPlannerScreen(
     onOpenMeal: (MealDTO) -> Unit,
     recipePicker: @Composable (onPick: (RecipeRef) -> Unit, onDismiss: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
+    kiosk: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val entries by model.entries.collectAsStateWithLifecycle()
@@ -88,47 +88,67 @@ fun WeekPlannerScreen(
     var moveSource by remember { mutableStateOf<WeekEntryDTO?>(null) }
     var planningWeek by remember { mutableStateOf(false) }
 
-    PullToRefreshBox(
-        isRefreshing = loading,
-        onRefresh = { scope.launch { model.reloadIfAllowed() } },
-        modifier = modifier.fillMaxSize().background(WF.colors.canvas),
-    ) {
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = 6.dp, bottom = WF.spacing.tabBarClearance,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    if (kiosk) {
+        KioskWeekGrid(
+            days = days,
+            slots = model.allSlots,
+            weekLabel = model.weekLabel,
+            isThisWeek = model.isThisWeek,
+            canPlanWeek = hasEmptyNight,
+            moveError = moveError,
+            onDismissMoveError = model::dismissMoveError,
+            onPlanWeek = { planningWeek = true },
+            onStep = { scope.launch { model.step(it) } },
+            onJump = { scope.launch { model.jumpToThisWeek() } },
+            onPlan = { date, slot -> pickTarget = date to slot },
+            onOpen = { openEntry(it, onOpenRecipe, onOpenMeal) },
+            onMove = { moveSource = it },
+            onRemove = { scope.launch { model.clear(it.date, it.mealType) } },
+            modifier = modifier,
+        )
+    } else {
+        PullToRefreshBox(
+            isRefreshing = loading,
+            onRefresh = { scope.launch { model.reloadIfAllowed() } },
+            modifier = modifier.fillMaxSize().background(WF.colors.canvas),
         ) {
-            item(key = "header") {
-                PeriodHeader(
-                    title = model.weekLabel,
-                    jumpLabel = if (model.isThisWeek) null else "Jump to this week",
-                    onPrevious = { scope.launch { model.step(-1) } },
-                    onNext = { scope.launch { model.step(1) } },
-                    onJump = { scope.launch { model.jumpToThisWeek() } },
-                )
-            }
-            if (moveError != null) {
-                item(key = "move-error") {
-                    DismissibleErrorBanner(message = moveError.orEmpty(), onDismiss = model::dismissMoveError)
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp, top = 6.dp, bottom = WF.spacing.tabBarClearance,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "header") {
+                    PeriodHeader(
+                        title = model.weekLabel,
+                        jumpLabel = if (model.isThisWeek) null else "Jump to this week",
+                        onPrevious = { scope.launch { model.step(-1) } },
+                        onNext = { scope.launch { model.step(1) } },
+                        onJump = { scope.launch { model.jumpToThisWeek() } },
+                    )
                 }
-            }
-            if (hasEmptyNight) {
-                item(key = "plan-cta") {
-                    PlanCta("Plan my week", onClick = { planningWeek = true })
+                if (moveError != null) {
+                    item(key = "move-error") {
+                        DismissibleErrorBanner(message = moveError.orEmpty(), onDismiss = model::dismissMoveError)
+                    }
                 }
-            }
-            items(days, key = { it.ymd }) { day ->
-                DayCard(
-                    day = day,
-                    primarySlots = model.primarySlots,
-                    onPlan = { slot -> pickTarget = day.ymd to slot },
-                    onOpen = { entry -> openEntry(entry, onOpenRecipe, onOpenMeal) },
-                    onChange = { entry -> pickTarget = entry.date to entry.mealType },
-                    onMove = { entry -> moveSource = entry },
-                    onRemove = { entry -> scope.launch { model.clear(entry.date, entry.mealType) } },
-                )
+                if (hasEmptyNight) {
+                    item(key = "plan-cta") {
+                        PlanCta("Plan my week", onClick = { planningWeek = true })
+                    }
+                }
+                items(days, key = { it.ymd }) { day ->
+                    DayCard(
+                        day = day,
+                        primarySlots = model.primarySlots,
+                        onPlan = { slot -> pickTarget = day.ymd to slot },
+                        onOpen = { entry -> openEntry(entry, onOpenRecipe, onOpenMeal) },
+                        onChange = { entry -> pickTarget = entry.date to entry.mealType },
+                        onMove = { entry -> moveSource = entry },
+                        onRemove = { entry -> scope.launch { model.clear(entry.date, entry.mealType) } },
+                    )
+                }
             }
         }
     }
