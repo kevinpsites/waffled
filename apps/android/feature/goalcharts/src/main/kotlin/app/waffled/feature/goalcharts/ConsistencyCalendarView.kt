@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +36,6 @@ fun ConsistencyCalendarView(
     chart: GoalChart,
     modifier: Modifier = Modifier,
     onDayTap: (LocalDate) -> Unit = {},
-    headerRight: @Composable (RowScope.() -> Unit)? = null,
 ) {
     val month = remember(chart) { YearMonth.from(chart.today) }
     val grid = remember(chart, month) { monthGrid(chart.stats, month, chart.firstDay) }
@@ -53,7 +51,6 @@ fun ConsistencyCalendarView(
         ChartHeader(
             title = monthName(month.monthValue - 1),
             subtitle = chart.title.ifBlank { "did you show up?" },
-            trailing = headerRight,
         )
 
         Column(
@@ -95,9 +92,8 @@ private fun ConsistencyDot(cell: DayCell, modifier: Modifier, onDayTap: (LocalDa
         when (cell.paint) {
             // Showed up.
             DayPaint.Heat -> Box(Modifier.fillMaxSize().background(WF.colors.success, CircleShape))
-            // Logged an explicit zero — a visible miss, not an absence.
+            // A visible miss.
             DayPaint.Empty -> Box(Modifier.fillMaxSize().background(WF.colors.panel, CircleShape))
-            // Not tracked at all: the slot holds the grid's shape and stays unpainted.
             DayPaint.Blank -> Unit
             // Still to come.
             DayPaint.Future -> Box(

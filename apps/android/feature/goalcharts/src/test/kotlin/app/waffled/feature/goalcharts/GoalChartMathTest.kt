@@ -64,24 +64,20 @@ class GoalChartMathTest {
         assertEquals(DayPaint.Heat, stats.cell(LocalDate.of(2026, 8, 20)).paint)
     }
 
-    /**
-     * "Logged nothing" and "not tracked" are different states, and the range is what
-     * separates them: a quiet day inside the goal's own window still gets a visible cell,
-     * because a month with three logged days must look like a month and not like three
-     * squares floating in a hole. Outside the window nothing is painted at all.
-     */
     @Test
-    fun `nothing-logged inside the window paints, outside it does not`() {
+    fun `every past day paints, before the start and after the deadline too`() {
         val stats = computeGoalChartStats(
-            series(p("2026-08-19", 0), start = LocalDate.of(2026, 8, 1)),
+            series(
+                p("2026-07-18", 4),
+                start = LocalDate.of(2026, 8, 1),
+                end = LocalDate.of(2026, 8, 10),
+            ),
             today,
         )
-        val inWindow = stats.cell(LocalDate.of(2026, 8, 18))
-        val outOfWindow = stats.cell(LocalDate.of(2026, 7, 18))
-
-        assertEquals(DayPaint.Empty, inWindow.paint)
-        assertEquals(DayPaint.Blank, outOfWindow.paint)
-        assertNotEquals(inWindow.paint, outOfWindow.paint)
+        // Backdated logs are allowed, so a day before the start can hold real progress.
+        assertEquals(DayPaint.Heat, stats.cell(LocalDate.of(2026, 7, 18)).paint)
+        assertEquals(DayPaint.Empty, stats.cell(LocalDate.of(2026, 7, 19)).paint)
+        assertEquals(DayPaint.Empty, stats.cell(LocalDate.of(2026, 8, 15)).paint)
     }
 
     /**
@@ -103,15 +99,6 @@ class GoalChartMathTest {
         assertTrue(explicitZero.hasEntry)
         assertTrue(!absent.hasEntry)
         assertNotEquals(explicitZero.hasEntry, absent.hasEntry)
-    }
-
-    @Test
-    fun `a day outside the range is blank even when it has an entry`() {
-        val stats = computeGoalChartStats(
-            series(p("2025-12-30", 9), start = LocalDate.of(2026, 1, 1)),
-            today,
-        )
-        assertEquals(DayPaint.Blank, stats.cell(LocalDate.of(2025, 12, 30)).paint)
     }
 
     @Test
@@ -558,5 +545,79 @@ class GoalChartMathTest {
         assertEquals(66, percentOf(2, 3))
         assertEquals(0, percentOf(3, 0))
         assertEquals(100, percentOf(9, 9))
+    }
+
+    // ---------------------------------------------------------------- axes
+
+    @Test
+    fun `value ticks step in round numbers from zero and stay under the top`() {
+        assertEquals(listOf(0.0, 200.0, 400.0, 600.0, 800.0, 1000.0), axisTicks(1050.0))
+        assertEquals(listOf(0.0, 20.0, 40.0, 60.0, 80.0), axisTicks(80.0))
+        assertEquals(listOf(0.0, 0.1, 0.2, 0.3, 0.4, 0.5).size, axisTicks(0.5).size)
+        assertEquals(listOf(0.0), axisTicks(0.0))
+        assertEquals("1,000", axisText(1000.0))
+    }
+
+    @Test
+    fun `the bar axis tops out on a round number above the tallest bar`() {
+        assertEquals(70.0, axisTop(67.0), EPS)
+        assertEquals(80.0, axisTop(80.0), EPS)
+        assertEquals(1.0, axisTop(0.0), EPS)
+    }
+
+    @Test
+    fun `a long pace axis is labelled by month, thinned to fit`() {
+        val short = dateTicks(LocalDate.of(2026, 8, 20), LocalDate.of(2026, 12, 5))
+        assertEquals(listOf(12f, 42f, 73f, 103f), short.map { it.x })
+        assertEquals(shortMonthName(8), short.first().label)
+
+        val twoYears = dateTicks(LocalDate.of(2026, 1, 1), LocalDate.of(2027, 12, 31))
+        assertTrue(twoYears.size in 2..6, "${twoYears.size} labels")
+    }
+
+    @Test
+    fun `a short pace axis is labelled by day`() {
+        val ticks = dateTicks(LocalDate.of(2026, 8, 2), LocalDate.of(2026, 8, 14))
+        assertEquals(listOf(0f, 4f, 8f, 12f), ticks.map { it.x })
+        assertEquals(monthDay(LocalDate.of(2026, 8, 2)), ticks.first().label)
+        assertEquals(1, dateTicks(today, today).size)
+    }
+
+    @Test
+    fun `the pace badge measures from the rounded pace and drops the decimal`() {
+        val ahead = computeGoalChartStats(
+            series(p("2026-08-20", 99), target = 100, start = today.minusDays(1), end = today.plusDays(364)),
+            today,
+        )
+        assertEquals("+99 pages vs pace", paceBadgeText(ahead))
+        val behind = computeGoalChartStats(
+            series(p("2026-08-20", 1), target = 100, start = today.minusDays(50), end = today.plusDays(50)),
+            today,
+        )
+        assertEquals("-49 pages vs pace", paceBadgeText(behind))
+        assertNull(paceBadgeText(computeGoalChartStats(series(target = 100), today)))
+    }
+
+    @Test
+    fun `the week change reads as a signed amount to one decimal`() {
+        assertEquals("+5 vs last", weekDeltaText(8.0, 3.0))
+        assertEquals("-0.3 vs last", weekDeltaText(1.0, 1.3333))
+        assertEquals("+0 vs last", weekDeltaText(2.0, 2.0))
+        assertNull(weekDeltaText(0.0, 0.0))
+    }
+
+    // ---------------------------------------------------------------- entries
+
+    @Test
+    fun `a day or month sheet lists the entries logged in it`() {
+        val a = GoalChartEntry(LocalDate.of(2026, 8, 20), 1.0, note = "walk")
+        val b = GoalChartEntry(LocalDate.of(2026, 8, 2), 2.0)
+        val c = GoalChartEntry(LocalDate.of(2025, 8, 20), 3.0)
+        val all = listOf(a, b, c)
+        assertEquals(listOf(a), entriesOn(all, LocalDate.of(2026, 8, 20)))
+        assertEquals(listOf(a, b), entriesIn(all, YearMonth.of(2026, 8)))
+        assertEquals("walk", a.label)
+        assertEquals("Logged progress", b.label)
+        assertEquals("Logged progress", b.copy(note = " ").label)
     }
 }

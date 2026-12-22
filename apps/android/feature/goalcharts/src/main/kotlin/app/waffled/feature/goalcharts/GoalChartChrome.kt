@@ -146,11 +146,23 @@ internal fun StatColumn(value: String, label: String, color: Color = WF.colors.i
     }
 }
 
+/** The heat ramp's two ends in the current theme. */
+@Immutable
+internal class HeatRamp(private val base: Color, private val peak: Color) {
+    fun at(t: Float): Color = heatColor(t, base, peak)
+}
+
+/** Deepest at the most logged on a light card; brightest at the most logged on a dark one. */
+@Composable
+internal fun heatRamp(): HeatRamp = HeatRamp(
+    base = WF.colors.panel,
+    peak = if (WF.colors.isDark) WF.colors.success else WF.colors.successInk,
+)
+
 /** The "Less ▢▢▢▢▢ More" ramp key under a heatmap. */
 @Composable
 internal fun HeatLegend(modifier: Modifier = Modifier) {
-    val base = WF.colors.panel
-    val peak = WF.colors.success
+    val ramp = heatRamp()
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(WF.spacing.md),
@@ -163,7 +175,7 @@ internal fun HeatLegend(modifier: Modifier = Modifier) {
                 Box(
                     Modifier
                         .size(16.dp)
-                        .background(heatColor(t, base, peak), RoundedCornerShape(5.dp)),
+                        .background(ramp.at(t), RoundedCornerShape(5.dp)),
                 )
             }
         }
@@ -197,8 +209,7 @@ internal fun PersonDots(
  * The background of a single heatmap cell.
  *
  * Hand-rolled with [drawBehind] rather than a shared component because no shared component
- * covers "a fill whose colour is a data value" — and the three states it has to tell apart
- * (heat / logged-nothing / not-tracked) are the point of the whole view.
+ * covers "a fill whose colour is a data value".
  */
 @Composable
 internal fun Modifier.heatCellBackground(
@@ -206,17 +217,14 @@ internal fun Modifier.heatCellBackground(
     intensity: Float,
     corner: androidx.compose.ui.unit.Dp,
 ): Modifier {
-    val base = WF.colors.panel
-    val peak = WF.colors.success
+    val ramp = heatRamp()
     val hair = WF.colors.hair
     val shape = RoundedCornerShape(corner)
     return when (cell.paint) {
         // Something was logged: the ramp.
-        DayPaint.Heat -> this.background(heatColor(intensity, base, peak), shape)
-        // An entry exists but logged nothing — a visible, quiet cell.
-        DayPaint.Empty -> this.background(base, shape)
-        // Not tracked: the slot is reserved so the grid stays aligned, but nothing is
-        // painted in it. This is the distinction `GoalSeries` omits days to preserve.
+        DayPaint.Heat -> this.background(ramp.at(intensity), shape)
+        DayPaint.Empty -> this.background(WF.colors.panel, shape)
+        // The slot is reserved so the grid stays aligned.
         DayPaint.Blank -> this
         // Beyond today: a dashed outline, so tomorrow reads as "not yet", not "missed".
         DayPaint.Future -> this.drawBehind {

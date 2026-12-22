@@ -10,7 +10,10 @@ import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import kotlin.math.atan2
 import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.log10
 import kotlin.math.min
+import kotlin.math.pow
 
 /**
  * Everything the eight goal visualisations derive, as pure functions.
@@ -32,38 +35,35 @@ import kotlin.math.min
 // Vocabulary
 // ---------------------------------------------------------------------------
 
-/** The eight visualisations, in their canonical menu order. */
-enum class GoalViewKey(val label: String) {
-    Week("Week"),
-    Month("Month"),
-    Pace("Pace"),
-    Year("Year"),
-    ByPerson("By person"),
-    YearRing("Year ring"),
-    Collection("Collection"),
-    Consistency("Consistency"),
+/** The eight visualisations. [key] is the stable name a remembered choice is stored under. */
+enum class GoalViewKey(val label: String, val key: String) {
+    Week("Week", "week"),
+    Month("Month", "month"),
+    Pace("Pace", "pace"),
+    Year("Year", "year"),
+    ByPerson("By person", "byPerson"),
+    YearRing("Year ring", "yearRing"),
+    Collection("Collection", "collection"),
+    Consistency("Consistency", "consistency"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): GoalViewKey? = entries.firstOrNull { it.key == key }
+    }
 }
 
 /** How much calendar a goal spans, which decides whether year-scale views make sense. */
 enum class GoalTimeframe { Short, Long, OpenEnded }
 
-/**
- * How one calendar day should be painted.
- *
- * [Empty] and [Blank] are the two halves of the distinction `GoalSeries` preserves by
- * omitting untouched days: inside the goal's own window "nothing logged" is a real,
- * visible state and gets a quiet cell, while outside it the goal was not tracking at all
- * and nothing is painted. `rangeStart`/`rangeEnd` are what separates them, which is why
- * the contract carries them.
- */
+/** How one calendar day should be painted. */
 enum class DayPaint {
     /** Something was logged — paint the heat fill. */
     Heat,
 
-    /** In the window, nothing logged — paint the quiet "nothing today" cell. */
+    /** Nothing logged — paint the quiet "nothing today" cell. */
     Empty,
 
-    /** Outside the series' own range — reserve the slot, paint nothing. */
+    /** Outside the view's own window — reserve the slot, paint nothing. */
     Blank,
 
     /** Beyond today — the dashed "not yet" outline. */
@@ -145,23 +145,15 @@ data class GoalChartStats(
     /**
      * Resolve one calendar day for drawing.
      *
-     * [floor] is an extra lower bound a view can impose on top of the series' own range —
-     * the year grid uses it so the leading days of the week containing Jan 1 stay blank.
+     * Every past day paints, whatever the goal's own dates: logs can be backdated to before
+     * the goal was created. Only [floor], a view's own lower bound, blanks a day — the year
+     * grid uses it for the days before Jan 1 in its first week.
      */
     fun cell(day: LocalDate, floor: LocalDate? = null): DayCell {
         val entry = byDay[day]
-        val inRange = (rangeStart == null || !day.isBefore(rangeStart)) &&
-            (rangeEnd == null || !day.isAfter(rangeEnd)) &&
-            (floor == null || !day.isBefore(floor))
         val paint = when {
             day.isAfter(today) -> DayPaint.Future
-            // Outside the window the goal was never tracking: paint nothing at all.
-            !inRange -> DayPaint.Blank
-            // Inside the window, an absent day and an explicit zero both mean "nothing
-            // logged", and both earn the quiet cell — a month with three logged days must
-            // still look like a month, not like three squares floating in a hole. The
-            // finer absent-vs-zero difference is carried by [DayCell.hasEntry] and spoken
-            // in the day sheet, which has room for a sentence a 13dp square does not.
+            floor != null && day.isBefore(floor) -> DayPaint.Blank
             entry == null || entry.total <= 0.0 -> DayPaint.Empty
             else -> DayPaint.Heat
         }
@@ -409,11 +401,7 @@ fun heatIntensity(value: Double, max: Double): Float =
 /**
  * The heat ramp, as a component-wise lerp between two theme tokens.
  *
- * iOS lerps a literal pale green (233,245,236) to a literal deep green (18,99,61). On
- * Android the endpoints are tokens instead — call sites pass `WF.colors.panel` (the same
- * quiet surface an unlogged day gets) and `WF.colors.success` (0x25A368, the token the iOS
- * ramp's hue was drawn from), so the ramp follows the theme into dark mode instead of
- * staying a fixed light-mode green.
+ * Call sites take the endpoints from [heatRamp], so the ramp follows the theme.
  *
  * Deliberately NOT `androidx.compose.ui.graphics.lerp`, which interpolates through Oklab
  * and would not match the iOS ramp's straight sRGB mix.
@@ -432,6 +420,90 @@ fun heatColor(t: Float, base: Color, peak: Color): Color {
 const val HEAT_DARK_THRESHOLD: Float = 0.55f
 
 fun isHeatDark(intensity: Float): Boolean = intensity > HEAT_DARK_THRESHOLD
+
+// ---------------------------------------------------------------------------
+// Axes
+// ---------------------------------------------------------------------------
+
+/** A label at [x] days from the axis start. */
+@Immutable
+data class DateTick(val x: Float, val label: String)
+
+/** Round-number gridline values from zero up to [upper], about five of them. */
+fun axisTicks(upper: Double): List<Double> {
+    val step = axisStep(upper)
+    if (step <= 0.0) return listOf(0.0)
+    return (0..floor(upper / step + TICK_SLACK).toInt()).map { it * step }
+}
+
+/** The first round gridline at or above [max], so the tallest bar fits under the axis. */
+fun axisTop(max: Double): Double {
+    val step = axisStep(max)
+    return if (step <= 0.0) 1.0 else ceil(max / step - TICK_SLACK) * step
+}
+
+private fun axisStep(upper: Double): Double {
+    if (upper <= 0.0) return 0.0
+    val raw = upper / 5
+    val magnitude = 10.0.pow(floor(log10(raw) + TICK_SLACK))
+    val factor = when (raw / magnitude) {
+        in 0.0..<1.5 -> 1.0
+        in 1.5..<3.0 -> 2.0
+        in 3.0..<7.0 -> 5.0
+        else -> 10.0
+    }
+    return factor * magnitude
+}
+
+/** Absorbs floating-point dust so 0.5 / 0.1 counts five steps, not four. */
+private const val TICK_SLACK = 1e-9
+
+/** Month names along a long range, dates along one too short to cross two months. */
+fun dateTicks(start: LocalDate, end: LocalDate): List<DateTick> {
+    fun x(day: LocalDate) = ChronoUnit.DAYS.between(start, day).toFloat()
+    val firsts = generateSequence(YearMonth.from(start)) { it.plusMonths(1) }
+        .map { it.atDay(1) }
+        .dropWhile { it.isBefore(start) }
+        .takeWhile { !it.isAfter(end) }
+        .toList()
+    if (firsts.size >= 2) {
+        val stride = ceil(firsts.size / MAX_MONTH_LABELS.toDouble()).toInt()
+        return firsts.filterIndexed { i, _ -> i % stride == 0 }
+            .map { DateTick(x(it), shortMonthName(it.monthValue - 1)) }
+    }
+    val days = ChronoUnit.DAYS.between(start, end).coerceAtLeast(0L)
+    val step = maxOf(1L, ceil(days / 3.0).toLong())
+    return (0L..days step step).map { DateTick(it.toFloat(), monthDay(start.plusDays(it))) }
+}
+
+private const val MAX_MONTH_LABELS = 6
+
+// ---------------------------------------------------------------------------
+// Log entries
+// ---------------------------------------------------------------------------
+
+/** Who an entry credits, as the avatar that stands for them. */
+@Immutable
+data class GoalChartPerson(val colorHex: String?, val emoji: String?)
+
+/**
+ * One logged entry, for the day and month sheets. [day] is the household's calendar day the
+ * server filed it under, so it agrees with the cell that was tapped.
+ */
+@Immutable
+data class GoalChartEntry(
+    val day: LocalDate,
+    val amount: Double,
+    val note: String? = null,
+    val people: List<GoalChartPerson> = emptyList(),
+) {
+    val label: String get() = note?.takeIf { it.isNotBlank() } ?: "Logged progress"
+}
+
+internal fun entriesOn(entries: List<GoalChartEntry>, day: LocalDate) = entries.filter { it.day == day }
+
+internal fun entriesIn(entries: List<GoalChartEntry>, month: YearMonth) =
+    entries.filter { YearMonth.from(it.day) == month }
 
 // ---------------------------------------------------------------------------
 // Ring geometry
@@ -489,22 +561,22 @@ fun collectionSlots(target: Int?, done: Int): Int = maxOf(1, maxOf(target ?: 0, 
 fun percentOf(part: Int, whole: Int): Int = if (whole <= 0) 0 else part * 100 / whole
 
 /**
- * Which of the eight views this series can meaningfully offer.
+ * Which of the eight views this series can meaningfully offer, in menu order.
  *
- * iOS keys this off `goal.goalType` ("total" / "count" / "habit" / "checklist"), which
- * `GoalSeries` does not carry — see the module's reported contract gap. These predicates
- * derive the same answers from what the series DOES carry, and [goalType] narrows the set
- * further when a caller happens to know it. An archetype this module doesn't recognise is
- * ignored rather than blanking the switcher.
+ * A known [goalType] uses the iOS goalType table, whatever the cadence: a "3x a week" habit
+ * still has days you showed up. Without one the answer is derived from the series itself.
  */
 fun offeredViews(series: GoalSeries, today: LocalDate, goalType: String? = null): List<GoalViewKey> {
+    val timeframe = classifyTimeframe(series.rangeStart, series.rangeEnd)
+    val drops = if (timeframe == GoalTimeframe.Short) DROPS_FOR_SHORT_WINDOW else emptySet()
+    goalType?.let { TYPE_VIEWS[it] }?.let { views -> return views.filter { it !in drops } }
+
     val hasTarget = (series.target ?: 0) > 0
     val hasPeople = series.personColors.isNotEmpty() || series.points.any { it.personId != null }
     val daily = series.cadence == GoalCadence.Daily
     val wholeGoalTarget = hasTarget && series.cadence == GoalCadence.Total
-    val timeframe = classifyTimeframe(series.rangeStart, series.rangeEnd)
 
-    var derived = GoalViewKey.entries.filter { key ->
+    return GoalViewKey.entries.filter { key ->
         when (key) {
             // The week strip and the consistency dot-calendar both ask "did you show up
             // today", which only means something for a per-day cadence.
@@ -514,12 +586,8 @@ fun offeredViews(series: GoalSeries, today: LocalDate, goalType: String? = null)
             GoalViewKey.Collection -> wholeGoalTarget
             GoalViewKey.ByPerson -> hasPeople
             GoalViewKey.Month, GoalViewKey.Year, GoalViewKey.YearRing -> true
-        }
+        } && key !in drops
     }
-    if (timeframe == GoalTimeframe.Short) derived = derived.filter { it !in DROPS_FOR_SHORT_WINDOW }
-
-    val byType = goalType?.let { TYPE_VIEWS[it] } ?: return derived
-    return derived.filter { it in byType }
 }
 
 /** Which view the switcher opens on, or null when this goal has nothing to show. */
@@ -531,6 +599,14 @@ fun defaultView(series: GoalSeries, today: LocalDate, goalType: String? = null):
     SIGNATURE_ORDER.firstOrNull { it in offered }?.let { return it }
     return FALLBACK_ORDER.firstOrNull { it in offered } ?: offered.first()
 }
+
+/** The caller's remembered view, else this visit's pick, else the default — if still offered. */
+internal fun shownView(
+    offered: List<GoalViewKey>,
+    saved: GoalViewKey?,
+    picked: GoalViewKey?,
+    default: GoalViewKey?,
+): GoalViewKey = listOf(saved, picked, default).firstOrNull { it != null && it in offered } ?: offered.first()
 
 /** Short / long / open-ended, on the same 31-day boundary iOS uses. */
 fun classifyTimeframe(start: LocalDate?, end: LocalDate?): GoalTimeframe {
@@ -567,13 +643,13 @@ private val FALLBACK_ORDER = listOf(
     GoalViewKey.YearRing,
 )
 
-/** The iOS goalType -> views table, used only when a caller supplies an archetype. */
-private val TYPE_VIEWS: Map<String, Set<GoalViewKey>> = mapOf(
-    "total" to setOf(
+/** The iOS goalType -> views table, in its menu order. */
+private val TYPE_VIEWS: Map<String, List<GoalViewKey>> = mapOf(
+    "total" to listOf(
         GoalViewKey.Week, GoalViewKey.Month, GoalViewKey.Year,
         GoalViewKey.Pace, GoalViewKey.YearRing, GoalViewKey.ByPerson,
     ),
-    "count" to setOf(GoalViewKey.Month, GoalViewKey.Pace, GoalViewKey.Collection),
-    "habit" to setOf(GoalViewKey.Consistency, GoalViewKey.Week),
-    "checklist" to emptySet(),
+    "count" to listOf(GoalViewKey.Month, GoalViewKey.Pace, GoalViewKey.Collection),
+    "habit" to listOf(GoalViewKey.Consistency, GoalViewKey.Week),
+    "checklist" to emptyList(),
 )

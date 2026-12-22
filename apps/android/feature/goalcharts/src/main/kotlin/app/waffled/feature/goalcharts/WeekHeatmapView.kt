@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -24,8 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
@@ -48,7 +49,6 @@ fun WeekHeatmapView(
     chart: GoalChart,
     modifier: Modifier = Modifier,
     onDayTap: (LocalDate) -> Unit = {},
-    headerRight: @Composable (RowScope.() -> Unit)? = null,
 ) {
     var weekOffset by rememberSaveable(chart.today) { mutableIntStateOf(0) }
     val weekStart = remember(chart, weekOffset) {
@@ -61,7 +61,7 @@ fun WeekHeatmapView(
     }
     val max = remember(cells) { scaleMax(cells) }
     val total = cells.sumOf { it.value }
-    val delta = total - previous
+    val delta = weekDelta(total, previous)
     val canGoForward = weekOffset < 0
     val summary = remember(chart, weekStart) { weekSummary(chart.stats, weekStart, chart.unit) }
 
@@ -100,7 +100,6 @@ fun WeekHeatmapView(
                         tint = if (canGoForward) WF.colors.ink2 else WF.colors.ink3.copy(alpha = 0.4f),
                     )
                 }
-                headerRight?.invoke(this)
             },
         )
 
@@ -158,20 +157,15 @@ fun WeekHeatmapView(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(WF.spacing.xxs)) {
-            Text(total.toString(), style = WF.type.serif(15.sp), color = WF.colors.ink)
-            Text(
-                text = if (chart.unit.isBlank()) "this week" else "${chart.unit} this week",
-                style = WF.type.size(12.sp, FontWeight.SemiBold),
-                color = WF.colors.ink2,
-            )
-            if (previous > 0 || total > 0) {
-                Text(
-                    text = "· ${if (delta >= 0) "+" else ""}$delta vs last",
-                    style = WF.type.size(12.sp, FontWeight.SemiBold),
-                    color = if (delta >= 0) WF.colors.success else WF.colors.danger,
-                )
-            }
-        }
+        val quiet = WF.type.size(12.sp, FontWeight.SemiBold).toSpanStyle().copy(color = WF.colors.ink2)
+        val change = quiet.copy(color = if (delta >= 0) WF.colors.success else WF.colors.danger)
+        val figure = WF.type.serif(15.sp).toSpanStyle().copy(color = WF.colors.ink)
+        Text(
+            buildAnnotatedString {
+                withStyle(figure) { append(amountText(total)) }
+                withStyle(quiet) { append(" ${chart.unit} this week".replace("  ", " ")) }
+                weekDeltaText(total, previous)?.let { withStyle(change) { append(" · $it") } }
+            },
+        )
     }
 }

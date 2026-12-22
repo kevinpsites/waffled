@@ -4,9 +4,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,7 @@ import java.time.LocalDate
 private val CELL = 13.dp
 private val GAP = 3.5.dp
 private val LABEL_ROW = 16.dp
+private val FOUR_STATS_WIDTH = 400.dp
 
 /**
  * Year — the contribution grid. Consistency at a glance for the whole calendar year so
@@ -49,7 +51,6 @@ fun YearGridView(
     chart: GoalChart,
     modifier: Modifier = Modifier,
     onDayTap: (LocalDate) -> Unit = {},
-    headerRight: @Composable (RowScope.() -> Unit)? = null,
 ) {
     // Built once per series change: every LocalDate this view needs already exists before
     // the draw scope runs, which is the whole point.
@@ -85,14 +86,12 @@ fun YearGridView(
 
     val measurer = rememberTextMeasurer()
     val scroll = rememberScrollState()
-    val base = WF.colors.panel
-    val peak = WF.colors.success
+    val ramp = heatRamp()
+    val quiet = WF.colors.panel
     val hair = WF.colors.hair
     val labelStyle = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, color = WF.colors.ink3)
 
-    // Cells before the goal's own start are unpainted by design, so a goal that didn't
-    // begin on Jan 1 would open on a blank leading stretch unless we jump to the
-    // most-recent edge.
+    // Open on the most recent weeks; January is a scroll back.
     LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
 
     Column(
@@ -102,7 +101,6 @@ fun YearGridView(
         ChartHeader(
             title = "The whole year",
             subtitle = "$activeCount active days · every square is a day",
-            trailing = headerRight,
         )
 
         Row(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
@@ -138,20 +136,18 @@ fun YearGridView(
                         val radius = CornerRadius(3.dp.toPx())
                         when (day.paint) {
                             DayPaint.Heat -> drawRoundRect(
-                                color = heatColor(heatIntensity(day.value, max), base, peak),
+                                color = ramp.at(heatIntensity(day.value, max)),
                                 topLeft = topLeft,
                                 size = Size(cell, cell),
                                 cornerRadius = radius,
                             )
-                            // Logged nothing: a visible quiet square.
                             DayPaint.Empty -> drawRoundRect(
-                                color = base,
+                                color = quiet,
                                 topLeft = topLeft,
                                 size = Size(cell, cell),
                                 cornerRadius = radius,
                             )
-                            // Not tracked (before the range, or a day with no entry):
-                            // nothing is painted, which is what makes the grid legible.
+                            // A day of last year, in the week that holds Jan 1.
                             DayPaint.Blank -> Unit
                             DayPaint.Future -> drawRoundRect(
                                 color = hair,
@@ -166,11 +162,22 @@ fun YearGridView(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(WF.spacing.xxl)) {
-            StatColumn("🔥 ${chart.stats.currentStreak}", "current streak", WF.colors.primary)
-            StatColumn("${chart.stats.longestStreak}", "longest streak")
-            StatColumn("$activeCount", "active days")
-            StatColumn("${percentOf(activeCount, daySpan)}%", "of days")
+        val stats = listOf<@Composable () -> Unit>(
+            { StatColumn("🔥 ${chart.stats.currentStreak}", "current streak", WF.colors.primary) },
+            { StatColumn("${chart.stats.longestStreak}", "longest streak") },
+            { StatColumn("$activeCount", "active days") },
+            { StatColumn("${percentOf(activeCount, daySpan)}%", "of days") },
+        )
+        // Four across only where the labels fit on one line each.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val perRow = if (maxWidth >= FOUR_STATS_WIDTH) 4 else 2
+            Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.lg)) {
+                stats.chunked(perRow).forEach { row ->
+                    Row(Modifier.fillMaxWidth()) {
+                        row.forEach { stat -> Box(Modifier.weight(1f)) { stat() } }
+                    }
+                }
+            }
         }
     }
 }

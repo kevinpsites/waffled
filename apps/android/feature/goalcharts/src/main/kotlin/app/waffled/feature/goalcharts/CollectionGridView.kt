@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +22,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.SectionLabel
@@ -38,7 +39,6 @@ import kotlin.math.floor
 fun CollectionGridView(
     chart: GoalChart,
     modifier: Modifier = Modifier,
-    headerRight: @Composable (RowScope.() -> Unit)? = null,
 ) {
     // The one place the widened total is deliberately narrowed again. A shelf slot is a
     // discrete thing you either collected or did not, so a fractional total TRUNCATES:
@@ -47,8 +47,7 @@ fun CollectionGridView(
     // upstream, which used to round 4.6 UP into a slot nobody had earned.
     val done = floor(chart.stats.total).toInt()
     val slots = collectionSlots(chart.stats.target, done)
-    val base = WF.colors.panel
-    val peak = WF.colors.success
+    val ramp = heatRamp()
     val hair = WF.colors.hair
     val summary = remember(done, slots, chart.unit) {
         collectionSummary(done, chart.stats.target, chart.unit)
@@ -61,7 +60,6 @@ fun CollectionGridView(
         ChartHeader(
             title = chart.title.ifBlank { "The collection" },
             subtitle = null,
-            trailing = headerRight,
         )
 
         // Adaptive columns, sized from the actual card width — the Compose answer to
@@ -93,7 +91,7 @@ fun CollectionGridView(
                                     .then(
                                         if (filled) {
                                             Modifier.background(
-                                                heatColor(t, base, peak),
+                                                ramp.at(t),
                                                 RoundedCornerShape(4.dp),
                                             )
                                         } else {
@@ -119,24 +117,18 @@ fun CollectionGridView(
             }
         }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(WF.spacing.xxs),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            Text("$done", style = WF.type.serif(15.sp), color = WF.colors.ink)
-            Text(
-                "of $slots",
-                style = WF.type.size(12.sp, FontWeight.SemiBold),
-                color = WF.colors.ink2,
-            )
-            chart.stats.projectedFinish?.let {
-                Text(
-                    "· on pace for ${monthName(it.monthValue - 1)}",
-                    style = WF.type.size(12.sp, FontWeight.SemiBold),
-                    color = WF.colors.success,
-                )
-            }
-        }
+        val quiet = WF.type.size(12.sp, FontWeight.SemiBold).toSpanStyle().copy(color = WF.colors.ink2)
+        val figure = WF.type.serif(15.sp).toSpanStyle().copy(color = WF.colors.ink)
+        val onPace = quiet.copy(color = WF.colors.success)
+        Text(
+            buildAnnotatedString {
+                withStyle(figure) { append("$done") }
+                withStyle(quiet) { append(" of ${chart.stats.target ?: slots}") }
+                chart.stats.projectedFinish?.let {
+                    withStyle(onPace) { append(" · on pace for ${monthName(it.monthValue - 1)}") }
+                }
+            },
+        )
 
         SectionLabel("${chart.unit.ifBlank { "items" }} per month")
         MonthlyBars(chart)
@@ -151,7 +143,6 @@ private fun MonthlyBars(chart: GoalChart) {
         scaleDenominator(chart.stats.byMonth.take(currentMonth + 1).maxOrNull())
     }
     Row(
-        modifier = Modifier.height(48.dp),
         horizontalArrangement = Arrangement.spacedBy(WF.spacing.xs),
         verticalAlignment = Alignment.Bottom,
     ) {

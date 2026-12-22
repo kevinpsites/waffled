@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -21,6 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -28,7 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
 
-private val CHART_HEIGHT = 190.dp
+private val PLOT_HEIGHT = 168.dp
+private val LABEL_HEIGHT = 18.dp
 
 /**
  * By person — stacked columns by month. Who is driving the family total.
@@ -43,13 +46,13 @@ fun ByPersonBarsView(
     chart: GoalChart,
     modifier: Modifier = Modifier,
     onMonthTap: (year: Int, month: Int) -> Unit = { _, _ -> },
-    headerRight: @Composable (RowScope.() -> Unit)? = null,
 ) {
     val currentMonth = chart.today.monthValue - 1
     val months = remember(chart) { (0..currentMonth).toList() }
-    val max = remember(chart) {
-        scaleDenominator(chart.stats.byMonth.take(currentMonth + 1).maxOrNull())
+    val top = remember(chart) {
+        axisTop(chart.stats.byMonth.take(currentMonth + 1).maxOrNull() ?: 0.0)
     }
+    val ticks = remember(top) { axisTicks(top) }
     val summary = remember(chart) {
         byPersonSummary(chart.stats, chart.personNames, chart.unit)
     }
@@ -61,43 +64,67 @@ fun ByPersonBarsView(
         ChartHeader(
             title = "By month · by person",
             subtitle = "who is driving the family total",
-            trailing = headerRight,
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(CHART_HEIGHT)
-                .semantics { contentDescription = summary },
-            horizontalArrangement = Arrangement.spacedBy(WF.spacing.xs),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            months.forEach { m ->
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onMonthTap(chart.today.year, m) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(WF.spacing.xxs),
-                ) {
-                    StackedColumn(chart, m, max)
-                    Text(
-                        shortMonthName(m),
-                        style = WF.type.size(9.5.sp, FontWeight.SemiBold),
-                        color = WF.colors.ink3,
-                    )
+        Row(horizontalArrangement = Arrangement.spacedBy(WF.spacing.xs)) {
+            val hair = WF.colors.hair
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .drawBehind {
+                        val plot = PLOT_HEIGHT.toPx()
+                        ticks.forEach { tick ->
+                            val y = plot * (1f - (tick / top).toFloat())
+                            drawLine(hair, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                        }
+                    }
+                    .semantics { contentDescription = summary },
+                horizontalArrangement = Arrangement.spacedBy(WF.spacing.xxs),
+            ) {
+                months.forEach { m ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onMonthTap(chart.today.year, m) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        StackedColumn(chart, m, top)
+                        Text(
+                            shortMonthName(m),
+                            modifier = Modifier.height(LABEL_HEIGHT).padding(top = WF.spacing.xxs),
+                            style = WF.type.size(9.5.sp, FontWeight.SemiBold),
+                            color = WF.colors.ink3,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
+            ValueAxis(ticks, top)
         }
 
         PersonTotalChips(chart)
     }
 }
 
+/** The value labels down the right of the plot, each centred on its gridline. */
+@Composable
+private fun ValueAxis(ticks: List<Double>, top: Double) {
+    Box(Modifier.height(PLOT_HEIGHT)) {
+        ticks.forEach { tick ->
+            Text(
+                axisText(tick),
+                modifier = Modifier.offset(y = PLOT_HEIGHT * (1f - (tick / top).toFloat()) - 7.dp),
+                style = WF.type.size(10.sp, FontWeight.SemiBold).copy(lineHeight = 14.sp),
+                color = WF.colors.ink3,
+            )
+        }
+    }
+}
+
 @Composable
 private fun StackedColumn(chart: GoalChart, month: Int, max: Double) {
-    // 22dp of the 190 is the month label + spacing, so the tallest bar tops out at 160.
-    val trackHeight = 160.dp
+    val trackHeight = PLOT_HEIGHT
     val perPerson = chart.stats.byMonthPerPerson[month]
     Box(
         modifier = Modifier.height(trackHeight).fillMaxWidth(),
@@ -114,7 +141,8 @@ private fun StackedColumn(chart: GoalChart, month: Int, max: Double) {
                 if (amount <= 0.0) return@forEach
                 Box(
                     Modifier
-                        .width(20.dp)
+                        .widthIn(max = 20.dp)
+                        .fillMaxWidth(0.7f)
                         .height(trackHeight * (amount / max).toFloat())
                         .background(chart.colorOf(personId), RoundedCornerShape(3.dp)),
                 )
@@ -124,7 +152,8 @@ private fun StackedColumn(chart: GoalChart, month: Int, max: Double) {
             if (unattributed > 0.0) {
                 Box(
                     Modifier
-                        .width(20.dp)
+                        .widthIn(max = 20.dp)
+                        .fillMaxWidth(0.7f)
                         .height(trackHeight * (unattributed / max).toFloat())
                         .background(WF.colors.ink3, RoundedCornerShape(3.dp)),
                 )

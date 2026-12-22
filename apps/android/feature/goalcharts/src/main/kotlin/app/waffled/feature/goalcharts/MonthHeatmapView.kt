@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,7 +46,6 @@ fun MonthHeatmapView(
     chart: GoalChart,
     modifier: Modifier = Modifier,
     onDayTap: (LocalDate) -> Unit = {},
-    headerRight: @Composable (RowScope.() -> Unit)? = null,
 ) {
     var monthOffset by rememberSaveable(chart.today) { mutableIntStateOf(0) }
     val month = remember(chart, monthOffset) {
@@ -98,7 +96,6 @@ fun MonthHeatmapView(
                         tint = if (canGoForward) WF.colors.ink2 else WF.colors.ink3.copy(alpha = 0.4f),
                     )
                 }
-                headerRight?.invoke(this)
             },
         )
 

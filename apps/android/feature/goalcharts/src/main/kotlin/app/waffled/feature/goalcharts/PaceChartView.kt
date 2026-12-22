@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,7 +26,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
@@ -82,7 +85,6 @@ internal fun pacePoints(stats: GoalChartStats): List<PacePoint> {
 fun PaceChartView(
     chart: GoalChart,
     modifier: Modifier = Modifier,
-    headerRight: @Composable (RowScope.() -> Unit)? = null,
 ) {
     val stats = chart.stats
     val target = (stats.target ?: 0).toFloat()
@@ -108,8 +110,21 @@ fun PaceChartView(
     val total = points.lastOrNull()?.y ?: 0f
     val yUpper = if (maxOf(target, total) > 0f) maxOf(target, total) * 1.05f else 1f
 
-    val line = WF.colors.success
+    val yTicks = remember(yUpper) { axisTicks(yUpper.toDouble()) }
+    val xTicks = remember(start, domainDays) { dateTicks(start, start.plusDays(domainDays.toLong())) }
+
+    val line = WF.colors.successD
+    val fill = WF.colors.success
+    val grid = WF.colors.hair
     val ink3 = WF.colors.ink3
+    val measurer = rememberTextMeasurer()
+    val axisStyle = WF.type.size(10.sp, FontWeight.SemiBold).copy(color = ink3)
+    val pointStyle = WF.type.serif(13.sp, FontWeight.Bold).copy(color = WF.colors.successInk)
+    val yLabels = remember(yTicks, axisStyle) { yTicks.map { measurer.measure(axisText(it), axisStyle) } }
+    val xLabels = remember(xTicks, axisStyle) { xTicks.map { measurer.measure(it.label, axisStyle) } }
+    val pointLabel = remember(total, chart.unit, pointStyle) {
+        measurer.measure(amount(total.toDouble(), chart.unit), pointStyle)
+    }
     val primary = WF.colors.primary
 
     Column(
@@ -119,24 +134,21 @@ fun PaceChartView(
         ChartHeader(
             title = "Path to ${stats.target ?: 0}",
             subtitle = "cumulative ${chart.unit.ifBlank { "progress" }} vs. the pace you need",
-            trailing = {
-                stats.pace?.let { pace ->
-                    val ahead = pace.delta >= 0
-                    Text(
-                        text = "${if (ahead) "+" else ""}${pace.delta} ${chart.unit} vs pace".trim(),
-                        modifier = Modifier
-                            .background(
-                                if (ahead) WF.colors.successT else WF.colors.dangerT,
-                                RoundedCornerShape(WF.radius.pill),
-                            )
-                            .padding(horizontal = 11.dp, vertical = 5.dp),
-                        style = WF.type.size(12.sp, FontWeight.Black),
-                        color = if (ahead) WF.colors.success else WF.colors.danger,
-                    )
-                }
-                headerRight?.invoke(this)
-            },
         )
+        paceBadgeText(stats)?.let { badge ->
+            val ahead = (paceDelta(stats) ?: 0.0) >= 0
+            Text(
+                text = badge,
+                modifier = Modifier
+                    .background(
+                        if (ahead) WF.colors.successT else WF.colors.dangerT,
+                        RoundedCornerShape(WF.radius.pill),
+                    )
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                style = WF.type.size(12.sp, FontWeight.Black),
+                color = if (ahead) WF.colors.success else WF.colors.danger,
+            )
+        }
 
         Canvas(
             Modifier
@@ -144,8 +156,27 @@ fun PaceChartView(
                 .height(220.dp)
                 .semantics { contentDescription = summary },
         ) {
-            fun px(x: Float) = (x / domainDays) * size.width
-            fun py(y: Float) = size.height - (y / yUpper) * size.height
+            // The value labels take a gutter on the right, the dates one along the bottom.
+            val gap = 6.dp.toPx()
+            val plotRight = size.width - (yLabels.maxOfOrNull { it.size.width } ?: 0) - gap
+            val plotBottom = size.height - (xLabels.maxOfOrNull { it.size.height } ?: 0) - gap
+            fun px(x: Float) = (x / domainDays) * plotRight
+            fun py(y: Float) = plotBottom - (y / yUpper) * plotBottom
+
+            yTicks.forEachIndexed { i, value ->
+                val y = py(value.toFloat())
+                drawLine(grid, Offset(0f, y), Offset(plotRight, y), 1.dp.toPx())
+                val label = yLabels[i]
+                val top = (y - label.size.height / 2f).coerceAtLeast(0f)
+                drawText(label, topLeft = Offset(plotRight + gap, top))
+            }
+            xTicks.forEachIndexed { i, tick ->
+                val x = px(tick.x)
+                drawLine(grid, Offset(x, 0f), Offset(x, plotBottom), 1.dp.toPx())
+                val label = xLabels[i]
+                val left = x.coerceAtMost(size.width - label.size.width)
+                drawText(label, topLeft = Offset(left, plotBottom + gap))
+            }
 
             // The cumulative staircase, plus the area beneath it.
             val stroke = Path()
@@ -154,14 +185,14 @@ fun PaceChartView(
             }
             val area = Path().apply {
                 addPath(stroke)
-                lineTo(px(points.last().x), size.height)
-                lineTo(px(points.first().x), size.height)
+                lineTo(px(points.last().x), plotBottom)
+                lineTo(px(points.first().x), plotBottom)
                 close()
             }
             drawPath(
                 path = area,
                 brush = Brush.verticalGradient(
-                    listOf(line.copy(alpha = 0.28f), line.copy(alpha = 0f)),
+                    listOf(fill.copy(alpha = 0.28f), fill.copy(alpha = 0f)),
                 ),
             )
             drawPath(
@@ -184,7 +215,7 @@ fun PaceChartView(
                 drawLine(
                     color = ink3,
                     start = Offset(0f, py(target)),
-                    end = Offset(size.width, py(target)),
+                    end = Offset(plotRight, py(target)),
                     strokeWidth = 2.dp.toPx(),
                     pathEffect = dash,
                 )
@@ -194,11 +225,19 @@ fun PaceChartView(
             drawLine(
                 color = primary.copy(alpha = 0.6f),
                 start = Offset(px(todayX), 0f),
-                end = Offset(px(todayX), size.height),
+                end = Offset(px(todayX), plotBottom),
                 strokeWidth = 1.5.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
             )
             drawCircle(color = line, radius = 5.dp.toPx(), center = Offset(px(todayX), py(total)))
+            // Above the point, or under it when there is no room above.
+            val labelLeft = (px(todayX) - pointLabel.size.width / 2f)
+                .coerceIn(0f, maxOf(0f, plotRight - pointLabel.size.width))
+            val above = py(total) - pointLabel.size.height - 8.dp.toPx()
+            drawText(
+                pointLabel,
+                topLeft = Offset(labelLeft, if (above >= 0f) above else py(total) + 8.dp.toPx()),
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.xs)) {
@@ -208,10 +247,13 @@ fun PaceChartView(
                 stats.pace?.let { "Pace to hit ${stats.target} by ${monthDay(it.endLabel)}" }
                     ?: "Target · ${amount((stats.target ?: 0).toDouble(), chart.unit)}",
             )
-            stats.projectedFinish?.let {
+            stats.projectedFinish?.let { finish ->
+                val date = WF.type.serif(12.sp).toSpanStyle().copy(color = WF.colors.success)
                 Text(
-                    text = (if (stats.pace != null) "Projected finish · " else "On track to finish ~ ") +
-                        monthDay(it),
+                    text = buildAnnotatedString {
+                        append(if (stats.pace != null) "Projected finish · " else "On track to finish ~ ")
+                        withStyle(date) { append(monthDay(finish)) }
+                    },
                     style = WF.type.size(12.sp, FontWeight.SemiBold),
                     color = WF.colors.ink2,
                 )

@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -49,7 +48,6 @@ fun YearRingView(
     chart: GoalChart,
     modifier: Modifier = Modifier,
     onMonthTap: (year: Int, month: Int) -> Unit = { _, _ -> },
-    headerRight: @Composable (RowScope.() -> Unit)? = null,
 ) {
     val currentMonth = chart.today.monthValue - 1
     val max = remember(chart) {
@@ -61,8 +59,7 @@ fun YearRingView(
 
     val hair = WF.colors.hair
     val panel = WF.colors.panel
-    val base = WF.colors.panel
-    val peak = WF.colors.success
+    val ramp = heatRamp()
     val measurer = rememberTextMeasurer()
     val monthLabelInk = WF.colors.ink2
     val futureLabelInk = WF.colors.ink3
@@ -104,7 +101,6 @@ fun YearRingView(
         ChartHeader(
             title = "The year in a ring",
             subtitle = "each wedge is a month — longer = more ${chart.unit.ifBlank { "logged" }}",
-            trailing = headerRight,
         )
 
         Canvas(
@@ -142,7 +138,7 @@ fun YearRingView(
                     val t = 0.35f + 0.6f * heatIntensity(monthTotal, max)
                     drawPath(
                         path = sectorPath(centre, r0, rr, sector),
-                        color = heatColor(t, base, peak),
+                        color = ramp.at(t),
                     )
                 }
 
@@ -195,12 +191,13 @@ fun YearRingView(
                     )
                     MiniBar(
                         fraction = heatIntensity(value, max),
-                        color = heatColor(0.4f + 0.55f * heatIntensity(value, max), base, peak),
+                        color = ramp.at(0.4f + 0.55f * heatIntensity(value, max)),
                         modifier = Modifier.weight(1f).height(8.dp),
                     )
                     androidx.compose.material3.Text(
                         amountText(value),
-                        modifier = Modifier.width(36.dp),
+                        modifier = Modifier.width(44.dp),
+                        textAlign = TextAlign.End,
                         style = WF.type.serif(12.5.sp),
                         color = WF.colors.ink,
                     )

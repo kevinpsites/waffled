@@ -14,8 +14,8 @@ import kotlin.test.assertTrue
  *
  * iOS drives this off `goal.goalType` ("total" / "count" / "habit" / "checklist"), a
  * field `GoalSeries` does not carry — see the module's reported contract gap. These
- * derive the same answers from what `GoalSeries` DOES carry (cadence, target, people,
- * range), and accept an optional `goalType` that narrows the set when the caller knows it.
+ * derive an answer from what `GoalSeries` DOES carry (cadence, target, people, range), and
+ * use the goal type's own table when the caller knows it.
  */
 class GoalViewChoiceTest {
 
@@ -110,16 +110,72 @@ class GoalViewChoiceTest {
     }
 
     @Test
-    fun `an explicit goalType narrows the derived set the way iOS does`() {
-        val s = series(target = 40, cadence = GoalCadence.Daily, colors = mapOf("abe" to "#EC6049"))
-        // Derived: Week, Month, Pace, Year, ByPerson, YearRing, Consistency.
+    fun `a known goalType offers its own views whatever the cadence`() {
+        val habit = listOf(GoalViewKey.Consistency, GoalViewKey.Week)
+        GoalCadence.entries.forEach { cadence ->
+            assertEquals(habit, offeredViews(series(target = 3, cadence = cadence), today, "habit"))
+        }
         assertEquals(
-            listOf(GoalViewKey.Week, GoalViewKey.Consistency),
-            offeredViews(s, today, goalType = "habit"),
+            listOf(
+                GoalViewKey.Week, GoalViewKey.Month, GoalViewKey.Year,
+                GoalViewKey.Pace, GoalViewKey.YearRing, GoalViewKey.ByPerson,
+            ),
+            offeredViews(series(target = 1000, cadence = GoalCadence.Total), today, "total"),
         )
-        assertEquals(emptyList(), offeredViews(s, today, goalType = "checklist"))
-        // An unknown archetype must not silently blank the switcher.
+        assertEquals(
+            listOf(GoalViewKey.Month, GoalViewKey.Pace, GoalViewKey.Collection),
+            offeredViews(series(target = 12, cadence = GoalCadence.Total), today, "count"),
+        )
+        assertEquals(emptyList(), offeredViews(series(), today, "checklist"))
+    }
+
+    @Test
+    fun `a goal with no deadline keeps every view from its first day`() {
+        val new = series(target = 1000, cadence = GoalCadence.Total, start = today)
+        assertEquals(6, offeredViews(new, today, "total").size)
+        assertTrue(GoalViewKey.Consistency in offeredViews(series(start = today), today, "habit"))
+    }
+
+    @Test
+    fun `a short deadline drops the long views of a known goalType`() {
+        val short = series(target = 10, cadence = GoalCadence.Total, start = today, end = today.plusDays(10))
+        assertEquals(
+            listOf(GoalViewKey.Week, GoalViewKey.Pace, GoalViewKey.ByPerson),
+            offeredViews(short, today, "total"),
+        )
+    }
+
+    @Test
+    fun `an unknown goalType keeps the derived set`() {
+        val s = series(target = 40, colors = mapOf("abe" to "#EC6049"))
         assertEquals(offeredViews(s, today), offeredViews(s, today, goalType = "spaceship"))
+    }
+
+    @Test
+    fun `each known goalType opens on its signature view`() {
+        val s = series(target = 40, cadence = GoalCadence.Weekly)
+        assertEquals(GoalViewKey.Month, defaultView(s, today, "total"))
+        assertEquals(GoalViewKey.Collection, defaultView(s, today, "count"))
+        assertEquals(GoalViewKey.Consistency, defaultView(s, today, "habit"))
+    }
+
+    @Test
+    fun `the shown view is the saved one, then this visit's pick, then the default`() {
+        val offered = listOf(GoalViewKey.Week, GoalViewKey.Month, GoalViewKey.Pace)
+        val default = GoalViewKey.Month
+        assertEquals(GoalViewKey.Pace, shownView(offered, GoalViewKey.Pace, GoalViewKey.Week, default))
+        assertEquals(GoalViewKey.Week, shownView(offered, null, GoalViewKey.Week, default))
+        assertEquals(GoalViewKey.Month, shownView(offered, null, null, default))
+        // A view this goal no longer offers is skipped, not shown blank.
+        assertEquals(GoalViewKey.Month, shownView(offered, GoalViewKey.Year, null, default))
+    }
+
+    @Test
+    fun `a view round-trips through its storage key`() {
+        GoalViewKey.entries.forEach { assertEquals(it, GoalViewKey.fromKey(it.key)) }
+        assertEquals("byPerson", GoalViewKey.ByPerson.key)
+        assertNull(GoalViewKey.fromKey("spaceship"))
+        assertNull(GoalViewKey.fromKey(null))
     }
 
     // ---------------------------------------------------------------- default view

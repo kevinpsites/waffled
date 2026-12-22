@@ -53,9 +53,32 @@ internal fun amountText(value: Double): String {
     return String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
 }
 
+/** An axis figure, with thousands grouped: "1,000". */
+internal fun axisText(value: Double): String =
+    if (value >= 1000) String.format(Locale.getDefault(), "%,d", value.roundToLong()) else amountText(value)
+
 /** `"12 pages"`, or just `"12"` when the goal has no unit. */
 internal fun amount(value: Double, unit: String): String =
     if (unit.isBlank()) amountText(value) else "${amountText(value)} $unit"
+
+/** An amount with its sign always shown: "+5", "-0.3". */
+private fun signedAmount(value: Double): String = (if (value >= 0) "+" else "") + amountText(value)
+
+/** "+99 pages vs pace", or null when there is no deadline to pace against. */
+internal fun paceBadgeText(stats: GoalChartStats): String? = paceDelta(stats)?.let { delta ->
+    listOf(signedAmount(delta), stats.unit, "vs pace").filter { it.isNotBlank() }.joinToString(" ")
+}
+
+/** Off a whole-number pace: a badge counting hundredths of a page reads as noise. */
+internal fun paceDelta(stats: GoalChartStats): Double? =
+    stats.pace?.let { stats.total - it.paceValue.roundToLong() }
+
+/** The week's change on the one before, or null when neither has anything in it. */
+internal fun weekDeltaText(total: Double, previous: Double): String? =
+    if (total <= 0.0 && previous <= 0.0) null else "${signedAmount(weekDelta(total, previous))} vs last"
+
+internal fun weekDelta(total: Double, previous: Double): Double =
+    ((total - previous) * 10).roundToLong() / 10.0
 
 /** A person's display name, or a neutral label — never a raw id, which reads as noise. */
 internal fun personLabel(personId: String, names: Map<String, String>): String =
@@ -86,7 +109,7 @@ fun yearSummary(stats: GoalChartStats): String =
 
 fun yearRingSummary(stats: GoalChartStats, unit: String): String {
     val months = (0..stats.today.monthValue - 1).joinToString(", ") {
-        "${monthName(it)} ${stats.byMonth[it]}"
+        "${monthName(it)} ${amountText(stats.byMonth[it])}"
     }
     return "The year in a ring: each wedge is a month. " +
         "${amount(stats.total, unit)} so far. By month: $months."
