@@ -98,7 +98,7 @@ fun RedeemShopSheet(
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = "A parent will get a ping to approve",
+                        text = "Mom & Dad will get a ping to approve",
                         style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                         color = WF.colors.ink2,
                     )
@@ -185,7 +185,7 @@ fun ShopCelebrationView(
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = if (pending) "We told a parent — enjoy!" else "Enjoy!",
+                        text = if (pending) "We told Mom & Dad — enjoy!" else "Enjoy!",
                         style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
                         color = WF.colors.primary,
                     )

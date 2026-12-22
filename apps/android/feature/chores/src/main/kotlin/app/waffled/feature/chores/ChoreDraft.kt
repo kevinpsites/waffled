@@ -1,6 +1,8 @@
 package app.waffled.feature.chores
 
 import androidx.compose.runtime.Immutable
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -98,6 +100,10 @@ data class ChoreDraft(
     /** Whether the current assignee is an adult — see [toBody]. */
     val assigneeIsAdult: Boolean = false,
 ) {
+
+    /** Turn the due time on or off. On starts from the time picked [last], else from [now]. */
+    fun withDueTime(on: Boolean, last: String?, now: LocalTime): ChoreDraft =
+        copy(dueTime = if (on) last ?: now.truncatedTo(ChronoUnit.MINUTES).toString() else null)
 
     /** Save is blocked on an empty title, and on a weekly rule with no day picked. */
     val canSave: Boolean

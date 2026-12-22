@@ -1,10 +1,12 @@
 package app.waffled.feature.chores
 
+import java.time.LocalTime
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -218,5 +220,19 @@ class ChoreDraftTest {
     fun `a new chore starts at one star only for someone who may set a reward`() {
         assertEquals(1, ChoreDraft.forNew(null, "2026-12-22").rewardAmount)
         assertEquals(0, ChoreDraft.forNew(null, "2026-12-22", canSetReward = false).rewardAmount)
+    }
+
+    @Test
+    fun `a due time starts at the time it is now`() {
+        val on = ChoreDraft(title = "x").withDueTime(true, last = null, now = LocalTime.of(7, 5, 42))
+        assertEquals("07:05", on.dueTime)
+    }
+
+    @Test
+    fun `turning a due time off and on again brings the picked time back`() {
+        val now = LocalTime.of(18, 0)
+        val off = ChoreDraft(title = "x", dueTime = "07:30").withDueTime(false, last = "07:30", now = now)
+        assertNull(off.dueTime)
+        assertEquals("07:30", off.withDueTime(true, last = "07:30", now = now).dueTime)
     }
 }

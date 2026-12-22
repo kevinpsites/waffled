@@ -1030,19 +1030,9 @@ internal fun ChoreRowItem(
             }
         }
 
-        // Approve / Not yet sit on their own line beneath the row, so the row above stays
+        // Reject / Approve sit on their own line beneath the row, so the row above stays
         // tick · title · photo instead of cramming until the labels wrap.
-        if (canDecide && kiosk) {
-            ColumnDecision(onReject, onApprove, Modifier.padding(bottom = 9.dp))
-        } else if (canDecide) {
-            ApprovalActionPair(
-                denyLabel = "Not yet",
-                isKiosk = false,
-                onDeny = onReject,
-                onApprove = onApprove,
-                modifier = Modifier.padding(bottom = 9.dp),
-            )
-        }
+        if (canDecide) ColumnDecision(onReject, onApprove, Modifier.padding(bottom = 9.dp))
 
         if (isGrabs && isClaiming) {
             ClaimPicker(members = claimCandidates, onPick = onClaim, onCancel = onCancelClaim, kiosk = kiosk)
