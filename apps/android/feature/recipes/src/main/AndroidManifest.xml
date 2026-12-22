@@ -33,5 +33,19 @@
                 <action android:name="app.waffled.feature.recipes.COOK_TIMER" />
             </intent-filter>
         </receiver>
+
+        <!--
+          Take photo in "Import from a photo": the camera app writes into a URI we own. Its
+          own subclass, because two modules' plain FileProviders would merge into one.
+        -->
+        <provider
+            android:name=".RecipePhotoProvider"
+            android:authorities="${applicationId}.recipephotos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/recipe_photo_paths" />
+        </provider>
     </application>
 </manifest>
