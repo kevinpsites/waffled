@@ -86,6 +86,23 @@ class EventRemindersTest {
     }
 
     @Test
+    fun aPassBeforeSyncHasAnsweredKeepsWhatIsScheduled() {
+        val alarms = FakeAlarms().apply { other += "waffled.evt.a" }
+        reminders(alarms = alarms).refresh()
+        assertEquals(setOf("waffled.evt.a"), alarms.other)
+    }
+
+    @Test
+    fun aSignedOutPhoneStaysQuiet() {
+        val alarms = FakeAlarms()
+        val r = reminders(alarms = alarms)
+        r.reconcile(listOf(event("a", "2026-09-14T15:00:00Z")), zone, "me", emptyMap())
+        r.clearEventReminders()
+        r.refresh()
+        assertTrue(alarms.scheduled.isEmpty())
+    }
+
+    @Test
     fun withoutPermissionNothingIsScheduled() {
         val alarms = FakeAlarms()
         reminders(alarms = alarms, permitted = false)

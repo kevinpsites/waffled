@@ -42,9 +42,8 @@ class SharedPrefsReminderStore(context: Context) : ReminderPrefsStore {
  * [ReminderAlarms] over the framework `AlarmManager`. AlarmManager can't list what is
  * pending, so the ids we've set are remembered alongside.
  *
- * Inexact `setAndAllowWhileIdle`: exact alarms need the SCHEDULE_EXACT_ALARM special
- * access, which this module deliberately doesn't request. Doze may shift a reminder by
- * a few minutes.
+ * Exact when the phone allows it (the access Cook Mode's timers ask for). Without it Doze may
+ * shift a reminder by a few minutes, which is not worth asking for on its own.
  */
 class AlarmManagerReminderAlarms(context: Context) : ReminderAlarms {
     private val ctx = context.applicationContext
@@ -56,8 +55,16 @@ class AlarmManagerReminderAlarms(context: Context) : ReminderAlarms {
 
     @Synchronized
     override fun schedule(reminder: PlannedReminder) {
-        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.fireAt.toEpochMilli(), pending(reminder))
-        store.edit().putStringSet(KEY, scheduledIds() + reminder.id).apply()
+        val at = reminder.fireAt.toEpochMilli()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(reminder))
+        } else {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(reminder))
+        }
+        store.edit()
+            .putStringSet(KEY, scheduledIds() + reminder.id)
+            .putString(SAVED + reminder.id, StoredReminder.encode(reminder))
+            .apply()
     }
 
     @Synchronized
@@ -68,7 +75,15 @@ class AlarmManagerReminderAlarms(context: Context) : ReminderAlarms {
 
     @Synchronized
     internal fun forget(id: String) {
-        store.edit().putStringSet(KEY, scheduledIds() - id).apply()
+        store.edit().putStringSet(KEY, scheduledIds() - id).remove(SAVED + id).apply()
+    }
+
+    /** Set every saved reminder that is still to come again, after the phone dropped them all. */
+    @Synchronized
+    internal fun rearm() {
+        val upcoming = StoredReminder.upcoming(scheduledIds().mapNotNull { store.getString(SAVED + it, null) }, Instant.now())
+        (scheduledIds() - upcoming.map { it.id }.toSet()).forEach(::forget)
+        upcoming.forEach(::schedule)
     }
 
     /** One PendingIntent per id: the data URI is what makes them distinct. */
@@ -87,6 +102,7 @@ class AlarmManagerReminderAlarms(context: Context) : ReminderAlarms {
 
     private companion object {
         const val KEY = "ids"
+        const val SAVED = "reminder:"
     }
 }
 
@@ -131,7 +147,6 @@ class EventReminderReceiver : BroadcastReceiver() {
             .setContentText(body)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_REMINDER)
-            .apply { if (open != null) setContentIntent(PendingIntent.getActivity(context, eventId.hashCode(), open, flags)) }
             .addAction(
                 Notification.Action.Builder(
                     null,
@@ -139,6 +154,12 @@ class EventReminderReceiver : BroadcastReceiver() {
                     PendingIntent.getBroadcast(context, eventId.hashCode(), snooze, flags),
                 ).build(),
             )
+            .apply {
+                if (open == null) return@apply
+                val view = PendingIntent.getActivity(context, eventId.hashCode(), open, flags)
+                setContentIntent(view)
+                addAction(Notification.Action.Builder(null, "View", view).build())
+            }
             .build()
     }
 
@@ -155,6 +176,10 @@ class EventReminderReceiver : BroadcastReceiver() {
         /** High importance: the iOS reminders are `.timeSensitive`. */
         const val CHANNEL_ID = "event_reminders"
 
+        /** An action button leaves its notification up, so whoever opens the event takes it down. */
+        fun dismiss(context: Context, eventId: String) =
+            context.getSystemService(NotificationManager::class.java).cancel(eventId.hashCode())
+
         fun ensureChannel(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
@@ -163,6 +188,21 @@ class EventReminderReceiver : BroadcastReceiver() {
                 )
             }
         }
+    }
+}
+
+/** A reboot or an app update drops every alarm; the saved reminders are set again without the app opening. */
+class EventReminderRearmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action in ACTIONS) AlarmManagerReminderAlarms(context).rearm()
+    }
+
+    private companion object {
+        val ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+        )
     }
 }
 

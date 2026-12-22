@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
         // A tapped event reminder.
         intent?.getStringExtra(EventReminderReceiver.EXTRA_EVENT_ID)?.takeIf { it.isNotEmpty() }?.let { id ->
             intent.removeExtra(EventReminderReceiver.EXTRA_EVENT_ID)
+            EventReminderReceiver.dismiss(this, id)
             launchRequest = LaunchRequest.Event(id)
             return
         }

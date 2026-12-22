@@ -100,7 +100,10 @@ private fun sessionViewModelFactory(container: AppContainer) =
                 api = container.authApi,
                 onSessionChanged = container::newSessionScope,
                 _phase = container.sessionPhase,
-                onExpired = { container.kioskMode.onPersonSessionExpired() },
+                onExpired = {
+                    container.eventReminders.clearEventReminders()
+                    container.kioskMode.onPersonSessionExpired()
+                },
                 adoptSession = container::adoptSignIn,
                 currentServer = container.serverConnection::currentUrl,
                 changeServer = container::changeServerFromLogin,

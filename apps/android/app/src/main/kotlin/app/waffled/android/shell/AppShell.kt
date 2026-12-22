@@ -87,8 +87,8 @@ fun AppShell(
     // Only the synced tables go through PowerSync; identity + module flags are REST.
     LaunchedEffect(Unit) { container.startSync() }
     LaunchedEffect(Unit) { container.refreshSurfaces() }
-    // Touching it binds reminders to sync once per process.
-    LaunchedEffect(Unit) { container.eventReminders }
+    // Touching it binds reminders to sync once per process; notifications may have been allowed since.
+    OnReturn { container.eventReminders.refresh() }
     // A theme flip recreates the Activity; only a real exit (sign-out, session end) clears.
     DisposableEffect(Unit) {
         onDispose { if (activity?.isChangingConfigurations != true) container.identity.clear() }

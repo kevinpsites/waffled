@@ -25,10 +25,11 @@ class EventReminderPlannerTest {
         allDay: Boolean = false,
         personId: String? = null,
         location: String? = null,
+        participants: List<String> = emptyList(),
         title: String = "Event $id",
     ) = SyncedEvent(
         id = id, householdId = "h", title = title, startsAt = startsAt, allDay = allDay,
-        personId = personId, location = location,
+        personId = personId, location = location, participantIds = participants,
     )
 
     private val prefs = ReminderPrefs(enabled = true, leadMinutes = 15, allDayHour = 8, myEventsOnly = false)
@@ -87,6 +88,25 @@ class EventReminderPlannerTest {
             names = emptyMap(), now = now,
         )
         assertEquals(listOf("mine"), plan.keep.map { it.eventId })
+    }
+
+    @Test
+    fun anEventImJoinedToIsMine() {
+        val plan = EventReminderPlanner.plan(
+            events = listOf(event("shared", "2026-09-14T15:00:00Z", personId = "you", participants = listOf("you", "me"))),
+            prefs = prefs.copy(myEventsOnly = true), zone = nyc, myPersonId = "me",
+            names = emptyMap(), now = now,
+        )
+        assertEquals(listOf("shared"), plan.keep.map { it.eventId })
+    }
+
+    @Test
+    fun aRebootBringsBackOnlyWhatIsStillToCome() {
+        val later = PlannedReminder("waffled.evt.a", "a", now.plusSeconds(60), "Dentist", "3:00 PM · “Main St”")
+        val snoozed = PlannedReminder("waffled.snz.b", "b", now.plusSeconds(600), "Gym", "")
+        val gone = PlannedReminder("waffled.evt.c", "c", now.minusSeconds(60), "Lunch", "")
+        val saved = listOf(later, gone, snoozed).map(StoredReminder::encode) + "not json"
+        assertEquals(listOf(later, snoozed), StoredReminder.upcoming(saved, now))
     }
 
     @Test

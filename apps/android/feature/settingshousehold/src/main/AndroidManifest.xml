@@ -1,9 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- POST_NOTIFICATIONS is already declared by the app manifest. -->
+    <!-- A reboot drops every alarm; the saved reminders are set again. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Checked on every schedule; without it a reminder is only a few minutes late. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+
     <application>
         <receiver
             android:name="app.waffled.feature.settingshousehold.EventReminderReceiver"
             android:exported="false" />
+
+        <!-- Only the system can send these, so it needn't be exported. -->
+        <receiver
+            android:name="app.waffled.feature.settingshousehold.EventReminderRearmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
