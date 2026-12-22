@@ -83,7 +83,7 @@ fun SwipeActionsRow(
     val scope = rememberCoroutineScope()
     var offset by remember { mutableFloatStateOf(0f) }
     var settling by remember { mutableStateOf<Job?>(null) }
-    val side by remember { derivedStateOf { offset.compareTo(0f) } }
+    val side by remember { derivedStateOf { if (offset > 0f) 1 else if (offset < 0f) -1 else 0 } }
 
     fun width(actions: List<SwipeAction>) =
         if (actions.isEmpty()) 0f else with(density) { (ACTION_WIDTH * actions.size + gap).toPx() }
@@ -93,7 +93,9 @@ fun SwipeActionsRow(
 
     fun settleTo(target: Float, velocity: Float = 0f) {
         settling?.cancel()
-        settling = scope.launch { animate(offset, target, velocity) { value, _ -> offset = value } }
+        // Kept between the two rests: a hard flick would spring past one and bare the other side.
+        val range = if (offset < 0f || target < 0f) -trailingWidth..0f else 0f..leadingWidth
+        settling = scope.launch { animate(offset, target, velocity) { value, _ -> offset = value.coerceIn(range) } }
     }
     LaunchedEffect(enabled) { if (!enabled) settleTo(0f) }
 
