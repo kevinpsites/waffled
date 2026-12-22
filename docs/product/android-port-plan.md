@@ -675,7 +675,9 @@ LOC — 56% of all feature code.**
 
 1. Merge every feature branch into `android-port`; resolve; full `./gradlew test` +
    `assembleDebug`; install on the emulator **and** on the physical device.
-2. ✅ Visual parity pass — side-by-side against the iOS simulator, screen by screen. This is
+2. ✅ Visual parity pass against the iOS app on this branch (not the Meals/Cookbook redesign
+   on `main`). Left for later: dragging to reorder lists and move meals, and the tablet
+   layouts for recipe detail, the person page and approvals. — side-by-side against the iOS simulator, screen by screen. This is
    where "copy the design exactly" is actually verified.
 3. ✅ **`./waffled release` bumps the Android version site**: `versionName` = X.Y.Z and
    `versionCode` = major*10000 + minor*100 + patch (so 0.15.3 is 1503), covered by

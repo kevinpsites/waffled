@@ -213,7 +213,7 @@ fun KioskShell(
     requestedNav: KioskNav? = null,
     onRequestedNavConsumed: () -> Unit = {},
 ) {
-    // Saveable: a rotation recreates the activity, and must not bounce the user to Today.
+    // Saveable: a recreated activity must not bounce the user to Today.
     var nav by rememberSaveable(stateSaver = NavSaver) { mutableStateOf(KioskShellNav(selection = initial)) }
     val pinned = KioskRail.pinned(railRaw, modules, rewardsOn)
     LaunchedEffect(modules, rewardsOn) { nav = nav.corrected(modules, rewardsOn) }

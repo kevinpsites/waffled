@@ -50,7 +50,7 @@ named under "Not on Android yet".
 | **Calendar** — Month / Week / Day + agenda, event editor | ✅ | ✅ | Tablet uses the kiosk calendar grids. One-off events can be added, changed and deleted offline |
 | On-device **event reminders** | ✅ | ✅ | Local notifications; Android asks for notification permission |
 | **Lists** + grocery board | ✅ | ✅ | Items move between sections from a menu; there is no drag to reorder |
-| **Chores** and **Rewards** | ✅ | ✅ | |
+| **Chores** and **Rewards** | ✅ | ✅ | On a tablet, drag a chore to whoever did it |
 | **Photos** and screensaver | ✅ | ✅ | Screensaver runs on the tablet kiosk |
 | **Meals** planners, **Recipes** + Cook Mode, **Pantry** | ✅ | ✅ | The pantry barcode scanner asks for the camera; you can always type the number instead. Meals move between days with **Move…**, not by dragging |
 | **Goals** + the eight progress charts | ✅ | ✅ | |
