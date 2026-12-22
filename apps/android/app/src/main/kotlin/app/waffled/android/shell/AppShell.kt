@@ -166,7 +166,8 @@ fun AppShell(
         val coversTabBar = nav.top is AppRoute.MealBuilder || nav.top is AppRoute.RecipeEditor
         Box(
             Modifier.fillMaxSize()
-                .then(if (shellCovered) Modifier else Modifier.statusBarsPadding())
+                // A recipe's photo runs up behind the status bar; its own bar clears it.
+                .then(if (shellCovered || nav.top is AppRoute.Recipe) Modifier else Modifier.statusBarsPadding())
                 .then(if (coversTabBar) Modifier.navigationBarsPadding() else Modifier),
         ) {
             val top = nav.top
