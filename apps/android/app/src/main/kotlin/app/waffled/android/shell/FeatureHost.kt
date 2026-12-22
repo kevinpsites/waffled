@@ -538,12 +538,14 @@ fun RouteHost(
             )
         }
 
-        is AppRoute.Meal -> withBack {
+        is AppRoute.Meal -> {
             val model = rememberOnPage(route.meal.id) {
                 MealDetailModel(container.mealsApi, route.meal, container.refreshBus)
             }
             MealDetailScreen(
                 model = model,
+                onBack = if (showBack) actions.pop else null,
+                modifier = modifier,
                 onOpenRecipe = { id ->
                     val known = container.recipesModel.state.value.recipes.firstOrNull { it.id == id }
                     actions.push(AppRoute.Recipe(known ?: Placeholders.recipe(id)))

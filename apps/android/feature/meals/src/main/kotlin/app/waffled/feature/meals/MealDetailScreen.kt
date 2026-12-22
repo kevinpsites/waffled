@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
+import app.waffled.core.design.WaffledBarIcon
+import app.waffled.core.design.WaffledPageBar
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
@@ -161,6 +163,7 @@ internal sealed interface DishStock {
 fun MealDetailScreen(
     model: MealDetailModel,
     onOpenRecipe: (String) -> Unit,
+    onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onCookDish: ((MealDishDTO) -> Unit)? = null,
     /** Cook the whole plate at once. Null hides the button. */
@@ -190,113 +193,108 @@ fun MealDetailScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var scheduling by remember { mutableStateOf(false) }
 
-    Box(modifier.fillMaxSize().background(WF.colors.canvas)) {
-        PullToRefreshBox(
-            isRefreshing = loading,
-            onRefresh = { scope.launch { model.reload() } },
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 16.dp, end = 16.dp, top = 8.dp, bottom = WF.spacing.tabBarClearance,
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+    Column(modifier.fillMaxSize().background(WF.colors.canvas)) {
+        WaffledPageBar(meal.name, onBack) {
+            Box {
+                WaffledBarIcon(Icons.Filled.MoreHoriz, "Meal actions", WF.colors.ink) { menuOpen = true }
+                MealRowMenu(
+                    expanded = menuOpen,
+                    onDismiss = { menuOpen = false },
+                    items = listOfNotNull(
+                        scheduleSheet?.let {
+                            MenuAction("Schedule…", Icons.Outlined.CalendarMonth, onClick = { scheduling = true })
+                        },
+                        MenuAction(
+                            "Add plate to list",
+                            Icons.Filled.AddShoppingCart,
+                            onClick = { scope.launch { model.addToList() } },
+                        ),
+                        onEdit?.let { edit ->
+                            MenuAction("Edit meal", Icons.Outlined.Edit, onClick = { edit(meal) })
+                        },
+                    ),
+                )
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            PullToRefreshBox(
+                isRefreshing = loading,
+                onRefresh = { scope.launch { model.reload() } },
+                modifier = Modifier.fillMaxSize(),
             ) {
-                item(key = "header") {
-                    WaffledCard {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    meal.emojis.takeIf { it.isNotEmpty() }?.joinToString("") ?: "🍽️",
-                                    style = TextStyle(fontSize = 28.sp),
-                                )
-                                Spacer(Modifier.size(6.dp))
-                                Text(meal.name, style = WF.type.title, color = WF.colors.ink)
-                                Spacer(Modifier.size(8.dp))
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    PlanTag("🍽️ Serves ${meal.servings}")
-                                    val n = meal.recipeCount
-                                    PlanTag("🥘 $n ${if (n == 1) "dish" else "dishes"}")
-                                    meal.totalMinutes?.takeIf { it > 0 }?.let {
-                                        PlanTag("🕐 ${MealsFormat.hoursMinutes(it)}")
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp, end = 16.dp, top = 8.dp, bottom = WF.spacing.tabBarClearance,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "header") {
+                        WaffledCard {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        meal.emojis.takeIf { it.isNotEmpty() }?.joinToString("") ?: "🍽️",
+                                        style = TextStyle(fontSize = 28.sp),
+                                    )
+                                    Spacer(Modifier.size(6.dp))
+                                    Text(meal.name, style = WF.type.title, color = WF.colors.ink)
+                                    Spacer(Modifier.size(8.dp))
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        PlanTag("🍽️ Serves ${meal.servings}")
+                                        val n = meal.recipeCount
+                                        PlanTag("🥘 $n ${if (n == 1) "dish" else "dishes"}")
+                                        meal.totalMinutes?.takeIf { it > 0 }?.let {
+                                            PlanTag("🕐 ${MealsFormat.hoursMinutes(it)}")
+                                        }
                                     }
                                 }
                             }
-                            Box {
-                                Icon(
-                                    Icons.Filled.MoreHoriz,
-                                    contentDescription = "Meal actions",
-                                    tint = WF.colors.ink2,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(WF.radius.pill))
-                                        .clickable { menuOpen = true }
-                                        .padding(7.dp),
+                            PlateShopping(meal)
+                            if (onCookMeal != null && meal.recipes.isNotEmpty()) {
+                                CookMealButton { onCookMeal(meal) }
+                            }
+                        }
+                    }
+
+                    if (meal.recipes.isEmpty()) {
+                        item(key = "empty") {
+                            // A saved plate can genuinely have no dishes yet, which suppresses
+                            // every role section — so say where dishes come from rather than
+                            // showing a blank page.
+                            WaffledCard(
+                                if (onEdit != null) Modifier.clickable { onEdit(meal) } else Modifier,
+                                padding = 14.dp,
+                            ) {
+                                Text(
+                                    "No dishes on this meal yet.",
+                                    style = WF.type.label,
+                                    color = WF.colors.ink,
                                 )
-                                MealRowMenu(
-                                    expanded = menuOpen,
-                                    onDismiss = { menuOpen = false },
-                                    items = listOfNotNull(
-                                        scheduleSheet?.let {
-                                            MenuAction("Schedule…", Icons.Outlined.CalendarMonth, onClick = { scheduling = true })
-                                        },
-                                        MenuAction(
-                                            "Add plate to list",
-                                            Icons.Filled.AddShoppingCart,
-                                            onClick = { scope.launch { model.addToList() } },
-                                        ),
-                                        onEdit?.let { edit ->
-                                            MenuAction("Edit meal", Icons.Outlined.Edit, onClick = { edit(meal) })
-                                        },
-                                    ),
+                                Text(
+                                    if (onEdit != null) "Tap to open the builder and add a main." else "Dishes are added in the meal builder.",
+                                    style = WF.type.caption,
+                                    color = WF.colors.ink3,
                                 )
                             }
                         }
-                        PlateShopping(meal)
-                        if (onCookMeal != null && meal.recipes.isNotEmpty()) {
-                            CookMealButton { onCookMeal(meal) }
-                        }
                     }
-                }
 
-                if (meal.recipes.isEmpty()) {
-                    item(key = "empty") {
-                        // A saved plate can genuinely have no dishes yet, which suppresses
-                        // every role section — so say where dishes come from rather than
-                        // showing a blank page.
-                        WaffledCard(
-                            if (onEdit != null) Modifier.clickable { onEdit(meal) } else Modifier,
-                            padding = 14.dp,
-                        ) {
-                            Text(
-                                "No dishes on this meal yet.",
-                                style = WF.type.label,
-                                color = WF.colors.ink,
-                            )
-                            Text(
-                                if (onEdit != null) "Tap to open the builder and add a main." else "Dishes are added in the meal builder.",
-                                style = WF.type.caption,
-                                color = WF.colors.ink3,
+                    groups.forEach { (role, dishes) ->
+                        item(key = "role-$role") { SectionLabel(role) }
+                        items(dishes.size, key = { "$role-${dishes[it].recipeId}" }) { index ->
+                            PlateDishRow(
+                                dish = dishes[index],
+                                onOpen = { onOpenRecipe(dishes[index].recipeId) },
+                                onCook = onCookDish?.let { cook -> { cook(dishes[index]) } },
                             )
                         }
-                    }
-                }
-
-                groups.forEach { (role, dishes) ->
-                    item(key = "role-$role") { SectionLabel(role) }
-                    items(dishes.size, key = { "$role-${dishes[it].recipeId}" }) { index ->
-                        PlateDishRow(
-                            dish = dishes[index],
-                            onOpen = { onOpenRecipe(dishes[index].recipeId) },
-                            onCook = onCookDish?.let { cook -> { cook(dishes[index]) } },
-                        )
                     }
                 }
             }
-        }
-        message?.let { text ->
-            Toast(text, onDismiss = model::dismissMessage, modifier = Modifier.align(Alignment.TopCenter))
+            message?.let { text ->
+                Toast(text, onDismiss = model::dismissMessage, modifier = Modifier.align(Alignment.TopCenter))
+            }
         }
     }
 

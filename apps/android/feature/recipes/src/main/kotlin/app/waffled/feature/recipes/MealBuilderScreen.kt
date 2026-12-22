@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -399,7 +400,14 @@ private fun SlotList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item("name") { NameCard(model, state.meal, today, focusName, onCommitName) }
-        if (shown.isNotEmpty()) item("heading") { SectionLabel("Slots", Modifier.padding(top = 10.dp, start = 4.dp)) }
+        if (shown.isNotEmpty()) item("heading") { 
+            Text(
+                "Slots",
+                Modifier.padding(top = 10.dp, start = 4.dp),
+                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                color = WF.colors.ink3,
+            )
+         }
         items(shown, key = { SLOT + it.id }) { slot ->
             val key = SLOT + slot.id
             val at = shown.indexOf(slot)
@@ -476,7 +484,11 @@ private fun NameCard(
             decorationBox = { field ->
                 Box {
                     if (name.isEmpty()) Text(MealBuilderModel.NEW_NAME, style = style, color = WF.colors.ink3)
-                    field()
+                    // A field can't end in "…", so the label stands in until it is edited.
+                    Box(Modifier.alpha(if (focused) 1f else 0f)) { field() }
+                    if (!focused && name.isNotEmpty()) {
+                        Text(name, style = style, color = WF.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             },
         )

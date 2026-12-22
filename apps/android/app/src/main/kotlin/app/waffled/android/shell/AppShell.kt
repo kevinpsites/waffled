@@ -172,7 +172,8 @@ fun AppShell(
             behindCook.fillMaxSize()
                 // A recipe's photo runs up behind the status bar; its own bar clears it.
                 .then(if (shellCovered || nav.top is AppRoute.Recipe) Modifier else Modifier.statusBarsPadding())
-                .then(if (coversTabBar) Modifier.navigationBarsPadding() else Modifier),
+                // The meal builder's dark bar runs to the bottom edge and pads itself.
+                .then(if (nav.top is AppRoute.RecipeEditor) Modifier.navigationBarsPadding() else Modifier),
         ) {
             val top = nav.top
             // Each tab root and each pushed screen gets its own saveable-state slot, so the
