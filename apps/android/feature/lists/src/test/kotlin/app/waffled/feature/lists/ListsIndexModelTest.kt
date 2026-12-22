@@ -5,6 +5,9 @@ import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledHttp
 import app.waffled.core.testing.ApiTestHarness
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -14,6 +17,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 /** The Lists index state machine. */
 class ListsIndexModelTest {
 
@@ -56,6 +60,26 @@ class ListsIndexModelTest {
         assertEquals(listOf("t1"), m.templates.map { it.id })
         assertFalse(m.loadingState.value)
         assertFalse(m.errorState.value)
+    }
+
+    @Test
+    fun `coming back re-reads the lists without a spinner`() = runTest {
+        repeat(2) {
+            harness.enqueueJson(index)
+            harness.enqueueJson("""{"templates":[]}""")
+        }
+        val m = model()
+        assertTrue(m.loadingState.value)
+        m.refresh()
+        assertFalse(m.loadingState.value)
+
+        val spinner = mutableListOf<Boolean>()
+        val watching = launch(UnconfinedTestDispatcher(testScheduler)) { m.loadingState.collect { spinner += it } }
+        m.refresh()
+        watching.cancel()
+
+        assertEquals(listOf(false), spinner)
+        assertEquals(2, m.lists.size)
     }
 
     /**
