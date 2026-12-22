@@ -90,6 +90,8 @@ fun WeekPlannerScreen(
 
     if (kiosk) {
         KioskWeekGrid(
+            loading = loading,
+            onRefresh = { scope.launch { model.reloadIfAllowed() } },
             days = days,
             slots = model.allSlots,
             weekLabel = model.weekLabel,

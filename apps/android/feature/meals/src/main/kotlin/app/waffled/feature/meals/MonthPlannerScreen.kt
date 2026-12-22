@@ -99,6 +99,8 @@ fun MonthPlannerScreen(
 
     if (kiosk) {
         KioskMonthGrid(
+            loading = loading,
+            onRefresh = { scope.launch { model.reloadIfAllowed() } },
             weeks = weeks,
             weekdaySymbols = model.weekdaySymbols,
             monthLabel = model.monthYearLabel,

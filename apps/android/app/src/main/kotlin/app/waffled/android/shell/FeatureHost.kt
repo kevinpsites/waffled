@@ -360,7 +360,11 @@ fun RouteHost(
             var planWeek by remember { mutableStateOf<List<String>?>(null) }
             var leftover by remember { mutableStateOf<String?>(null) }
             Column(modifier.fillMaxSize()) {
-                if (showBack && !covered) BackRow(onBack = actions.pop, title = if (actions.isKiosk) null else "Pantry")
+                when {
+                    covered -> Unit
+                    ownsBar -> WaffledPageBar("Pantry", barBack)
+                    showBack -> BackRow(onBack = actions.pop)
+                }
                 PantryModuleGate(gate = modules) {
                     PantryScreen(
                         kiosk = actions.isKiosk,

@@ -1,5 +1,7 @@
 package app.waffled.feature.recipes
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -167,6 +169,8 @@ fun RecipesLibraryScreen(
 
     val grid: @Composable () -> Unit = {
         LazyVerticalGrid(
+            // In portrait the kiosk's own bar already covers the navigation bar.
+            modifier = if (kiosk) Modifier.recalculateWindowInsets().navigationBarsPadding() else Modifier,
             columns = if (kiosk) GridCells.Adaptive(220.dp) else GridCells.Fixed(2),
             contentPadding = PaddingValues(
                 start = 16.dp,

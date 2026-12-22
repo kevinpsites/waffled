@@ -1,5 +1,16 @@
 package app.waffled.feature.meals
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.recalculateWindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,6 +72,8 @@ internal fun KioskWeekGrid(
     weekLabel: String,
     isThisWeek: Boolean,
     canPlanWeek: Boolean,
+    loading: Boolean,
+    onRefresh: () -> Unit,
     moveError: String?,
     onDismissMoveError: () -> Unit,
     onPlanWeek: () -> Unit,
@@ -76,6 +89,9 @@ internal fun KioskWeekGrid(
 
     KioskPlannerPage(
         modifier = modifier,
+        loading = loading,
+        onRefresh = onRefresh,
+        minGridHeight = if (dinnersOnly) 0.dp else 420.dp,
         moveError = moveError,
         onDismissMoveError = onDismissMoveError,
         header = {
@@ -256,6 +272,8 @@ internal fun KioskMonthGrid(
     weekdaySymbols: List<String>,
     monthLabel: String,
     isCurrentMonth: Boolean,
+    loading: Boolean,
+    onRefresh: () -> Unit,
     moveError: String?,
     onDismissMoveError: () -> Unit,
     onPlanMonth: () -> Unit,
@@ -266,6 +284,9 @@ internal fun KioskMonthGrid(
 ) {
     KioskPlannerPage(
         modifier = modifier,
+        loading = loading,
+        onRefresh = onRefresh,
+        minGridHeight = (weeks.size * 88 + 24).dp,
         moveError = moveError,
         onDismissMoveError = onDismissMoveError,
         header = {
@@ -353,26 +374,45 @@ private fun KioskMonthCell(cell: MonthCell, onTap: () -> Unit, modifier: Modifie
 }
 
 /** The frame Week and Month share, so the plan pill and stepper stay put when switching. */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun KioskPlannerPage(
     modifier: Modifier,
+    loading: Boolean,
+    onRefresh: () -> Unit,
     moveError: String?,
     onDismissMoveError: () -> Unit,
+    /** Below this the grid scrolls instead of squeezing its cells. */
+    minGridHeight: Dp,
     header: @Composable RowScope.() -> Unit,
     grid: @Composable () -> Unit,
 ) {
     Column(
-        modifier.fillMaxSize().background(WF.colors.canvas).padding(20.dp),
+        modifier
+            .fillMaxSize()
+            .background(WF.colors.canvas)
+            // In portrait the kiosk's own bar already covers the navigation bar.
+            .recalculateWindowInsets()
+            .navigationBarsPadding()
+            .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
+        // Flows: on a small tablet the stepper takes a second line.
+        FlowRow(
             Modifier.fillMaxWidth().heightIn(min = 38.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = header,
-        )
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) { header() }
         if (moveError != null) DismissibleErrorBanner(message = moveError, onDismiss = onDismissMoveError)
-        Box(Modifier.weight(1f).fillMaxWidth()) { grid() }
+        PullToRefreshBox(loading, onRefresh, Modifier.weight(1f).fillMaxWidth()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val height = maxOf(maxHeight, minGridHeight)
+                Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    Box(Modifier.fillMaxWidth().height(height)) { grid() }
+                }
+            }
+        }
     }
 }
 

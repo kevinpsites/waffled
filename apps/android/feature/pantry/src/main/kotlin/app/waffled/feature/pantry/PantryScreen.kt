@@ -1,5 +1,6 @@
 package app.waffled.feature.pantry
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -116,6 +117,8 @@ fun PantryScreen(
     /** The wall-tablet layout: filter sidebar and a two-column grid. */
     kiosk: Boolean = false,
 ) {
+    // A small tablet held upright has no room for the sidebar.
+    val sidebar = kiosk && LocalConfiguration.current.screenWidthDp >= TWO_PANE_MIN_WIDTH
     val scope = rememberCoroutineScope()
     val snapshot by model.state.collectAsStateWithLifecycle()
     val loading by model.loadingState.collectAsStateWithLifecycle()
@@ -201,7 +204,7 @@ fun PantryScreen(
             title = kiosk,
         )
 
-        if (kiosk) {
+        if (sidebar) {
             KioskPantry(
                 loaded = snapshot.loaded,
                 failed = failed && rows.isEmpty(),
@@ -866,3 +869,5 @@ private fun Modifier.combinedClickableCompat(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ): Modifier = this.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+
+private const val TWO_PANE_MIN_WIDTH = 720

@@ -1,5 +1,7 @@
 package app.waffled.feature.pantry
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,7 +54,7 @@ internal fun ColumnScope.KioskPantry(
     when {
         !loaded -> WaffledLoading()
         failed -> ErrorState(onRefresh)
-        else -> Row(Modifier.weight(1f).fillMaxWidth()) {
+        else -> Row(Modifier.weight(1f).fillMaxWidth().recalculateWindowInsets().navigationBarsPadding()) {
             Box(Modifier.width(234.dp).fillMaxHeight()) { sidebar() }
             Box(Modifier.width(1.dp).fillMaxHeight().background(WF.colors.hair))
             PullToRefreshBox(

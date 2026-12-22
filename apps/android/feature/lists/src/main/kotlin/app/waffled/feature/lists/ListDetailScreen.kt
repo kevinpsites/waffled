@@ -1,5 +1,6 @@
 package app.waffled.feature.lists
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -123,6 +124,8 @@ fun ListDetailScreen(
     bottomBarHeight: Dp = if (onBack == null) 0.dp else WF.spacing.tabBarHeight,
     kiosk: Boolean = false,
 ) {
+    // A small tablet held upright has no room for the side panel.
+    val twoPane = kiosk && LocalConfiguration.current.screenWidthDp >= TWO_PANE_MIN_WIDTH
     val scope = rememberCoroutineScope()
     val list by model.listState.collectAsStateWithLifecycle()
     val items by model.itemsState.collectAsStateWithLifecycle()
@@ -246,7 +249,7 @@ fun ListDetailScreen(
     ListPanes(
         modifier = modifier,
         kiosk = kiosk,
-        side = if (kiosk && (mealsPanel != null || staplesPanel != null)) {
+        side = if (twoPane && (mealsPanel != null || staplesPanel != null)) {
             {
                 mealsPanel?.invoke()
                 staplesPanel?.invoke()
@@ -351,7 +354,7 @@ fun ListDetailScreen(
                         item { WaffledLoading() }
                     }
 
-                    if (!kiosk && mealsPanel != null) item { mealsPanel() }
+                    if (!twoPane && mealsPanel != null) item { mealsPanel() }
 
                     for ((section, mealGroup) in groups) {
                         val id = section?.id ?: mealGroup!!.id
@@ -449,7 +452,7 @@ fun ListDetailScreen(
                         }
                     }
 
-                    if (!kiosk && staplesPanel != null) item(key = "staples") { staplesPanel() }
+                    if (!twoPane && staplesPanel != null) item(key = "staples") { staplesPanel() }
                 }
             }
 
@@ -625,6 +628,7 @@ private fun ListPanes(
 
 private fun Set<String>.toggled(id: String): Set<String> = if (id in this) this - id else this + id
 
+private const val TWO_PANE_MIN_WIDTH = 720
 private const val POLL_INTERVAL_MS = 20_000L
 private const val SETTLE_DELAY_MS = 2_000L
 private const val TOAST_MS = 2_500L
