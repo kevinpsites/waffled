@@ -64,7 +64,7 @@ internal fun CookbookBrowseHost(
 internal fun ToTryHost(container: AppContainer, actions: ShellActions, modifier: Modifier = Modifier) {
     val zone by container.syncManager.householdZone.collectAsStateWithLifecycle()
     val weekStart by container.identity.householdWeekStart.collectAsStateWithLifecycle()
-    val model = remember(zone) { container.toTryModel(zone) }
+    val model = rememberOnPage(zone) { container.toTryModel(zone) }
     var planning by remember { mutableStateOf<RecipeSummary?>(null) }
     ToTryScreen(
         model = model,

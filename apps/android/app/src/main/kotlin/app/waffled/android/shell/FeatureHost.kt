@@ -261,7 +261,7 @@ fun RouteHost(
         }
 
         is AppRoute.Goal -> {
-            val model = remember(route.goal.id) {
+            val model = rememberOnPage(route.goal.id) {
                 GoalDetailModel(container.goalsApi, route.goal, container.refreshBus)
             }
             val names = remember(members) { members.associate { it.id to it.name } }
@@ -355,7 +355,7 @@ fun RouteHost(
         }
 
         is AppRoute.ListDetail -> {
-            val model = remember(route.list.id, route.weekStart) {
+            val model = rememberOnPage(route.list.id to route.weekStart) {
                 ListDetailModel(route.list, container.listsApi, container.refreshBus, route.weekStart, route.weekOffset)
             }
             ListDetailScreen(
@@ -495,12 +495,12 @@ fun RouteHost(
         }
 
         is AppRoute.WaffledBites -> PageWithBack(onBack = actions.pop, modifier = modifier, title = route.personName.ifEmpty { null }) {
-            val model = remember(route.personId) { WaffledBitesModel(route.personId, container.bitesApi) }
+            val model = rememberOnPage(route.personId) { WaffledBitesModel(route.personId, container.bitesApi) }
             WaffledBitesScreen(model = model, personName = route.personName, onUnpaired = actions.pop)
         }
 
         is AppRoute.Recipe -> {
-            val model = remember(route.summary.id) {
+            val model = rememberOnPage(route.summary.id) {
                 RecipeDetailModel(
                     api = container.recipesApi,
                     summary = route.summary,
@@ -539,7 +539,7 @@ fun RouteHost(
         }
 
         is AppRoute.Meal -> withBack {
-            val model = remember(route.meal.id) {
+            val model = rememberOnPage(route.meal.id) {
                 MealDetailModel(container.mealsApi, route.meal, container.refreshBus)
             }
             MealDetailScreen(

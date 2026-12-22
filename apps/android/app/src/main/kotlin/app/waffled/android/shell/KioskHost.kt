@@ -49,15 +49,17 @@ import java.time.LocalDate
 @Composable
 fun KioskHost(container: AppContainer, shell: ShellViewModel, actions: ShellActions, onCapture: () -> Unit) {
     val sync = container.syncManager
+    val session by container.sessionScope.collectAsStateWithLifecycle()
     val modules by sync.modules.collectAsStateWithLifecycle()
     val rewardsSub by container.identity.rewardsEnabled.collectAsStateWithLifecycle()
     val rewardsOn = modules.rewardsOn(rewardsSub)
 
     // Above KioskRoot, which disposes a page on every rail switch.
     val saved = rememberSaveableStateHolder()
+    val pageModels = remember(session) { PageModels() }
 
     fun page(nav: KioskNav, root: @Composable (ShellActions, KioskPage) -> Unit): KioskPageContent = { p ->
-        KioskPageBody(container, shell, actions, nav, p, saved, root)
+        KioskPageBody(container, shell, actions, nav, p, saved, pageModels, root)
     }
 
     val pages: Map<KioskNav, KioskPageContent> = mapOf(
@@ -113,6 +115,7 @@ private fun KioskPageBody(
     nav: KioskNav,
     page: KioskPage,
     saved: SaveableStateHolder,
+    pageModels: PageModels,
     root: @Composable (ShellActions, KioskPage) -> Unit,
 ) {
     val stacks = shell.kioskStacks.observeReset(nav, page.resetKey)
@@ -137,7 +140,7 @@ private fun KioskPageBody(
     }
     val top = stacks.top(nav)
     BackHandler(enabled = top != null) { pageActions.pop() }
-    SavedPage(saved, stacks.slot(nav), stacks.pageSlots(nav)) {
+    SavedPage(saved, pageModels, stacks.slot(nav), stacks.pageSlots(nav)) {
         if (top == null) root(pageActions, page) else RouteHost(top, container, pageActions)
     }
 }

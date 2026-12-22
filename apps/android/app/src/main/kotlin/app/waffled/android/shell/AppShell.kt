@@ -77,6 +77,7 @@ fun AppShell(
     val cook by container.cookStore.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val saveable = rememberSaveableStateHolder()
+    val pageModels = remember(sessionScope) { PageModels() }
 
     // Only the synced tables go through PowerSync; identity + module flags are REST.
     LaunchedEffect(Unit) { container.startSync() }
@@ -174,7 +175,7 @@ fun AppShell(
             // Meals segment, a list's scroll position… survive a push/pop or a tab switch
             // the way an iOS NavigationStack keeps them. Keyed by the route too, so a new
             // screen at the same depth never inherits a popped one's state.
-            SavedPage(saveable, nav.slot, nav.pageSlots) {
+            SavedPage(saveable, pageModels, nav.slot, nav.pageSlots) {
                 if (top == null) TabRoot(nav.tab, container, actions) else RouteHost(top, container, actions)
             }
         }

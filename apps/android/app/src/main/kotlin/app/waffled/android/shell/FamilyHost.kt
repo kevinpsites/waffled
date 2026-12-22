@@ -181,7 +181,7 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
     val coroutines = rememberCoroutineScope()
     var awarding by remember { mutableStateOf(false) }
 
-    val model = remember(personId, scope) {
+    val model = rememberOnPage(personId to scope) {
         PersonOverviewModel.backedBy(
             personId = personId,
             api = container.familyApi,
