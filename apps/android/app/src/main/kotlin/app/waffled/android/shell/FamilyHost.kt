@@ -1,5 +1,12 @@
 package app.waffled.android.shell
 
+import app.waffled.core.model.Capability
+import app.waffled.core.network.MediaUrl
+import app.waffled.feature.chores.ChoreProofReview
+import app.waffled.feature.chores.ChoreProofThumb
+import app.waffled.feature.chores.ChoreRow
+import app.waffled.feature.chores.ChoresApi
+import app.waffled.feature.family.FamilyApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,13 +100,15 @@ internal fun familyGates(modules: app.waffled.core.sync.ModuleGate, rewardsSub: 
 )
 
 @Composable
-fun ApprovalsHost(container: AppContainer, modifier: Modifier = Modifier) {
+fun ApprovalsHost(container: AppContainer, modifier: Modifier = Modifier, kiosk: Boolean = false) {
     val modules by container.syncManager.modules.collectAsStateWithLifecycle()
     val viewer by container.identity.viewer.collectAsStateWithLifecycle()
     val rewardsSub by container.identity.rewardsEnabled.collectAsStateWithLifecycle()
     val scope by container.sessionScope.collectAsStateWithLifecycle()
     val economy by container.rewardsModel.state.collectAsStateWithLifecycle()
     val currencies = economy.value?.currencies.orEmpty()
+    val coroutines = rememberCoroutineScope()
+    var reviewing by remember { mutableStateOf<FamilyApi.ChoreInstance?>(null) }
     ApprovalsScreen(
         model = container.approvals,
         me = viewer,
@@ -108,8 +117,52 @@ fun ApprovalsHost(container: AppContainer, modifier: Modifier = Modifier) {
         scope = scope,
         currencySymbol = { key -> currencySymbol(currencies, key) },
         modifier = modifier,
+        proofThumb = { c ->
+            ChoreProofThumb(remember(c) { approvalChoreRow(c, container.serverAddress.baseUrl()) }, onTap = { reviewing = c })
+        },
+        kiosk = kiosk,
     )
+    reviewing?.let { c ->
+        ChoreProofReview(
+            row = remember(c) { approvalChoreRow(c, container.serverAddress.baseUrl()) },
+            memberColorHex = null,
+            memberEmoji = null,
+            coin = if (c.rewardAmount > 0) "${c.rewardAmount}${currencySymbol(currencies, c.rewardCurrency)}" else null,
+            canDecide = viewer?.can(Capability.CHORE_APPROVE) == true,
+            onApprove = { coroutines.launch { container.approvals.decideChore(c.id, approve = true) } },
+            onReject = { coroutines.launch { container.approvals.decideChore(c.id, approve = false) } },
+            onDismiss = { reviewing = null },
+        )
+    }
 }
+
+/** The Chores module's row for a check-off in the approvals queue, which has its own wire type. */
+internal fun approvalChoreRow(c: FamilyApi.ChoreInstance, baseUrl: String) = ChoreRow(
+    instance = ChoresApi.ChoreInstance(
+        id = c.id,
+        choreId = c.choreId,
+        choreTitle = c.choreTitle,
+        emoji = c.emoji,
+        personId = c.personId,
+        personName = c.personName,
+        status = c.status,
+        rewardAmount = c.rewardAmount,
+        rewardCurrency = c.rewardCurrency,
+        rrule = c.rrule,
+        dueOn = c.dueOn,
+        dueTime = c.dueTime,
+        requiresApproval = c.requiresApproval,
+        streak = c.streak,
+        requiresPhoto = c.requiresPhoto,
+        proofUrl = c.proofUrl,
+        hadProof = c.hadProof,
+    ),
+    proofImageUrl = MediaUrl.resolve(c.proofUrl, baseUrl),
+    proofCacheKey = MediaUrl.cacheKey(c.proofUrl),
+    dueTimeLabel = null,
+    overdueLabel = null,
+    upcomingLabel = null,
+)
 
 internal fun currencySymbol(currencies: List<RewardsApi.Currency>, key: String?): String {
     val c = currencies.firstOrNull { it.key == key } ?: currencies.firstOrNull { it.isDefault }
@@ -152,6 +205,7 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
         onOpenEvent = { actions.openEvent(it.id) },
         onAdd = { actions.capture(false) },
         modifier = modifier,
+        kiosk = actions.isKiosk,
         onTrade = if (conversions.isNotEmpty() && RewardsAccess.maySpend(viewer, personId)) ({ trading = true }) else null,
         onAward = if (RewardsAccess.canGrant(viewer)) ({ awarding = true }) else null,
         slots = PersonSpotlightSlots(

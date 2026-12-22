@@ -1,4 +1,4 @@
-package app.waffled.feature.calendar
+package app.waffled.core.model
 
 import org.junit.Test
 import kotlin.test.assertEquals

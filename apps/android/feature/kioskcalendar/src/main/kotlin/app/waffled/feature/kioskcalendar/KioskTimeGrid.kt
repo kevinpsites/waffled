@@ -51,7 +51,7 @@ import app.waffled.feature.calendar.CalendarApi
 import app.waffled.feature.calendar.CountdownFormat
 import app.waffled.feature.calendar.EventRow
 import app.waffled.feature.calendar.EventStyle
-import app.waffled.feature.calendar.RhythmMark
+import app.waffled.core.model.RhythmMark
 import app.waffled.feature.calendar.TimeLanes
 import kotlinx.coroutines.delay
 import java.time.Instant

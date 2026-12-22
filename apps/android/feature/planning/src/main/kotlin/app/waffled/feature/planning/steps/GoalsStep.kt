@@ -1,5 +1,6 @@
 package app.waffled.feature.planning.steps
 
+import app.waffled.feature.goals.GoalEditorHost
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -148,12 +149,9 @@ fun GoalsStepBody(props: PlanningStepProps) {
     }
 
     state.newGoalGroup?.let { g ->
-        ModalBottomSheet(
-            onDismissRequest = model::closeNewGoal,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = WF.colors.canvas,
-        ) {
+        GoalEditorHost(kiosk = props.env.isKiosk, onDismiss = model::closeNewGoal) {
             GoalCreateSheet(
+                kiosk = props.env.isKiosk,
                 lists = listOf(g.asGoalList()),
                 // Pinned on the way in, so the server adopts it as the group's lone pin.
                 initial = GoalDraft.new(defaultListId = g.listId).copy(isFeatured = true),

@@ -50,7 +50,7 @@ import app.waffled.feature.calendar.EventChipPaint
 import app.waffled.feature.calendar.EventRow
 import app.waffled.feature.calendar.EventStyle
 import app.waffled.feature.calendar.PhoneCalendar
-import app.waffled.feature.calendar.RhythmMark
+import app.waffled.core.model.RhythmMark
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId

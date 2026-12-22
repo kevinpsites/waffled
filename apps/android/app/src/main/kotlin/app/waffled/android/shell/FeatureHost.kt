@@ -286,6 +286,7 @@ fun RouteHost(
             }
             GoalDetailScreen(
                 onScheduleEvent = { goalId, people -> scheduling = goalId to people },
+                kiosk = actions.isKiosk,
                 model = model,
                 me = viewer,
                 members = members,
@@ -319,6 +320,7 @@ fun RouteHost(
                 onBack = actions.pop,
                 modifier = modifier,
                 zone = zone,
+                kiosk = actions.isKiosk,
             )
         }
 
@@ -467,7 +469,7 @@ fun RouteHost(
         )
 
         AppRoute.Approvals -> PageWithBack(onBack = actions.pop, modifier = modifier, title = "Needs your OK") {
-            ApprovalsHost(container)
+            ApprovalsHost(container, kiosk = actions.isKiosk)
         }
 
         AppRoute.Rhythms -> RhythmsScreen(

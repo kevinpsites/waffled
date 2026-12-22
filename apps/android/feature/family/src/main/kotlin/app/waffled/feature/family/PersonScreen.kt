@@ -1,5 +1,7 @@
 package app.waffled.feature.family
 
+import app.waffled.core.model.RhythmMark
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -430,8 +432,8 @@ private fun EventRow(ev: SyncedEvent, zone: ZoneId, onOpen: (SyncedEvent) -> Uni
             color = WF.colors.ink3,
         )
         Text(
-            ev.title,
-            modifier = Modifier.weight(1f),
+            RhythmMark.prefixed(ev.title, ev.isRhythm),
+            modifier = Modifier.weight(1f).semantics { contentDescription = RhythmMark.accessibilityLabel(ev.title, ev.isRhythm) },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),

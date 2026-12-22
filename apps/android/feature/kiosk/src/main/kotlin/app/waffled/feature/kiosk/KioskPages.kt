@@ -66,7 +66,7 @@ import app.waffled.core.design.wfField
 import app.waffled.core.model.Person
 import app.waffled.core.model.WaffledDates
 import app.waffled.core.sync.SyncedEvent
-import app.waffled.feature.calendar.RhythmMark
+import app.waffled.core.model.RhythmMark
 import app.waffled.feature.lists.ListSummary
 import app.waffled.feature.lists.ListsIndexModel
 import app.waffled.feature.lists.NewListSheet

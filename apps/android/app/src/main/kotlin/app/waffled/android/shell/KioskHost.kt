@@ -1,5 +1,9 @@
 package app.waffled.android.shell
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.waffled.feature.kiosk.KioskPageSheet
+import app.waffled.feature.goals.ReviewEventsModel
+import app.waffled.feature.goals.ReviewEventsScreen
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -147,6 +151,8 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
     var logging by remember { mutableStateOf<String?>(null) }
     var openRow by remember { mutableStateOf<EventRow?>(null) }
     var editRow by remember { mutableStateOf<EventRow?>(null) }
+    var showApprovals by rememberSaveable { mutableStateOf(false) }
+    var showReview by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     // The Calendar page can still wait for an event this tablet hasn't synced yet.
     val openEvent: (String) -> Unit = { id ->
@@ -200,8 +206,8 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
         onCookMeal = { m -> m.mealId?.let { id -> actions.cook { startPlate(id) } } },
         onOpenGoal = { actions.push(AppRoute.Goal(it)) },
         onLogGoal = { logging = it.id },
-        onOpenApprovals = { actions.push(AppRoute.Approvals) },
-        onOpenReview = { actions.push(AppRoute.ReviewEvents) },
+        onOpenApprovals = { showApprovals = true },
+        onOpenReview = { showReview = true },
         onRefreshSurfaces = { container.refreshSurfaces() },
         planningCard = if (modules.isOn(WaffledModule.WeeklyPlanning)) {
             {
@@ -215,6 +221,19 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
             null
         },
     )
+
+    if (showApprovals) {
+        KioskPageSheet(onDismiss = { showApprovals = false }, title = "Needs your OK") {
+            ApprovalsHost(container, kiosk = true)
+        }
+    }
+    if (showReview) {
+        val close = { showReview = false }
+        KioskPageSheet(onDismiss = close) {
+            val review = remember { ReviewEventsModel(container.goalsApi, container.refreshBus) }
+            ReviewEventsScreen(model = review, members = members, onBack = close, zone = zone, kiosk = true)
+        }
+    }
 
     openRow?.let { row ->
         EventDetailSheet(
@@ -271,6 +290,8 @@ private fun KioskFamilyPage(container: AppContainer, actions: ShellActions) {
     val zone by sync.householdZone.collectAsStateWithLifecycle()
     val modules by sync.modules.collectAsStateWithLifecycle()
     val revisions by container.refreshBus.state.collectAsStateWithLifecycle()
+    val rowsByDay by container.calendarModel.rowsByDay.collectAsStateWithLifecycle()
+    val eventColors = remember(rowsByDay) { rowsByDay.values.flatten().associate { it.id to it.colorHex } }
     KioskFamilyView(
         model = container.kioskFamilyModel,
         members = members,
@@ -278,6 +299,7 @@ private fun KioskFamilyPage(container: AppContainer, actions: ShellActions) {
         zone = zone,
         choresEnabled = modules.isOn(WaffledModule.Chores),
         onOpenPerson = { actions.push(AppRoute.Person(it)) },
+        eventColor = { eventColors[it.id] },
         refreshKey = revisions,
     )
 }

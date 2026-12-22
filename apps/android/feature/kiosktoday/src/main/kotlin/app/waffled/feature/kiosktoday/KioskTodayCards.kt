@@ -56,7 +56,7 @@ import app.waffled.core.design.wfShadow1
 import app.waffled.core.model.Person
 import app.waffled.core.network.RestState
 import app.waffled.core.sync.SyncedEvent
-import app.waffled.feature.calendar.RhythmMark
+import app.waffled.core.model.RhythmMark
 import app.waffled.feature.lists.ListItemDTO
 import app.waffled.feature.lists.PantryBadgeChip
 import app.waffled.feature.today.RestStateNotice

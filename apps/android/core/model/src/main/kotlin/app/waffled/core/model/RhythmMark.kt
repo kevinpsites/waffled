@@ -1,4 +1,4 @@
-package app.waffled.feature.calendar
+package app.waffled.core.model
 
 /**
  * The 🔁 marker on a calendar event that belongs to a rhythm (`events.rhythm_id`) — the
