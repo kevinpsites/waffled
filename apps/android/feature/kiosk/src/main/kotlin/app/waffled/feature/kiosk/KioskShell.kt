@@ -56,6 +56,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -229,15 +231,21 @@ fun KioskShell(
     val window = LocalWindowInfo.current.containerSize
     val portrait = KioskShellLayout.isPortrait(window.width.toFloat(), window.height.toFloat(), KioskInsets())
 
-    val detail: @Composable () -> Unit = {
-        val selection = nav.selection
-        val page = KioskPage(selection, nav.resetKey(selection)) { nav = nav.navigate(it) }
-        // Edge-to-edge: pages start below the status bar. Not the IME inset — pages own that.
-        Box(Modifier.fillMaxSize().background(WF.colors.canvas).windowInsetsPadding(WindowInsets.statusBars)) {
-            key(selection, page.resetKey) {
-                when {
-                    selection == KioskNav.More -> KioskMoreView(KioskRail.overflow(railRaw, modules, rewardsOn), page.navigate)
-                    else -> pages[selection]?.invoke(page) ?: MissingPage(selection)
+    val currentPages by rememberUpdatedState(pages)
+    val overflow by rememberUpdatedState(KioskRail.overflow(railRaw, modules, rewardsOn))
+    // Movable: rotating swaps the rail for the bottom bar without recreating the activity,
+    // and the open page must keep its view, sheets and typed text across the swap.
+    val detail = remember {
+        movableContentOf {
+            val selection = nav.selection
+            val page = KioskPage(selection, nav.resetKey(selection)) { nav = nav.navigate(it) }
+            // Edge-to-edge: pages start below the status bar. Not the IME inset — pages own that.
+            Box(Modifier.fillMaxSize().background(WF.colors.canvas).windowInsetsPadding(WindowInsets.statusBars)) {
+                key(selection, page.resetKey) {
+                    when {
+                        selection == KioskNav.More -> KioskMoreView(overflow, page.navigate)
+                        else -> currentPages[selection]?.invoke(page) ?: MissingPage(selection)
+                    }
                 }
             }
         }
