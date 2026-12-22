@@ -330,7 +330,7 @@ private fun PickerFullScreen(onDismiss: () -> Unit, content: @Composable () -> U
  * library, and "Use this meal" hands the saved plate back to the slot being filled.
  */
 @Composable
-private fun PickerMealBuilder(library: RecipesModel, onCancel: () -> Unit, onUse: (MealDTO) -> Unit) {
+internal fun PickerMealBuilder(library: RecipesModel, onCancel: () -> Unit, onUse: (MealDTO) -> Unit) {
     val scope = rememberCoroutineScope()
     val builder = remember { MealBuilderModel(MealBuilderApi.live(library.api)) }
     var addingTo by remember { mutableStateOf<PlateRole?>(null) }

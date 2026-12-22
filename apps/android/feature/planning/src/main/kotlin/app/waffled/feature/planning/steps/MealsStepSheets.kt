@@ -7,16 +7,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
@@ -37,9 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WaffledSwitch
@@ -47,235 +39,15 @@ import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledFieldCard
 import app.waffled.core.design.WaffledLoading
 import app.waffled.core.design.WaffledPrimaryCTA
-import app.waffled.core.design.WaffledTextField
 import app.waffled.core.design.wfChip
 import app.waffled.core.model.Person
 import app.waffled.feature.lists.ListItemDTO
-import app.waffled.feature.meals.LibraryEntry
-import app.waffled.feature.meals.LibraryFilter
-import app.waffled.feature.meals.LibraryFilters
-import app.waffled.feature.meals.LibraryType
-import app.waffled.feature.meals.MealDTO
-import app.waffled.feature.meals.MealsApi
-import app.waffled.feature.meals.RecipeSummary
-import app.waffled.feature.planning.api.PlanningMealsApi
 import app.waffled.feature.planning.api.PlanningMealsShopper
 import app.waffled.feature.planning.api.PlanningShoppingTrip
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-// Weekly Planning · step 7 (Meals) — the surfaces a night opens. iOS uses the recipes
-// feature's own library screen in pick mode; that feature is NOT a planning dependency, so
-// the night picker is a small stand-in over the same `api/recipes` read and the meals
-// module's `LibraryFilter` rules (it also offers plates). The planner's manual pick uses
-// the recipes feature's real `RecipePickerSheet`.
-
-/** The recipe + plate library, loaded fresh each time a picker opens (empty is a valid answer). */
-class PlanningMealsLibrary(private val api: PlanningMealsApi, private val meals: MealsApi) {
-    data class State(
-        val loaded: Boolean = false,
-        val recipes: List<RecipeSummary> = emptyList(),
-        val plates: List<MealDTO> = emptyList(),
-        val haystacks: Map<String, String> = emptyMap(),
-    )
-
-    private val _state = MutableStateFlow(State())
-    val state: StateFlow<State> = _state.asStateFlow()
-
-    suspend fun load() {
-        val recipes = attempt { api.recipes() } ?: _state.value.recipes
-        val plates = attempt { meals.savedMeals() } ?: _state.value.plates
-        _state.value = State(true, recipes, plates, LibraryFilter.haystacks(recipes, plates))
-    }
-
-    private suspend fun <T> attempt(call: suspend () -> T): T? = try {
-        call()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
-    }
-}
-
-/**
- * What a tap on a night opens. The three placeholder chips write exactly the literals the
- * Meals screen writes, so a night planned here and there is the same row.
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun MealsStepNightPicker(
-    night: PlanningMealsNightRow,
-    library: PlanningMealsLibrary,
-    baseUrl: String,
-    onPickRecipe: (String) -> Unit,
-    onPickPlate: (String) -> Unit,
-    onPickTitle: (String) -> Unit,
-    onClear: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var freeText by remember(night.date) { mutableStateOf("") }
-    fun submitFreeText() {
-        val title = freeText.trim()
-        if (title.isEmpty()) return
-        onPickTitle(title)
-        onDismiss()
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = WF.colors.canvas,
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("${night.dow} dinner · ${night.monthDay}", style = WF.type.serif(18.sp), color = WF.colors.ink)
-                Text(
-                    night.dinner?.let { "Currently ${it.title ?: "planned"}" } ?: "Nothing planned yet",
-                    style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                    color = WF.colors.ink3,
-                )
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PLACEHOLDERS.forEach { (emoji, title) ->
-                    Text(
-                        "$emoji $title",
-                        modifier = Modifier
-                            .wfChip(selected = false)
-                            .clickable {
-                                onPickTitle(title)
-                                onDismiss()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                        color = WF.colors.ink,
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                WaffledTextField(
-                    value = freeText,
-                    onValueChange = { freeText = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = "Or name it yourself…",
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { submitFreeText() }),
-                )
-                if (freeText.isNotBlank()) {
-                    Text(
-                        "Plan it",
-                        modifier = Modifier.clickable { submitFreeText() }.padding(6.dp),
-                        style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.primary,
-                    )
-                }
-            }
-            if (night.dinner != null) {
-                Text(
-                    "Clear this night",
-                    modifier = Modifier.clickable {
-                        onClear()
-                        onDismiss()
-                    },
-                    style = TextStyle(fontSize = 13.5.sp, fontWeight = FontWeight.Bold),
-                    color = WF.colors.danger,
-                )
-            }
-            HorizontalDivider(color = WF.colors.hair)
-            LibraryList(
-                library = library,
-                baseUrl = baseUrl,
-                types = LibraryType.entries,
-                onPick = { entry ->
-                    when (entry) {
-                        is LibraryEntry.Recipe -> onPickRecipe(entry.id)
-                        is LibraryEntry.Meal -> onPickPlate(entry.id)
-                    }
-                    onDismiss()
-                },
-            )
-        }
-    }
-}
-
-/** EXACTLY the literals the Meals screen writes, so its classifiers read them the same. */
-private val PLACEHOLDERS = listOf("🥡" to "Eating out", "🍱" to "Leftovers", "✨" to "Try something new")
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LibraryList(
-    library: PlanningMealsLibrary,
-    baseUrl: String,
-    types: List<LibraryType>,
-    onPick: (LibraryEntry) -> Unit,
-) {
-    val state by library.state.collectAsState()
-    LaunchedEffect(Unit) { library.load() }
-    var query by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf(types.first()) }
-    val entries = remember(state, query, type) {
-        LibraryFilter.entries(state.recipes, state.plates, LibraryFilters(query = query, type = type), state.haystacks)
-    }
-
-    WaffledTextField(value = query, onValueChange = { query = it }, placeholder = "Search recipes and plates")
-    if (types.size > 1) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            types.forEach { t ->
-                Text(
-                    t.chip,
-                    modifier = Modifier
-                        .wfChip(selected = t == type)
-                        .clickable { type = t }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                    color = if (t == type) WF.colors.primary else WF.colors.ink2,
-                )
-            }
-        }
-    }
-    when {
-        !state.loaded -> WaffledLoading(top = 16.dp)
-        entries.isEmpty() -> Text(
-            if (state.recipes.isEmpty() && state.plates.isEmpty()) "No recipes yet." else "Nothing matches.",
-            style = TextStyle(fontSize = 13.sp),
-            color = WF.colors.ink3,
-        )
-        else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(entries, key = { (if (it.isMeal) "m:" else "r:") + it.id }) { entry ->
-                val (emoji, image) = when (entry) {
-                    is LibraryEntry.Recipe -> (entry.recipe.emoji ?: "🍽️") to entry.recipe.imageUrl
-                    is LibraryEntry.Meal -> (entry.meal.emojis.firstOrNull() ?: "🍽️") to null
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onPick(entry) }
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    DishThumb(image, emoji, baseUrl)
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            entry.title,
-                            style = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold),
-                            color = WF.colors.ink,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val sub = listOfNotNull(
-                            if (entry.isMeal) "a whole plate" else null,
-                            entry.totalMinutes?.takeIf { it > 0 }?.let { "$it min" },
-                        ).joinToString(" · ")
-                        if (sub.isNotEmpty()) Text(sub, style = TextStyle(fontSize = 12.sp), color = WF.colors.ink3)
-                    }
-                }
-            }
-        }
-    }
-}
+// Weekly Planning · step 7 (Meals): the shopper and grocery sheets. A night opens the Plan's
+// own picker (see MealsStep).
 
 /**
  * Who's shopping, and when. Saving writes a REAL one-off chore; `dueOn` null is "no trip

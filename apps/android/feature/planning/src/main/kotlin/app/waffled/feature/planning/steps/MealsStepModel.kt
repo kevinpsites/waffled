@@ -1,5 +1,9 @@
 package app.waffled.feature.planning.steps
 
+import app.waffled.core.food.PlanEntryKind
+import app.waffled.core.food.PlanSlotPick
+import app.waffled.feature.meals.MealPlanApply
+import app.waffled.feature.meals.write
 import app.waffled.core.network.WaffledApiException
 import app.waffled.feature.lists.ListItemDTO
 import app.waffled.feature.meals.PlanCardDTO
@@ -56,32 +60,20 @@ object PlanningMealsText {
     fun attribution(d: PlanningNightDinner, auto: Boolean, eatingOut: Boolean): String? = when {
         d.cookName != null -> "${d.cookAvatar ?: "👤"} ${d.cookName}"
         auto -> "the app picked this"
+        !d.detail.isNullOrEmpty() -> d.detail
         d.mealId != null -> "a whole plate"
         (d.minutes ?: 0) > 0 -> "${d.minutes} min"
         eatingOut -> "no cooking"
         else -> null
     }
 
-    /**
-     * A PLATE IS NEVER TAKEOUT: it is recipe-less with the plate's NAME as its title, so the
-     * plate branch is checked first.
-     */
-    fun isEatingOut(d: PlanningNightDinner): Boolean {
-        if (d.mealId != null || d.recipeId != null) return false
-        val t = d.title?.lowercase() ?: return false
-        return EATING_OUT.any { it.containsMatchIn(t) }
-    }
+    /** The night read the way the Plan reads it, so both screens agree about the same row. */
+    fun kind(d: PlanningNightDinner) = PlanEntryKind.of(d.kind, d.recipeId, d.mealId, d.title)
 
-    // COPY of iOS `TonightMeal.isEatingOut` (the spec), which lives in Today — not a planning
-    // dependency. Meals' own `MealsFormat.isEatingOut` matches bare substrings ("eat", "out"),
-    // so "Meatball subs" would read as takeout; reconcile the two rather than adopt it.
-    private val EATING_OUT = listOf(
-        Regex("""\b(eating|eat|dining|going)\s*out\b"""),
-        Regex("""take\s*-?out"""),
-        Regex("""\border(ing)?\s+in\b"""),
-        Regex("""\bdelivery\b"""),
-        Regex("""\btakeaway\b"""),
-    )
+    fun isEatingOut(d: PlanningNightDinner): Boolean = kind(d) == PlanEntryKind.EatingOut
+
+    /** The tile's emoji when the dish has none: the Plan's emoji for a no-recipe night. */
+    fun fallbackEmoji(d: PlanningNightDinner): String = kind(d).takeIf { it in PlanSlotPick.placeholders }?.emoji ?: "🍽️"
 
     fun tripLabel(t: PlanningShoppingTrip?): String {
         if (t == null) return "Who's shopping?"
@@ -134,7 +126,16 @@ object PlanningMealsPlan {
             val title = card.title.trim()
             if (card.recipeId == null && title.isEmpty()) continue
             taken += card.date
-            out += PlanningMealsCard(date = card.date, mealType = PlanningMealsModel.MEAL_TYPE, title = title, recipeId = card.recipeId)
+            val byHand = card.recipeId == null
+            out += PlanningMealsCard(
+                date = card.date,
+                mealType = PlanningMealsModel.MEAL_TYPE,
+                title = title,
+                recipeId = card.recipeId,
+                mealId = card.mealId,
+                kind = card.kind.takeIf { byHand },
+                detail = card.detail.takeIf { byHand },
+            )
         }
         return out.sortedBy { it.date }
     }
@@ -152,7 +153,7 @@ data class PlanningMealsNightRow(
     val eatingOut: Boolean,
     val attribution: String?,
 ) {
-    val fallbackEmoji: String get() = if (eatingOut) "🥡" else "🍽️"
+    val fallbackEmoji: String get() = dinner?.let(PlanningMealsText::fallbackEmoji) ?: "🍽️"
 }
 
 data class PlanningMealsState(
@@ -205,6 +206,9 @@ data class PlanningMealsState(
     }
 }
 
+/** A night with no recipe: its typed kind and one line. A null [detail] clears the line it had. */
+data class PlanningNightKind(val kind: String, val detail: String?)
+
 class PlanningMealsModel(
     private val fetchView: suspend (weekStart: String, choreId: String?) -> PlanningMealsView,
     private val fill: suspend (weekStart: String, cards: List<PlanningMealsCard>?) -> PlanningMealsFill,
@@ -216,7 +220,7 @@ class PlanningMealsModel(
         dueTime: String?,
         choreId: String?,
     ) -> PlanningMealsShopperResult,
-    private val planSlot: suspend (date: String, recipeId: String?, title: String?) -> Unit,
+    private val planSlot: suspend (date: String, recipeId: String?, title: String?, kind: PlanningNightKind?) -> Unit,
     /** A PLATE night: scheduling a saved plate COPIES it, so it can't go through [planSlot]. */
     private val planPlate: suspend (date: String, mealId: String) -> Unit,
     private val clearSlot: suspend (date: String) -> Unit,
@@ -389,7 +393,18 @@ class PlanningMealsModel(
     // ---- a night, decided by hand ----
 
     suspend fun planNight(weekStart: String, date: String, recipeId: String?, title: String?): Boolean =
-        handWrite(weekStart, date, "that night wasn’t planned") { planSlot(date, recipeId, title) }
+        handWrite(weekStart, date, "that night wasn’t planned") { planSlot(date, recipeId, title, null) }
+
+    /** What the Plan's picker hands back, written through this step's own night calls. */
+    suspend fun planNight(weekStart: String, date: String, choice: PlanSlotPick.Choice): Boolean =
+        when (val op = choice.write(date, MEAL_TYPE)) {
+            is MealPlanApply.Op.SchedulePlate -> planNightAsPlate(weekStart, date, op.mealId)
+            is MealPlanApply.Op.Placeholder -> handWrite(weekStart, date, "that night wasn’t planned") {
+                planSlot(date, null, op.title, PlanningNightKind(op.kind, op.detail))
+            }
+            is MealPlanApply.Op.Set -> planNight(weekStart, date, op.recipeId, op.title)
+            else -> false
+        }
 
     suspend fun planNightAsPlate(weekStart: String, date: String, mealId: String): Boolean =
         handWrite(weekStart, date, "that night wasn’t planned") { planPlate(date, mealId) }

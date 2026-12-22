@@ -10,7 +10,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
 import app.waffled.core.network.RefreshDomain
 import app.waffled.feature.recipes.CookbookBrowseScreen
-import app.waffled.feature.recipes.CookbookHeroContent.CookTarget
 import app.waffled.feature.recipes.CookbookHomeScreen
 import app.waffled.feature.recipes.CookbookSet
 import app.waffled.feature.recipes.MealBuilderStart
@@ -30,13 +29,7 @@ internal fun CookbookHost(container: AppContainer, actions: ShellActions, modifi
         kiosk = actions.isKiosk,
         onOpenRecipe = { actions.push(AppRoute.Recipe(it)) },
         onOpenMeal = { actions.push(AppRoute.Meal(Placeholders.meal(it))) },
-        onCook = { target, _ ->
-            when (target) {
-                is CookTarget.Plate -> actions.cook { startPlate(target.meal) }
-                is CookTarget.Meal -> actions.cook { startPlate(target.id) }
-                is CookTarget.Recipe -> actions.push(AppRoute.Recipe(knownRecipe(container, target.id), autoCook = true))
-            }
-        },
+        onCook = { target, entryId -> cookNight(container, actions, target, entryId) },
         onBrowse = { set, query -> actions.push(AppRoute.CookbookBrowse(set, query)) },
         onToTry = { actions.push(AppRoute.ToTry) },
         onNewRecipe = { actions.push(AppRoute.RecipeEditor()) },

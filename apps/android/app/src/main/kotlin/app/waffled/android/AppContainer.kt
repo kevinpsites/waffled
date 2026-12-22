@@ -311,7 +311,7 @@ class AppContainer(context: Context) {
     val weekPlannerModel: WeekPlannerModel by lazy {
         WeekPlannerModel(
             api = mealsApi,
-            zone = syncManager.householdZone.value,
+            food = foodApi,
             firstDay = { identity.householdWeekStart.value },
             refreshBus = refreshBus,
             today = ::householdToday,
@@ -321,7 +321,7 @@ class AppContainer(context: Context) {
     val monthPlannerModel: MonthPlannerModel by lazy {
         MonthPlannerModel(
             api = mealsApi,
-            zone = syncManager.householdZone.value,
+            food = foodApi,
             firstDay = { identity.householdWeekStart.value },
             refreshBus = refreshBus,
             today = ::householdToday,

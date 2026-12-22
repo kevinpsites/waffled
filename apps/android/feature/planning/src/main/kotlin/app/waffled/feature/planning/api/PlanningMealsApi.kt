@@ -1,6 +1,5 @@
 package app.waffled.feature.planning.api
 
-import app.waffled.feature.meals.RecipeSummary
 import io.ktor.http.HttpMethod
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -42,6 +41,9 @@ data class PlanningNightDinner(
     val cookAvatar: String? = null,
     val cookColor: String? = null,
     val minutes: Int? = null,
+    /** The plan entry's typed kind and one line ("Monk’s Café"); absent from older servers. */
+    val kind: String? = null,
+    val detail: String? = null,
 )
 
 @Serializable
@@ -125,18 +127,28 @@ data class PlanningMealsShopperResult(
     val view: PlanningMealsView,
 )
 
-/** Only the four fields the fill writes. The step plans DINNERS; another meal is dropped. */
+/** Only the fields the fill writes. The step plans DINNERS; another meal is dropped. */
 data class PlanningMealsCard(
     val date: String,
     val mealType: String = "dinner",
     val title: String = "",
     val recipeId: String? = null,
+    /** A saved plate; the fill copies it the way the schedule endpoint does. */
+    val mealId: String? = null,
+    /** A night picked by hand with no recipe; the fill writes the kind and its line. */
+    val kind: String? = null,
+    val detail: String? = null,
 ) {
     fun json(): JsonObject = buildJsonObject {
         put("date", date)
         put("mealType", mealType)
         put("title", title)
         put("recipeId", recipeId.orNull())
+        if (mealId != null) put("mealId", mealId)
+        if (kind != null) {
+            put("kind", kind)
+            put("detail", detail.orNull())
+        }
     }
 }
 
@@ -186,8 +198,6 @@ object PlanningMealsShopper {
 
 class PlanningMealsApi(private val http: PlanningHttp) {
 
-    @Serializable private data class RecipesEnvelope(val recipes: List<RecipeSummary> = emptyList())
-
     /** `choreId` is a HINT that keeps a renamed chore recognised instead of spawning a second. */
     suspend fun view(weekStart: String, choreId: String? = null): PlanningMealsView =
         http.get("api/weekly-planning/meals" + PlanningHttp.query("weekStart" to weekStart, "choreId" to choreId))
@@ -210,10 +220,4 @@ class PlanningMealsApi(private val http: PlanningHttp) {
         "api/weekly-planning/meals/shopper",
         PlanningMealsWire.shopperBody(weekStart, dueOn, personId, dueTime, choreId),
     )
-
-    /**
-     * The recipe library, for the night picker and the planner's manual pick. Read here
-     * because the recipes feature (and its picker) is not a planning dependency.
-     */
-    suspend fun recipes(): List<RecipeSummary> = http.get<RecipesEnvelope>("api/recipes").recipes
 }

@@ -1,5 +1,7 @@
 package app.waffled.feature.planning.steps
 
+import app.waffled.core.food.FoodApi
+import app.waffled.core.food.PlanSlotPick
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +59,7 @@ import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.model.RecipeRef
 import app.waffled.core.network.MediaUrl
 import app.waffled.feature.lists.ListsApi
-import app.waffled.feature.recipes.RecipePickerSheet
+import app.waffled.feature.recipes.PlanPickerSheet
 import app.waffled.feature.recipes.RecipesApi
 import app.waffled.feature.recipes.RecipesModel
 import app.waffled.feature.meals.MealsApi
@@ -83,7 +85,12 @@ private fun newMealsModel(env: PlanningEnvironment): PlanningMealsModel {
         fill = { week, cards -> api.fill(week, cards) },
         undo = { week, filled -> api.undo(week, filled) },
         setShopper = { week, dueOn, personId, dueTime, chore -> api.setShopper(week, dueOn, personId, dueTime, chore) },
-        planSlot = { date, recipeId, title -> meals.planMeal(date, type, recipeId = recipeId, title = title) },
+        planSlot = { date, recipeId, title, night ->
+            meals.planMeal(
+                date, type, recipeId = recipeId, title = title,
+                kind = night?.kind, detail = night?.detail, writeDetail = night != null,
+            )
+        },
         planPlate = { date, mealId -> meals.scheduleMeal(mealId, date, type) },
         clearSlot = { date -> meals.clearMeal(date, type) },
         addGrocery = { name -> lists.addGroceryItem(name) },
@@ -107,7 +114,9 @@ fun MealsStepBody(props: PlanningStepProps) {
     val members by env.sync.members.collectAsState()
     val me by env.sync.currentPerson.collectAsState()
     val scope = rememberCoroutineScope()
-    val library = remember(env) { PlanningMealsLibrary(PlanningMealsApi(env.http), MealsApi(env.client, env.tokens)) }
+    // The library behind the planner's manual pick and the night picker's lookups.
+    val recipes = remember(env) { RecipesModel(RecipesApi(env.client, env.tokens), env.baseUrl) }
+    val food = remember(env) { FoodApi(env.client, env.tokens) }
 
     var editing by remember(storeKey) { mutableStateOf<String?>(null) }
     var shopping by remember(storeKey) { mutableStateOf(false) }
@@ -163,14 +172,15 @@ fun MealsStepBody(props: PlanningStepProps) {
     }
 
     state.rows.firstOrNull { it.date == editing }?.let { night ->
-        MealsStepNightPicker(
-            night = night,
-            library = library,
-            baseUrl = env.baseUrl,
-            onPickRecipe = { id -> write { model.planNight(props.weekStart, night.date, recipeId = id, title = null) } },
-            onPickPlate = { id -> write { model.planNightAsPlate(props.weekStart, night.date, id) } },
-            onPickTitle = { title -> write { model.planNight(props.weekStart, night.date, recipeId = null, title = title) } },
-            onClear = { write { model.clearNight(props.weekStart, night.date) } },
+        LaunchedEffect(night.date) { recipes.load() }
+        PlanPickerSheet(
+            title = PlanSlotPick.title(PlanningMealsModel.MEAL_TYPE, night.date, change = night.dinner != null),
+            mealType = PlanningMealsModel.MEAL_TYPE,
+            current = night.dinner?.let { PlanSlotPick.Current(PlanningMealsText.kind(it), it.detail) },
+            api = food,
+            recipes = recipes,
+            onChoose = { choice -> write { model.planNight(props.weekStart, night.date, choice) } },
+            onClear = if (night.dinner == null) null else ({ write { model.clearNight(props.weekStart, night.date) } }),
             onDismiss = { editing = null },
         )
     }
@@ -198,8 +208,8 @@ fun MealsStepBody(props: PlanningStepProps) {
     // THE PLANNER IS PRESENTED FROM THE BODY though its button is in the footer: the footer
     // swaps controls once a fill lands, so a sheet there would hang off a vanishing control.
     if (state.plannerOpen) {
-        val libState by library.state.collectAsState()
-        LaunchedEffect(Unit) { library.load() }
+        val libState by recipes.state.collectAsState()
+        LaunchedEffect(Unit) { recipes.load() }
         val weekStart by env.sync.householdWeekStart.collectAsState()
         PlanWeekSheet(
             start = props.weekStart,
@@ -210,9 +220,8 @@ fun MealsStepBody(props: PlanningStepProps) {
             },
             householdWeekStart = HouseholdWeekStart.parse(weekStart),
             api = remember(env) { MealsApi(env.client, env.tokens) },
-            recipePicker = { onPick, onDismiss ->
-                val recipesModel = remember(env) { RecipesModel(RecipesApi(env.client, env.tokens), env.baseUrl) }
-                RecipePickerSheet(model = recipesModel, title = "Pick a recipe", onDismiss = onDismiss, onPickRecipe = onPick)
+            nightPicker = { title, mealType, current, onChoose, onClear, onDismiss ->
+                PlanPickerSheet(title, mealType, current, food, recipes, onChoose, onClear, onDismiss)
             },
             onApplied = {},
             onDismiss = { model.setPlanner(false) },

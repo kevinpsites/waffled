@@ -23,7 +23,7 @@ typealias PickerCreator = @Composable (onMade: (id: String) -> Unit, onCancel: (
 /**
  * The Plan's day picker: the Cookbook, choosing instead of opening. It calls [onChoose] or
  * [onClear] and then [onDismiss], so the caller's write needs a scope that outlives the sheet.
- * Without [recipeEditor] or [mealBuilder] its button is hidden; [recipesOnly] drops meals, the
+ * A null [recipeEditor] or [mealBuilder] hides its button; [recipesOnly] drops meals, the
  * no-recipe nights and the type filter.
  */
 @Composable
@@ -36,8 +36,8 @@ fun PlanPickerSheet(
     onChoose: (PlanSlotPick.Choice) -> Unit,
     onClear: (() -> Unit)?,
     onDismiss: () -> Unit,
-    recipeEditor: PickerCreator? = null,
-    mealBuilder: PickerCreator? = null,
+    recipeEditor: PickerCreator? = recipeCreator(recipes),
+    mealBuilder: PickerCreator? = mealCreator(recipes),
     recipesOnly: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
@@ -114,7 +114,7 @@ fun CookbookRecipePickSheet(
     recipes: RecipesModel,
     onPick: (recipeId: String) -> Unit,
     onDismiss: () -> Unit,
-    recipeEditor: PickerCreator? = null,
+    recipeEditor: PickerCreator? = recipeCreator(recipes),
 ) = PlanPickerSheet(
     title = title,
     mealType = "",

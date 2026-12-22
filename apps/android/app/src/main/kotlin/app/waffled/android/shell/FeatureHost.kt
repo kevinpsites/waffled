@@ -1,5 +1,8 @@
 package app.waffled.android.shell
 
+import app.waffled.feature.recipes.CookbookRecipePickSheet
+import app.waffled.feature.recipes.RateAndNoteSheet
+import app.waffled.feature.recipes.cookTarget
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -138,6 +141,9 @@ internal fun MealsHost(container: AppContainer, actions: ShellActions, modifier:
     val weekStart by container.identity.householdWeekStart.collectAsStateWithLifecycle()
     val members by container.syncManager.members.collectAsStateWithLifecycle()
     val library by container.recipesModel.state.collectAsStateWithLifecycle()
+    val modules by container.syncManager.modules.collectAsStateWithLifecycle()
+    val zone by container.syncManager.householdZone.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     MealsScreen(
         kiosk = actions.isKiosk,
         weekModel = container.weekPlannerModel,
@@ -150,15 +156,26 @@ internal fun MealsHost(container: AppContainer, actions: ShellActions, modifier:
             actions.push(AppRoute.Recipe(known ?: Placeholders.recipe(id)))
         },
         onOpenMeal = { actions.push(AppRoute.Meal(it)) },
-        recipePicker = { onPick, onDismiss ->
-            RecipePickerSheet(
-                model = container.recipesModel,
-                title = "Choose a recipe",
+        cookbookTab = { CookbookHost(container, actions) },
+        nightPicker = nightPicker(container),
+        recipeOnlyPicker = { title, onPick, onDismiss ->
+            CookbookRecipePickSheet(title, container.foodApi, container.recipesModel, onPick, onDismiss)
+        },
+        rateSheet = { title, date, onSave, onDismiss ->
+            RateAndNoteSheet(
+                title = title,
+                onSave = onSave,
                 onDismiss = onDismiss,
-                onPickRecipe = onPick,
+                initialDate = runCatching { LocalDate.parse(date) }.getOrNull(),
+                today = LocalDate.now(zone),
             )
         },
-        recipesTab = { CookbookHost(container, actions) },
+        onCook = { entry -> entry.cookTarget?.let { cookNight(container, actions, it, entry.id) } },
+        onOpenGrocery = { week, offset ->
+            scope.launch { openGrocery(container, actions, week, offset) }
+        },
+        listsOn = modules.isOn(WaffledModule.Lists),
+        recipePreview = { id, onDismiss -> RecipePreviewSheet(container, id, onDismiss) },
         modifier = modifier,
         refreshBus = container.refreshBus,
     )
@@ -686,14 +703,7 @@ private fun PantryPlanWeek(container: AppContainer, names: List<String>, onDone:
         libraryRecipes = remember(library.recipes) { library.recipes.map { it.toRef() } },
         householdWeekStart = weekStart,
         api = container.mealsApi,
-        recipePicker = { onPick, onDismiss ->
-            RecipePickerSheet(
-                model = container.recipesModel,
-                title = "Choose a recipe",
-                onDismiss = onDismiss,
-                onPickRecipe = onPick,
-            )
-        },
+        nightPicker = nightPicker(container),
         onApplied = { container.refreshBus.bump(app.waffled.core.network.RefreshDomain.Meals) },
         onDismiss = onDone,
         seedUseUp = names,

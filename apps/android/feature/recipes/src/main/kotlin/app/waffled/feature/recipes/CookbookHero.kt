@@ -151,3 +151,7 @@ data class CookbookHeroContent(
         private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.US)
     }
 }
+
+/** What cooking this planned night cooks, or null for a night with nothing to cook. */
+val WeekEntryDTO.cookTarget: CookbookHeroContent.CookTarget?
+    get() = CookbookHeroContent.night(this, today = date).cookTarget

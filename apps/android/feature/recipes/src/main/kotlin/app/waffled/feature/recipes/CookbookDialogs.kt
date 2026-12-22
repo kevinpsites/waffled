@@ -51,7 +51,7 @@ import app.waffled.core.design.WaffledTextField
  * [onBack], so a page with a stack of its own decides what it closes.
  */
 @Composable
-internal fun CookbookPageDialog(onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun CookbookPageDialog(onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Dialog(
         onDismissRequest = onBack,
         properties = DialogProperties(

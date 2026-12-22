@@ -1,5 +1,8 @@
 package app.waffled.feature.planning
 
+import app.waffled.core.food.PlanEntryKind
+import app.waffled.core.food.PlanSlotPick
+import app.waffled.feature.planning.steps.PlanningNightKind
 import app.waffled.core.network.WaffledApiException
 import app.waffled.core.network.WaffledJson
 import app.waffled.feature.lists.ListItemDTO
@@ -177,6 +180,7 @@ private class MealsFeed {
     val undoBodies = mutableListOf<JsonObject>()
     val shopperChoreIds = mutableListOf<String?>()
     val plannedSlots = mutableListOf<Triple<String, String?, String?>>()
+    val plannedKinds = mutableListOf<PlanningNightKind?>()
     val clearedSlots = mutableListOf<String>()
     val addedGroceries = mutableListOf<String>()
     var addGroceryFails = false
@@ -212,7 +216,10 @@ private class MealsFeed {
             view = shopperResult.view
             shopperResult
         },
-        planSlot = { date, recipeId, title -> plannedSlots += Triple(date, recipeId, title) },
+        planSlot = { date, recipeId, title, kind ->
+            plannedSlots += Triple(date, recipeId, title)
+            plannedKinds += kind
+        },
         planPlate = { date, _ -> plannedSlots += Triple(date, null, "plate") },
         clearSlot = { clearedSlots += it },
         addGrocery = {
@@ -417,6 +424,56 @@ class PlanningMealsDecodingTest {
         listOf("Eating out", "Takeout", "Take-out Friday", "Order in", "Delivery", "Takeaway", "Dining out").forEach { title ->
             assertTrue(PlanningMealsText.isEatingOut(PlanningNightDinner(entryId = "e", title = title)), title)
         }
+    }
+}
+
+class PlanningMealsKindTest {
+
+    private fun dinner(json: String) = decode(PlanningNightDinner.serializer(), json)
+
+    @Test fun `an eating-out night shows where`() {
+        val d = dinner(
+            """{ "entryId": "e-thu", "title": "Eating out", "recipeId": null, "mealId": null,
+                 "kind": "eating_out", "detail": "Monk’s Café" }""",
+        )
+        assertTrue(PlanningMealsText.isEatingOut(d))
+        assertEquals("Monk’s Café", PlanningMealsText.attribution(d, auto = false, eatingOut = true))
+        assertEquals("🍴", PlanningMealsText.fallbackEmoji(d))
+    }
+
+    @Test fun `a note night is not takeout whatever it says`() {
+        val d = dinner("""{ "entryId": "e-thu", "title": "Takeout", "recipeId": null, "mealId": null, "kind": "note", "detail": null }""")
+        assertFalse(PlanningMealsText.isEatingOut(d))
+    }
+
+    @Test fun `a leftovers night wears its own emoji`() {
+        val d = dinner(
+            """{ "entryId": "e-tue", "title": "Leftovers", "recipeId": null, "mealId": null,
+                 "kind": "leftovers", "detail": "Sunday’s chili" }""",
+        )
+        assertEquals("🥡", PlanningMealsText.fallbackEmoji(d))
+        assertEquals("Sunday’s chili", PlanningMealsText.attribution(d, auto = false, eatingOut = false))
+    }
+
+    @Test fun `an approved plate or hand-picked night keeps what it is`() {
+        val cards = PlanningMealsPlan.cards(
+            listOf(
+                PlanCardDTO(date = "2026-09-09", mealType = "dinner", title = "Pasta night", mealId = "m-1"),
+                PlanCardDTO(date = "2026-09-11", mealType = "dinner", title = "Eating out", kind = "eating_out", detail = "Monk’s Café"),
+                PlanCardDTO(date = "2026-09-12", mealType = "dinner", title = "Chili", recipeId = "r-chili", kind = "note", detail = "stale"),
+            ),
+            listOf("2026-09-09", "2026-09-11", "2026-09-12"),
+        )
+        assertEquals("m-1", cards[0].mealId)
+        assertEquals("eating_out" to "Monk’s Café", cards[1].kind to cards[1].detail)
+        assertEquals(null to null, cards[2].kind to cards[2].detail)
+        assertEquals(
+            """{"date":"2026-09-11","mealType":"dinner","title":"Eating out","recipeId":null,"kind":"eating_out","detail":"Monk’s Café"}""",
+            cards[1].json().toString(),
+        )
+        // A kind with no line says so out loud, so the server clears the line it had.
+        assertTrue(cards[1].copy(detail = null).json().toString().endsWith(""""detail":null}"""))
+        assertFalse("kind" in cards[0].json())
     }
 }
 
@@ -657,6 +714,27 @@ class PlanningMealsModelTest {
         assertFalse(fri.auto)
         assertTrue(fri.attribution != "the app picked this")
         assertEquals(autoFilled("2026-09-09", "2026-09-12"), model.current.crumb)
+    }
+
+    @Test fun `a picked placeholder plans its kind and line`() = runTest {
+        val feed = MealsFeed()
+        val model = feed.model()
+        model.load(W, emptyList())
+        assertTrue(model.planNight(W, "2026-09-11", PlanSlotPick.Choice.Placeholder(PlanEntryKind.EatingOut, "Monk’s Café")))
+        assertEquals(listOf(Triple("2026-09-11", null, "Eating out")), feed.plannedSlots.toList())
+        assertEquals(listOf(PlanningNightKind("eating_out", "Monk’s Café")), feed.plannedKinds.toList())
+    }
+
+    @Test fun `a picked recipe, meal or name uses the right write`() = runTest {
+        val feed = MealsFeed()
+        val model = feed.model()
+        model.load(W, emptyList())
+        model.planNight(W, "2026-09-09", PlanSlotPick.Choice.Recipe("r-curry"))
+        model.planNight(W, "2026-09-11", PlanSlotPick.Choice.Meal("m-1"))
+        model.planNight(W, "2026-09-12", PlanSlotPick.Choice.Typed("Tacos at Mom’s"))
+        assertEquals(listOf("r-curry", null, null), feed.plannedSlots.map { it.second })
+        assertEquals(listOf(null, "plate", "Tacos at Mom’s"), feed.plannedSlots.map { it.third })
+        assertEquals(listOf(null, PlanningNightKind("note", null)), feed.plannedKinds.toList())
     }
 
     @Test fun `clearing a night goes through the meals screen's own delete`() = runTest {

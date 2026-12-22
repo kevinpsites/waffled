@@ -131,11 +131,13 @@ enum class PlanEntryKind(val wire: String, val label: String, val emoji: String)
          * The server's kind, except that a recipe or meal night whose recipe or meal is gone
          * reads as a note: nothing is left to cook or open.
          */
-        fun of(entry: WeekEntryDTO): PlanEntryKind {
-            val kind = fromWire(entry.kind) ?: return infer(entry.recipeId, entry.mealId, entry.title)
+        fun of(entry: WeekEntryDTO): PlanEntryKind = of(entry.kind, entry.recipeId, entry.mealId, entry.title)
+
+        fun of(wire: String?, recipeId: String?, mealId: String?, title: String?): PlanEntryKind {
+            val kind = fromWire(wire) ?: return infer(recipeId, mealId, title)
             return when {
-                kind == Recipe && entry.recipeId == null -> Note
-                kind == Meal && entry.mealId == null -> Note
+                kind == Recipe && recipeId == null -> Note
+                kind == Meal && mealId == null -> Note
                 else -> kind
             }
         }
