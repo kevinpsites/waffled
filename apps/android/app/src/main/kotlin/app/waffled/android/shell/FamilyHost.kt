@@ -38,6 +38,7 @@ import app.waffled.feature.family.SyncRecency
 import app.waffled.feature.family.SyncStatusSheet
 import app.waffled.feature.goals.goalCategoryColor
 import app.waffled.feature.rewards.AwardStarsPickerSheet
+import app.waffled.feature.rewards.KeepRewardsFresh
 import app.waffled.feature.rewards.RewardsAccess
 import app.waffled.feature.rewards.RewardsApi
 import app.waffled.feature.rewards.SavingTowardCard
@@ -194,7 +195,8 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
     val name = members.firstOrNull { it.id == personId }?.name.orEmpty()
     var trading by remember { mutableStateOf(false) }
     val conversions by container.rewardsModel.conversionsState.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { if (!container.rewardsModel.loaded) container.rewardsModel.load() }
+    // The Trade sheet spends from these balances.
+    KeepRewardsFresh(container.rewardsModel)
 
     PersonScreen(
         model = model,
