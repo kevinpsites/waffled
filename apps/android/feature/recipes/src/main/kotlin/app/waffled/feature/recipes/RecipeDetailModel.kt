@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
 
 /** One metadata chip on the detail header. */
 @Immutable
@@ -201,24 +204,30 @@ class RecipeDetailModel(
         _pantryReconcile.value = emptyList()
     }
 
-    suspend fun saveNotes(text: String) {
-        runCatching { api.updateRecipe(id, userNotes = text) }.getOrNull()?.let(::adopt)
+    /** The host's confirm sheet applied [count] pantry changes. */
+    fun pantryUpdated(count: Int) {
+        if (count > 0) _state.update { it.copy(message = "Marked as cooked — pantry updated.") }
     }
 
-    suspend fun saveStepNote(step: Int, note: String) {
+    /** False ⇒ nothing was saved, so the editor stays open with the typed text in it. */
+    suspend fun saveNotes(text: String): Boolean =
+        saved(runCatching { api.updateRecipe(id, userNotes = text) })
+
+    suspend fun saveStepNote(step: Int, note: String): Boolean =
         patch(RecipeOverrideEdits.withStepNote(recipe.overrides, step, note))
-    }
 
-    suspend fun saveSub(ingredientName: String, value: String) {
+    suspend fun saveSub(ingredientName: String, value: String): Boolean =
         patch(RecipeOverrideEdits.withSub(recipe.overrides, ingredientName, value))
-    }
 
-    suspend fun saveTags(addedTags: List<String>, dietary: List<String>) {
+    suspend fun saveTags(addedTags: List<String>, dietary: List<String>): Boolean =
         patch(RecipeOverrideEdits.withTags(recipe.overrides, addedTags, dietary))
-    }
 
-    private suspend fun patch(overrides: kotlinx.serialization.json.JsonObject) {
-        runCatching { api.updateRecipe(id, overrides = overrides) }.getOrNull()?.let(::adopt)
+    private suspend fun patch(overrides: kotlinx.serialization.json.JsonObject): Boolean =
+        saved(runCatching { api.updateRecipe(id, overrides = overrides) })
+
+    private fun saved(result: Result<RecipeSummary>): Boolean {
+        result.getOrNull()?.let(::adopt)
+        return result.isSuccess
     }
 
     /**
@@ -258,7 +267,11 @@ class RecipeDetailModel(
      */
     suspend fun schedule(date: String, mealType: String): Boolean {
         val ok = runCatching { api.planRecipe(date, mealType, recipeId = id) }.isSuccess
-        if (ok) refreshBus?.bump(RefreshDomain.Meals)
+        if (ok) {
+            val day = LocalDate.parse(date).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
+            _state.update { it.copy(message = "Scheduled for $day $mealType.") }
+            refreshBus?.bump(RefreshDomain.Meals)
+        }
         return ok
     }
 

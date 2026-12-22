@@ -60,6 +60,27 @@ import app.waffled.core.design.WaffledLoading
 import app.waffled.core.design.WaffledTextField
 import app.waffled.core.design.wfField
 import kotlinx.coroutines.launch
+import android.content.Context
+import androidx.core.content.edit
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import app.waffled.core.design.SegmentedRow
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.SortByAlpha
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.Schedule
 
 /**
  * The Recipes library — the searchable / sortable / filterable card grid, with saved
@@ -72,6 +93,7 @@ import kotlinx.coroutines.launch
  * **Scope:** phone layout only (a fixed 2-column grid; the iPad adaptive grid is not
  * ported).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecipesLibraryScreen(
     model: RecipesModel,
@@ -105,7 +127,8 @@ fun RecipesLibraryScreen(
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var filters by remember {
+    // Saveable: opening a recipe removes this screen, and Back should find it as it was left.
+    var filters by rememberSaveable(initialProtein, initialNewOnly, stateSaver = LibraryFiltersSaver) {
         mutableStateOf(
             LibraryFilters(
                 protein = initialProtein?.let { setOf(it) } ?: emptySet(),
@@ -113,7 +136,12 @@ fun RecipesLibraryScreen(
             ),
         )
     }
-    var recentScope by remember { mutableStateOf(RecentRecipeScope.Me) }
+    val prefs = LocalContext.current.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    var recentScope by remember {
+        val saved = prefs.getString(PREF_RECENT_SCOPE, null)
+        mutableStateOf(RecentRecipeScope.entries.firstOrNull { it.wire == saved } ?: RecentRecipeScope.Me)
+    }
+    var refreshing by remember { mutableStateOf(false) }
     val picking = onPickRecipe != null
     val offer = LibraryNewOffer.of(canPickMeal = !picking || onPickMeal != null)
     // Pick mode creates in place rather than navigating: a plan sheet behind the picker
@@ -137,7 +165,7 @@ fun RecipesLibraryScreen(
         model.rows(filters, pickableMeals)
     }
 
-    Box(modifier.fillMaxSize().background(WF.colors.canvas)) {
+    val grid: @Composable () -> Unit = {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             contentPadding = PaddingValues(
@@ -151,7 +179,7 @@ fun RecipesLibraryScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                LibrarySearchField(filters.query) { filters = filters.copy(query = it) }
+                LibrarySearchField(filters.query, autoFocus = picking) { filters = filters.copy(query = it) }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 LibraryControlsBar(
@@ -179,7 +207,10 @@ fun RecipesLibraryScreen(
                     RecentRail(
                         recent = state.recent,
                         scopeValue = recentScope,
-                        onScope = { recentScope = it },
+                        onScope = {
+                            recentScope = it
+                            prefs.edit { putString(PREF_RECENT_SCOPE, it.wire) }
+                        },
                         onOpen = { r -> onPickRecipe?.invoke(r) ?: onOpenRecipe(r) },
                         toRow = { model.toRow(LibraryEntry.Recipe(it)) },
                     )
@@ -223,6 +254,25 @@ fun RecipesLibraryScreen(
         }
     }
 
+    val background = modifier.fillMaxSize().background(WF.colors.canvas)
+    if (picking) {
+        // The picker lives in a sheet, where a downward pull already means "dismiss".
+        Box(background) { grid() }
+    } else {
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                scope.launch {
+                    model.load()
+                    model.loadRecent(recentScope)
+                    refreshing = false
+                }
+            },
+            modifier = background,
+        ) { grid() }
+    }
+
     if (creatingForPick) {
         PickerFullScreen(onDismiss = { creatingForPick = false }) {
             RecipeEditorScreen(
@@ -251,6 +301,14 @@ fun RecipesLibraryScreen(
         }
     }
 }
+
+private const val PREFS = "waffled.recipes"
+private const val PREF_RECENT_SCOPE = "recentScope"
+
+private val LibraryFiltersSaver = Saver<LibraryFilters, String>(
+    save = { it.saved() },
+    restore = { LibraryFilters.restore(it) },
+)
 
 /** A full-screen modal over the picker, so creating never navigates away from it. */
 @Composable
@@ -292,7 +350,8 @@ private fun PickerMealBuilder(library: RecipesModel, onCancel: () -> Unit, onUse
 }
 
 @Composable
-private fun LibrarySearchField(query: String, onQuery: (String) -> Unit) {
+private fun LibrarySearchField(query: String, autoFocus: Boolean, onQuery: (String) -> Unit) {
+    val focus = if (autoFocus) rememberInitialFocus() else remember { FocusRequester() }
     val shape = RoundedCornerShape(WF.radius.pill)
     Row(
         Modifier
@@ -312,7 +371,7 @@ private fun LibrarySearchField(query: String, onQuery: (String) -> Unit) {
             value = query,
             onValueChange = onQuery,
             singleLine = true,
-            modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+            modifier = Modifier.weight(1f).focusRequester(focus).padding(vertical = 12.dp),
             textStyle = TextStyle(fontSize = 15.sp, color = WF.colors.ink),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(WF.colors.primary),
             keyboardOptions = KeyboardOptions(
@@ -377,7 +436,7 @@ private fun LibraryControlsBar(
             ) {
                 MenuSectionLabel("Sort")
                 for (s in RecipeSort.entries) {
-                    CheckableMenuItem(s.label, filters.sort == s) { onFilters(filters.copy(sort = s)) }
+                    CheckableMenuItem(s.label, filters.sort == s, s.icon) { onFilters(filters.copy(sort = s)) }
                 }
                 // Plates carry no cuisine / protein / dietary metadata, so every facet
                 // below legitimately drops them — the control that *selects* them has to
@@ -401,22 +460,22 @@ private fun LibraryControlsBar(
         }
         Spacer(Modifier.weight(1f))
         ControlPill(
-            icon = Icons.Filled.Add,
+            icon = Icons.Filled.AutoAwesome,
             text = "New",
             active = filters.onlyNew,
             onClick = { onFilters(filters.copy(onlyNew = !filters.onlyNew)) },
         )
         ControlPill(
-            icon = Icons.Filled.FavoriteBorder,
+            icon = if (filters.onlyFavorites) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
             text = "Favorites",
             active = filters.onlyFavorites,
             onClick = { onFilters(filters.copy(onlyFavorites = !filters.onlyFavorites)) },
         )
         if (onNewRecipe != null && onNewMeal == null) {
-            ControlPill(Icons.Filled.Add, "Add", false, onNewRecipe)
+            ControlPill(Icons.Filled.Add, "New", false, onNewRecipe)
         } else if (onNewRecipe != null || onNewMeal != null) {
             Box {
-                ControlPill(Icons.Filled.Add, "Add", false) { showNew = true }
+                ControlPill(Icons.Filled.Add, "New", false) { showNew = true }
                 DropdownMenu(
                     expanded = showNew,
                     onDismissRequest = { showNew = false },
@@ -424,13 +483,15 @@ private fun LibraryControlsBar(
                 ) {
                     onNewRecipe?.let {
                         DropdownMenuItem(
-                            text = { Text("📖 New recipe", color = WF.colors.ink) },
+                            text = { Text("New recipe", color = WF.colors.ink) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = WF.colors.ink2) },
                             onClick = { showNew = false; it() },
                         )
                     }
                     onNewMeal?.let {
                         DropdownMenuItem(
-                            text = { Text("🍽️ New meal", color = WF.colors.ink) },
+                            text = { Text("New meal", color = WF.colors.ink) },
+                            leadingIcon = { Icon(Icons.Outlined.Layers, null, tint = WF.colors.ink2) },
                             onClick = { showNew = false; it() },
                         )
                     }
@@ -440,17 +501,33 @@ private fun LibraryControlsBar(
     }
 }
 
+private val RecipeSort.icon: ImageVector
+    get() = when (this) {
+        RecipeSort.AZ -> Icons.Outlined.SortByAlpha
+        RecipeSort.Quickest -> Icons.Outlined.Bolt
+        RecipeSort.MostCooked -> Icons.Outlined.LocalFireDepartment
+        RecipeSort.Recent -> Icons.Outlined.Schedule
+    }
+
 @Composable
 private fun MenuSectionLabel(text: String) {
     SectionLabel(text, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
 }
 
 @Composable
-private fun CheckableMenuItem(label: String, checked: Boolean, onClick: () -> Unit) {
+private fun CheckableMenuItem(
+    label: String,
+    checked: Boolean,
+    icon: ImageVector? = null,
+    onClick: () -> Unit,
+) {
     DropdownMenuItem(
         text = { Text(label, color = WF.colors.ink) },
         leadingIcon = {
             if (checked) Icon(Icons.Filled.Check, null, tint = WF.colors.primary, modifier = Modifier.size(16.dp))
+        },
+        trailingIcon = icon?.let {
+            { Icon(it, null, tint = WF.colors.ink2, modifier = Modifier.size(18.dp)) }
         },
         onClick = onClick,
     )
@@ -566,20 +643,12 @@ private fun RecentRail(
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SectionLabel("Recently viewed", Modifier.weight(1f))
-            for (s in RecentRecipeScope.entries) {
-                val label = if (s == RecentRecipeScope.Me) "Me" else "Everyone"
-                Text(
-                    text = label,
-                    modifier = Modifier
-                        .clickable { onScope(s) }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    style = TextStyle(
-                        fontSize = 12.sp,
-                        fontWeight = if (s == scopeValue) FontWeight.Bold else FontWeight.Normal,
-                    ),
-                    color = if (s == scopeValue) WF.colors.ink else WF.colors.ink3,
-                )
-            }
+            SegmentedRow(
+                options = listOf("Me", "Everyone"),
+                selectedIndex = RecentRecipeScope.entries.indexOf(scopeValue),
+                onSelect = { onScope(RecentRecipeScope.entries[it]) },
+                modifier = Modifier.width(170.dp),
+            )
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(recent, key = { it.id }) { r ->
@@ -616,6 +685,7 @@ private fun RecentRail(
  * A fixed-height title block keeps every card the same height regardless of how much meta
  * a recipe carries; without it the grid gaps chase the content.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryCard(row: LibraryRow, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val recipe = (row.entry as? LibraryEntry.Recipe)?.recipe
@@ -667,7 +737,11 @@ fun LibraryCard(row: LibraryRow, onClick: () -> Unit, modifier: Modifier = Modif
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // One line of whole bits: one that doesn't fit is dropped, not cut to a stub.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                maxLines = 1,
+            ) {
                 for ((icon, text) in row.meta) MetaBit(icon, text)
             }
             // Keeps every card the same height as one carrying a collection line.

@@ -185,4 +185,28 @@ class MealLibraryTest {
         assertFalse(offer.offersMeal)
         assertTrue(offer.offersRecipe)
     }
+
+    // ---- surviving a trip to a recipe and back ---------------------------------
+
+    @Test
+    fun everyFilterSurvivesSaveAndRestore() {
+        val f = LibraryFilters(
+            query = "tofu, spicy",
+            type = LibraryType.Recipes,
+            onlyFavorites = true,
+            onlyNew = true,
+            cuisine = setOf("thai", "tex, mex"),
+            protein = setOf("tofu"),
+            dietary = setOf("vegan"),
+            sort = RecipeSort.Quickest,
+        )
+        assertEquals(f, LibraryFilters.restore(f.saved()))
+        assertEquals(LibraryFilters(), LibraryFilters.restore(LibraryFilters().saved()))
+    }
+
+    /** Saved state can outlive an app update that renamed an option. */
+    @Test
+    fun unreadableSavedFiltersFallBackToNone() {
+        assertEquals(LibraryFilters(), LibraryFilters.restore("nonsense"))
+    }
 }

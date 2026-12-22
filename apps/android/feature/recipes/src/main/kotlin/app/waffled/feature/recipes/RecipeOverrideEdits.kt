@@ -1,39 +1,24 @@
 package app.waffled.feature.recipes
 
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /**
  * Read-modify-write of a recipe's `overrides` blob.
  *
  * `PATCH /api/recipes/:id` **replaces the whole object**, so every edit here starts from
- * the recipe's current overrides, changes one key, and sends it all back — exactly what
- * the web kiosk does.
- *
- * The reason this is a [JsonObject] builder rather than a `RecipeOverrides` data class:
- * `WaffledJson` sets `explicitNulls = false`, so a null property is **omitted** from the
- * body. Serialising the class would therefore turn "I removed my last step note" into
- * "leave the step notes alone" — the note would reappear on the next load, and nothing on
- * screen would explain why. Every cleared key here goes out as a real [JsonNull].
- *
- * Pure, so `RecipeOverrideEditsTest` can assert on the JSON that would go on the wire.
+ * the recipe's current overrides, changes one key, and sends it all back. An omitted key is
+ * therefore a cleared one; an explicit null is not, it breaks the server's SQL readers.
  */
 object RecipeOverrideEdits {
 
     /** The key a substitution is filed under — the same lowercased name the server uses. */
     fun subKey(ingredientName: String): String = ingredientName.trim().lowercase()
 
-    /**
-     * Set (or, with a blank [note], clear) one step's note.
-     *
-     * Clearing the last note leaves an empty map, which is written as an explicit null:
-     * "there are no step notes any more", not "don't touch the step notes".
-     */
+    /** Set (or, with a blank [note], clear) one step's note. */
     fun withStepNote(current: RecipeOverrides?, step: Int, note: String): JsonObject {
         val notes = current?.stepNotes.orEmpty().toMutableMap()
         val trimmed = note.trim()
@@ -60,13 +45,7 @@ object RecipeOverrideEdits {
     fun withTags(current: RecipeOverrides?, addedTags: List<String>, dietary: List<String>): JsonObject =
         body(current, addedTags = addedTags, dietary = dietary)
 
-    /**
-     * Rebuild the whole blob, overriding only the named parts.
-     *
-     * Every key is always present: an empty collection goes out as [JsonNull] (clear it),
-     * a populated one as itself. Nothing is omitted, because an omitted key means "leave
-     * it" and this endpoint replaces.
-     */
+    /** Rebuild the whole blob, overriding only the named parts and leaving out the empty ones. */
     private fun body(
         current: RecipeOverrides?,
         meta: Map<String, String>? = current?.meta,
@@ -76,19 +55,19 @@ object RecipeOverrideEdits {
         subs: Map<String, String>? = current?.subs,
         stepNotes: Map<String, String>? = current?.stepNotes,
     ): JsonObject = buildJsonObject {
-        put("meta", stringMapOrNull(meta))
-        put("dietary", stringListOrNull(dietary))
-        put("addedTags", stringListOrNull(addedTags))
-        put("removedTags", stringListOrNull(removedTags))
-        put("subs", stringMapOrNull(subs))
-        put("stepNotes", stringMapOrNull(stepNotes))
+        putMap("meta", meta)
+        putList("dietary", dietary)
+        putList("addedTags", addedTags)
+        putList("removedTags", removedTags)
+        putMap("subs", subs)
+        putMap("stepNotes", stepNotes)
     }
 
-    private fun stringListOrNull(values: List<String>?): JsonElement =
-        if (values.isNullOrEmpty()) JsonNull
-        else JsonArray(values.map { JsonPrimitive(it) })
+    private fun JsonObjectBuilder.putList(key: String, values: List<String>?) {
+        if (!values.isNullOrEmpty()) put(key, JsonArray(values.map { JsonPrimitive(it) }))
+    }
 
-    private fun stringMapOrNull(values: Map<String, String>?): JsonElement =
-        if (values.isNullOrEmpty()) JsonNull
-        else JsonObject(values.mapValues { (_, v) -> JsonPrimitive(v) })
+    private fun JsonObjectBuilder.putMap(key: String, values: Map<String, String>?) {
+        if (!values.isNullOrEmpty()) put(key, JsonObject(values.mapValues { (_, v) -> JsonPrimitive(v) }))
+    }
 }

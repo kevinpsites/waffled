@@ -75,6 +75,11 @@ import app.waffled.core.design.wfShadow1
 import app.waffled.core.design.wfShadow3
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material3.HorizontalDivider
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import app.waffled.core.design.wfDashedBorder
 
 /**
  * Full-screen, step-by-step Cook Mode — the phone layout of iOS `CookModeView`.
@@ -121,6 +126,7 @@ fun CookModeScreen(
     val firing = state.timers.firstOrNull { it.firing }
     val dockTimers = state.timers.filterNot { it.firing }
 
+    TimerChime(playing = firing != null)
     KeepScreenOn()
     RequestNotificationPermissionOnce()
 
@@ -193,7 +199,8 @@ fun CookModeScreen(
             LinearProgressIndicator(
                 progress = { if (steps.isEmpty()) 0f else (session.index + 1f) / steps.size },
                 color = WF.colors.primary,
-                trackColor = WF.colors.panel,
+                trackColor = WF.colors.line,
+                drawStopIndicator = {},
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
             )
 
@@ -346,8 +353,32 @@ fun CookModeScreen(
                     store.index = it
                     showOverview = false
                 },
+                onDone = { showOverview = false },
             )
         }
+    }
+}
+
+/** Loops the phone's alarm sound while a timer is ringing, until it is answered. */
+@Composable
+private fun TimerChime(playing: Boolean) {
+    val context = LocalContext.current
+    DisposableEffect(playing) {
+        val ringtone = if (playing) {
+            runCatching {
+                RingtoneManager.getRingtone(context, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
+            }.getOrNull()
+        } else {
+            null
+        }
+        ringtone?.audioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        // Below API 28 it plays through once: the platform cannot loop it there.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ringtone?.isLooping = true
+        runCatching { ringtone?.play() }
+        onDispose { ringtone?.stop() }
     }
 }
 
@@ -558,7 +589,7 @@ private fun AddTimerControl(onStart: (Int) -> Unit) {
         val shape = RoundedCornerShape(WF.radius.pill)
         Row(
             Modifier
-                .border(2.dp, WF.colors.primary.copy(alpha = 0.6f), shape)
+                .wfDashedBorder(WF.colors.primary.copy(alpha = 0.6f), WF.radius.pill, 2.dp)
                 .clip(shape)
                 .clickable { open = true }
                 .padding(horizontal = 18.dp, vertical = 12.dp),
@@ -678,7 +709,7 @@ private fun TimerDockRow(
             }
         }
         CircleButton(
-            icon = if (timer.running) Icons.Filled.Close else Icons.Filled.PlayArrow,
+            icon = if (timer.running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
             label = if (timer.running) "Pause" else "Resume",
             onClick = onTogglePause,
             tint = WF.colors.ink,
@@ -833,21 +864,30 @@ private fun CookOverviewSheet(
     tickedCount: Int,
     onToggleTick: (String) -> Unit,
     onPickStep: (Int) -> Unit,
+    onDone: () -> Unit,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp)
-            .padding(bottom = WF.spacing.tabBarClearance),
+            .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
-        Text(title, style = WF.type.title, color = WF.colors.ink)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = WF.type.title, color = WF.colors.ink)
+            Text(
+                "Done",
+                Modifier.clickable(onClick = onDone).padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+                style = WF.type.label,
+                color = WF.colors.primary,
+            )
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             app.waffled.core.design.SectionLabel("Steps")
             steps.forEachIndexed { i, st ->
                 val isCurrent = i == currentIndex
+                if (i > 0) HorizontalDivider(color = WF.colors.hair)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -902,8 +942,9 @@ private fun CookOverviewSheet(
                         color = WF.colors.ink3,
                     )
                 }
-                for (ing in ingredients) {
+                ingredients.forEachIndexed { i, ing ->
                     val on = isTicked(ing.id)
+                    if (i > 0) HorizontalDivider(color = WF.colors.hair)
                     val strike = if (on) TextDecoration.LineThrough else null
                     Row(
                         Modifier

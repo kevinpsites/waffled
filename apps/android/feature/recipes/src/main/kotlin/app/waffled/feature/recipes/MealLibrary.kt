@@ -1,6 +1,8 @@
 package app.waffled.feature.recipes
 
 import androidx.compose.runtime.Immutable
+import app.waffled.core.network.WaffledJson
+import kotlinx.serialization.Serializable
 
 /**
  * The unified library: every recipe in the household **and every saved plate**, merged,
@@ -69,6 +71,7 @@ enum class LibraryType(val label: String, val chip: String) {
 
 /** Everything the library screen filters and sorts by, in one value. */
 @Immutable
+@Serializable
 data class LibraryFilters(
     val query: String = "",
     val type: LibraryType = LibraryType.All,
@@ -84,6 +87,14 @@ data class LibraryFilters(
         get() = onlyFavorites || onlyNew || cuisine.isNotEmpty() || protein.isNotEmpty() || dietary.isNotEmpty()
 
     val any: Boolean get() = anyStructured || type != LibraryType.All
+
+    /** For the screen's saved state; [restore] reads it back. */
+    fun saved(): String = WaffledJson.encodeToString(this)
+
+    companion object {
+        fun restore(saved: String): LibraryFilters =
+            runCatching { WaffledJson.decodeFromString<LibraryFilters>(saved) }.getOrDefault(LibraryFilters())
+    }
 }
 
 object LibraryFilter {

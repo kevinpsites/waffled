@@ -294,7 +294,7 @@ class RecipeDetailModelTest {
         assertEquals(0, harness.requestCount)
     }
 
-    /** The step-note editor writes the whole overrides blob, explicit nulls included. */
+    /** The step-note editor writes the whole overrides blob, minus its empty keys. */
     @Test
     fun savingAStepNoteReplacesTheWholeOverrideBlob() = runTest {
         val m = model(tacos)
@@ -302,6 +302,39 @@ class RecipeDetailModelTest {
         m.saveStepNote(2, "low heat")
         val body = harness.takeRequest().body.readUtf8()
         assertTrue(body.contains("\"stepNotes\":{\"2\":\"low heat\"}"), body)
-        assertTrue(body.contains("\"subs\":null"), body)
+        assertFalse(body.contains("subs"), body)
+    }
+
+    // ---- failed saves ----------------------------------------------------------
+
+    @Test
+    fun clearingTheOnlySubstitutionStillSendsTheOverrides() = runTest {
+        harness.enqueueJson("""{"recipe":{"id":"r1","title":"Tacos"}}""")
+        model(tacos.copy(overrides = RecipeOverrides(subs = mapOf("milk" to "oat")))).saveSub("milk", "")
+        assertEquals("""{"overrides":{}}""", harness.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun aFailedOverrideSaveSaysSoAndKeepsTheRecipe() = runTest {
+        harness.enqueueError(500, "boom")
+        val m = model(tacos.copy(overrides = RecipeOverrides(stepNotes = mapOf("1" to "salt"))))
+        assertFalse(m.saveStepNote(1, "pepper"))
+        assertEquals("salt", m.noteFor(1))
+    }
+
+    @Test
+    fun aFailedNotesSaveSaysSo() = runTest {
+        harness.enqueueError(500, "boom")
+        val m = model(tacos)
+        assertFalse(m.saveNotes("nice"))
+        assertNull(m.recipe.userNotes)
+    }
+
+    @Test
+    fun schedulingNamesTheNightItLandedOn() = runTest {
+        harness.enqueueJson("{}")
+        val m = model(tacos)
+        assertTrue(m.schedule("2026-07-22", "dinner"))
+        assertEquals("Scheduled for Wednesday dinner.", m.state.value.message)
     }
 }

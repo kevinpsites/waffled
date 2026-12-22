@@ -66,8 +66,7 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
         // Deliberately nothing. `CookSessionStore.end()` already cancels every timer by
         // tag, so nothing of ours is left — and `cancelAll()` is APP-wide: it would take
         // the calendar's event reminders down with it every time someone left Cook Mode.
-        // The hook exists because iOS also stops a looping in-app chime here; this port
-        // has no chime (the IMPORTANCE_HIGH channel carries the sound).
+        // The in-app chime stops with the Cook Mode screen, which owns it.
     }
 
     companion object {

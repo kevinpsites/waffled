@@ -1,23 +1,19 @@
 package app.waffled.feature.recipes
 
 import app.waffled.core.network.WaffledJson
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 
 /**
  * Editing a recipe's `overrides` blob.
  *
- * `PATCH /api/recipes/:id` replaces the whole object, so every edit is read-modify-write.
- * The trap these cases exist to close is `explicitNulls = false`: a null property is
- * **omitted** from the request body, so serialising a data class would turn "I removed my
- * last step note" into "leave the step notes alone" — the note reappears on the next load
- * and nothing on screen explains why. Every assertion below is on the JSON that actually
- * goes on the wire, not on a model.
+ * `PATCH /api/recipes/:id` replaces the whole object, so an omitted key is a cleared key,
+ * and a JSON null inside the blob is something the server's SQL cannot read. Every
+ * assertion is on the JSON that goes on the wire.
  */
 class RecipeOverrideEditsTest {
 
@@ -42,16 +38,10 @@ class RecipeOverrideEditsTest {
         assertEquals("weeknight", body["addedTags"]!!.jsonArray[0].jsonPrimitive.content)
     }
 
-    /**
-     * The one that would fail silently: clearing the last step note has to reach the
-     * server as an explicit null, not as a missing key.
-     */
     @Test
-    fun clearingTheLastStepNoteSendsAnExplicitNull() {
+    fun clearingTheLastStepNoteDropsOnlyThatKey() {
         val body = RecipeOverrideEdits.withStepNote(current, step = 2, note = "   ")
-        assertEquals(JsonNull, body["stepNotes"])
-        val wire = WaffledJson.encodeToString(body)
-        assertTrue(wire.contains("\"stepNotes\":null"), wire)
+        assertEquals(setOf("meta", "dietary", "addedTags", "removedTags", "subs"), body.keys)
     }
 
     @Test
@@ -72,9 +62,9 @@ class RecipeOverrideEditsTest {
     }
 
     @Test
-    fun clearingTheLastSubstitutionSendsAnExplicitNull() {
+    fun clearingTheLastSubstitutionDropsTheKey() {
         val body = RecipeOverrideEdits.withSub(current, "milk", "")
-        assertEquals(JsonNull, body["subs"])
+        assertFalse("subs" in body)
     }
 
     @Test
@@ -87,10 +77,10 @@ class RecipeOverrideEditsTest {
     }
 
     @Test
-    fun clearingEveryTagSendsAnExplicitNull() {
+    fun clearingEveryTagDropsTheKeys() {
         val body = RecipeOverrideEdits.withTags(current, emptyList(), emptyList())
-        assertEquals(JsonNull, body["addedTags"])
-        assertEquals(JsonNull, body["dietary"])
+        assertFalse("addedTags" in body)
+        assertFalse("dietary" in body)
     }
 
     /** A recipe that has never been edited starts from nothing rather than crashing. */
@@ -98,17 +88,19 @@ class RecipeOverrideEditsTest {
     fun editsARecipeWithNoOverridesYet() {
         val body = RecipeOverrideEdits.withStepNote(null, step = 1, note = "salt first")
         assertEquals("salt first", body["stepNotes"]!!.jsonObject["1"]!!.jsonPrimitive.content)
-        assertEquals(JsonNull, body["subs"])
-        assertEquals(JsonNull, body["meta"])
+        assertEquals(setOf("stepNotes"), body.keys)
     }
 
-    /** Every key is always present — an omitted one would mean "leave it". */
+    /** The last override cleared leaves an empty object, which is what empties the row. */
     @Test
-    fun neverOmitsAKey() {
-        val body = RecipeOverrideEdits.withStepNote(null, step = 1, note = "x")
-        assertEquals(
-            setOf("meta", "dietary", "addedTags", "removedTags", "subs", "stepNotes"),
-            body.keys,
-        )
+    fun clearingTheOnlyOverrideLeavesAnEmptyObject() {
+        val only = RecipeOverrides(subs = mapOf("milk" to "oat milk"))
+        assertEquals("{}", WaffledJson.encodeToString(RecipeOverrideEdits.withSub(only, "milk", "")))
+    }
+
+    @Test
+    fun neverWritesANull() {
+        val body = RecipeOverrideEdits.withStepNote(RecipeOverrides(), step = 1, note = "x")
+        assertFalse(WaffledJson.encodeToString(body).contains("null"))
     }
 }

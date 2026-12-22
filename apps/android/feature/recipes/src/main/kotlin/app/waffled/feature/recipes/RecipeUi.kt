@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledImages
 import coil3.compose.AsyncImage
+import app.waffled.core.design.RecipeGradient
 
 /**
  * The recipe-shaped building blocks the library, the detail and the builder all share.
@@ -79,17 +79,10 @@ fun RecipeHero(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            val (from, to) = remember(category) { RecipeGradient.stops(category) }
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(
-                        // An identity palette, not a theme surface — one of the two
-                        // documented cases where a literal colour is correct.
-                        Brush.linearGradient(
-                            listOf(Color(0xFF000000L or from), Color(0xFF000000L or to)),
-                        ),
-                    ),
+                    .background(remember(category) { RecipeGradient.brush(category) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

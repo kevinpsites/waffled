@@ -42,30 +42,3 @@ object RecipeAmount {
     /** "1h 15m" — how a cook says a duration. */
     fun minutes(total: Int?): String = MealBuilderModel.hoursMinutes(total)
 }
-
-/**
- * Category → hero gradient + fallback emoji, mirroring the kiosk's `GRAD_BY_CATEGORY`.
- *
- * One of the two documented cases where literal colours are correct: this is an identity
- * palette that must stay recognisable across themes, like the allergen badges. It is not a
- * theme surface — it sits behind [app.waffled.core.design.WaffledColors.onMedia] text on a
- * scrim, exactly as a photo would.
- */
-object RecipeGradient {
-
-    /** The two hex stops for a category's hero, top-leading to bottom-trailing. */
-    fun stops(category: String?): Pair<Long, Long> = when (category?.lowercase()) {
-        "breakfast" -> 0xF3E2C4L to 0xE6C188L
-        "dinner" -> 0xF6D9C6L to 0xE9B596L
-        "snack", "dessert" -> 0xECCFA6L to 0xD8A868L
-        else -> 0xD9E6C2L to 0xA9C585L // lunch / fallback
-    }
-
-    fun emoji(category: String?): String = when (category?.lowercase()) {
-        "breakfast" -> "🥞"
-        "lunch" -> "🥗"
-        "dinner" -> "🍝"
-        "snack", "dessert" -> "🍪"
-        else -> "🍽️"
-    }
-}

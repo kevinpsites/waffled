@@ -13,6 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.waffled.core.design.WF
 import app.waffled.core.model.RecipeRef
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.clickable
 
 /**
  * **The seam.** How another feature picks something out of the recipe library without
@@ -78,12 +81,18 @@ fun RecipePickerSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = WF.colors.canvas,
     ) {
-        Text(
-            text = title,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-            style = WF.type.title,
-            color = WF.colors.ink,
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, Modifier.weight(1f), style = WF.type.title, color = WF.colors.ink)
+            Text(
+                "Cancel",
+                Modifier.clickable(onClick = onDismiss).padding(vertical = 8.dp),
+                style = WF.type.label,
+                color = WF.colors.primary,
+            )
+        }
         // Bounded, never `fillMaxSize()`: the library is a LazyVerticalGrid and a
         // ModalBottomSheet's column wraps its content, so an unbounded lazy child measures
         // at zero height (or blows up on an infinite constraint) and the picker comes up

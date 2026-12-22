@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +59,16 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
+import app.waffled.core.design.SegmentedRow
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.layout.ColumnScope
 
 /**
  * The recipe detail's sheets — the Compose twins of the sheets at the bottom of
@@ -95,7 +105,7 @@ fun RecipeScheduleSheet(
     title: String,
     onDismiss: () -> Unit,
     onSchedule: suspend (date: String, mealType: String) -> Boolean,
-    /** The small-caps line above the title. The Meal Builder says "Schedule this meal". */
+    /** The small line above the title. The Meal Builder says "Schedule this meal". */
     eyebrow: String = "Schedule",
     /** The household's `week_start`; null until synced, read as Sunday. */
     householdWeekStart: HouseholdWeekStart? = null,
@@ -105,6 +115,7 @@ fun RecipeScheduleSheet(
     var meal by remember { mutableStateOf("dinner") }
     var weekOffset by remember { mutableIntStateOf(0) }
     var savingDay by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
 
     val weekStart = remember(weekOffset, today, householdWeekStart) {
         ScheduleWeek.start(today, householdWeekStart, weekOffset)
@@ -122,32 +133,21 @@ fun RecipeScheduleSheet(
         containerColor = WF.colors.canvas,
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(20.dp).padding(bottom = WF.spacing.tabBarClearance),
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SectionLabel(eyebrow)
+                SheetEyebrow(eyebrow)
                 Text(title, style = WF.type.title, color = WF.colors.ink, maxLines = 2)
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel("Meal")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (m in listOf("breakfast", "lunch", "dinner", "snack")) {
-                        Text(
-                            text = m.replaceFirstChar { it.uppercase() },
-                            modifier = Modifier
-                                .weight(1f)
-                                .wfChip(m == meal)
-                                .clickable { meal = m }
-                                .padding(vertical = 9.dp),
-                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                            color = if (m == meal) WF.colors.primary else WF.colors.ink2,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                        )
-                    }
-                }
+                SegmentedRow(
+                    options = SCHEDULE_MEALS.map { m -> m.replaceFirstChar { it.uppercase() } },
+                    selectedIndex = SCHEDULE_MEALS.indexOf(meal),
+                    onSelect = { meal = SCHEDULE_MEALS[it] },
+                )
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -183,8 +183,14 @@ fun RecipeScheduleSheet(
                             .clip(shape)
                             .clickable(enabled = savingDay == null) {
                                 savingDay = key
+                                failed = false
                                 scope.launch {
-                                    if (onSchedule(key, meal)) onDismiss() else savingDay = null
+                                    if (onSchedule(key, meal)) {
+                                        onDismiss()
+                                    } else {
+                                        savingDay = null
+                                        failed = true
+                                    }
                                 }
                             }
                             .padding(vertical = 10.dp),
@@ -205,8 +211,32 @@ fun RecipeScheduleSheet(
                     }
                 }
             }
+
+            if (failed) SheetError("Couldn’t schedule that — try again.")
+            WaffledSecondaryCTA("Cancel", onDismiss)
         }
     }
+}
+
+private val SCHEDULE_MEALS = listOf("breakfast", "lunch", "dinner", "snack")
+
+/** The line above a sheet's title, in sentence case where [SectionLabel] would shout. */
+@Composable
+private fun SheetEyebrow(text: String) {
+    Text(
+        text,
+        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp),
+        color = WF.colors.ink3,
+    )
+}
+
+@Composable
+private fun SheetError(text: String) {
+    Text(
+        text,
+        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+        color = WF.colors.danger,
+    )
 }
 
 @Composable
@@ -267,7 +297,7 @@ fun RecipeGrocerySheet(
                 Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                SectionLabel("Add to grocery list")
+                SheetEyebrow("Add to grocery list")
                 Text(title, style = WF.type.title, color = WF.colors.ink, maxLines = 2)
                 // Says how many it unchecked — a pre-unchecked box the user never touched
                 // has to be accounted for, or the short list looks like a bug.
@@ -293,8 +323,11 @@ fun RecipeGrocerySheet(
             )
 
             LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 420.dp)) {
-                items(ingredients, key = { it.id }) { ing ->
+                itemsIndexed(ingredients, key = { _, it -> it.id }) { index, ing ->
                     val on = ing.id in selected
+                    if (index > 0) {
+                        HorizontalDivider(Modifier.padding(start = 20.dp), color = WF.colors.hair)
+                    }
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -349,14 +382,35 @@ fun RecipeGrocerySheet(
                 }
             }
 
-            Box(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-                WaffledPrimaryCTA(
-                    label = RecipeGroceryPick.addLabel(selected.size),
-                    onClick = {
-                        onAdd(selected.toList())
-                        onDismiss()
-                    },
-                    isDisabled = selected.isEmpty(),
+            Row(
+                Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val pill = RoundedCornerShape(WF.radius.pill)
+                Text(
+                    "Cancel",
+                    Modifier.clip(pill).clickable(onClick = onDismiss).padding(horizontal = 14.dp, vertical = 15.dp),
+                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                    color = WF.colors.ink2,
+                )
+                // Hand-rolled: `WaffledPrimaryCTA` labels its fill in white, which
+                // disappears on `ink` in dark.
+                Text(
+                    RecipeGroceryPick.addLabel(selected.size),
+                    Modifier
+                        .weight(1f)
+                        .alpha(if (selected.isEmpty()) 0.5f else 1f)
+                        .background(WF.colors.ink, pill)
+                        .clip(pill)
+                        .clickable(enabled = selected.isNotEmpty()) {
+                            onAdd(selected.toList())
+                            onDismiss()
+                        }
+                        .padding(vertical = 15.dp),
+                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Black),
+                    color = WF.colors.onInk,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -370,13 +424,14 @@ fun StepNoteSheet(
     stepNumber: Int,
     note: String?,
     onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
+    onSave: suspend (String) -> Boolean,
 ) {
     var text by remember(stepNumber) { mutableStateOf(note.orEmpty()) }
+    val focus = rememberInitialFocus()
     SheetForm(
         title = "Step note",
         onDismiss = onDismiss,
-        onSave = { onSave(text); onDismiss() },
+        onSave = { onSave(text) },
     ) {
         WaffledTextField(
             value = text,
@@ -385,6 +440,7 @@ fun StepNoteSheet(
             placeholder = "e.g. the sauce splits if the pan is too hot",
             singleLine = false,
             minHeight = 120.dp,
+            modifier = Modifier.focusRequester(focus),
         )
     }
 }
@@ -401,19 +457,23 @@ fun IngredientSubSheet(
     ingredientName: String,
     sub: String?,
     onDismiss: () -> Unit,
-    onSave: (String) -> Unit,
+    onSave: suspend (String) -> Boolean,
 ) {
     var text by remember(ingredientName) { mutableStateOf(sub.orEmpty()) }
+    val focus = rememberInitialFocus()
     SheetForm(
         title = "Substitution",
         onDismiss = onDismiss,
-        onSave = { onSave(text); onDismiss() },
-    ) {
+        onSave = { onSave(text) },
+    ) { submit ->
         WaffledTextField(
             value = text,
             onValueChange = { text = it },
             label = "Substitute for $ingredientName",
             placeholder = "e.g. olive oil",
+            modifier = Modifier.focusRequester(focus),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit { onSave(text) } }),
         )
         Text(
             "Swaps this ingredient in the recipe and on the grocery list. Leave empty to use the original.",
@@ -423,7 +483,7 @@ fun IngredientSubSheet(
         if (text.isNotBlank()) {
             Text(
                 text = "↺ Use the original ($ingredientName)",
-                modifier = Modifier.clickable { onSave(""); onDismiss() },
+                modifier = Modifier.clickable { submit { onSave("") } },
                 style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                 color = WF.colors.ai,
             )
@@ -441,7 +501,7 @@ fun TagsEditorSheet(
     tags: List<String>,
     dietary: List<String>,
     onDismiss: () -> Unit,
-    onSave: (List<String>, List<String>) -> Unit,
+    onSave: suspend (List<String>, List<String>) -> Boolean,
 ) {
     var current by remember { mutableStateOf(tags) }
     var flags by remember { mutableStateOf(dietary.toSet()) }
@@ -458,7 +518,7 @@ fun TagsEditorSheet(
     SheetForm(
         title = "Tags & dietary",
         onDismiss = onDismiss,
-        onSave = { onSave(current, flags.sorted()); onDismiss() },
+        onSave = { onSave(current, flags.sorted()) },
     ) {
         SectionLabel("Tags")
         FlowRow(
@@ -524,7 +584,7 @@ private val COMMON_DIETARY = listOf(
 
 /**
  * The shared shape of the small editor sheets: a title, a scrolling form, and a
- * Cancel/Save pair. The pair uses the shared CTAs rather than a hand-rolled toolbar —
+ * Cancel/Save pair. A failed save keeps the sheet, and the typed text, on screen. The pair uses the shared CTAs rather than a hand-rolled toolbar —
  * `ModalBottomSheet` has no toolbar slot the way a SwiftUI `NavigationStack` does.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -532,9 +592,23 @@ private val COMMON_DIETARY = listOf(
 private fun SheetForm(
     title: String,
     onDismiss: () -> Unit,
-    onSave: () -> Unit,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+    onSave: suspend () -> Boolean,
+    /** Handed a runner, so a second action in the form gets the same busy and error states. */
+    content: @Composable ColumnScope.(submit: (suspend () -> Boolean) -> Unit) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val submit: (suspend () -> Boolean) -> Unit = { save ->
+        if (!saving) {
+            saving = true
+            failed = false
+            scope.launch {
+                if (save()) onDismiss() else failed = true
+                saving = false
+            }
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -544,18 +618,30 @@ private fun SheetForm(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp)
-                .padding(bottom = WF.spacing.tabBarClearance),
+                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(title, style = WF.type.title, color = WF.colors.ink)
-            content()
+            content(submit)
+            if (failed) SheetError("Couldn’t save that — try again.")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f)) { WaffledSecondaryCTA("Cancel", onDismiss) }
                 Box(Modifier.weight(1f)) {
-                    WaffledPrimaryCTA("Save", onSave)
+                    WaffledPrimaryCTA("Save", { submit(onSave) }, isBusy = saving)
                 }
             }
         }
     }
+}
+
+/** Opens a small sheet with its field focused and the keyboard up. */
+@Composable
+internal fun rememberInitialFocus(): FocusRequester {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focus) {
+        // The sheet attaches its window after first composition; asking sooner is ignored.
+        delay(350)
+        runCatching { focus.requestFocus() }
+    }
+    return focus
 }

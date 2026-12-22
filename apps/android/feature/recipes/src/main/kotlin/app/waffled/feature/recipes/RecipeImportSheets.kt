@@ -54,6 +54,8 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalTextStyle
 
 /**
  * The recipe-import sheets reached from the editor's "start from…" bar — the Compose twins
@@ -286,14 +288,24 @@ fun PasteMarkdownSheet(
                 style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
                 color = WF.colors.primary,
             )
+            Text(
+                "See example",
+                Modifier.clickable { markdown = MARKDOWN_EXAMPLE },
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                color = WF.colors.primary,
+            )
         }
-        WaffledTextField(
-            value = markdown,
-            onValueChange = { markdown = it },
-            placeholder = "Paste frontmatter + markdown here…",
-            singleLine = false,
-            minHeight = 220.dp,
-        )
+        // The shared field merges the ambient style, which is how it takes a font.
+        CompositionLocalProvider(LocalTextStyle provides TextStyle(fontFamily = FontFamily.Monospace)) {
+            WaffledTextField(
+                value = markdown,
+                onValueChange = { markdown = it },
+                placeholder = "Paste frontmatter + markdown here…",
+                singleLine = false,
+                minHeight = 220.dp,
+                fill = WF.colors.panel,
+            )
+        }
         WaffledPrimaryCTA(
             label = if (busy) "Parsing…" else "Parse → fill",
             isBusy = busy,
@@ -338,8 +350,7 @@ private fun ImportSheet(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
-                .padding(bottom = WF.spacing.tabBarClearance),
+                .padding(start = 16.dp, end = 16.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(title, style = WF.type.title, color = WF.colors.ink)
@@ -386,4 +397,36 @@ tags: [family-favorite]
 ## Notes
 
 Anything worth remembering.
+""".trimIndent()
+
+private val MARKDOWN_EXAMPLE = """
+---
+type: dinner
+protein: chicken
+cuisine: Italian
+effort: weeknight
+tags: [weeknight, one-pan]
+---
+
+# Garlic Butter Chicken
+
+*4 servings*
+
+## Ingredients
+
+- 1.5 lb chicken thighs, boneless
+- 4 cloves garlic, minced
+- 3 tbsp butter
+- 1 cup chicken broth
+- 2 tbsp parsley, chopped
+
+## Instructions
+
+1. Season the chicken and sear in butter until golden, 4 min per side.
+2. Add garlic and cook 30 seconds, then pour in the broth.
+3. Simmer until the chicken is cooked through, 8–10 min. Finish with parsley.
+
+## Notes
+
+Great over rice or with crusty bread.
 """.trimIndent()

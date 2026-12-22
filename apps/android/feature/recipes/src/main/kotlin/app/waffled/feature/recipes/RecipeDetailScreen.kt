@@ -30,7 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -68,6 +68,25 @@ import app.waffled.core.design.WaffledPrimaryCTA
 import app.waffled.core.design.WaffledTextField
 import app.waffled.core.design.wfShadow3
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.AddShoppingCart
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import app.waffled.core.design.DisclosureChevron
+import app.waffled.core.design.wfDashedBorder
 
 /**
  * Full-screen recipe detail — the phone layout of iOS `RecipeDetailView`.
@@ -102,6 +121,11 @@ fun RecipeDetailScreen(
     val scope = rememberCoroutineScope()
     val r = state.recipe
 
+    val scroll = rememberScrollState()
+    // The title's bottom edge inside its own column, which starts below the hero.
+    var titleBottom by remember { mutableFloatStateOf(0f) }
+    val heroHeight = with(LocalDensity.current) { (HERO_HEIGHT + 32.dp).toPx() }
+    val titleGone by remember(heroHeight) { derivedStateOf { scroll.value > heroHeight + titleBottom } }
     var showMenu by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
     var scheduling by remember { mutableStateOf(false) }
@@ -147,7 +171,16 @@ fun RecipeDetailScreen(
                 tint = WF.colors.ink2,
                 modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onBack).padding(8.dp),
             )
-            Spacer(Modifier.weight(1f))
+            // Names the recipe once its own title has scrolled away.
+            Text(
+                text = if (titleGone) r.title else "",
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                color = WF.colors.ink,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Icon(
                 imageVector = if (r.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                 contentDescription = if (r.isFavorite) "Unfavourite" else "Favourite",
@@ -160,7 +193,7 @@ fun RecipeDetailScreen(
             )
             Box {
                 Icon(
-                    Icons.Filled.MoreVert,
+                    Icons.Filled.MoreHoriz,
                     "More",
                     tint = WF.colors.ink2,
                     modifier = Modifier.size(36.dp).clip(CircleShape).clickable { showMenu = true }.padding(8.dp),
@@ -170,21 +203,22 @@ fun RecipeDetailScreen(
                     onDismissRequest = { showMenu = false },
                     containerColor = WF.colors.card,
                 ) {
-                    MenuRow("📅  Schedule…") { showMenu = false; scheduling = true }
+                    MenuRow("Schedule…", Icons.Outlined.CalendarMonth) { showMenu = false; scheduling = true }
                     // Disabled until the ingredients land: this menu is live from the
                     // first frame, while the sheet builds its whole state from them, so
                     // an early tap opened it empty. See RecipeGroceryPick.canAdd.
-                    MenuRow("🛒  Add to grocery list", enabled = RecipeGroceryPick.canAdd(state.ingredients)) {
+                    MenuRow("Add to grocery list", Icons.Outlined.AddShoppingCart, enabled = RecipeGroceryPick.canAdd(state.ingredients)) {
                         showMenu = false
                         pickingGrocery = true
                     }
-                    MenuRow("🏷️  Tags & dietary") { showMenu = false; editingTags = true }
+                    MenuRow("Tags & dietary", Icons.AutoMirrored.Outlined.Label) { showMenu = false; editingTags = true }
                     onBuildMealAround?.let {
-                        MenuRow("🍽️  Build a meal around this") { showMenu = false; it(r) }
+                        MenuRow("Build a meal around this", Icons.Outlined.Layers) { showMenu = false; it(r) }
                     }
                     onShare?.let { share ->
                         MenuRow(
-                            if (sharePreparing) "⏳  Preparing…" else "↗  Share recipe",
+                            if (sharePreparing) "Preparing…" else "Share recipe",
+                            Icons.Outlined.Share,
                             enabled = !sharePreparing,
                         ) {
                             showMenu = false
@@ -196,12 +230,12 @@ fun RecipeDetailScreen(
                         }
                     }
                     onEdit?.let {
-                        MenuRow("✏️  Edit recipe") {
+                        MenuRow("Edit recipe", Icons.Outlined.Edit) {
                             showMenu = false
                             it(RecipeDetailDTO(r, state.ingredients, state.steps))
                         }
                     }
-                    MenuRow("🗑  Delete recipe", destructive = true) {
+                    MenuRow("Delete recipe", Icons.Outlined.Delete, destructive = true) {
                         showMenu = false
                         confirmingDelete = true
                     }
@@ -211,7 +245,7 @@ fun RecipeDetailScreen(
 
         Column(
             Modifier
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(16.dp)
                 // Screens scroll UNDER the tab bar.
                 .padding(bottom = WF.spacing.tabBarClearance),
@@ -223,12 +257,17 @@ fun RecipeDetailScreen(
                 emoji = r.emoji,
                 category = r.category,
                 modifier = Modifier.clip(RoundedCornerShape(WF.radius.lg)),
-                height = 190.dp,
+                height = HERO_HEIGHT,
                 emojiSize = 64,
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(r.title, style = WF.type.hero, color = WF.colors.ink)
+                Text(
+                    r.title,
+                    Modifier.onGloballyPositioned { titleBottom = it.positionInParent().y + it.size.height },
+                    style = WF.type.hero,
+                    color = WF.colors.ink,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     // Prep + cook broken out here; the library card shows the combined total.
                     r.prepTimeMinutes?.let { MetaBit("🔪", "$it min prep") }
@@ -253,7 +292,7 @@ fun RecipeDetailScreen(
                             Text(
                                 text = if (tagsExpanded) "Show less" else "+${all.size - shown.size} more",
                                 modifier = Modifier
-                                    .border(1.dp, WF.colors.hair, RoundedCornerShape(WF.radius.pill))
+                                    .wfDashedBorder(WF.colors.hair, WF.radius.pill, 1.dp)
                                     .clip(RoundedCornerShape(WF.radius.pill))
                                     .clickable { tagsExpanded = !tagsExpanded }
                                     .padding(horizontal = 11.dp, vertical = 6.dp),
@@ -350,7 +389,7 @@ fun RecipeDetailScreen(
                         draft = notesDraft,
                         saved = r.userNotes.orEmpty(),
                         onDraft = { notesDraft = it },
-                        onSave = { scope.launch { model.saveNotes(notesDraft) } },
+                        onSave = { model.saveNotes(notesDraft) },
                     )
                 }
             }
@@ -383,7 +422,7 @@ fun RecipeDetailScreen(
             stepNumber = step,
             note = model.noteFor(step),
             onDismiss = { stepNoteFor = null },
-            onSave = { text -> scope.launch { model.saveStepNote(step, text) } },
+            onSave = { text -> model.saveStepNote(step, text) },
         )
     }
 
@@ -392,7 +431,7 @@ fun RecipeDetailScreen(
             ingredientName = ing.name,
             sub = model.subFor(ing),
             onDismiss = { subFor = null },
-            onSave = { text -> scope.launch { model.saveSub(ing.name, text) } },
+            onSave = { text -> model.saveSub(ing.name, text) },
         )
     }
 
@@ -401,7 +440,7 @@ fun RecipeDetailScreen(
             tags = r.addedTags.orEmpty(),
             dietary = r.dietary.orEmpty(),
             onDismiss = { editingTags = false },
-            onSave = { tags, dietary -> scope.launch { model.saveTags(tags, dietary) } },
+            onSave = { tags, dietary -> model.saveTags(tags, dietary) },
         )
     }
 
@@ -433,24 +472,24 @@ fun RecipeDetailScreen(
     }
 }
 
+private val HERO_HEIGHT = 190.dp
+
 @Composable
 private fun MenuRow(
     label: String,
+    icon: ImageVector,
     enabled: Boolean = true,
     destructive: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val color = when {
+        !enabled -> WF.colors.ink3
+        destructive -> WF.colors.danger
+        else -> WF.colors.ink
+    }
     DropdownMenuItem(
-        text = {
-            Text(
-                label,
-                color = when {
-                    !enabled -> WF.colors.ink3
-                    destructive -> WF.colors.danger
-                    else -> WF.colors.ink
-                },
-            )
-        },
+        text = { Text(label, color = color) },
+        leadingIcon = { Icon(icon, null, tint = color, modifier = Modifier.size(20.dp)) },
         enabled = enabled,
         onClick = onClick,
     )
@@ -624,16 +663,16 @@ private fun OnHandBannerRow(copy: OnHandBanner.Copy, onAdd: () -> Unit) {
                 modifier = Modifier.size(13.dp),
             )
         }
-        Row(Modifier.weight(1f)) {
-            copy.lead?.let {
-                Text(it, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Black), color = WF.colors.ai)
-            }
-            Text(
-                copy.tail,
-                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                color = WF.colors.ink2,
-            )
-        }
+        val lead = SpanStyle(color = WF.colors.ai, fontWeight = FontWeight.Black)
+        Text(
+            buildAnnotatedString {
+                copy.lead?.let { withStyle(lead) { append(it) } }
+                append(copy.tail)
+            },
+            Modifier.weight(1f),
+            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            color = WF.colors.ink2,
+        )
         if (copy.showsAddButton) {
             Text(
                 "Add to grocery",
@@ -679,7 +718,10 @@ private fun MethodCard(
                             ) {
                                 if (step.ingredients.isNotEmpty()) {
                                     Text(
-                                        text = "Uses: ${step.ingredients.joinToString(", ")}",
+                                        text = buildAnnotatedString {
+                                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Uses: ") }
+                                            append(step.ingredients.joinToString(", "))
+                                        },
                                         modifier = Modifier.weight(1f),
                                         style = TextStyle(fontSize = 12.5.sp),
                                         color = WF.colors.ink3,
@@ -718,9 +760,12 @@ private fun NotesCard(
     draft: String,
     saved: String,
     onDraft: (String) -> Unit,
-    onSave: () -> Unit,
+    onSave: suspend () -> Boolean,
 ) {
+    val scope = rememberCoroutineScope()
     var showSource by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
     WaffledCard {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
@@ -737,15 +782,38 @@ private fun NotesCard(
                 modifier = Modifier.heightIn(min = 70.dp),
             )
             if (draft != saved) {
-                WaffledPrimaryCTA("Save notes", onSave)
+                if (failed) {
+                    Text(
+                        "Couldn’t save that — try again.",
+                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        color = WF.colors.danger,
+                    )
+                }
+                WaffledPrimaryCTA(
+                    "Save notes",
+                    {
+                        saving = true
+                        scope.launch {
+                            failed = !onSave()
+                            saving = false
+                        }
+                    },
+                    isBusy = saving,
+                )
             }
             if (!notes.isNullOrEmpty()) {
-                Text(
-                    text = if (showSource) "Hide recipe notes" else "Recipe notes (from the source)",
-                    modifier = Modifier.clickable { showSource = !showSource },
-                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                    color = WF.colors.ink2,
-                )
+                Row(
+                    Modifier.fillMaxWidth().clickable { showSource = !showSource },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Recipe notes (from the source)",
+                        Modifier.weight(1f),
+                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        color = WF.colors.ink2,
+                    )
+                    DisclosureChevron(isOpen = showSource)
+                }
                 if (showSource) {
                     Text(notes, style = TextStyle(fontSize = 13.sp), color = WF.colors.ink2)
                 }
