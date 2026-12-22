@@ -30,15 +30,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledPrimaryCTA
+import app.waffled.core.design.wfDashedBorder
+import app.waffled.core.design.RecipeGradient
+import app.waffled.core.design.WaffledCard
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.graphics.Brush
 
 /**
  * Small pieces the two planners share.
@@ -167,7 +171,7 @@ fun PlanSlotButton(label: String, onClick: () -> Unit, modifier: Modifier = Modi
             .fillMaxWidth()
             .clip(shape)
             .background(WF.colors.card2)
-            .border(1.dp, WF.colors.hair, shape)
+            .wfDashedBorder(WF.colors.hair, WF.radius.md, 1.dp)
             .clickable(onClick = onClick)
             .padding(vertical = 11.dp),
         horizontalArrangement = Arrangement.Center,
@@ -208,16 +212,13 @@ fun MoveMealSheet(
             Spacer(Modifier.size(8.dp))
             PlanCardChip(movingEmoji, movingTitle)
             Spacer(Modifier.size(14.dp))
-            LazyColumn(Modifier.fillMaxWidth()) {
+            LazyColumn(
+                Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 items(targets, key = { it.key }) { target ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(WF.radius.sm))
-                            .clickable { onPick(target) }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    MoveTargetCard(RecipeGradient.emoji(target.mealType), RecipeGradient.brush(target.mealType), { onPick(target) }) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "${dayLabel(target.date)} · ${MealsFormat.slotLabel(target.mealType)}",
@@ -240,7 +241,23 @@ fun MoveMealSheet(
                     }
                 }
             }
-            Spacer(Modifier.size(WF.spacing.tabBarClearance))
+        }
+    }
+}
+
+/** One place a meal can move to: a card with the slot's tile, then the caller's text. */
+@Composable
+internal fun MoveTargetCard(emoji: String, tile: Brush, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+    WaffledCard(Modifier.clickable(onClick = onClick), padding = 12.dp, radius = WF.radius.md) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(tile),
+                contentAlignment = Alignment.Center,
+            ) { Text(emoji, style = TextStyle(fontSize = 20.sp)) }
+            content()
         }
     }
 }

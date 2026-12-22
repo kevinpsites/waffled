@@ -5,18 +5,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Autorenew
@@ -50,6 +47,10 @@ import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.WF
 import app.waffled.core.model.RecipeRef
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 
 /**
  * The monthly meal planner — a 6x7 grid of the month's **dinners**, mirroring the web's
@@ -135,18 +136,26 @@ fun MonthPlannerScreen(
                     }
                 }
             }
-            items(weeks, key = { it.first().ymd }) { week ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    week.forEach { cell ->
-                        MonthDayCell(
-                            cell = cell,
-                            modifier = Modifier.weight(1f),
-                            onTap = {
-                                if (!cell.inMonth) return@MonthDayCell
-                                val entry = cell.entry
-                                if (entry != null) actionTarget = entry else pickDate = cell.ymd
-                            },
-                        )
+            item(key = "grid") {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    weeks.forEach { week ->
+                        // A week is as tall as its longest dinner name, so the cells line up.
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            week.forEach { cell ->
+                                MonthDayCell(
+                                    cell = cell,
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    onTap = {
+                                        if (!cell.inMonth) return@MonthDayCell
+                                        val entry = cell.entry
+                                        if (entry != null) actionTarget = entry else pickDate = cell.ymd
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -222,7 +231,7 @@ private fun MonthDayCell(cell: MonthCell, onTap: () -> Unit, modifier: Modifier 
     val highlighted = cell.isToday && cell.inMonth
     Column(
         modifier
-            .aspectRatio(0.82f)
+            .heightIn(min = 72.dp)
             .clip(shape)
             .background(if (cell.inMonth) WF.colors.card else Color.Transparent)
             .border(
@@ -253,7 +262,7 @@ private fun MonthDayCell(cell: MonthCell, onTap: () -> Unit, modifier: Modifier 
             Text(cell.emoji, style = TextStyle(fontSize = 17.sp))
             Text(
                 cell.entry.displayTitle,
-                style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
+                style = TextStyle(fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold),
                 color = WF.colors.ink2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -261,7 +270,7 @@ private fun MonthDayCell(cell: MonthCell, onTap: () -> Unit, modifier: Modifier 
             )
         } else if (cell.inMonth) {
             Spacer(Modifier.weight(1f))
-            Text("+", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink3)
+            Text("+", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink3.copy(alpha = 0.5f))
             Spacer(Modifier.weight(1f))
         }
     }
@@ -305,7 +314,7 @@ private fun MonthNightActions(
             ActionRow("Change", Icons.Filled.Autorenew, onChange)
             ActionRow("Move…", Icons.Filled.SwapHoriz, onMove)
             ActionRow("Remove", Icons.Filled.Delete, onRemove, destructive = true)
-            Spacer(Modifier.size(WF.spacing.tabBarClearance))
+            Spacer(Modifier.size(20.dp))
         }
     }
 }

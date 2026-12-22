@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,13 +42,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.WF
-import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.WaffledFieldCard
 import app.waffled.core.design.WaffledTextField
 import app.waffled.core.design.WeekdayToggleChip
 import app.waffled.core.model.RecipeRef
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import app.waffled.core.design.RecipeGradient
 
 /**
  * The AI "Plan my week ✨" flow.
@@ -107,6 +106,7 @@ fun PlanWeekSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = WF.colors.canvas,
+        dragHandle = null,
     ) {
         Column(Modifier.fillMaxSize()) {
             SheetHeader("Plan my week", onDismiss)
@@ -146,7 +146,7 @@ fun PlanWeekSheet(
 @Composable
 internal fun SheetHeader(title: String, onDismiss: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -217,13 +217,14 @@ private fun WeekConfig(model: PlanWeekModel, note: String?, onSuggest: () -> Uni
             }
 
             WaffledFieldCard(title = "Which days?") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     model.days.forEach { day ->
                         val key = MealsFormat.ymd(day)
                         WeekdayToggleChip(
                             label = MealsFormat.weekdayShort(day).lowercase().replaceFirstChar { it.uppercase() },
                             isOn = key in selectedDays,
                             onClick = { model.toggleDay(key) },
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
@@ -257,14 +258,15 @@ private fun WeekConfig(model: PlanWeekModel, note: String?, onSuggest: () -> Uni
                 onAdd = model::addWantToTry,
                 onRemove = model::removeWantToTry,
                 title = "Dishes to try",
-                placeholder = "Add a dish to try",
+                placeholder = "+ Dish to try",
             )
 
             WaffledFieldCard(title = "Keep in mind") {
                 WaffledTextField(
                     value = keepInMind,
                     onValueChange = { model.keepInMind.value = it },
-                    placeholder = "e.g. Lottie skips spicy · Tue & Thu are busy",
+                    placeholder = "e.g. Lottie skips spicy · Tue & Thu are busy — keep under 30 min",
+                    fill = WF.colors.panel,
                     singleLine = false,
                 )
             }
@@ -406,16 +408,13 @@ internal fun MovePlanCardSheet(
             Spacer(Modifier.size(8.dp))
             PlanCardChip(card.emoji, card.title)
             Spacer(Modifier.size(14.dp))
-            LazyColumn(Modifier.fillMaxWidth()) {
+            LazyColumn(
+                Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 items(others, key = { it.date }) { other ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(WF.radius.sm))
-                            .clickable { onPick(other) }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    MoveTargetCard(other.emoji ?: "🍽️", RecipeGradient.brush(other.mealType), { onPick(other) }) {
                         Column(Modifier.weight(1f)) {
                             Text(MealsFormat.reviewDayLabel(other.date), style = WF.type.micro, color = WF.colors.ink3)
                             Text(other.title, style = WF.type.label, color = WF.colors.ink)
@@ -423,7 +422,6 @@ internal fun MovePlanCardSheet(
                     }
                 }
             }
-            Spacer(Modifier.size(WF.spacing.tabBarClearance))
         }
     }
 }

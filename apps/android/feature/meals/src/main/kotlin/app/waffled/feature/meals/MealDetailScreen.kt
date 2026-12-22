@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddShoppingCart
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -41,13 +40,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
-import app.waffled.core.design.WaffledEmojiTile
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import app.waffled.core.design.RecipeGradient
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Edit
+import java.time.LocalDate
+import java.util.Locale
+import java.time.format.TextStyle as JavaTextStyle
 
 /**
  * One saved **plate**'s detail: its dishes grouped by role, plus add-to-list.
@@ -56,8 +64,8 @@ import kotlinx.coroutines.launch
  * reading a synced mirror. The [summary] it is handed renders immediately — a planned slot
  * already knows the plate's name and dishes — and the real plate replaces it once fetched.
  *
- * **Scope:** Cook Mode, the Meal Builder editor and scheduling belong to the recipes
- * feature and are not built here; [onCookDish] is the seam for the first of those.
+ * Cook Mode, the Meal Builder and the schedule sheet belong to the recipes feature, so
+ * [MealDetailScreen] takes them from the host and hides whatever it is not given.
  */
 class MealDetailModel(
     private val api: MealsApi,
@@ -101,19 +109,48 @@ class MealDetailModel(
     suspend fun addToList() {
         val added = runCatching { api.addMealToGrocery(_meal.value.id) }.getOrNull()
         _message.value = when {
-            added == null -> "Couldn't add this meal to the list."
+            added == null -> "Couldn’t add this plate to the list."
             added == 1 -> "Added 1 item to the grocery list"
             else -> "Added $added items to the grocery list"
         }
         refreshBus?.bump(RefreshDomain.Lists)
     }
 
-    /** The plate's dishes grouped by role, in plate order, empty roles dropped. */
+    /** Copy the plate onto a night. False keeps the sheet open: nothing was scheduled. */
+    suspend fun schedule(date: String, mealType: String): Boolean {
+        val ok = runCatching { api.scheduleMeal(_meal.value.id, date, mealType) }.isSuccess
+        if (ok) {
+            val day = LocalDate.parse(date).dayOfWeek.getDisplayName(JavaTextStyle.FULL, Locale.getDefault())
+            _message.value = "Scheduled for $day $mealType."
+            refreshBus?.bump(RefreshDomain.Meals)
+        }
+        return ok
+    }
+
+    /** Role heading → its dishes, in plate order. Empty roles are dropped; an unknown one is a side. */
     fun groups(meal: MealDTO): List<Pair<String, List<MealDishDTO>>> {
-        val known = listOf("main", "side", "dessert")
-        val ordered = known + meal.recipes.map { it.role }.filterNot { it in known }.distinct()
-        return ordered.mapNotNull { role ->
-            meal.dishes(role).sortedBy { it.sortOrder }.takeIf { it.isNotEmpty() }?.let { role to it }
+        val byLabel = meal.recipes.sortedBy { it.sortOrder }.groupBy {
+            when (it.role) {
+                "main" -> "Main"
+                "dessert" -> "Dessert"
+                else -> "Sides"
+            }
+        }
+        return listOf("Main", "Sides", "Dessert").mapNotNull { label -> byLabel[label]?.let { label to it } }
+    }
+}
+
+/** What one dish can honestly say about its shopping. */
+internal sealed interface DishStock {
+    data object Unknown : DishStock
+    data object AllOnHand : DishStock
+    data class ToBuy(val count: Int) : DishStock
+
+    companion object {
+        fun of(dish: MealDishDTO): DishStock = when {
+            dish.toBuy > 0 -> ToBuy(dish.toBuy)
+            dish.onHand == null -> Unknown
+            else -> AllOnHand
         }
     }
 }
@@ -125,6 +162,21 @@ fun MealDetailScreen(
     onOpenRecipe: (String) -> Unit,
     modifier: Modifier = Modifier,
     onCookDish: ((MealDishDTO) -> Unit)? = null,
+    /** Cook the whole plate at once. Null hides the button. */
+    onCookMeal: ((MealDTO) -> Unit)? = null,
+    /** Open the meal builder on this plate. Null hides "Edit meal". */
+    onEdit: ((MealDTO) -> Unit)? = null,
+    /**
+     * Draw the day + slot picker. `onSchedule` returns false when nothing was scheduled, so
+     * the sheet can stay open. Null hides "Schedule…".
+     */
+    scheduleSheet: (
+        @Composable (
+            title: String,
+            onSchedule: suspend (date: String, mealType: String) -> Boolean,
+            onDismiss: () -> Unit,
+        ) -> Unit
+    )? = null,
 ) {
     val scope = rememberCoroutineScope()
     val meal by model.meal.collectAsStateWithLifecycle()
@@ -135,6 +187,7 @@ fun MealDetailScreen(
 
     val groups = remember(meal) { model.groups(meal) }
     var menuOpen by remember { mutableStateOf(false) }
+    var scheduling by remember { mutableStateOf(false) }
 
     Box(modifier.fillMaxSize().background(WF.colors.canvas)) {
         PullToRefreshBox(
@@ -150,64 +203,78 @@ fun MealDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "header") {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                meal.emojis.takeIf { it.isNotEmpty() }?.joinToString("") ?: "🍽️",
-                                style = TextStyle(fontSize = 28.sp),
-                            )
-                            Spacer(Modifier.size(6.dp))
-                            Text(meal.name, style = WF.type.title, color = WF.colors.ink)
-                            Spacer(Modifier.size(8.dp))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PlanTag("🍽️ Serves ${meal.servings}")
-                                val n = meal.recipeCount
-                                PlanTag("🥘 $n ${if (n == 1) "dish" else "dishes"}")
-                                meal.totalMinutes?.takeIf { it > 0 }?.let {
-                                    PlanTag("🕐 ${MealsFormat.hoursMinutes(it)}")
+                    WaffledCard {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    meal.emojis.takeIf { it.isNotEmpty() }?.joinToString("") ?: "🍽️",
+                                    style = TextStyle(fontSize = 28.sp),
+                                )
+                                Spacer(Modifier.size(6.dp))
+                                Text(meal.name, style = WF.type.title, color = WF.colors.ink)
+                                Spacer(Modifier.size(8.dp))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PlanTag("🍽️ Serves ${meal.servings}")
+                                    val n = meal.recipeCount
+                                    PlanTag("🥘 $n ${if (n == 1) "dish" else "dishes"}")
+                                    meal.totalMinutes?.takeIf { it > 0 }?.let {
+                                        PlanTag("🕐 ${MealsFormat.hoursMinutes(it)}")
+                                    }
                                 }
                             }
-                        }
-                        Box {
-                            Icon(
-                                Icons.Filled.MoreVert,
-                                contentDescription = "Meal actions",
-                                tint = WF.colors.ink2,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(WF.radius.pill))
-                                    .clickable { menuOpen = true }
-                                    .padding(7.dp),
-                            )
-                            MealRowMenu(
-                                expanded = menuOpen,
-                                onDismiss = { menuOpen = false },
-                                items = listOf(
-                                    MenuAction(
-                                        "Add meal to list",
-                                        Icons.Filled.AddShoppingCart,
-                                        onClick = { scope.launch { model.addToList() } },
+                            Box {
+                                Icon(
+                                    Icons.Filled.MoreHoriz,
+                                    contentDescription = "Meal actions",
+                                    tint = WF.colors.ink2,
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(WF.radius.pill))
+                                        .clickable { menuOpen = true }
+                                        .padding(7.dp),
+                                )
+                                MealRowMenu(
+                                    expanded = menuOpen,
+                                    onDismiss = { menuOpen = false },
+                                    items = listOfNotNull(
+                                        scheduleSheet?.let {
+                                            MenuAction("Schedule…", Icons.Outlined.CalendarMonth, onClick = { scheduling = true })
+                                        },
+                                        MenuAction(
+                                            "Add plate to list",
+                                            Icons.Filled.AddShoppingCart,
+                                            onClick = { scope.launch { model.addToList() } },
+                                        ),
+                                        onEdit?.let { edit ->
+                                            MenuAction("Edit meal", Icons.Outlined.Edit, onClick = { edit(meal) })
+                                        },
                                     ),
-                                ),
-                            )
+                                )
+                            }
+                        }
+                        PlateShopping(meal)
+                        if (onCookMeal != null && meal.recipes.isNotEmpty()) {
+                            CookMealButton { onCookMeal(meal) }
                         }
                     }
                 }
-                item(key = "shopping") { PlateShopping(meal) }
 
                 if (meal.recipes.isEmpty()) {
                     item(key = "empty") {
                         // A saved plate can genuinely have no dishes yet, which suppresses
                         // every role section — so say where dishes come from rather than
                         // showing a blank page.
-                        WaffledCard(padding = 14.dp) {
+                        WaffledCard(
+                            if (onEdit != null) Modifier.clickable { onEdit(meal) } else Modifier,
+                            padding = 14.dp,
+                        ) {
                             Text(
                                 "No dishes on this meal yet.",
                                 style = WF.type.label,
                                 color = WF.colors.ink,
                             )
                             Text(
-                                "Dishes are added in the meal builder.",
+                                if (onEdit != null) "Tap to open the builder and add a main." else "Dishes are added in the meal builder.",
                                 style = WF.type.caption,
                                 color = WF.colors.ink3,
                             )
@@ -216,9 +283,7 @@ fun MealDetailScreen(
                 }
 
                 groups.forEach { (role, dishes) ->
-                    item(key = "role-$role") {
-                        SectionLabel(role.replaceFirstChar { it.uppercase() })
-                    }
+                    item(key = "role-$role") { SectionLabel(role) }
                     items(dishes.size, key = { "$role-${dishes[it].recipeId}" }) { index ->
                         PlateDishRow(
                             dish = dishes[index],
@@ -233,6 +298,27 @@ fun MealDetailScreen(
             Toast(text, onDismiss = model::dismissMessage, modifier = Modifier.align(Alignment.TopCenter))
         }
     }
+
+    if (scheduling) scheduleSheet?.invoke(meal.name, model::schedule) { scheduling = false }
+}
+
+@Composable
+private fun CookMealButton(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(WF.radius.md)
+    // Hand-rolled: the shared CTA labels its fill in white, which disappears on `ink` in dark.
+    Text(
+        "👨‍🍳 Cook meal",
+        Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(WF.colors.ink)
+            .clickable(onClick = onClick)
+            .padding(vertical = 11.dp),
+        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+        color = WF.colors.onInk,
+        textAlign = TextAlign.Center,
+    )
 }
 
 /**
@@ -250,11 +336,12 @@ private fun PlateShopping(meal: MealDTO) {
         meal.toBuy == 0 && onHand != null && onHand.total > 0 ->
             Text(
                 "✓ Everything for this meal is on hand",
+                Modifier.padding(top = 8.dp),
                 style = WF.type.label,
                 color = WF.colors.success,
             )
         meal.toBuy > 0 ->
-            WaffledCard(padding = 12.dp) {
+            Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("${meal.toBuy} to buy", style = WF.type.label, color = WF.colors.ink)
                 // A bare count names nothing — the plate carries the actual shopping.
                 Text(
@@ -276,7 +363,15 @@ private fun PlateDishRow(dish: MealDishDTO, onOpen: () -> Unit, onCook: (() -> U
             horizontalArrangement = Arrangement.spacedBy(11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WaffledEmojiTile(emoji = dish.emoji ?: "🍽️", frame = 40.dp, size = 20.dp)
+            Box(
+                Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(remember(dish.category) { RecipeGradient.brush(dish.category) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(dish.emoji ?: RecipeGradient.emoji(dish.category), style = TextStyle(fontSize = 20.sp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     dish.displayTitle,
@@ -285,9 +380,18 @@ private fun PlateDishRow(dish: MealDishDTO, onOpen: () -> Unit, onCook: (() -> U
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    dish.totalMinutes?.let {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dish.totalMinutes?.takeIf { it > 0 }?.let {
                         Text("🕐 ${MealsFormat.hoursMinutes(it)}", style = WF.type.caption, color = WF.colors.ink3)
+                    }
+                    when (val stock = DishStock.of(dish)) {
+                        DishStock.Unknown -> Unit
+                        DishStock.AllOnHand -> Text(
+                            "✓ all on hand",
+                            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                            color = WF.colors.success,
+                        )
+                        is DishStock.ToBuy -> PlanTag("${stock.count} to buy")
                     }
                     dish.cook?.name?.let {
                         Text("👩‍🍳 $it", style = WF.type.caption, color = WF.colors.ink3)
@@ -295,18 +399,23 @@ private fun PlateDishRow(dish: MealDishDTO, onOpen: () -> Unit, onCook: (() -> U
                 }
             }
             if (onCook != null) {
-                Text(
-                    "Cook",
-                    style = WF.type.micro,
-                    // On the solid neutral `ink` fill, `onInk` — it flips to warm off-white
-                    // in dark, where literal white would vanish.
-                    color = WF.colors.onInk,
-                    modifier = Modifier
+                Row(
+                    Modifier
                         .clip(RoundedCornerShape(WF.radius.pill))
-                        .background(WF.colors.ink)
+                        .background(WF.colors.primary)
                         .clickable(onClick = onCook)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                )
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // White is right here: coral stays saturated in both themes.
+                    Icon(Icons.Filled.LocalFireDepartment, null, tint = Color.White, modifier = Modifier.size(12.dp))
+                    Text(
+                        "Cook",
+                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                }
             }
         }
     }

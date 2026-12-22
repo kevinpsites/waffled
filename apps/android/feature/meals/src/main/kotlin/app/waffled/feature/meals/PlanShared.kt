@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -41,7 +40,15 @@ import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.WaffledPrimaryCTA
 import app.waffled.core.design.WaffledSecondaryCTA
-import app.waffled.core.design.WaffledTextField
+import app.waffled.core.design.RecipeGradient
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 
 /**
  * The stateless leaf views shared by [PlanWeekSheet] and [PlanMonthSheet].
@@ -106,7 +113,7 @@ fun UseUpCard(
     onRemove: (String) -> Unit,
     modifier: Modifier = Modifier,
     title: String = "Use up first",
-    placeholder: String = "Add an ingredient",
+    placeholder: String = "+ Add",
 ) {
     WaffledCard(modifier = modifier, padding = 14.dp) {
         Text(title, style = WF.type.fieldTitle, color = WF.colors.ink)
@@ -136,17 +143,28 @@ fun UseUpCard(
                     )
                 }
             }
+            // Hand-rolled: the shared field is a full-width box, and this is one more chip.
+            BasicTextField(
+                value = input,
+                onValueChange = onInputChange,
+                singleLine = true,
+                textStyle = WF.type.body.copy(color = WF.colors.ink),
+                cursorBrush = SolidColor(WF.colors.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onAdd() }),
+                modifier = Modifier
+                    .width(140.dp)
+                    .clip(CircleShape)
+                    .background(WF.colors.panel)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                decorationBox = { inner ->
+                    Box {
+                        if (input.isEmpty()) Text(placeholder, style = WF.type.body, color = WF.colors.ink3)
+                        inner()
+                    }
+                },
+            )
         }
-        Spacer(Modifier.size(8.dp))
-        WaffledTextField(
-            value = input,
-            onValueChange = onInputChange,
-            placeholder = placeholder,
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
-            ),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onAdd() }),
-        )
     }
 }
 
@@ -307,8 +325,8 @@ fun MealPlanReviewCard(
                 .clip(shape)
                 .background(WF.colors.card)
                 .border(
-                    width = if (isLocked) 1.dp else 1.dp,
-                    color = if (isLocked) WF.colors.primary else WF.colors.hair,
+                    width = 1.dp,
+                    color = if (isLocked) WF.colors.primary.copy(alpha = 0.45f) else WF.colors.hair,
                     shape = shape,
                 )
                 .padding(13.dp),
@@ -324,7 +342,7 @@ fun MealPlanReviewCard(
                     Modifier
                         .size(46.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(WF.colors.panel),
+                        .background(remember(card.mealType) { RecipeGradient.brush(card.mealType) }),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(card.emoji ?: "🍽️", style = TextStyle(fontSize = 26.sp))
@@ -377,8 +395,8 @@ fun MealPlanReviewCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                PlanActionChip(Icons.Filled.SwapHoriz, "Swap", !actionsDisabled, onSwap)
-                PlanActionChip(Icons.Filled.Book, "Pick", !actionsDisabled, onPick)
+                PlanActionChip(Icons.Filled.Autorenew, "Swap", !actionsDisabled, onSwap)
+                PlanActionChip(Icons.AutoMirrored.Outlined.MenuBook, "Pick", !actionsDisabled, onPick)
                 // Replaces the iOS drag-onto-another-night: same outcome, discoverable,
                 // and it works one-handed.
                 PlanActionChip(Icons.Filled.SwapHoriz, "Move", !actionsDisabled, onMove)

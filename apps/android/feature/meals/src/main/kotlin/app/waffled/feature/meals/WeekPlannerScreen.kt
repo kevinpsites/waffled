@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -46,6 +45,8 @@ import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.model.RecipeRef
 import kotlinx.coroutines.launch
+import app.waffled.core.design.RecipeGradient
+import androidx.compose.material.icons.filled.MoreHoriz
 
 /**
  * The weekly meal planner — a day-by-day list of what is planned, with plan / change /
@@ -219,7 +220,7 @@ private fun DayCard(
                     "TODAY",
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(WF.colors.primaryT)
+                        .background(WF.colors.primary.copy(alpha = 0.12f))
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                     style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Black),
                     color = WF.colors.primary,
@@ -254,6 +255,7 @@ private fun EntryRow(
     onRemove: (WeekEntryDTO) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    val category = entry.recipe?.category ?: entry.mealType
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(11.dp),
@@ -271,7 +273,7 @@ private fun EntryRow(
                 Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(11.dp))
-                    .background(WF.colors.panel),
+                    .background(remember(category) { RecipeGradient.brush(category) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(entry.displayEmoji, style = TextStyle(fontSize = 22.sp))
@@ -303,7 +305,7 @@ private fun EntryRow(
         }
         Box {
             Icon(
-                Icons.Filled.MoreVert,
+                Icons.Filled.MoreHoriz,
                 contentDescription = "Actions for ${entry.displayTitle}",
                 tint = WF.colors.ink3,
                 modifier = Modifier

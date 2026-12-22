@@ -2,7 +2,6 @@ package app.waffled.feature.meals
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import androidx.compose.foundation.layout.Row
 
 /**
  * Plans a ready-to-eat pantry item onto a night as a free-text entry named for it — the
@@ -92,6 +92,7 @@ fun PlanLeftoverSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = WF.colors.canvas,
+        dragHandle = null,
     ) {
         SheetHeader("Plan $title", onDismiss)
         Column(
@@ -107,12 +108,13 @@ fun PlanLeftoverSheet(
                 )
             }
             WaffledFieldCard(title = "Which day?") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PlanLeftoverModel.dayChoices(today).forEach { d ->
                         WeekdayToggleChip(
                             label = if (d == today) "Today" else MealsFormat.weekdayShort(d).lowercase().replaceFirstChar { it.uppercase() },
                             isOn = d == day,
                             onClick = { day = d },
+                            modifier = Modifier.weight(if (d == today) 1.35f else 1f),
                         )
                     }
                 }

@@ -1,12 +1,10 @@
 package app.waffled.feature.meals
 
 import app.waffled.core.model.HouseholdWeekStart
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -81,6 +79,7 @@ fun PlanMonthSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = WF.colors.canvas,
+        dragHandle = null,
     ) {
         Column(Modifier.fillMaxSize()) {
             SheetHeader("Plan $monthLabel", onDismiss)
@@ -163,12 +162,13 @@ private fun MonthConfig(model: PlanMonthModel, monthLabel: String, onSuggest: ()
             )
 
             WaffledFieldCard(title = "Which days?") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DAY_NAMES.forEachIndexed { dow, name ->
                         WeekdayToggleChip(
                             label = name,
                             isOn = dow in weekdays,
                             onClick = { model.toggleWeekday(dow) },
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
@@ -251,6 +251,7 @@ private fun MonthConfig(model: PlanMonthModel, monthLabel: String, onSuggest: ()
                     value = keepInMind,
                     onValueChange = { model.keepInMind.value = it },
                     placeholder = "e.g. school nights are hectic · no pork",
+                    fill = WF.colors.panel,
                     singleLine = false,
                 )
             }
