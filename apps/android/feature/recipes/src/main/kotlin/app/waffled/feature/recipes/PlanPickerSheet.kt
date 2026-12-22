@@ -21,15 +21,10 @@ import kotlinx.coroutines.withContext
 typealias PickerCreator = @Composable (onMade: (id: String) -> Unit, onCancel: () -> Unit) -> Unit
 
 /**
- * The Plan's day picker: the Cookbook, choosing instead of opening. A card or a new recipe or
- * meal is chosen at once; a no-recipe night asks for its one optional line first, and Name it
- * yourself for the name.
- *
- * It calls [onChoose] or [onClear] and then [onDismiss] itself, so the caller must run its
- * write in a scope that outlives this sheet.
- *
- * [recipeEditor] and [mealBuilder] fill the page over the picker; without one, its button is
- * hidden. [recipesOnly] drops meals, the no-recipe nights and the type filter.
+ * The Plan's day picker: the Cookbook, choosing instead of opening. It calls [onChoose] or
+ * [onClear] and then [onDismiss], so the caller's write needs a scope that outlives the sheet.
+ * Without [recipeEditor] or [mealBuilder] its button is hidden; [recipesOnly] drops meals, the
+ * no-recipe nights and the type filter.
  */
 @Composable
 fun PlanPickerSheet(

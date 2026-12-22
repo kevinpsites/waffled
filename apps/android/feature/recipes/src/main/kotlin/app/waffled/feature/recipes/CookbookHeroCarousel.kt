@@ -132,7 +132,7 @@ internal fun CookbookHeroCard(
                 ) {
                     if (hero.canCook) {
                         WaffledActionPill(
-                            if (starting) "Starting…" else "Start cooking",
+                            "Start cooking",
                             icon = Icons.Filled.PlayArrow,
                             prominent = true,
                             enabled = !starting,

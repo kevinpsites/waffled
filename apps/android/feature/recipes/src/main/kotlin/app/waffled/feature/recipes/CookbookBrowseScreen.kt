@@ -168,6 +168,8 @@ internal fun CookbookBrowseContent(
         CookbookBrowseMenu.sections(homeState.rowOptions, homeState.counts, pick?.recipesOnly == true, pick?.hiding)
     }
     val title = state.title(sections)
+    // The field's own copy: a value that comes back through the model's flow can drop fast typing.
+    var typed by rememberSaveable(request.set) { mutableStateOf(request.query) }
 
     LaunchedEffect(request) {
         // Typing waits a beat before asking.
@@ -205,10 +207,10 @@ internal fun CookbookBrowseContent(
                     // The outer box lets the field stop at its own width inside a full-width item.
                     Box {
                         CookbookSearchField(
-                            request.query,
+                            typed,
                             "Search ${title.lowercase()}",
                             Modifier.widthIn(max = if (compact) Dp.Unspecified else 420.dp),
-                            onText = model::setQuery,
+                            onText = { typed = it; model.setQuery(it) },
                         )
                     }
                 }

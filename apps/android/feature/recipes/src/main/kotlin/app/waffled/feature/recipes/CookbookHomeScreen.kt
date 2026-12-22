@@ -227,7 +227,8 @@ internal fun CookbookHomeContent(
     var refreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(model, state.filters) { model.load() }
-    LaunchedEffect(recipes) { if (recipes.recipes.isEmpty()) recipes.load() }
+    // The tab comes back from the recipe editor and detail, which change the library under it.
+    LaunchedEffect(recipes) { if (pick == null || recipes.recipes.isEmpty()) recipes.load() }
     LaunchedEffect(model) {
         model.changes.collect {
             launch { recipes.load() }

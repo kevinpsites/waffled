@@ -1,7 +1,12 @@
 package app.waffled.feature.recipes
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -14,8 +19,13 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledPageBar
 import app.waffled.core.food.CookbookCard
 import app.waffled.core.food.CookbookMealCard
@@ -81,7 +91,19 @@ internal fun CookbookPickStack(
     CookbookPageDialog(onBack = back) {
         val grid = browsing
         if (grid == null) {
-            WaffledPageBar(title, onBack = null, sideRoom = 84.dp) {
+            // Not WaffledPageBar: centring the title would cut its date off on a phone.
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title,
+                    Modifier.weight(1f),
+                    style = WF.type.size(17.sp, FontWeight.SemiBold),
+                    color = WF.colors.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (pick.collect != null) CookbookBarAction("Done", strong = true, onClick = onDismiss)
                 else CookbookBarAction("Cancel", onClick = onDismiss)
             }
