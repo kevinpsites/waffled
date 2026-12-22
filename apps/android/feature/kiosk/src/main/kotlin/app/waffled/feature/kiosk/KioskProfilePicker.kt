@@ -358,7 +358,7 @@ fun KioskPinPad(profile: KioskProfile, onDismiss: () -> Unit, onSubmit: suspend 
 }
 
 /**
- * A card floating over the dimmed picker, with a ✕. The dialog wraps its content: a
+ * A card floating over the dimmed page, with a ✕. The dialog wraps its content: a
  * full-screen one would leave the system bars dimmed as strips and swallow outside taps.
  */
 @Composable
@@ -518,68 +518,65 @@ internal fun ConfirmChip(label: String, fill: Color, fg: Color, modifier: Modifi
 @Composable
 fun KioskCodeEntrySheet(kiosk: KioskMode, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var code by remember { mutableStateOf("") }
-    var label by remember { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var label by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(WF.colors.canvas)) {
-            Column(
-                Modifier.align(Alignment.TopCenter).widthIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text("Shared kiosk", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink)
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("🖥️", style = TextStyle(fontSize = 52.sp))
-                    Text(
-                        "Use this tablet as a family hub",
-                        style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                        color = WF.colors.ink,
-                    )
-                    Text(
-                        "Everyone in the household taps their own face to sign in — no shared password.",
-                        style = TextStyle(fontSize = 14.sp, textAlign = TextAlign.Center),
-                        color = WF.colors.ink3,
-                    )
-                }
-                WaffledTextField(
-                    value = code,
-                    onValueChange = { code = it.uppercase(); error = null },
-                    label = "Pairing code",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                WaffledTextField(
-                    value = label,
-                    onValueChange = { label = it },
-                    label = "Name this display (optional)",
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                error?.let {
-                    Text(it, Modifier.fillMaxWidth(), style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = WF.colors.primary)
-                }
-                app.waffled.core.design.WaffledPrimaryCTA(
-                    label = if (busy) "Setting up…" else "Set up this tablet",
-                    isDisabled = !KioskCodeEntry.canSubmit(code, busy),
-                    onClick = {
-                        busy = true
-                        error = null
-                        scope.launch {
-                            error = kiosk.enableViaCode(code, label)
-                            busy = false
-                            if (error == null) onDismiss()
-                        }
-                    },
+    PickerDialogCard(onDismiss = { if (!busy) onDismiss() }) {
+        Column(
+            Modifier.align(Alignment.TopCenter).widthIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("Shared kiosk", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("🖥️", style = TextStyle(fontSize = 52.sp))
+                Text(
+                    "Use this tablet as a family hub",
+                    style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                    color = WF.colors.ink,
                 )
                 Text(
-                    "Ask an adult to open Waffled → Settings → Display & Kiosk → “Pair a kiosk” to get a code. It’s one-time and expires in about 10 minutes.",
-                    style = TextStyle(fontSize = 12.5.sp, textAlign = TextAlign.Center, fontFamily = FontFamily.Default),
+                    "Everyone in the household taps their own face to sign in — no shared password.",
+                    style = TextStyle(fontSize = 14.sp, textAlign = TextAlign.Center),
                     color = WF.colors.ink3,
                 )
             }
-            CloseButton(Modifier.align(Alignment.TopEnd).padding(20.dp)) { if (!busy) onDismiss() }
+            WaffledTextField(
+                value = code,
+                onValueChange = { code = it.uppercase(); error = null },
+                label = "Pairing code",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            WaffledTextField(
+                value = label,
+                onValueChange = { label = it },
+                label = "Name this display (optional)",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            error?.let {
+                Text(it, Modifier.fillMaxWidth(), style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = WF.colors.primary)
+            }
+            app.waffled.core.design.WaffledPrimaryCTA(
+                label = if (busy) "Setting up…" else "Set up this tablet",
+                isDisabled = !KioskCodeEntry.canSubmit(code, busy),
+                onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        error = kiosk.enableViaCode(code, label)
+                        busy = false
+                        if (error == null) onDismiss()
+                    }
+                },
+            )
+            Text(
+                "Ask an adult to open Waffled → Settings → Display & Kiosk → “Pair a kiosk” to get a code. It’s one-time and expires in about 10 minutes.",
+                style = TextStyle(fontSize = 12.5.sp, textAlign = TextAlign.Center, fontFamily = FontFamily.Default),
+                color = WF.colors.ink3,
+            )
         }
     }
 }

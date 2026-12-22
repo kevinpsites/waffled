@@ -1,5 +1,6 @@
 package app.waffled.feature.family
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,12 +8,15 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,14 +50,20 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.AvatarFromHex
+import app.waffled.core.design.DisclosureChevron
 import app.waffled.core.design.FamilyColor
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
@@ -87,9 +98,10 @@ class PersonSpotlightSlots(
 )
 
 /**
- * The per-person spotlight — tap anyone on the Family hub. The port of iOS `PersonView`
- * (phone layout): stats, saving-toward, their day (events + chores), whole-person
- * balance, goals, currencies and recent ledger, and reward redemptions.
+ * The per-person spotlight — tap anyone on the Family hub. The port of iOS `PersonView`:
+ * stats, saving-toward, their day (events + chores), whole-person balance, goals,
+ * currencies and recent ledger, and reward redemptions. On a tablet ([kiosk]) these fall
+ * into collapsible groups with the cards in pairs.
  *
  * [onAward] / [onTrade] are null when the action isn't offered (no `reward.grant`, or no
  * conversions); `app` shows the sheets and reloads [model] after.
@@ -108,6 +120,7 @@ fun PersonScreen(
     onAward: (() -> Unit)? = null,
     onTrade: (() -> Unit)? = null,
     slots: PersonSpotlightSlots = PersonSpotlightSlots(),
+    kiosk: Boolean = false,
 ) {
     val s by model.state.collectAsStateWithLifecycle()
     val coroutines = rememberCoroutineScope()
@@ -122,17 +135,39 @@ fun PersonScreen(
 
     LaunchedEffect(model.personId) { model.load() }
 
+    val day: @Composable () -> Unit = {
+        DayList(
+            events = events,
+            chores = s.chores,
+            loading = s.loading,
+            zone = zone,
+            choreRow = slots.choreRow,
+            onOpenEvent = onOpenEvent,
+            symbolFor = { PersonSpotlight.symbol(ov, it) },
+            onToggle = { c ->
+                if (PersonSpotlight.needsPhotoToFinish(c)) onOpen(HubRoute.Chores)
+                else coroutines.launch { model.toggleChore(c.id) }
+            },
+        )
+    }
+    val savingToward: @Composable () -> Unit = {
+        ov?.raw?.let { raw -> slots.savingToward(raw, PersonSpotlight.maySpend(me, model.personId), reload) }
+    }
+
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { coroutines.launch { refreshing = true; model.load(); refreshing = false } },
-        modifier = modifier.fillMaxSize().background(WF.colors.canvas),
+        modifier = modifier
+            .fillMaxSize()
+            .background(WF.colors.canvas)
+            .then(if (kiosk) Modifier.recalculateWindowInsets().navigationBarsPadding() else Modifier),
     ) {
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
-                .padding(top = 8.dp, bottom = WF.spacing.tabBarClearance),
+                .padding(top = 8.dp, bottom = if (kiosk) 24.dp else WF.spacing.tabBarClearance),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Header(ov)
@@ -140,30 +175,105 @@ fun PersonScreen(
             slots.waffledBite?.invoke(model.personId, firstName)
             ov?.planningFocus?.let { slots.planningFocus(it) }
             StatCards(s, slots, onOpen)
-            ov?.raw?.let { raw -> slots.savingToward(raw, PersonSpotlight.maySpend(me, model.personId), reload) }
 
-            SectionLabel("${firstName.uppercase()}’S DAY")
-            DayList(
-                events = events,
-                chores = s.chores,
-                loading = s.loading,
-                zone = zone,
-                choreRow = slots.choreRow,
-                onOpenEvent = onOpenEvent,
-                symbolFor = { PersonSpotlight.symbol(ov, it) },
-                onToggle = { c ->
-                    if (PersonSpotlight.needsPhotoToFinish(c)) onOpen(HubRoute.Chores)
-                    else coroutines.launch { model.toggleChore(c.id) }
-                },
-            )
-
-            if (ov != null) {
-                if (ov.categoryBalance.any { it.goalCount > 0 }) BalanceCard(ov, slots)
-                if (ov.goals.isNotEmpty()) GoalsCard(ov, firstName, slots, onOpen)
-                CurrenciesCard(ov, onAward, onTrade)
-                if (ov.redemptions.isNotEmpty()) RedemptionsCard(ov)
+            if (kiosk) {
+                CollapsibleGroup("$firstName’s day", "${model.personId}:day") {
+                    day()
+                    AddButton(firstName, onAdd)
+                }
+                if (ov != null) {
+                    val group = PersonSpotlight.goalsGroup(ov)
+                    if (group != GoalsGroup.None) {
+                        CollapsibleGroup("Goals & balance", "${model.personId}:goals") {
+                            when (group) {
+                                GoalsGroup.BalanceOnly -> BalanceCard(ov, slots)
+                                GoalsGroup.GoalsOnly -> GoalsCard(ov, firstName, slots, onOpen)
+                                else -> CardPair(
+                                    left = { BalanceCard(ov, slots) },
+                                    right = { GoalsCard(ov, firstName, slots, onOpen) },
+                                )
+                            }
+                        }
+                    }
+                    CollapsibleGroup("Rewards & currencies", "${model.personId}:rewards") {
+                        CardPair(
+                            left = {
+                                savingToward()
+                                if (ov.redemptions.isNotEmpty()) RedemptionsCard(ov)
+                            },
+                            right = { CurrenciesCard(ov, onAward, onTrade) },
+                        )
+                    }
+                }
+            } else {
+                savingToward()
+                SectionLabel("$firstName’s day")
+                day()
+                if (ov != null) {
+                    if (PersonSpotlight.showsBalance(ov)) BalanceCard(ov, slots)
+                    if (ov.goals.isNotEmpty()) GoalsCard(ov, firstName, slots, onOpen)
+                    CurrenciesCard(ov, onAward, onTrade)
+                    if (ov.redemptions.isNotEmpty()) RedemptionsCard(ov)
+                }
+                AddButton(firstName, onAdd)
             }
-            AddButton(firstName, onAdd)
+        }
+    }
+}
+
+// ---- the tablet's groups ------------------------------------------------------
+
+/** A titled group whose whole header row folds it away. [stateKey] keeps each fold apart. */
+@Composable
+private fun CollapsibleGroup(title: String, stateKey: String, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable(stateKey) { mutableStateOf(true) }
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(WF.radius.sm))
+                .clickable(role = Role.Button) { open = !open }
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                .padding(top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionLabel(title, Modifier.weight(1f))
+            DisclosureChevron(isOpen = open, size = 13.dp)
+        }
+        AnimatedVisibility(open) {
+            Column(
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+/**
+ * Two stacks of cards side by side, or one above the other on a narrow page. [left] may
+ * hold a slot that draws nothing, which only measuring reveals; [right] then has the row.
+ */
+@Composable
+private fun CardPair(left: @Composable ColumnScope.() -> Unit, right: @Composable ColumnScope.() -> Unit) {
+    val stack = Arrangement.spacedBy(16.dp)
+    Layout(
+        content = {
+            Column(verticalArrangement = stack, content = left)
+            Column(verticalArrangement = stack, content = right)
+        },
+    ) { (leftSide, rightSide), constraints ->
+        val width = constraints.maxWidth
+        val gap = 16.dp.roundToPx()
+        val pairs = PersonSpotlight.pairsCards(width.toDp().value)
+        val halfWidth = if (pairs) (width - gap) / 2 else width
+        val l = leftSide.measure(Constraints.fixedWidth(halfWidth))
+        val beside = pairs && l.height > 0
+        val r = rightSide.measure(Constraints.fixedWidth(if (beside) halfWidth else width))
+        val rightTop = if (beside || l.height == 0) 0 else l.height + gap
+        layout(width, maxOf(l.height, rightTop + r.height)) {
+            l.placeRelative(0, 0)
+            r.placeRelative(if (beside) halfWidth + gap else 0, rightTop)
         }
     }
 }
@@ -450,7 +560,7 @@ private fun GoalsCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text(g.emoji ?: "🎯", style = TextStyle(fontSize = 17.sp))
+                    Text(PersonSpotlight.goalEmoji(ov, g), style = TextStyle(fontSize = 17.sp))
                     Row(
                         Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,

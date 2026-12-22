@@ -1,5 +1,6 @@
 package app.waffled.feature.kiosk
 
+import kotlin.test.assertEquals
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -52,5 +53,11 @@ class KioskRailHighlightTest {
         assertFalse(KioskRail.isHighlighted(KioskNav.More, KioskNav.Settings, defaultPins))
         assertFalse(KioskRail.isHighlighted(KioskNav.More, KioskNav.Today, defaultPins))
         assertFalse(KioskRail.isHighlighted(KioskNav.More, KioskNav.Calendar, defaultPins))
+    }
+
+    @Test fun moreShowsThreeTilesAcrossUnlessThePageIsNarrow() {
+        assertEquals(3, KioskMore.columns(1184f))
+        assertEquals(3, KioskMore.columns(800f))
+        assertEquals(2, KioskMore.columns(600f))
     }
 }

@@ -282,4 +282,18 @@ class KioskTimeGridTest {
         assertTrue(KioskCalendar.showsNowLine(KioskCalendar.weekDays(today, HouseholdWeekStart.Sunday), today))
         assertFalse(KioskCalendar.showsNowLine(listOf(d("2026-10-20")), today))
     }
+
+    // ---- narrow tablets ----
+
+    @Test fun theHeaderTakesTwoRowsWhereItsTitleWouldBeSqueezed() {
+        assertFalse(KioskCalendar.stacksHeader(1128f))
+        assertTrue(KioskCalendar.stacksHeader(744f))
+        assertTrue(KioskCalendar.stacksHeader(544f))
+    }
+
+    @Test fun theSidePanelGoesBelowOnTheNarrowestTablets() {
+        assertFalse(KioskCalendar.stacksPanel(1128f))
+        assertFalse(KioskCalendar.stacksPanel(744f))
+        assertTrue(KioskCalendar.stacksPanel(544f))
+    }
 }

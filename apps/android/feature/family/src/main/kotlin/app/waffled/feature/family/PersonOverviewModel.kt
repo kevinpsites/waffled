@@ -117,6 +117,9 @@ data class SpotlightBalance(
 /** What a chore's tick shows: finished, waiting on a parent, needing a photo, or open. */
 enum class ChoreTick { Done, Awaiting, NeedsPhoto, Open }
 
+/** What the tablet's "Goals & balance" group has to show. */
+enum class GoalsGroup { None, BalanceOnly, GoalsOnly, Both }
+
 /** The spotlight's pure rules, kept out of the composable so they are testable. */
 object PersonSpotlight {
 
@@ -150,6 +153,27 @@ object PersonSpotlight {
         val match = all.firstOrNull { it.key == currency } ?: all.firstOrNull { it.isDefault }
         return match?.symbol?.takeIf { it.isNotEmpty() } ?: "⭐"
     }
+
+    fun showsBalance(overview: FamilyApi.PersonOverview): Boolean = overview.categoryBalance.any { it.goalCount > 0 }
+
+    fun goalsGroup(overview: FamilyApi.PersonOverview): GoalsGroup {
+        val balance = showsBalance(overview)
+        val goals = overview.goals.isNotEmpty()
+        return when {
+            balance && goals -> GoalsGroup.Both
+            balance -> GoalsGroup.BalanceOnly
+            goals -> GoalsGroup.GoalsOnly
+            else -> GoalsGroup.None
+        }
+    }
+
+    /** Whether cards sit in pairs across [widthDp] of content, or fall to one column. */
+    fun pairsCards(widthDp: Float): Boolean = widthDp >= 680f
+
+    fun goalEmoji(overview: FamilyApi.PersonOverview, goal: FamilyApi.PersonOverview.Goal): String =
+        goal.emoji
+            ?: overview.categoryBalance.firstOrNull { it.category == goal.category }?.emoji?.takeIf { it.isNotEmpty() }
+            ?: "🎯"
 
     fun tick(inst: FamilyApi.ChoreInstance): ChoreTick = when {
         inst.status == "done" -> ChoreTick.Done

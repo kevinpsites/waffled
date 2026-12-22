@@ -101,20 +101,50 @@ object KioskRail {
 
     fun pin(raw: String?, nav: KioskNav, modules: ModuleGate, rewardsOn: Boolean): String {
         val pins = pinned(raw, modules, rewardsOn)
-        if (pins.size >= MAX_ITEMS || nav in pins || nav !in choosable) return serialize(pins)
-        return serialize(pins + nav)
+        if (pins.size >= MAX_ITEMS || nav in pins || nav !in choosable) return serialize(parse(raw))
+        return rewrite(raw, pins + nav, modules, rewardsOn)
     }
 
     fun move(raw: String?, from: Int, to: Int, modules: ModuleGate, rewardsOn: Boolean): String {
         val pins = pinned(raw, modules, rewardsOn).toMutableList()
-        if (from !in pins.indices) return serialize(pins)
+        if (from !in pins.indices) return serialize(parse(raw))
         val item = pins.removeAt(from)
         pins.add(to.coerceIn(0, pins.size), item)
-        return serialize(pins)
+        return rewrite(raw, pins, modules, rewardsOn)
     }
 
-    fun remove(raw: String?, nav: KioskNav, modules: ModuleGate, rewardsOn: Boolean): String =
-        serialize(pinned(raw, modules, rewardsOn) - nav)
+    fun remove(raw: String?, nav: KioskNav): String = serialize(parse(raw) - nav)
+
+    /** [order] after the pin keyed [from] is dragged onto the place of the one keyed [to]. */
+    fun passed(order: List<KioskNav>, from: Any, to: Any): List<KioskNav> {
+        val start = order.indexOfFirst { it.raw == from }
+        val end = order.indexOfFirst { it.raw == to }
+        if (start < 0 || end < 0) return order
+        return order.toMutableList().apply { add(end, removeAt(start)) }
+    }
+
+    /** What to store once a drag ends on [order]. */
+    fun reordered(raw: String?, order: List<KioskNav>, modules: ModuleGate, rewardsOn: Boolean): String {
+        val pins = pinned(raw, modules, rewardsOn)
+        return rewrite(raw, order.filter { it in pins } + (pins - order.toSet()), modules, rewardsOn)
+    }
+
+    /**
+     * [visible] written back around the pins whose module is off, which keep their places
+     * so turning the module on again restores them. They go first when the rail is full.
+     */
+    private fun rewrite(raw: String?, visible: List<KioskNav>, modules: ModuleGate, rewardsOn: Boolean): String {
+        val next = visible.toMutableList()
+        val out = mutableListOf<KioskNav>()
+        for (nav in parse(raw)) {
+            if (!moduleEnabled(nav, modules, rewardsOn)) out += nav else next.removeFirstOrNull()?.let(out::add)
+        }
+        out += next
+        while (out.size > MAX_ITEMS) {
+            out.removeAt(out.indexOfLast { !moduleEnabled(it, modules, rewardsOn) }.takeIf { it >= 0 } ?: out.lastIndex)
+        }
+        return serialize(out)
+    }
 }
 
 data class KioskInsets(val top: Float = 0f, val left: Float = 0f, val bottom: Float = 0f, val right: Float = 0f)
@@ -141,6 +171,9 @@ object KioskShellLayout {
 /** The More grid's tiles. The accent is a key so this stays free of composable reads. */
 object KioskMore {
     const val FALLBACK_EMOJI = "✨"
+
+    /** Tiles across a page [widthDp] wide. */
+    fun columns(widthDp: Float): Int = if (widthDp < 700f) 2 else 3
 
     enum class Accent { Person1, Person2, Person3, Person4, Warn, Success, Info, Primary, Panel }
 

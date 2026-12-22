@@ -5,16 +5,21 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -62,7 +67,7 @@ import app.waffled.core.design.WaffledPrimaryCTA
 import app.waffled.core.design.WaffledTextField
 
 /**
- * The new/edit goal form — the phone port of the iOS `GoalCreateSheet`.
+ * The new/edit goal form — the port of the iOS `GoalCreateSheet`.
  *
  * Every rule this renders lives in [GoalDraft] (the counting model, validation, the
  * milestone ladder, the request body). This file is a thin renderer over that state, which
@@ -73,8 +78,8 @@ import app.waffled.core.design.WaffledTextField
  * section is gated off exactly as iOS gates on `isHealthDataAvailable()`. A goal already
  * linked on iOS keeps its link — the health fields are never written (see `GoalDraft.body`).
  *
- * **Scope:** phone layout only — the iPad two-pane form with its live-preview stage is a
- * later phase.
+ * On a tablet ([kiosk]) it fills a page: Create moves to the top bar and, where the width
+ * allows, a large live preview stands beside the form.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -93,6 +98,7 @@ fun GoalCreateSheet(
     loadGoals: (suspend (listId: String) -> List<GoalsApi.Goal>)? = null,
     /** The goal being edited, so it is never named as replacing itself. */
     editingId: String? = null,
+    kiosk: Boolean = false,
     /** (body, goalListId) — the body comes straight from [GoalDraft.body]. */
     onSubmit: (kotlinx.serialization.json.JsonObject, String?) -> Unit,
 ) {
@@ -114,6 +120,212 @@ fun GoalCreateSheet(
         // Focus asked for while the sheet is still sliding up is dropped.
         delay(300)
         titleFocus.requestFocus()
+    }
+
+    val submit = {
+        // Participants follow the chosen list. When that yields nothing — a goal
+        // in no list, or a list this client hasn't fetched — `body()` falls back
+        // to the goal's existing participants rather than un-assigning everyone.
+        val memberIds = lists.firstOrNull { it.id == draft.goalListId }
+            ?.members?.map { it.personId }.orEmpty()
+        onSubmit(draft.body(memberIds), draft.goalListId)
+        onDismiss()
+    }
+    val form: @Composable () -> Unit = {
+        FormSection(
+            "Name your goal",
+            hint = if (kiosk) "A short, motivating title your family will see." else null,
+            first = true,
+        ) {
+            TitleField(draft.title, titleFocus) { draft = draft.copy(title = it) }
+        }
+
+        FormSection(
+            "Who's it for?",
+            hint = if (lockedGroupId == null) {
+                "Pick a goal list — the people in it share this goal."
+            } else {
+                "The group you're planning for — this goal joins it."
+            },
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+            ) {
+                GoalDraft.groupChoices(lists, lockedGroupId).forEach { list ->
+                    GoalChip(
+                        text = list.name,
+                        selected = draft.goalListId == list.id,
+                        onClick = { draft = draft.copy(goalListId = list.id) },
+                        leading = { AvatarStack(list.members, size = 20.dp) },
+                    )
+                }
+                if (allowNewGroup && lockedGroupId == null) {
+                    NewGroupChip(onCreateList)
+                }
+            }
+        }
+
+        FormSection("How do you measure it?", hint = "This shapes how progress is logged and shown.") {
+            Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.md)) {
+                MEASURES.chunked(if (kiosk) 2 else 1).forEach { line ->
+                    Row(
+                        Modifier.height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(WF.spacing.md),
+                    ) {
+                        line.forEach { measure ->
+                            MeasureCard(
+                                measure = measure,
+                                selected = draft.goalType == measure.key,
+                                onClick = { draft = draft.selectMeasure(measure.key) },
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
+                        }
+                    }
+                }
+
+                when {
+                    draft.isChecklist -> StepsEditor(
+                        steps = draft.steps,
+                        onChange = { draft = draft.copy(steps = it) },
+                    )
+
+                    draft.isHabit -> Row(
+                        horizontalArrangement = Arrangement.spacedBy(WF.spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CenteredNumberField(
+                            value = draft.habitPer,
+                            onValueChange = { draft = draft.copy(habitPer = it).reDeriveIfUntouched() },
+                            modifier = Modifier.width(70.dp),
+                            description = "Times",
+                        )
+                        Text("× a", style = WF.type.label, color = WF.colors.ink2)
+                        listOf("day", "week", "month").forEach { period ->
+                            GoalChip(
+                                text = period,
+                                selected = draft.habitPeriod == period,
+                                onClick = { draft = draft.copy(habitPeriod = period) },
+                            )
+                        }
+                    }
+
+                    else -> Row(
+                        horizontalArrangement = Arrangement.spacedBy(WF.spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CenteredNumberField(
+                            value = draft.target,
+                            onValueChange = { draft = draft.copy(target = it).reDeriveIfUntouched() },
+                            modifier = Modifier.width(90.dp),
+                            description = "Target",
+                        )
+                        WaffledTextField(
+                            value = draft.unit,
+                            onValueChange = { draft = draft.copy(unit = it) },
+                            placeholder = "hours",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                ToggleRow(
+                    emoji = "📅",
+                    title = when {
+                        draft.isChecklist -> "Finish by a date"
+                        draft.isHabit -> "Keep it up until"
+                        else -> "Set a deadline"
+                    },
+                    subtitle = "Optional",
+                    checked = draft.hasDeadline,
+                    onChange = { draft = draft.copy(hasDeadline = it) },
+                )
+                if (draft.hasDeadline) {
+                    GoalDayChip(draft.deadline, onPick = { draft = draft.copy(deadline = it) })
+                }
+
+                // Shared-vs-each only matters once a measure with a per-person dimension is
+                // chosen, and never for a checklist.
+                if (!draft.isChecklist && (draft.selectedListIn(lists)?.members?.size ?: 0) > 1) {
+                    SegmentedPair(
+                        leftLabel = if (draft.isHabit) "One shared streak" else "One shared total",
+                        rightLabel = if (draft.isHabit) "Each keeps their own" else "Each tracks their own",
+                        leftSelected = draft.shared,
+                        onLeft = { draft = draft.setSharedMode() },
+                        onRight = { draft = draft.setEachMode() },
+                    )
+                    CountReveal(draft = draft, lists = lists, onChoose = { draft = draft.setCountChoice(it) })
+                }
+            }
+        }
+
+        FormSection("Category", hint = "Where this counts toward a balanced life.") {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+            ) {
+                GoalDraft.CATEGORIES.forEach { key ->
+                    GoalChip(
+                        text = "${goalCategoryEmoji(key)} ${GoalDraft.CATEGORY_LABELS[key] ?: key}",
+                        selected = draft.category == key,
+                        onClick = { draft = draft.copy(category = key) },
+                        tint = goalCategoryColor(key),
+                    )
+                }
+            }
+        }
+
+        FormSection("Extras", hint = "All optional. Turn on only what this goal needs.") {
+            Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.lg)) {
+                TierPicker(draft.tier, replaces, onPick = { draft = draft.withTier(it) })
+
+                ToggleRow(
+                    emoji = "🏆",
+                    title = "Milestones & rewards",
+                    subtitle = "Bonus stars at thresholds you set",
+                    checked = draft.hasRewards,
+                    onChange = { draft = draft.copy(hasRewards = it).reDeriveIfUntouched() },
+                )
+                if (draft.hasRewards) {
+                    MilestoneEditor(
+                        draft = draft,
+                        onChange = { draft = draft.copy(milestones = it) },
+                    )
+                }
+
+                // A checklist's progress comes from ticking steps, never from an event.
+                if (!draft.isChecklist) {
+                    ToggleRow(
+                        emoji = "📅",
+                        title = "Auto-count from calendar",
+                        subtitle = "Matching events add progress automatically",
+                        checked = draft.autoFromCalendar,
+                        onChange = { draft = draft.copy(autoFromCalendar = it) },
+                    )
+                }
+
+                // The Apple Health auto-fill row is gated off for this port; see the KDoc.
+                if (HealthAutoFill.isAvailable) {
+                    Text(
+                        text = "Auto-fill from health data",
+                        style = WF.type.label,
+                        color = WF.colors.ink2,
+                    )
+                }
+
+                Text(
+                    text = "Rewards are off by default — goals stay about growth, not points. " +
+                        "Turn them on per goal when a little extra motivation helps.",
+                    style = WF.type.caption,
+                    color = WF.colors.ink3,
+                )
+            }
+        }
+    }
+
+    if (kiosk) {
+        TabletEditor(draft, onDismiss, submit, form)
+        return
     }
 
     Column(Modifier.fillMaxWidth().background(WF.colors.canvas).imePadding()) {
@@ -139,184 +351,7 @@ fun GoalCreateSheet(
                 .padding(horizontal = 18.dp, vertical = WF.spacing.sm),
             verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
         ) {
-            FormSection("Name your goal", first = true) {
-                TitleField(draft.title, titleFocus) { draft = draft.copy(title = it) }
-            }
-
-            FormSection(
-                "Who's it for?",
-                hint = if (lockedGroupId == null) {
-                    "Pick a goal list — the people in it share this goal."
-                } else {
-                    "The group you're planning for — this goal joins it."
-                },
-            ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                ) {
-                    GoalDraft.groupChoices(lists, lockedGroupId).forEach { list ->
-                        GoalChip(
-                            text = list.name,
-                            selected = draft.goalListId == list.id,
-                            onClick = { draft = draft.copy(goalListId = list.id) },
-                            leading = { AvatarStack(list.members, size = 20.dp) },
-                        )
-                    }
-                    if (allowNewGroup && lockedGroupId == null) {
-                        NewGroupChip(onCreateList)
-                    }
-                }
-            }
-
-            FormSection("How do you measure it?", hint = "This shapes how progress is logged and shown.") {
-                Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.md)) {
-                    MEASURES.forEach { measure ->
-                        MeasureCard(
-                            measure = measure,
-                            selected = draft.goalType == measure.key,
-                            onClick = { draft = draft.selectMeasure(measure.key) },
-                        )
-                    }
-
-                    when {
-                        draft.isChecklist -> StepsEditor(
-                            steps = draft.steps,
-                            onChange = { draft = draft.copy(steps = it) },
-                        )
-
-                        draft.isHabit -> Row(
-                            horizontalArrangement = Arrangement.spacedBy(WF.spacing.md),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CenteredNumberField(
-                                value = draft.habitPer,
-                                onValueChange = { draft = draft.copy(habitPer = it).reDeriveIfUntouched() },
-                                modifier = Modifier.width(70.dp),
-                                description = "Times",
-                            )
-                            Text("× a", style = WF.type.label, color = WF.colors.ink2)
-                            listOf("day", "week", "month").forEach { period ->
-                                GoalChip(
-                                    text = period,
-                                    selected = draft.habitPeriod == period,
-                                    onClick = { draft = draft.copy(habitPeriod = period) },
-                                )
-                            }
-                        }
-
-                        else -> Row(
-                            horizontalArrangement = Arrangement.spacedBy(WF.spacing.md),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CenteredNumberField(
-                                value = draft.target,
-                                onValueChange = { draft = draft.copy(target = it).reDeriveIfUntouched() },
-                                modifier = Modifier.width(90.dp),
-                                description = "Target",
-                            )
-                            WaffledTextField(
-                                value = draft.unit,
-                                onValueChange = { draft = draft.copy(unit = it) },
-                                placeholder = "hours",
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-
-                    ToggleRow(
-                        emoji = "📅",
-                        title = when {
-                            draft.isChecklist -> "Finish by a date"
-                            draft.isHabit -> "Keep it up until"
-                            else -> "Set a deadline"
-                        },
-                        subtitle = "Optional",
-                        checked = draft.hasDeadline,
-                        onChange = { draft = draft.copy(hasDeadline = it) },
-                    )
-                    if (draft.hasDeadline) {
-                        GoalDayChip(draft.deadline, onPick = { draft = draft.copy(deadline = it) })
-                    }
-
-                    // Shared-vs-each only matters once a measure with a per-person dimension is
-                    // chosen, and never for a checklist.
-                    if (!draft.isChecklist && (draft.selectedListIn(lists)?.members?.size ?: 0) > 1) {
-                        SegmentedPair(
-                            leftLabel = if (draft.isHabit) "One shared streak" else "One shared total",
-                            rightLabel = if (draft.isHabit) "Each keeps their own" else "Each tracks their own",
-                            leftSelected = draft.shared,
-                            onLeft = { draft = draft.setSharedMode() },
-                            onRight = { draft = draft.setEachMode() },
-                        )
-                        CountReveal(draft = draft, lists = lists, onChoose = { draft = draft.setCountChoice(it) })
-                    }
-                }
-            }
-
-            FormSection("Category", hint = "Where this counts toward a balanced life.") {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                ) {
-                    GoalDraft.CATEGORIES.forEach { key ->
-                        GoalChip(
-                            text = "${goalCategoryEmoji(key)} ${GoalDraft.CATEGORY_LABELS[key] ?: key}",
-                            selected = draft.category == key,
-                            onClick = { draft = draft.copy(category = key) },
-                            tint = goalCategoryColor(key),
-                        )
-                    }
-                }
-            }
-
-            FormSection("Extras", hint = "All optional. Turn on only what this goal needs.") {
-                Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.lg)) {
-                    TierPicker(draft.tier, replaces, onPick = { draft = draft.withTier(it) })
-
-                    ToggleRow(
-                        emoji = "🏆",
-                        title = "Milestones & rewards",
-                        subtitle = "Bonus stars at thresholds you set",
-                        checked = draft.hasRewards,
-                        onChange = { draft = draft.copy(hasRewards = it).reDeriveIfUntouched() },
-                    )
-                    if (draft.hasRewards) {
-                        MilestoneEditor(
-                            draft = draft,
-                            onChange = { draft = draft.copy(milestones = it) },
-                        )
-                    }
-
-                    // A checklist's progress comes from ticking steps, never from an event.
-                    if (!draft.isChecklist) {
-                        ToggleRow(
-                            emoji = "📅",
-                            title = "Auto-count from calendar",
-                            subtitle = "Matching events add progress automatically",
-                            checked = draft.autoFromCalendar,
-                            onChange = { draft = draft.copy(autoFromCalendar = it) },
-                        )
-                    }
-
-                    // The Apple Health auto-fill row is gated off for this port; see the KDoc.
-                    if (HealthAutoFill.isAvailable) {
-                        Text(
-                            text = "Auto-fill from health data",
-                            style = WF.type.label,
-                            color = WF.colors.ink2,
-                        )
-                    }
-
-                    Text(
-                        text = "Rewards are off by default — goals stay about growth, not points. " +
-                            "Turn them on per goal when a little extra motivation helps.",
-                        style = WF.type.caption,
-                        color = WF.colors.ink3,
-                    )
-                }
-            }
-
+            form()
         }
 
         Box(Modifier.fillMaxWidth().height(1.dp).background(WF.colors.hair))
@@ -324,16 +359,56 @@ fun GoalCreateSheet(
             label = if (draft.isEditing) "Save changes" else "Create goal",
             modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = WF.spacing.lg, bottom = WF.spacing.md),
             isDisabled = !draft.canSave,
-            onClick = {
-                // Participants follow the chosen list. When that yields nothing — a goal
-                // in no list, or a list this client hasn't fetched — `body()` falls back
-                // to the goal's existing participants rather than un-assigning everyone.
-                val memberIds = lists.firstOrNull { it.id == draft.goalListId }
-                    ?.members?.map { it.personId }.orEmpty()
-                onSubmit(draft.body(memberIds), draft.goalListId)
-                onDismiss()
-            },
+            onClick = submit,
         )
+    }
+}
+
+/** The tablet's page: Cancel and Create on top, the form, and the preview beside or above it. */
+@Composable
+private fun TabletEditor(draft: GoalDraft, onDismiss: () -> Unit, onSubmit: () -> Unit, form: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(WF.colors.canvas)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = WF.spacing.md),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onDismiss) { Text("Cancel", style = WF.type.size(16.sp), color = WF.colors.primary) }
+            Text(if (draft.isEditing) "Edit goal" else "New goal", style = WF.type.sectionTitle, color = WF.colors.ink)
+            TextButton(onClick = onSubmit, enabled = draft.canSave) {
+                Text(
+                    if (draft.isEditing) "Save" else "Create",
+                    style = WF.type.size(16.sp, FontWeight.SemiBold),
+                    color = if (draft.canSave) WF.colors.primary else WF.colors.ink3,
+                )
+            }
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val pane = GoalTabletLayout.previewPaneWidth(maxWidth.value)
+            Row(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = if (pane != null) 48.dp else 24.dp)
+                        .padding(top = WF.spacing.sm, bottom = 56.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Column(
+                        Modifier.widthIn(max = 620.dp).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
+                    ) {
+                        if (pane == null) GoalPreview(draft)
+                        form()
+                    }
+                }
+                if (pane != null) {
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(WF.colors.hair))
+                    GoalPreviewPane(draft, Modifier.width(pane.dp).fillMaxHeight())
+                }
+            }
+        }
     }
 }
 
@@ -451,10 +526,10 @@ private fun FormSection(
 }
 
 @Composable
-private fun MeasureCard(measure: Measure, selected: Boolean, onClick: () -> Unit) {
+private fun MeasureCard(measure: Measure, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(WF.radius.md)
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .background(if (selected) WF.colors.primary.copy(alpha = 0.08f) else WF.colors.card, shape)
             .border(if (selected) 1.5.dp else 1.dp, if (selected) WF.colors.primary else WF.colors.hair, shape)

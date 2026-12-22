@@ -28,6 +28,7 @@ dependencies {
 
     // The kiosk shell is an aggregator: it reuses these features' public models and
     // composables read-only rather than redefining their DTOs.
+    implementation(project(":feature:calendar"))
     implementation(project(":feature:family"))
     implementation(project(":feature:lists"))
     implementation(project(":feature:photos"))

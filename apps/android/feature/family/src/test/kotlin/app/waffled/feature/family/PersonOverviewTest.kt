@@ -268,4 +268,41 @@ class PersonOverviewTest {
         assertFalse(m.toggleChore("missing"))
         assertNull(m.state.value.chores.firstOrNull())
     }
+
+    // ---- the tablet's grouped layout ----
+
+    private fun category(key: String, goals: Int) =
+        FamilyApi.PersonOverview.CategoryBalance(category = key, emoji = "🎨", goalCount = goals)
+
+    private fun goal(emoji: String? = null, category: String? = null) =
+        FamilyApi.PersonOverview.Goal(id = "g1", title = "Read", emoji = emoji, category = category)
+
+    @Test fun theGoalsGroupHoldsWhateverThisPersonHas() {
+        val balance = listOf(category("creative", 1))
+        assertEquals(GoalsGroup.None, PersonSpotlight.goalsGroup(overview()))
+        assertEquals(GoalsGroup.BalanceOnly, PersonSpotlight.goalsGroup(overview().copy(categoryBalance = balance)))
+        assertEquals(GoalsGroup.GoalsOnly, PersonSpotlight.goalsGroup(overview().copy(goals = listOf(goal()))))
+        assertEquals(
+            GoalsGroup.Both,
+            PersonSpotlight.goalsGroup(overview().copy(goals = listOf(goal()), categoryBalance = balance)),
+        )
+    }
+
+    @Test fun aBalanceWithNoGoalsInAnyCategoryIsNotShown() {
+        val ov = overview().copy(categoryBalance = listOf(category("creative", 0), category("social", 0)))
+        assertEquals(GoalsGroup.None, PersonSpotlight.goalsGroup(ov))
+    }
+
+    @Test fun cardsPairOnlyOnAWidePage() {
+        assertTrue(PersonSpotlight.pairsCards(1180f))
+        assertTrue(PersonSpotlight.pairsCards(768f))
+        assertFalse(PersonSpotlight.pairsCards(568f))
+    }
+
+    @Test fun aGoalWithNoEmojiBorrowsItsCategorys() {
+        val ov = overview().copy(categoryBalance = listOf(category("creative", 1)))
+        assertEquals("📚", PersonSpotlight.goalEmoji(ov, goal(emoji = "📚", category = "creative")))
+        assertEquals("🎨", PersonSpotlight.goalEmoji(ov, goal(category = "creative")))
+        assertEquals("🎯", PersonSpotlight.goalEmoji(ov, goal()))
+    }
 }
