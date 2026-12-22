@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -87,58 +88,74 @@ internal fun KioskAgenda(
     // One clock read per data change, not one per row.
     val now = remember(byDay) { Instant.now() }
 
-    Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        LazyColumn(
-            Modifier.weight(1f).fillMaxHeight(),
-            contentPadding = PaddingValues(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            item { Text("What's coming up", style = WF.type.serif(28.sp), color = WF.colors.ink) }
-            if (days.isEmpty()) {
-                item {
-                    Text(
-                        text = "Nothing upcoming.",
-                        modifier = Modifier.padding(vertical = 14.dp),
-                        style = TextStyle(fontSize = 16.sp),
-                        color = WF.colors.ink3,
-                    )
+    val month: @Composable () -> Unit = { MiniMonth(miniAnchor, weekStart, byDay, today, onStepMini, onPickDay) }
+    val week: @Composable () -> Unit = {
+        HeadsUpCard(headsUp)
+        BusyCard(remember(byDay, today, weekStart, members) {
+            KioskCalendar.busyRows(byDay, KioskCalendar.weekDays(today, weekStart), members)
+        })
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val stacked = KioskCalendar.stacksPanel(maxWidth.value)
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxHeight(),
+                contentPadding = PaddingValues(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                if (stacked) item(key = "month") { month() }
+                item { Text("What's coming up", style = WF.type.serif(28.sp), color = WF.colors.ink) }
+                if (days.isEmpty()) {
+                    item {
+                        Text(
+                            text = "Nothing upcoming.",
+                            modifier = Modifier.padding(vertical = 14.dp),
+                            style = TextStyle(fontSize = 16.sp),
+                            color = WF.colors.ink3,
+                        )
+                    }
                 }
-            }
-            for (day in days) {
-                item(key = day.toString()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-                            Text(KioskCalendar.relativeLabel(day, today), style = WF.type.serif(20.sp), color = WF.colors.ink)
-                            Text(
-                                text = agendaDateFormat.format(day),
-                                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                                color = WF.colors.ink3,
-                            )
-                        }
-                        for (c in countdownsByDate[day.toString()].orEmpty()) {
-                            CountdownCard(countdown = c, sleeps = sleeps, onClick = { onOpenCountdown(c) })
-                        }
-                        for (row in byDay[day].orEmpty()) {
-                            EventCard(row = row, isPast = Agenda.isPast(row, zone, now), onClick = { onOpenEvent(row) })
+                for (day in days) {
+                    item(key = day.toString()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+                                Text(KioskCalendar.relativeLabel(day, today), style = WF.type.serif(20.sp), color = WF.colors.ink)
+                                Text(
+                                    text = agendaDateFormat.format(day),
+                                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                                    color = WF.colors.ink3,
+                                )
+                            }
+                            for (c in countdownsByDate[day.toString()].orEmpty()) {
+                                CountdownCard(countdown = c, sleeps = sleeps, onClick = { onOpenCountdown(c) })
+                            }
+                            for (row in byDay[day].orEmpty()) {
+                                EventCard(row = row, isPast = Agenda.isPast(row, zone, now), onClick = { onOpenEvent(row) })
+                            }
                         }
                     }
                 }
+                if (stacked) {
+                    item(key = "week") {
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { week() }
+                    }
+                }
             }
-        }
 
-        Column(
-            Modifier
-                .width(360.dp)
-                .fillMaxHeight()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            MiniMonth(miniAnchor, weekStart, byDay, today, onStepMini, onPickDay)
-            HeadsUpCard(headsUp)
-            BusyCard(remember(byDay, today, weekStart, members) {
-                KioskCalendar.busyRows(byDay, KioskCalendar.weekDays(today, weekStart), members)
-            })
+            if (!stacked) {
+                Column(
+                    Modifier
+                        .width(360.dp)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    month()
+                    week()
+                }
+            }
         }
     }
 }

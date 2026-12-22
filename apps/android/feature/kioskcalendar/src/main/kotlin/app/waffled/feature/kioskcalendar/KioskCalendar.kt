@@ -23,6 +23,12 @@ import java.util.Locale
  */
 object KioskCalendar {
 
+    /** Whether the view picker needs a row of its own to leave the title room. */
+    fun stacksHeader(widthDp: Float): Boolean = widthDp < 900f
+
+    /** Whether a side panel would leave the grid beside it too narrow to read. */
+    fun stacksPanel(widthDp: Float): Boolean = widthDp < 700f
+
     /** People is tablet-only: a phone column is too narrow to read. */
     enum class Mode(val label: String) {
         Month("Month"), Week("Week"), Day("Day"), People("People"), Agenda("Agenda");

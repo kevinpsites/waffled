@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -172,31 +173,35 @@ fun KioskCalendarPage(
                 .horizontalFlick(enabled = mode.showsSteppers, onStep = step),
         ) {
             when (mode) {
-                Mode.Month -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    KioskMonthGrid(
-                        anchor = pos.monthAnchor,
-                        weekStart = weekStart,
-                        byDay = visible,
-                        countdownsByDate = countdownItems,
-                        style = palette.style,
-                        today = today,
-                        selectedDay = pos.selectedDay,
-                        onSelect = { pos = pos.copy(selectedDay = it) },
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                    )
-                    KioskDayPanel(
-                        day = pos.selectedDay,
-                        today = today,
-                        zone = zone,
-                        rows = visible[pos.selectedDay].orEmpty(),
-                        countdowns = countdownItems[pos.selectedDay.toString()].orEmpty(),
-                        sleeps = sleeps,
-                        onAdd = { editing = EditTarget.New(pos.selectedDay) },
-                        onOpenEvent = { detailRow = it },
-                        onOpenCountdown = openCountdown,
-                        modifier = Modifier.width(340.dp),
-                    )
-                }
+                Mode.Month -> PanelLayout(
+                    main = { m ->
+                        KioskMonthGrid(
+                            anchor = pos.monthAnchor,
+                            weekStart = weekStart,
+                            byDay = visible,
+                            countdownsByDate = countdownItems,
+                            style = palette.style,
+                            today = today,
+                            selectedDay = pos.selectedDay,
+                            onSelect = { pos = pos.copy(selectedDay = it) },
+                            modifier = m,
+                        )
+                    },
+                    panel = { m ->
+                        KioskDayPanel(
+                            day = pos.selectedDay,
+                            today = today,
+                            zone = zone,
+                            rows = visible[pos.selectedDay].orEmpty(),
+                            countdowns = countdownItems[pos.selectedDay.toString()].orEmpty(),
+                            sleeps = sleeps,
+                            onAdd = { editing = EditTarget.New(pos.selectedDay) },
+                            onOpenEvent = { detailRow = it },
+                            onOpenCountdown = openCountdown,
+                            modifier = m,
+                        )
+                    },
+                )
 
                 Mode.Week -> {
                     val columns = remember(pos.selectedDay, weekStart, visible, countdownItems) {
@@ -342,6 +347,24 @@ fun KioskCalendarPage(
     }
 }
 
+/** The month beside its day panel, or above it where the two would squeeze each other. */
+@Composable
+private fun PanelLayout(main: @Composable (Modifier) -> Unit, panel: @Composable (Modifier) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (KioskCalendar.stacksPanel(maxWidth.value)) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                main(Modifier.weight(3f).fillMaxWidth())
+                panel(Modifier.weight(2f).fillMaxWidth())
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                main(Modifier.weight(1f).fillMaxHeight())
+                panel(Modifier.width(340.dp))
+            }
+        }
+    }
+}
+
 private sealed interface EditTarget {
     data class New(val day: LocalDate) : EditTarget
     data class Edit(val row: EventRow) : EditTarget
@@ -426,36 +449,42 @@ private fun Header(
     onFilter: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(
-                Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Text(
-                    text = title,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = WF.type.serif(34.sp),
-                    color = WF.colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (mode.showsSteppers) {
-                    Chevron(Icons.Filled.ChevronLeft, "Previous") { onStep(-1) }
-                    Chevron(Icons.Filled.ChevronRight, "Next") { onStep(1) }
-                    TodayButton(onToday)
-                }
-            }
-            SegmentedRow(
-                options = Mode.entries.map { it.label },
-                selectedIndex = mode.ordinal,
-                onSelect = { onMode(Mode.entries[it]) },
-                modifier = Modifier.width(320.dp),
+    val dates: @Composable (Modifier) -> Unit = { m ->
+        Row(m, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f, fill = false),
+                style = WF.type.serif(34.sp),
+                color = WF.colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            AddEventButton(onAdd)
+            if (mode.showsSteppers) {
+                Chevron(Icons.Filled.ChevronLeft, "Previous") { onStep(-1) }
+                Chevron(Icons.Filled.ChevronRight, "Next") { onStep(1) }
+                TodayButton(onToday)
+            }
         }
-        if (mode.showsPersonFilter) PersonFilter(members, filterPerson, onFilter)
+    }
+    val views: @Composable (Modifier) -> Unit = { m ->
+        SegmentedRow(
+            options = Mode.entries.map { it.label },
+            selectedIndex = mode.ordinal,
+            onSelect = { onMode(Mode.entries[it]) },
+            modifier = m,
+        )
+    }
+    BoxWithConstraints(modifier) {
+        val stacked = KioskCalendar.stacksHeader(maxWidth.value)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (stacked) dates(Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (!stacked) dates(Modifier.weight(1f))
+                views(if (stacked) Modifier.weight(1f) else Modifier.width(320.dp))
+                AddEventButton(onAdd)
+            }
+            if (mode.showsPersonFilter) PersonFilter(members, filterPerson, onFilter)
+        }
     }
 }
 
