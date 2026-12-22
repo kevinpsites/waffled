@@ -75,6 +75,14 @@ internal class SyncLifecycle<D : Any>(
         }
     }
 
+    /**
+     * Run [block] on the open database, or return null when the session isn't running. Holds
+     * the lock, so a local write can't slip between a clearing stop's queue check and its wipe.
+     */
+    suspend fun <T> withStarted(block: suspend (D) -> T): T? = lock.withLock {
+        if (started) db?.let { block(it) } else null
+    }
+
     private suspend fun startLocked() {
         if (started) return
         onState(SyncState.Connecting)

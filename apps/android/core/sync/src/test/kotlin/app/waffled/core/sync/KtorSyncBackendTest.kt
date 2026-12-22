@@ -113,6 +113,14 @@ class KtorSyncBackendTest {
     }
 
     @Test
+    fun aClearedColumnIsUploadedAsAnExplicitNull() = runTest {
+        // The server patches only the columns it is sent, so a dropped null keeps the old place.
+        harness.enqueueJson("""{"ok":true}""")
+        backend.uploadCrud(listOf(CrudOpDto("PATCH", "events", "e1", mapOf("location" to null))))
+        assertTrue(harness.takeRequest().body.readUtf8().contains("\"location\":null"))
+    }
+
+    @Test
     fun aFailedCrudUploadTHROWSSoTheQueueSurvives() = runTest {
         // This is the whole basis of offline-safe writes: PowerSync only keeps the
         // transaction queued if we throw. Swallowing here loses the user's edits.

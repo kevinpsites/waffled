@@ -7,6 +7,7 @@ import com.powersync.DatabaseDriverFactory
 import com.powersync.PowerSyncDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -40,7 +42,7 @@ class SyncManager(
     private val context: Context,
     private val connector: WaffledConnector,
     private val scope: CoroutineScope,
-) {
+) : EventWriter {
     private val _state = MutableStateFlow(SyncState.Idle)
     val state: StateFlow<SyncState> = _state.asStateFlow()
 
@@ -183,6 +185,13 @@ class SyncManager(
         return null
     }
 
+    private val _grants = MutableStateFlow<Person?>(null)
+
+    /** The session's own answer about who this is and what they may do; synced rows don't say. */
+    fun setGrants(person: Person?) {
+        _grants.value = person
+    }
+
     /** Called on sign-in, and whenever a shared device is claimed by a person. */
     fun setCurrentPerson(personId: String?) {
         _currentPersonId.value = personId
@@ -234,9 +243,7 @@ class SyncManager(
      * Null on an unclaimed shared device.
      */
     val currentPerson: StateFlow<Person?> =
-        combine(_members, _currentPersonId) { people, id ->
-            id?.let { people.firstOrNull { p -> p.id == it } }
-        }.stateIn(scope, SharingStarted.Eagerly, null)
+        combine(_members, _currentPersonId, _grants, Viewer::resolve).stateIn(scope, SharingStarted.Eagerly, null)
 
     /**
      * Whether the current viewer holds [capability]. Admins hold everything; nobody holds
@@ -277,6 +284,28 @@ class SyncManager(
     suspend fun pendingUploadCount(): Int =
         lifecycle.pendingUploadCount().also { _pendingUploads.value = it }
 
+    override suspend fun createEvent(event: EventWrite): Boolean = write { it.create(event) }
+
+    override suspend fun updateEvent(id: String, event: EventWrite): Boolean = write { it.update(id, event) }
+
+    override suspend fun deleteEvent(id: String): Boolean = write { it.delete(id) }
+
+    /** Not cancellable: closing the editor mid-write would leave an event without its people. */
+    private suspend fun write(block: suspend (LocalEventWrites) -> Boolean): Boolean = withContext(NonCancellable) {
+        val written = lifecycle.withStarted { db -> block(LocalEventWrites(PowerSyncRows(db))) } ?: false
+        if (written) pendingUploadCount()
+        written
+    }
+
+    private class PowerSyncRows(private val db: PowerSyncDatabase) : LocalRows {
+        override suspend fun execute(sql: String, parameters: List<Any?>) {
+            db.execute(sql, parameters)
+        }
+
+        override suspend fun firstId(sql: String, parameters: List<Any?>): String? =
+            db.getOptional(sql, parameters) { it.getString(0).orEmpty() }?.takeIf(String::isNotEmpty)
+    }
+
     private fun resetDerivedState(clearedLocal: Boolean) {
         _members.value = emptyList()
         derived.setEvents(emptyList())
@@ -286,6 +315,7 @@ class SyncManager(
             _householdWeekStart.value = null
             _modules.value = ModuleGate(loaded = false)
             setCurrentPerson(null)
+            setGrants(null)
         }
     }
 

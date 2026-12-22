@@ -67,6 +67,16 @@ class SyncLifecycleTest {
     }
 
     @Test
+    fun aWriteOnlyReachesTheDatabaseWhileTheSessionIsRunning() = runTest {
+        val rig = rig()
+        assertEquals(null, rig.lifecycle.withStarted { it })
+        rig.lifecycle.start()
+        assertEquals(rig.db, rig.lifecycle.withStarted { it })
+        rig.lifecycle.stop()
+        assertEquals(null, rig.lifecycle.withStarted { it })
+    }
+
+    @Test
     fun startingTwiceWithoutAStopIsANoOp() = runTest {
         val rig = rig()
         rig.lifecycle.start()

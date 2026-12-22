@@ -25,17 +25,14 @@ class IdentityStore(
     private val sync: SyncManager,
     scope: CoroutineScope,
 ) {
-    private val _restPerson = MutableStateFlow<Person?>(null)
     private val _restWeekStart = MutableStateFlow<String?>(null)
     private val _rewardsEnabled = MutableStateFlow(true)
 
     /** `settings.chores.rewards`; combine with the chores module for "rewards on". */
     val rewardsEnabled: StateFlow<Boolean> = _rewardsEnabled.asStateFlow()
 
-    /** The `me` / `viewer` handed to every feature — see [Viewer.merge]. */
-    val viewer: StateFlow<Person?> =
-        combine(sync.currentPerson, _restPerson, Viewer::merge)
-            .stateIn(scope, SharingStarted.Eagerly, null)
+    /** The `me` / `viewer` handed to every feature. */
+    val viewer: StateFlow<Person?> get() = sync.currentPerson
 
     /** Null until either the synced row or the REST read says — see [weekStart]. */
     val householdWeekStart: StateFlow<HouseholdWeekStart?> =
@@ -45,7 +42,7 @@ class IdentityStore(
     /** Read once and on every deliberate refresh. A failed read keeps what we had. */
     suspend fun load() {
         val id = runCatching { api.identity() }.getOrNull() ?: return
-        _restPerson.value = id.person
+        sync.setGrants(id.person)
         _rewardsEnabled.value = id.rewardsEnabled
         _restWeekStart.value = id.weekStart
         id.person?.let { sync.setCurrentPerson(it.id) }
@@ -58,7 +55,7 @@ class IdentityStore(
 
     /** Clears the session's identity on sign-out so the next person never sees it. */
     fun clear() {
-        _restPerson.value = null
+        sync.setGrants(null)
         _restWeekStart.value = null
         sync.setCurrentPerson(null)
     }
