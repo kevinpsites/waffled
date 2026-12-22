@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
 import app.waffled.core.design.WF
 import app.waffled.core.model.WaffledModule
+import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledJson
 import app.waffled.feature.bites.WaffledBiteEntryCard
 import app.waffled.feature.planning.PlanningFocusCard
@@ -246,6 +247,8 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
             onDismiss = { editing = null },
             onSaved = {
                 editing = null
+                // The event may count toward a goal.
+                container.refreshBus.bump(RefreshDomain.Goals)
                 coroutines.launch { container.countdownsModel.loadAfterQueuedWrite() }
                 coroutines.launch { model.load() }
             },
