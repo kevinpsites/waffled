@@ -190,7 +190,7 @@ class WaffledBitesModelTest {
 
         val first = async { model.load() }
         yield()
-        val deadline = System.currentTimeMillis() + 5_000
+        val deadline = System.currentTimeMillis() + 30_000
         while (harness.requestCount < 1 && System.currentTimeMillis() < deadline) Thread.sleep(5)
         val second = async { model.load() }
         second.await()

@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.KioskHeaderButton
 import app.waffled.core.design.KioskPageHeader
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledLoading
@@ -95,7 +97,6 @@ fun PhotosScreen(
 ) {
     val scope = rememberCoroutineScope()
     val snapshot by model.state.collectAsStateWithLifecycle()
-    val loading by model.loadingState.collectAsStateWithLifecycle()
     val failed by model.errorState.collectAsStateWithLifecycle()
 
     val rows = snapshot.value.orEmpty()
@@ -125,8 +126,14 @@ fun PhotosScreen(
         selection = emptySet()
     }
 
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (rows.isEmpty()) model.load()
+    // Only a pull spins: a reload on return is silent.
+    var refreshing by remember { mutableStateOf(false) }
+    OnReturn { model.load() }
+
+    // A photo deleted elsewhere can't stay selected, or the bulk action on it fails.
+    LaunchedEffect(rows) {
+        val ids = rows.mapTo(HashSet()) { it.id }
+        selection = selection.filterTo(HashSet()) { it in ids }
     }
 
     Box(
@@ -169,10 +176,14 @@ fun PhotosScreen(
             }
 
             PullToRefreshBox(
-                // Only a REFRESH spins here. The first load already renders
-                // `WaffledLoading`, and two spinners at once reads as a stutter.
-                isRefreshing = loading && rows.isNotEmpty(),
-                onRefresh = { scope.launch { model.load() } },
+                isRefreshing = refreshing,
+                onRefresh = {
+                    refreshing = true
+                    scope.launch {
+                        model.load()
+                        refreshing = false
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyVerticalGrid(
@@ -200,7 +211,7 @@ fun PhotosScreen(
                     }
 
                     when {
-                        loading && rows.isEmpty() ->
+                        rows.isEmpty() && !snapshot.loaded ->
                             item(span = { GridItemSpanFull }) { WaffledLoading(top = 48.dp) }
 
                         // Gated on the WHOLE wall, not the filtered slice — matching iOS.

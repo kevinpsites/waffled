@@ -212,7 +212,7 @@ fun ConnectionStepBody(props: PlanningStepProps) {
             initialDate = c.day,
             initialParticipantIds = c.participantIds,
             initialStart = c.start(zone),
-            writer = env.sync,
+            writer = env.sync, refreshBus = env.refreshBus,
             onDismiss = { compose = null },
             onSaved = {
                 compose = null

@@ -64,7 +64,7 @@ class BusyGuard {
  */
 class ReviewEventsModel(
     val api: GoalsApi,
-    private val refreshBus: RefreshBus? = null,
+    val refreshBus: RefreshBus? = null,
 ) {
 
     /** A recap row's editable draft: how much to log, and to whom. */
@@ -88,6 +88,9 @@ class ReviewEventsModel(
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /** Moves on with each load and each answered row. `loading` is only the first load. */
+    private var generation = 0
+
     private val guard = BusyGuard()
     val busy: StateFlow<Set<String>> = guard.busy
 
@@ -102,7 +105,7 @@ class ReviewEventsModel(
      * amount must not throw away what they typed.
      */
     suspend fun load() {
-        _state.value = _state.value.copy(loading = true)
+        val mine = ++generation
         val fetched = RestFetch.result {
             coroutineScope {
                 val recap = async { api.recap() }
@@ -110,6 +113,9 @@ class ReviewEventsModel(
                 recap.await() to suggestions.await()
             }
         }
+
+        // A newer load, or a row answered meanwhile, makes this read out of date.
+        if (mine != generation) return
 
         val loaded = fetched.getOrNull()
         if (loaded == null) {
@@ -219,6 +225,7 @@ class ReviewEventsModel(
     }
 
     private fun dropRecap(id: String) {
+        generation++
         _state.value = _state.value.copy(
             recap = _state.value.recap.filterNot { it.id == id },
             drafts = _state.value.drafts - id,
@@ -226,6 +233,7 @@ class ReviewEventsModel(
     }
 
     private fun dropSuggestion(id: String) {
+        generation++
         _state.value = _state.value.copy(suggestions = _state.value.suggestions.filterNot { it.id == id })
     }
 

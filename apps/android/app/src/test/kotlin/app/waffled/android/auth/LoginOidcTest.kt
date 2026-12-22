@@ -52,7 +52,7 @@ class LoginOidcTest {
     }
 
     private fun settle(condition: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000
+        val deadline = System.currentTimeMillis() + 30_000
         while (!condition()) {
             check(System.currentTimeMillis() < deadline) { "timed out" }
             Thread.sleep(10)

@@ -127,6 +127,7 @@ fun ChoreEditSheet(
             },
         )
     }
+    var lastDueTime by remember(target) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -313,12 +314,13 @@ fun ChoreEditSheet(
                     subtitle = "Give this chore a specific time of day.",
                     checked = draft.dueTime != null,
                     onCheckedChange = { on ->
-                        draft = draft.copy(dueTime = if (on) draft.dueTime ?: "09:00" else null)
+                        if (!on) lastDueTime = draft.dueTime
+                        draft = draft.withDueTime(on, lastDueTime, LocalTime.now())
                     },
                 )
                 draft.dueTime?.let { time ->
                     FieldRow(
-                        label = "At",
+                        label = "Due time",
                         value = ChoreDates.timeLabel(time) ?: time,
                         onClick = { showTimePicker = true },
                     )
@@ -507,7 +509,7 @@ fun ChoreEditSheet(
 
     if (showTimePicker) {
         val existing = remember(draft.dueTime) {
-            runCatching { LocalTime.parse(draft.dueTime ?: "09:00") }.getOrDefault(LocalTime.of(9, 0))
+            runCatching { LocalTime.parse(draft.dueTime) }.getOrDefault(LocalTime.now())
         }
         val state = rememberTimePickerState(
             initialHour = existing.hour,
@@ -518,7 +520,7 @@ fun ChoreEditSheet(
             confirmButton = {
                 TextButton(onClick = {
                     draft = draft.copy(
-                        dueTime = "%02d:%02d".format(state.hour, state.minute),
+                        dueTime = LocalTime.of(state.hour, state.minute).toString(),
                     )
                     showTimePicker = false
                 }) { Text("Done", color = WF.colors.primary) }

@@ -6,7 +6,10 @@ import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledHttp
 import app.waffled.core.testing.ApiTestHarness
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -16,6 +19,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -34,7 +38,7 @@ class ChoresModelTest {
     private lateinit var bus: RefreshBus
 
     private val zone: ZoneId = ZoneId.of("America/New_York")
-    private val today = LocalDate.of(2026, 8, 21)
+    private var today = LocalDate.of(2026, 8, 21)
 
     @Before
     fun setUp() {
@@ -156,6 +160,132 @@ class ChoresModelTest {
         model.goToday()
 
         assertEquals("2026-08-21", model.date.value)
+    }
+
+    @Test
+    fun `a board on today moves to the new day when midnight passes`() = runTest {
+        val model = model()
+        today = today.plusDays(1)
+
+        model.followToday()
+
+        assertEquals("2026-08-22", model.date.value)
+        assertTrue(model.meta().isToday)
+    }
+
+    @Test
+    fun `a day someone chose stays when midnight passes, even once it becomes today`() = runTest {
+        enqueueDay()
+        val model = model()
+        model.shift(2)
+
+        repeat(3) {
+            today = today.plusDays(1)
+            model.followToday()
+            assertEquals(if (it < 2) "2026-08-23" else "2026-08-24", model.date.value)
+        }
+    }
+
+    @Test
+    fun `opening the page starts on today, whatever day was left behind`() = runTest {
+        enqueueDay()
+        val model = model()
+        model.shift(-3)
+
+        model.openToday()
+
+        assertEquals("2026-08-21", model.date.value)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a slow read of the day before never lands on the day being viewed`() = runTest {
+        val slow = java.util.concurrent.CountDownLatch(1)
+        harness.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                val old = "2026-08-21" in request.path.orEmpty()
+                if (old) slow.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                val row = if (old) instanceJson("old") else instanceJson("new")
+                return okhttp3.mockwebserver.MockResponse()
+                    .setHeader("Content-Type", "application/json").setBody("""{"instances":[$row]}""")
+            }
+        }
+        val model = model()
+
+        val stale = launch(UnconfinedTestDispatcher(testScheduler)) { model.load() }
+        model.shift(1)
+        slow.countDown()
+        stale.join()
+
+        assertEquals(listOf("new"), model.rows.map { it.id })
+        assertFalse(model.loading)
+    }
+
+    @Test
+    fun `a failed load of another day does not leave the last day's chores under it`() = runTest {
+        enqueueDay(instanceJson("a"))
+        val model = model()
+        model.load()
+
+        harness.enqueueError(500, "ServerError")
+        model.shift(1)
+
+        assertEquals(emptyList(), model.rows)
+        assertTrue(model.error)
+    }
+
+    @Test
+    fun `only someone else's change makes the board stale`() = runTest {
+        enqueueDay(instanceJson("a"))
+        val model = model()
+        model.load()
+        harness.enqueueNoContent()
+        enqueueDay(instanceJson("a", status = "done"))
+        model.toggle(model.rows.single())
+        assertFalse(model.isStale())
+
+        bus.bump(RefreshDomain.Chores)
+        assertTrue(model.isStale())
+        enqueueDay()
+        model.load()
+        assertFalse(model.isStale())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a read already under way does not un-tick a chore just ticked`() = runTest {
+        enqueueDay(instanceJson("a"))
+        val model = model()
+        model.load()
+        val saved = java.util.concurrent.CountDownLatch(1)
+        harness.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                val reply = okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json")
+                if (request.method == "GET") return reply.setBody("""{"instances":[${instanceJson("a")}]}""")
+                saved.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                return reply.setResponseCode(500).setBody("{}")
+            }
+        }
+
+        val tick = launch(UnconfinedTestDispatcher(testScheduler)) { model.toggle(model.rows.single()) }
+        model.load()
+        assertEquals("done", model.rows.single().status)
+
+        saved.countDown()
+        tick.join()
+        assertEquals("pending", model.rows.single().status, "refused, so it goes back")
+    }
+
+    @Test
+    fun `a first load that fails is a failure, not an empty day`() = runTest {
+        harness.enqueueError(500, "ServerError")
+        val model = model()
+
+        model.load()
+
+        assertNull(model.state.value.value)
+        assertTrue(model.error)
+        assertTrue(model.loaded)
     }
 
     // ---- columns -----------------------------------------------------------------

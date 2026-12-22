@@ -161,7 +161,7 @@ class ChoresModel(
      * Bumped after every write so other REST-backed screens re-fetch. Optional only so a
      * test can leave it out.
      */
-    private val refreshBus: RefreshBus? = null,
+    val refreshBus: RefreshBus? = null,
     /** "Today", injected so the date stepper is testable without touching the clock. */
     private val clock: () -> LocalDate = { LocalDate.now(zone) },
 ) {
@@ -174,7 +174,20 @@ class ChoresModel(
     private val _loading = MutableStateFlow(false)
     private val _error = MutableStateFlow(false)
     private val _proofError = MutableStateFlow<String?>(null)
+    /** Statuses shown ahead of the server, by chore. */
+    private val unsaved = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val toggling = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Moves on with each load, so only the newest one lands. */
+    private var generation = 0
+
+    /** The day the rows on the board belong to. */
+    private var shownDay: String? = null
+
+    private var seenRevision = 0
+
+    /** The day that was "today" when the board last looked. */
+    private var lastToday = clock().toString()
 
     /** The day being viewed, `yyyy-MM-dd`. */
     val date: StateFlow<String> = _date.asStateFlow()
@@ -230,23 +243,34 @@ class ChoresModel(
     // ---- loading -------------------------------------------------------------------
 
     suspend fun load() {
+        val mine = ++generation
+        val day = _date.value
+        seenRevision = refreshBus?.revisionOf(RefreshDomain.Chores) ?: 0
         _loading.value = true
         try {
-            val fetched = RestFetch.result { api.instances(_date.value) }
+            val fetched = RestFetch.result { api.instances(day) }
+            // A newer read owns the board: this one may be for a day no longer shown.
+            if (mine != generation) return
             // RestDomain contract: a real list (even an empty one) replaces; null means
             // the fetch FAILED — keep what we had so a flaky network never blanks the
             // board, but still mark it loaded so we don't sit on a spinner forever.
-            domain.apply(fetched.getOrNull()?.let(::toRows))
+            // Another day's rows are the exception: they would be wrong under this date.
+            val rows = fetched.getOrNull()?.let { read ->
+                // A read can predate a tick still being saved, so the tick stays on screen.
+                toRows(read.map { i -> unsaved[i.id]?.let { i.copy(status = it) } ?: i }, day)
+            }
+            domain.apply(rows ?: emptyList<ChoreRow>().takeIf { shownDay != null && shownDay != day })
+            shownDay = day
             _error.value = fetched.isFailure
         } finally {
-            _loading.value = false
+            if (mine == generation) _loading.value = false
         }
     }
 
     /** The approvals queue. Safe to call for anyone — the server scopes what it returns. */
     suspend fun loadAwaiting() {
         RestFetch.result { api.awaiting() }
-            .onSuccess { _awaiting.value = toRows(it) }
+            .onSuccess { _awaiting.value = toRows(it, _date.value) }
     }
 
     /** The household's reward currencies. Loaded once; failure just leaves the star. */
@@ -257,6 +281,22 @@ class ChoresModel(
     suspend fun shift(days: Int) {
         _date.value = ChoreDates.shift(_date.value, days)
         load()
+    }
+
+    /** True when something else has changed chores since this board last read them. */
+    fun isStale(): Boolean = (refreshBus?.revisionOf(RefreshDomain.Chores) ?: 0) > seenRevision
+
+    /** A freshly opened page starts on today. The caller loads. */
+    fun openToday() {
+        lastToday = clock().toString()
+        _date.value = lastToday
+    }
+
+    /** Once the day has turned, a board left on today moves on; a chosen day stays. The caller loads. */
+    fun followToday() {
+        val now = clock().toString()
+        if (_date.value == lastToday) _date.value = now
+        lastToday = now
     }
 
     suspend fun goToday() {
@@ -288,11 +328,13 @@ class ChoresModel(
             row.instance.requiresApproval -> ChoresApi.STATUS_AWAITING
             else -> ChoresApi.STATUS_DONE
         }
+        unsaved[row.id] = next
         setStatus(row.id, next)
 
         val sent = runCatching {
             if (isComplete) api.uncomplete(row.id) else api.complete(row.id)
         }
+        unsaved.remove(row.id)
         if (sent.isFailure) {
             // Put the row back the way it was; the server never accepted the change.
             setStatus(row.id, previous)
@@ -448,8 +490,7 @@ class ChoresModel(
         )
     }
 
-    private fun toRows(instances: List<ChoresApi.ChoreInstance>): List<ChoreRow> {
-        val viewing = _date.value
+    private fun toRows(instances: List<ChoresApi.ChoreInstance>, viewing: String): List<ChoreRow> {
         // Sort ONCE here, not in a property the render reads N× per pass.
         return ChoreSort.sortChores(instances).map { instance ->
             ChoreRow(

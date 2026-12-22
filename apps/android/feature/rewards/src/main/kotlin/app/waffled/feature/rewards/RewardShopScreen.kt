@@ -36,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,10 +53,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledLoading
 import app.waffled.core.design.wfShadow1
+import app.waffled.core.network.RefreshDomain
+import app.waffled.core.network.RestFetch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -81,6 +84,8 @@ fun RewardShopScreen(
     modifier: Modifier = Modifier,
     /** No tab bar floats over a tablet's page, so only the system bar needs clearing. */
     kiosk: Boolean = false,
+    /** False inside a page that already keeps [model] fresh. */
+    loads: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
 
@@ -101,17 +106,19 @@ fun RewardShopScreen(
     val economy = snapshot.value ?: RewardsEconomy()
     val rewards = economy.rewards
     val conversions by model.conversionsState.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { model.ensureLoaded() }
+    if (loads) KeepRewardsFresh(model)
 
     // The saving-toward pin lives on a per-person endpoint the model doesn't own, so it
-    // is refetched when the person changes and once per write. Keying on the ECONOMY
-    // instead would double-fetch on every write AND skip the refetch when a write's
-    // reload failed — stale in exactly the case that matters. See `RewardsModel.revision`.
+    // is refetched on return, when the person changes and once per write. Never key it on the
+    // economy: a write whose reload failed leaves that as it was. See `RewardsModel.revision`.
     val revision by model.revision.collectAsStateWithLifecycle()
-    LaunchedEffect(personId, revision, refreshes) {
-        // Best-effort: the shop is perfectly usable without the pin, so a failure here
-        // must not blank the catalog.
-        overview = runCatching { model.api.personOverview(personId) }.getOrNull()
+    val busState = remember(model) {
+        model.refreshBus?.state ?: MutableStateFlow(emptyMap<RefreshDomain, Int>())
+    }
+    val changes by busState.collectAsStateWithLifecycle()
+    OnReturn(personId, revision, refreshes, changes[RefreshDomain.Rewards], changes[RefreshDomain.Chores]) {
+        // Best-effort: the shop is usable without the pin, so a failure keeps the last one.
+        RestFetch.result { model.api.personOverview(personId) }.onSuccess { overview = it }
     }
 
     val saving = overview?.savingToward
@@ -247,19 +254,7 @@ fun RewardShopScreen(
         )
     }
 
-    redeemError?.let { message ->
-        AlertDialog(
-            onDismissRequest = { redeemError = null },
-            containerColor = WF.colors.card,
-            title = { Text("Couldn't redeem", style = WF.type.sectionTitle, color = WF.colors.ink) },
-            text = { Text(message, style = WF.type.bodySmall, color = WF.colors.ink2) },
-            confirmButton = {
-                TextButton(onClick = { redeemError = null }) {
-                    Text("OK", color = WF.colors.primary, style = WF.type.label)
-                }
-            },
-        )
-    }
+    redeemError?.let { RedeemFailedDialog(it) { redeemError = null } }
 
     celebration?.let { c ->
         ShopCelebrationView(
@@ -294,6 +289,22 @@ fun RewardShopScreen(
             onDismiss = { showSavingPicker = false },
         )
     }
+}
+
+/** Says why a redeem was refused. Shared by the shop and the person page's Redeem. */
+@Composable
+fun RedeemFailedDialog(message: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = WF.colors.card,
+        title = { Text("Couldn't redeem", style = WF.type.sectionTitle, color = WF.colors.ink) },
+        text = { Text(message, style = WF.type.bodySmall, color = WF.colors.ink2) },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("OK", color = WF.colors.primary, style = WF.type.label)
+            }
+        },
+    )
 }
 
 /** What the celebration needs after the write has already changed the balance. */

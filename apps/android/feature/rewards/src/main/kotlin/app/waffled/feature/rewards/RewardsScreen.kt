@@ -34,7 +34,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -109,9 +108,8 @@ fun RewardsScreen(
     val activePerson = activePersonId?.takeIf { id -> people.any { it.personId == id } }
         ?: people.firstOrNull()?.personId
 
-    LaunchedEffect(Unit) {
-        if (!model.loaded) model.load()
-    }
+    KeepRewardsFresh(model)
+    var refreshing by remember { mutableStateOf(false) }
 
     Column(
         modifier
@@ -147,13 +145,20 @@ fun RewardsScreen(
                 maySpend = RewardsAccess.maySpend(me, walletOwnerId = activePerson),
                 onEdit = { editing = EditorTarget.Edit(it) },
                 kiosk = kiosk,
+                loads = false,
             )
 
             loading && !model.loaded -> WaffledLoading(top = 60.dp)
 
             else -> PullToRefreshBox(
-                isRefreshing = loading,
-                onRefresh = { scope.launch { model.load() } },
+                isRefreshing = refreshing,
+                onRefresh = {
+                    refreshing = true
+                    scope.launch {
+                        model.load()
+                        refreshing = false
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // Pulling needs something that scrolls under it, even to say nothing loaded.

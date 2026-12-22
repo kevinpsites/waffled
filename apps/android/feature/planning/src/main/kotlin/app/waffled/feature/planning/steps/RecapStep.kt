@@ -189,7 +189,7 @@ fun RecapStepBody(props: PlanningStepProps) {
                 event = null,
                 initialDate = day,
                 initialTitle = composer.note,
-                writer = env.sync,
+                writer = env.sync, refreshBus = env.refreshBus,
                 onDismiss = dismissed,
                 onSaved = {
                     env.refreshBus.bump(RefreshDomain.Goals)

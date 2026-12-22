@@ -89,6 +89,8 @@ class GoalsModel(
      */
     private var seenGoalsRevision = 0
 
+    private var goalsGeneration = 0
+
     /** True when something else has changed goals since this model last read them. */
     fun isStale(): Boolean = (refreshBus?.revisionOf(RefreshDomain.Goals) ?: 0) > seenGoalsRevision
 
@@ -96,7 +98,8 @@ class GoalsModel(
 
     /** Fetch the lists, keep or re-pick the selection, then load that list's goals. */
     suspend fun loadLists() {
-        _state.value = _state.value.copy(loading = true)
+        // Only before the first load: a reload on return is silent.
+        _state.value = _state.value.copy(loading = _state.value.lists.isEmpty())
         val fetched = try {
             RestFetch.result { api.goalLists() }
         } catch (e: CancellationException) {
@@ -140,7 +143,10 @@ class GoalsModel(
             _state.value = _state.value.copy(goals = emptyList())
             return
         }
+        val mine = ++goalsGeneration
         val fetched = RestFetch.result { api.goalsIn(listId) }
+        // A newer read, or a different list picked meanwhile, owns the screen.
+        if (mine != goalsGeneration || _state.value.selectedList?.id != listId) return
         _state.value = fetched.getOrNull()
             ?.let { _state.value.copy(goals = it, error = false) }
             // Keep the goals already on screen: a card must never blank on a flaky network.

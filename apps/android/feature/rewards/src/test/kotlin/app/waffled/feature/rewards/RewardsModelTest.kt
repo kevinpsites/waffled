@@ -1,5 +1,6 @@
 package app.waffled.feature.rewards
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -10,6 +11,7 @@ import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledHttp
 import app.waffled.core.testing.ApiTestHarness
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -129,21 +131,6 @@ class RewardsModelTest {
 
         route("/api/conversions/c1/apply", """{"ok":false,"error":"not enough stars"}""")
         assertEquals("Not enough to trade that many times.", model.trade("c1", "p1", 9))
-    }
-
-    @Test
-    fun `ensureLoaded fetches the economy once and publishes it on the observed state`() = runTest {
-        assertFalse(model.state.value.loaded)
-
-        model.ensureLoaded()
-
-        assertTrue(model.state.value.loaded)
-        assertEquals(2, model.state.value.value?.rewards?.size)
-        val fetches = paths.count { it.startsWith("/api/balances") }
-
-        // A second screen arriving must not refetch what is already there.
-        model.ensureLoaded()
-        assertEquals(fetches, paths.count { it.startsWith("/api/balances") })
     }
 
     @Test
@@ -314,6 +301,57 @@ class RewardsModelTest {
         route("/api/redemptions/x1/deny", """{"error":"nope"}""", status = 403)
         model.deny("x1")
         assertEquals(start + 2, model.revision.value)
+    }
+
+    @Test
+    fun `a chore or reward changed elsewhere makes the balances stale until the next load`() = runTest {
+        model.load()
+        assertFalse(model.isStale())
+
+        refreshBus.bump(RefreshDomain.Chores)
+        assertTrue(model.isStale(), "a finished chore pays out")
+        model.load()
+        assertFalse(model.isStale())
+
+        refreshBus.bump(RefreshDomain.Rewards)
+        assertTrue(model.isStale())
+    }
+
+    @Test
+    fun `its own write is already absorbed`() = runTest {
+        model.load()
+        route("/api/persons/p1/award", "{}")
+
+        model.awardSpot(personId = "p1", amount = 5, currency = "stars", note = null)
+
+        assertFalse(model.isStale())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a slow older read never puts the old balance back`() = runTest {
+        val inner = harness.server.dispatcher
+        val slow = java.util.concurrent.CountDownLatch(1)
+        val held = java.util.concurrent.atomic.AtomicBoolean(false)
+        harness.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val answer = inner.dispatch(request)
+                if (request.path == "/api/balances" && held.compareAndSet(false, true)) {
+                    slow.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    return answer.clone().setBody("""{"currencies":[],"people":[]}""")
+                }
+                return answer
+            }
+        }
+
+        val stale = launch(UnconfinedTestDispatcher(testScheduler)) { model.load() }
+        withContext(Dispatchers.IO) { while (!held.get()) delay(5) }
+        model.load()
+        slow.countDown()
+        stale.join()
+
+        assertEquals(2, model.economy.people.size)
+        assertFalse(model.loading)
     }
 
     @Test

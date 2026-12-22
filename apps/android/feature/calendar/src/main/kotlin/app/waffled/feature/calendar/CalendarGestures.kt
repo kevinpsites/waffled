@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import app.waffled.core.design.HorizontalSwipe
 import kotlin.math.abs
 
 /**
@@ -44,7 +45,7 @@ internal fun Modifier.calendarFlick(guardBackEdge: Boolean = false, onStep: (Int
             val dx = total.x / density
             val dy = total.y / density
             val startX = down.position.x / density
-            val s = if (guardBackEdge) PhoneCalendar.daySwipeStep(startX, dx, dy) else HorizontalSwipe.step(dx, dy)
+            val s = if (guardBackEdge) HorizontalSwipe.stepPastBackEdge(startX, dx, dy) else HorizontalSwipe.step(dx, dy)
             s?.let(step)
         }
     }

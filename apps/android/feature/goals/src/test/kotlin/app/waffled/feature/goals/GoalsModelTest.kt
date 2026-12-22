@@ -1,5 +1,8 @@
 package app.waffled.feature.goals
 
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import app.waffled.core.model.Capability
 import app.waffled.core.model.GoalCadence
 import app.waffled.core.model.Person
@@ -228,6 +231,55 @@ class GoalsModelTest {
 
         assertTrue(m.current.error)
         assertEquals(listOf("g1"), m.current.goals.map { it.id }, "a card must never blank on a flaky network")
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `reloading over a loaded list never shows the spinner again`() = runTest {
+        harness.enqueueJson("""{"lists":[{"id":"l1","name":"A","members":[]}]}""")
+        harness.enqueueJson("""{"goals":[]}""")
+        harness.enqueueJson("""{"lists":[{"id":"l1","name":"A","members":[]}]}""")
+        harness.enqueueJson("""{"goals":[{"id":"g1","title":"Outside"}]}""")
+        val m = model()
+        m.loadLists()
+
+        val spun = mutableListOf<Boolean>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { m.state.collect { spun += it.loading } }
+        m.loadLists()
+
+        assertEquals(listOf("g1"), m.current.goals.map { it.id })
+        assertFalse(spun.any { it }, "a reload on return is silent, even over an empty list")
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a slow reload of the old list never lands on the one just picked`() = runTest {
+        val slow = java.util.concurrent.CountDownLatch(1)
+        var hold = false
+        harness.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                val path = request.path.orEmpty()
+                val body = when {
+                    "l2" in path -> """{"goals":[{"id":"g2","title":"Two"}]}"""
+                    "l1" in path -> {
+                        if (hold) slow.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                        """{"goals":[{"id":"g1","title":"One"}]}"""
+                    }
+                    else -> """{"lists":[{"id":"l1","name":"A","members":[]},{"id":"l2","name":"B","members":[]}]}"""
+                }
+                return okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+            }
+        }
+        val m = model()
+        m.loadLists()
+        hold = true
+
+        val stale = launch(UnconfinedTestDispatcher(testScheduler)) { m.loadGoals() }
+        m.select("l2")
+        slow.countDown()
+        stale.join()
+
+        assertEquals(listOf("g2"), m.current.goals.map { it.id })
     }
 
     @Test

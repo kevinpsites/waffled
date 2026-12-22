@@ -23,7 +23,7 @@ class ShellActions(
     val signOut: () -> Unit = {},
     /** Re-read the shared approvals queue (the banner's retry). */
     val reloadApprovals: suspend () -> Unit = {},
-    /** Open one event on the calendar (Today's events and countdowns, a person's day). */
+    /** Open one event on the calendar (Today's events and countdowns). */
     val openEvent: (eventId: String) -> Unit = { selectTab(TAB_CALENDAR) },
     /** The screen on top draws edge to edge for now: drop the tab bar and the status-bar inset. */
     val coverShell: (Boolean) -> Unit = {},

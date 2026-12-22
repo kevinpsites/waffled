@@ -313,7 +313,7 @@ fun HorizonStepBody(props: PlanningStepProps) {
             event = c.event,
             initialDate = c.day,
             initialTitle = c.title,
-            writer = props.env.sync,
+            writer = props.env.sync, refreshBus = props.env.refreshBus,
             // A cancelled composer reports false, or a parked note is settled on a box opened and closed.
             onDismiss = {
                 composer = null

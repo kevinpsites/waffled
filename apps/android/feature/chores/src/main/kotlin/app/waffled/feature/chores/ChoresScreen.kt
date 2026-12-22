@@ -1,5 +1,7 @@
 package app.waffled.feature.chores
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WaffledBarIcon
 import app.waffled.core.design.WaffledPageBar
 import android.Manifest
@@ -17,9 +19,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -75,13 +80,20 @@ import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.KioskHeaderButton
 import app.waffled.core.design.KioskPageHeader
 import app.waffled.core.design.WF
+import app.waffled.core.design.horizontalFlick
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledLoading
 import app.waffled.core.design.WaffledStatusBadge
+import app.waffled.core.design.rememberToday
 import app.waffled.core.model.Person
 import app.waffled.core.network.MediaImageEncoder
+import app.waffled.core.network.RefreshDomain
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -126,8 +138,9 @@ fun ChoresScreen(
     val claimCandidates = remember(permissions, members, viewer) {
         permissions.claimCandidates(members, viewer?.id)
     }
+    val today = rememberToday(ZoneId.systemDefault())
     // Recomputed only when the day changes, never per row.
-    val meta = remember(date) { model.meta() }
+    val meta = remember(date, today) { model.meta() }
 
     var collapsed by remember { mutableStateOf(emptySet<String>()) }
     var claiming by remember { mutableStateOf<String?>(null) }
@@ -215,17 +228,39 @@ fun ChoresScreen(
 
     fun rowCoin(row: ChoreRow): String? = choreRewardLabel(row.rewardAmount, model.currencySymbol(row.rewardCurrency))
 
+    fun dropOn(choreId: String, columnId: String?) {
+        ChoreDrop.resolve(choreId, columnId, model.rows, members, permissions)
+            ?.let { scope.launch { model.move(it) } }
+    }
+
+    // Only a pull spins: a reload on return is silent.
+    var refreshing by remember { mutableStateOf(false) }
     fun refresh() {
+        refreshing = true
         scope.launch {
             model.load()
             model.loadAwaiting()
+            refreshing = false
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (rows.isEmpty()) model.load()
-        model.loadCurrencies()
-        model.loadAwaiting()
+    // Saved with the page, so a tab switch keeps the chosen day and a fresh visit doesn't.
+    var opened by rememberSaveable { mutableStateOf(false) }
+    OnReturn(today) {
+        if (opened) model.followToday() else model.openToday()
+        opened = true
+        launch { model.load() }
+        launch { model.loadAwaiting() }
+        launch { model.loadCurrencies() }
+    }
+
+    LaunchedEffect(model) {
+        val bus = model.refreshBus ?: return@LaunchedEffect
+        bus.state.map { it[RefreshDomain.Chores] }.distinctUntilChanged().drop(1).collect {
+            // The board reloads after its own writes; the queue doesn't.
+            if (model.isStale()) model.load()
+            model.loadAwaiting()
+        }
     }
 
     // The queue loads after the board and is inserted above it, and a keyed lazy list then
@@ -285,17 +320,14 @@ fun ChoresScreen(
                 }
 
                 else -> PullToRefreshBox(
-                    isRefreshing = loading && rows.isNotEmpty(),
+                    isRefreshing = refreshing,
                     onRefresh = ::refresh,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 ) {
                     ChoreBoard(
                         columns = columns,
                         canDropOn = { ChoreDrop.accepts(it, members) },
-                        onDrop = { choreId, columnId ->
-                            ChoreDrop.resolve(choreId, columnId, model.rows, members, permissions)
-                                ?.let { scope.launch { model.move(it) } }
-                        },
+                        onDrop = ::dropOn,
                     ) { column, isDropTarget ->
                         ChoreBoardColumn(
                             column = column,
@@ -339,10 +371,15 @@ fun ChoresScreen(
                 }
             }
 
+            val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val drag = rememberChoreDragState(
+                scroller = listState,
+                slots = { listState.layoutInfo.slots() },
+                onDrop = ::dropOn,
+                bottomInset = WF.spacing.tabBarHeight + navigationBar,
+            )
             PullToRefreshBox(
-                // Only a REFRESH spins here; the first load already draws WaffledLoading,
-                // and two spinners at once reads as a stutter.
-                isRefreshing = loading && rows.isNotEmpty(),
+                isRefreshing = refreshing,
                 onRefresh = ::refresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -350,7 +387,8 @@ fun ChoresScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .daySwipe { scope.launch { model.shift(it) } },
+                        .choreDropTarget(drag)
+                        .horizontalFlick(guardBackEdge = true) { scope.launch { model.shift(it) } },
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
@@ -418,6 +456,7 @@ fun ChoresScreen(
                             isCollapsed = column.id in collapsed,
                             claimingId = claiming,
                             isToday = meta.isToday,
+                            isDropTarget = drag.hovered == column.id && ChoreDrop.accepts(column.id, members),
                             coinFor = ::rowCoin,
                             onToggleCollapsed = {
                                 collapsed = if (column.id in collapsed) {
@@ -731,6 +770,7 @@ private fun ChoreColumnCard(
     isCollapsed: Boolean,
     claimingId: String?,
     isToday: Boolean,
+    isDropTarget: Boolean,
     coinFor: (ChoreRow) -> String?,
     onToggleCollapsed: () -> Unit,
     onTick: (ChoreRow) -> Unit,
@@ -749,9 +789,13 @@ private fun ChoreColumnCard(
             .fillMaxWidth()
             .background(WF.colors.card, shape)
             .border(
-                width = 1.dp,
+                width = if (isDropTarget) 2.dp else 1.dp,
                 // Up for grabs is marked out in gold so it reads as the shared pile.
-                color = if (column.isGrabs) WF.colors.gold.copy(alpha = 0.4f) else WF.colors.hair,
+                color = when {
+                    isDropTarget -> WF.colors.primary
+                    column.isGrabs -> WF.colors.gold.copy(alpha = 0.4f)
+                    else -> WF.colors.hair
+                },
                 shape = shape,
             )
             .clip(shape)
@@ -781,7 +825,11 @@ private fun ChoreColumnCard(
 
         if (column.isGrabs && column.items.isNotEmpty()) {
             Text(
-                text = "Tap to claim it.",
+                text = if (permissions.canManage) {
+                    "Tap to claim it, or drag it into someone’s column to assign it."
+                } else {
+                    "Tap to claim it."
+                },
                 modifier = Modifier.padding(top = WF.spacing.xxs, bottom = 2.dp),
                 style = WF.type.micro,
                 color = WF.colors.ink3,
@@ -902,7 +950,7 @@ internal fun ChoreRowItem(
     onOpenProof: () -> Unit,
     onApprove: () -> Unit,
     onReject: () -> Unit,
-    /** On the tablet board the row itself drags, so it draws no move button. */
+    /** The tablet's columns sit side by side, so its rows draw no move button. */
     kiosk: Boolean = false,
 ) {
     val canDecide = permissions.canDecide(row.status)
@@ -914,7 +962,7 @@ internal fun ChoreRowItem(
                 // Tapping the row edits the chore — a manage-only act, so without the
                 // capability the tap is a no-op rather than a dead end.
                 .then(
-                    if (kiosk && canReassign) Modifier.choreDragHandle(row, onOpen, onMove)
+                    if (canReassign) Modifier.choreDragHandle(row, onOpen, onMove)
                     else Modifier.clickable(onClick = onOpen),
                 )
                 .padding(top = 9.dp, bottom = if (canDecide) 4.dp else 9.dp),
@@ -970,8 +1018,7 @@ internal fun ChoreRowItem(
             }
 
             if (canReassign && !kiosk) {
-                // A menu, not a drag: the phone's columns are stacked, so a drag would mean
-                // scrolling the list under the finger.
+                // For a chore whose new owner is a long way down the list.
                 Icon(
                     imageVector = Icons.Filled.SwapHoriz,
                     contentDescription = "Move to someone else",
@@ -983,19 +1030,9 @@ internal fun ChoreRowItem(
             }
         }
 
-        // Approve / Not yet sit on their own line beneath the row, so the row above stays
+        // Reject / Approve sit on their own line beneath the row, so the row above stays
         // tick · title · photo instead of cramming until the labels wrap.
-        if (canDecide && kiosk) {
-            ColumnDecision(onReject, onApprove, Modifier.padding(bottom = 9.dp))
-        } else if (canDecide) {
-            ApprovalActionPair(
-                denyLabel = "Not yet",
-                isKiosk = false,
-                onDeny = onReject,
-                onApprove = onApprove,
-                modifier = Modifier.padding(bottom = 9.dp),
-            )
-        }
+        if (canDecide) ColumnDecision(onReject, onApprove, Modifier.padding(bottom = 9.dp))
 
         if (isGrabs && isClaiming) {
             ClaimPicker(members = claimCandidates, onPick = onClaim, onCancel = onCancelClaim, kiosk = kiosk)

@@ -2,6 +2,8 @@ package app.waffled.android.shell
 
 import app.waffled.core.model.Capability
 import app.waffled.core.network.MediaUrl
+import app.waffled.core.sync.SyncedEvent
+import app.waffled.feature.calendar.EventEditSheet
 import app.waffled.feature.chores.ChoreProofReview
 import app.waffled.feature.chores.ChoreProofThumb
 import app.waffled.feature.chores.ChoreRow
@@ -25,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
 import app.waffled.core.design.WF
 import app.waffled.core.model.WaffledModule
+import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledJson
 import app.waffled.feature.bites.WaffledBiteEntryCard
 import app.waffled.feature.planning.PlanningFocusCard
@@ -38,6 +41,8 @@ import app.waffled.feature.family.SyncRecency
 import app.waffled.feature.family.SyncStatusSheet
 import app.waffled.feature.goals.goalCategoryColor
 import app.waffled.feature.rewards.AwardStarsPickerSheet
+import app.waffled.feature.rewards.KeepRewardsFresh
+import app.waffled.feature.rewards.RedeemFailedDialog
 import app.waffled.feature.rewards.RewardsAccess
 import app.waffled.feature.rewards.RewardsApi
 import app.waffled.feature.rewards.SavingTowardCard
@@ -195,8 +200,10 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
     val members by sync.members.collectAsStateWithLifecycle()
     val name = members.firstOrNull { it.id == personId }?.name.orEmpty()
     var trading by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<SyncedEvent?>(null) }
     val conversions by container.rewardsModel.conversionsState.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { if (!container.rewardsModel.loaded) container.rewardsModel.load() }
+    // The Trade sheet spends from these balances.
+    KeepRewardsFresh(container.rewardsModel)
 
     PersonScreen(
         model = model,
@@ -204,17 +211,15 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
         eventsByDay = eventsByDay,
         zone = zone,
         onOpen = { hub -> actions.push(AppRoute.fromHub(hub)) },
-        onOpenEvent = { actions.openEvent(it.id) },
+        onOpenEvent = { editing = it },
         onAdd = { actions.capture(false) },
         modifier = modifier,
         kiosk = actions.isKiosk,
         onTrade = if (conversions.isNotEmpty() && RewardsAccess.maySpend(viewer, personId)) ({ trading = true }) else null,
         onAward = if (RewardsAccess.canGrant(viewer)) ({ awarding = true }) else null,
         slots = PersonSpotlightSlots(
-            savingToward = { raw, canRedeem, onChanged ->
-                SavingTowardSlot(container, personId, raw, canRedeem, onChanged) {
-                    actions.push(AppRoute.RewardShop(personId))
-                }
+            savingToward = { raw, canRedeem, _ ->
+                SavingTowardSlot(container, personId, raw, canRedeem, reload = { model.load() })
             },
             goalTint = { goalCategoryColor(it) },
             planningFocus = { PlanningFocusCard(label = it.label, emoji = it.emoji, detail = it.detail) },
@@ -232,6 +237,25 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
             },
         ),
     )
+
+    editing?.let { event ->
+        EventEditSheet(
+            api = container.calendarApi,
+            zone = zone,
+            members = members,
+            event = event,
+            initialDate = LocalDate.now(zone),
+            writer = sync,
+            onDismiss = { editing = null },
+            onSaved = {
+                editing = null
+                // The event may count toward a goal.
+                container.refreshBus.bump(RefreshDomain.Goals)
+                coroutines.launch { container.countdownsModel.loadAfterQueuedWrite() }
+                coroutines.launch { model.load() }
+            },
+        )
+    }
 
     if (trading) {
         TradeSheet(personId, name.substringBefore(' '), conversions, container.rewardsModel, onDismiss = {
@@ -268,14 +292,15 @@ private fun SavingTowardSlot(
     personId: String,
     raw: JsonObject,
     canRedeem: Boolean,
-    onChanged: () -> Unit,
-    onOpenShop: () -> Unit,
+    reload: suspend () -> Unit,
 ) {
     val overview = remember(raw) {
         runCatching { WaffledJson.decodeFromJsonElement(RewardsApi.PersonRewardOverview.serializer(), raw) }.getOrNull()
     } ?: return
     val coroutines = rememberCoroutineScope()
     var picking by remember { mutableStateOf(false) }
+    var redeeming by remember { mutableStateOf(false) }
+    var redeemError by remember { mutableStateOf<String?>(null) }
     val saving = overview.savingToward
     val currency = overview.currencies.firstOrNull { it.key == saving?.currency }
         ?: overview.currencies.firstOrNull { it.isDefault }
@@ -287,12 +312,24 @@ private fun SavingTowardSlot(
         saving = saving,
         colorHex = currency?.color,
         symbol = currency?.symbol?.takeIf { it.isNotBlank() } ?: "⭐",
-        canPick = canRedeem,
+        // The pin is a personal nudge, not spending, so anyone may set it.
+        canPick = overview.rewardShop.isNotEmpty(),
         canRedeem = canRedeem,
         onChange = { picking = true },
-        // Redeem goes through the shop's confirm sheet rather than spending on one tap.
-        onRedeem = onOpenShop,
+        onRedeem = {
+            // Held until the reload lands: the button still looks affordable until then.
+            if (saving != null && !redeeming) {
+                redeeming = true
+                coroutines.launch {
+                    redeemError = container.rewardsModel.redeem(rewardId = saving.id, personId = personId)
+                    reload()
+                    redeeming = false
+                }
+            }
+        },
     )
+
+    redeemError?.let { RedeemFailedDialog(it) { redeemError = null } }
 
     if (picking) {
         SavingTowardPickerSheet(
@@ -304,7 +341,7 @@ private fun SavingTowardSlot(
                 picking = false
                 coroutines.launch {
                     container.rewardsModel.setSavingToward(personId, id)
-                    onChanged()
+                    reload()
                 }
             },
             onDismiss = { picking = false },

@@ -45,7 +45,7 @@ data class RewardsEconomy(
 class RewardsModel(
     /** Public so the sheets can issue their own writes against one slice. */
     val api: RewardsApi,
-    private val refreshBus: RefreshBus? = null,
+    val refreshBus: RefreshBus? = null,
 ) {
 
     private val domain = RestDomain<RewardsEconomy>()
@@ -73,6 +73,18 @@ class RewardsModel(
      * matters. A monotonic counter fires exactly once per write, either way.
      */
     val revision: StateFlow<Int> = _revision.asStateFlow()
+
+    /** Moves on with each load, so only the newest one lands. */
+    private var generation = 0
+
+    /** What this model has already read: changes to rewards, and to the chores that pay out. */
+    private var seenChanges = 0
+
+    private fun changes(): Int = refreshBus
+        ?.let { it.revisionOf(RefreshDomain.Rewards) + it.revisionOf(RefreshDomain.Chores) } ?: 0
+
+    /** True when something else has moved balances since this model last read them. */
+    fun isStale(): Boolean = changes() > seenChanges
 
     val economy: RewardsEconomy get() = domain.value ?: RewardsEconomy()
     val loaded: Boolean get() = domain.loaded
@@ -111,6 +123,8 @@ class RewardsModel(
      * there — which must not flag the page as broken.
      */
     suspend fun load() {
+        val mine = ++generation
+        seenChanges = changes()
         _loading.value = true
         try {
             val fetched = RestFetch.result {
@@ -121,6 +135,7 @@ class RewardsModel(
                     Triple(balances.await(), catalog.await(), pending.await())
                 }
             }
+            if (mine != generation) return
             val core = fetched.getOrNull()
             _error.value = fetched.isFailure
 
@@ -133,6 +148,8 @@ class RewardsModel(
                     archived = RestFetch.result { api.archivedRewards() }.getOrDefault(emptyList()),
                 )
             }
+            // A newer load owns the balances.
+            if (mine != generation) return
             // RestDomain contract: a real value replaces; null means the fetch FAILED —
             // keep what we had so a flaky network never blanks the shop, but still mark
             // it loaded so we don't sit on a spinner forever.
@@ -140,13 +157,8 @@ class RewardsModel(
             // Best-effort: the shop works without trading, so a failure keeps the last rates.
             RestFetch.result { api.conversions() }.onSuccess { _conversions.value = it }
         } finally {
-            _loading.value = false
+            if (mine == generation) _loading.value = false
         }
-    }
-
-    /** Load on a screen's first appearance; a no-op once any load has finished. */
-    suspend fun ensureLoaded() {
-        if (!domain.loaded) load()
     }
 
     /**

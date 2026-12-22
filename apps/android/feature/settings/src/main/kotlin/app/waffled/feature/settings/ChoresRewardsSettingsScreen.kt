@@ -50,6 +50,7 @@ import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledSettingsMenuLabel
 import app.waffled.core.design.WaffledStatusBadge
 import app.waffled.core.design.colorFromHex
+import app.waffled.core.network.RefreshBus
 import kotlinx.coroutines.launch
 
 /**
@@ -64,7 +65,9 @@ internal fun ChoresRewardsSettingsScreen(
     baseUrl: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    bus: RefreshBus? = null,
 ) {
+    val writes = remember(api, bus) { CurrencyWrites(api, bus) }
     val scope = rememberCoroutineScope()
     var currencies by remember { mutableStateOf<List<SettingsApi.Currency>>(emptyList()) }
     var conversions by remember { mutableStateOf<List<SettingsApi.Conversion>>(emptyList()) }
@@ -113,7 +116,7 @@ internal fun ChoresRewardsSettingsScreen(
                     conversions.forEach { c ->
                         ConversionRow(c) {
                             scope.launch {
-                                runCatching { api.deleteConversion(c.id) }
+                                runCatching { writes.deleteRate(c.id) }
                                 reload++
                             }
                         }
@@ -126,7 +129,7 @@ internal fun ChoresRewardsSettingsScreen(
                     ) {
                         scope.launch {
                             val ok = runCatching {
-                                api.createConversion(fromKey, toKey, fromAmt.toIntOrNull() ?: 1, toAmt.toIntOrNull() ?: 1)
+                                writes.addRate(fromKey, toKey, fromAmt.toIntOrNull() ?: 1, toAmt.toIntOrNull() ?: 1)
                             }.isSuccess
                             if (ok) { fromAmt = "10"; toAmt = "1"; reload++ }
                         }
@@ -200,7 +203,7 @@ internal fun ChoresRewardsSettingsScreen(
 
     editor?.let { target ->
         CurrencyEditorSheet(
-            api = api,
+            writes = writes,
             editing = target.currency,
             canDelete = currencies.size > 1,
             onDone = { reload++ },

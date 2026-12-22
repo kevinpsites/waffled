@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.ThemeStore
 import app.waffled.core.design.WF
+import app.waffled.core.network.RefreshBus
 import app.waffled.core.sync.ModuleGate
 import app.waffled.core.sync.SyncManager
 import kotlinx.coroutines.CoroutineScope
@@ -81,6 +82,8 @@ fun SettingsScreen(
     initialPanel: String? = null,
     /** The landing's back affordance when Settings is pushed (iOS shows one there). */
     onBack: (() -> Unit)? = null,
+    /** Told when a panel here changes something other screens draw. */
+    bus: RefreshBus? = null,
 ) {
     var route by rememberSaveable(initialPanel) { mutableStateOf(initialPanel) }
     var householdLoaded by remember { mutableStateOf(false) }
@@ -133,7 +136,7 @@ fun SettingsScreen(
         else -> when (open.id) {
             SettingsPanelId.HOUSEHOLDS -> AccountSettingsScreen(api, host, onBack = back, modifier = modifier)
             SettingsPanelId.FAMILY -> FamilyPeopleSettingsScreen(api, host, onBack = back, modifier = modifier)
-            SettingsPanelId.CHORES_REWARDS -> ChoresRewardsSettingsScreen(api, isAdmin, host.server.currentUrl(), onBack = back, modifier = modifier)
+            SettingsPanelId.CHORES_REWARDS -> ChoresRewardsSettingsScreen(api, isAdmin, host.server.currentUrl(), onBack = back, modifier = modifier, bus = bus)
             SettingsPanelId.MODULES -> ModulesSettingsScreen(api, isAdmin, onModulesChanged, host.writes, onBack = back, modifier = modifier)
             SettingsPanelId.APPEARANCE -> AppearanceSettingsScreen(themeStore, onBack = back, modifier = modifier)
             SettingsPanelId.PERMISSIONS -> DevicePermissionsScreen(host.healthConnectAvailable, onBack = back, modifier = modifier)

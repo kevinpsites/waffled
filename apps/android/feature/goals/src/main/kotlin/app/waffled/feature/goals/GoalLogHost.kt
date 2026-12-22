@@ -87,8 +87,15 @@ class GoalLogHostModel(
     val state: StateFlow<State> = _state.asStateFlow()
     val current: State get() = _state.value
 
+    /** Moves on with each load, so only the newest one lands. */
+    private var generation = 0
+
+    /** Ticks shown ahead of the server, by step. */
+    private val unsaved = mutableMapOf<String, Boolean>()
+
     /** Only the detail is required; the note chips and today are best-effort. */
     suspend fun load(meId: String?) {
+        val mine = ++generation
         _state.value = _state.value.copy(loading = true)
         val fetched = RestFetch.result {
             coroutineScope {
@@ -100,10 +107,13 @@ class GoalLogHostModel(
                 Triple(detail.await(), notes.await(), today.await())
             }
         }
-        val (detail, notes, today) = fetched.getOrNull() ?: run {
+        if (mine != generation) return
+        val (read, notes, today) = fetched.getOrNull() ?: run {
             _state.value = _state.value.copy(loading = false, error = true)
             return
         }
+        // The read can predate a tick still being saved, so the tick stays on screen.
+        val detail = read.copy(steps = read.steps.map { s -> unsaved[s.id]?.let { s.copy(done = it) } ?: s })
         _state.value = State(
             goal = logGoalFor(GoalsApi.Goal(id = detail.id, title = detail.title), detail),
             detail = detail,
@@ -138,15 +148,25 @@ class GoalLogHostModel(
         return true
     }
 
-    /** A checklist goal's "log" is a step tick; reload so the sheet shows it. */
+    /** A checklist goal's "log" is a step tick. It shows at once, and goes back if refused. */
     suspend fun tickStep(stepId: String, done: Boolean, meId: String?) {
-        val ok = runCatching { api.tickStep(goalId, stepId, done) }.isSuccess
+        unsaved[stepId] = done
+        markStep(stepId, done)
+        val ok = RestFetch.result { api.tickStep(goalId, stepId, done) }.isSuccess
+        unsaved.remove(stepId)
         if (!ok) {
+            markStep(stepId, !done)
             _state.value = _state.value.copy(error = true)
             return
         }
         refreshBus?.bump(RefreshDomain.Goals)
         load(meId)
+    }
+
+    private fun markStep(stepId: String, done: Boolean) {
+        val detail = _state.value.detail ?: return
+        val steps = detail.steps.map { if (it.id == stepId) it.copy(done = done) else it }
+        _state.value = _state.value.copy(detail = detail.copy(steps = steps))
     }
 
     fun dismissError() {
