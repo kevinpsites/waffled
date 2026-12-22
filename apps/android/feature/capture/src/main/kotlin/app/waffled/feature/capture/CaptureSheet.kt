@@ -1,9 +1,5 @@
 package app.waffled.feature.capture
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,7 +63,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -75,10 +70,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.WF
+import app.waffled.core.design.rememberDictation
 import app.waffled.core.design.WaffledEmojiTile
 import app.waffled.core.design.WaffledIcons
 import app.waffled.core.design.WaffledPrimaryCTA
@@ -141,21 +136,12 @@ fun CaptureSheetContent(
     autoDictate: Boolean = false,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val focus = LocalFocusManager.current
     val inputFocus = remember { FocusRequester() }
-    val dictation = remember { Dictation(context.applicationContext) }
+    val dictation = rememberDictation()
     val listening by dictation.isListening.collectAsStateWithLifecycle()
     val transcript by dictation.transcript.collectAsStateWithLifecycle()
 
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) dictation.start() else dictation.markUnavailable()
-    }
-    fun toggleMic() {
-        if (listening) return dictation.stop()
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (granted) dictation.start() else permission.launch(Manifest.permission.RECORD_AUDIO)
-    }
     fun parse() {
         dictation.stop()
         focus.clearFocus()
@@ -166,13 +152,13 @@ fun CaptureSheetContent(
     LaunchedEffect(Unit) {
         model.updateEnvironment(environment)
         // Focus (or the mic) FIRST so the keyboard is instant; warm-up and pickers load behind it.
-        if (autoDictate) toggleMic() else runCatching { inputFocus.requestFocus() }
+        if (autoDictate) dictation.toggle() else runCatching { inputFocus.requestFocus() }
         model.onOpen()
     }
     LaunchedEffect(transcript) { if (transcript.isNotEmpty()) model.setText(transcript) }
     LaunchedEffect(state.done) { if (state.done) onDismiss() }
     // State otherwise survives a dismiss, leaving the last parse filled in on reopen.
-    DisposableEffect(Unit) { onDispose { dictation.destroy(); model.reset() } }
+    DisposableEffect(Unit) { onDispose { model.reset() } }
 
     Column(
         modifier = Modifier
@@ -191,7 +177,7 @@ fun CaptureSheetContent(
                 listening = listening,
                 inputFocus = inputFocus,
                 onText = model::setText,
-                onMic = ::toggleMic,
+                onMic = dictation::toggle,
                 onParse = ::parse,
             )
             CapturePhase.Preview, CapturePhase.Committing -> when {

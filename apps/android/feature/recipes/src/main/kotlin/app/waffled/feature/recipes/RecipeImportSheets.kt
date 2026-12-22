@@ -2,8 +2,6 @@ package app.waffled.feature.recipes
 
 import android.net.Uri
 import android.Manifest
-import android.content.Intent
-import android.speech.RecognizerIntent
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Mic
@@ -54,7 +52,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.WF
+import app.waffled.core.design.dictatedAfter
+import app.waffled.core.design.rememberDictation
 import app.waffled.core.design.WaffledPrimaryCTA
 import app.waffled.core.design.WaffledSecondaryCTA
 import app.waffled.core.design.WaffledTextField
@@ -247,8 +251,8 @@ fun PhotoImportSheet(
 }
 
 /**
- * Say or type what you know and let the model organize it into a draft. Dictation opens the
- * system's own voice prompt, which needs no microphone permission here.
+ * Say or type what you know and let the model organize it into a draft. Speech lands in the
+ * field as it is heard, after whatever was typed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -261,13 +265,13 @@ fun DescribeRecipeSheet(
     var text by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var noVoice by remember { mutableStateOf(false) }
-
-    val dictation = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
-        // Speech adds to what is already typed.
-        if (!heard.isNullOrEmpty()) text = listOf(text.trim(), heard).filter { it.isNotEmpty() }.joinToString(" ")
-    }
+    val focus = LocalFocusManager.current
+    val dictation = rememberDictation()
+    val listening by dictation.isListening.collectAsStateWithLifecycle()
+    val noVoice by dictation.unavailable.collectAsStateWithLifecycle()
+    val heard by dictation.transcript.collectAsStateWithLifecycle()
+    var typed by remember { mutableStateOf("") }
+    LaunchedEffect(heard) { if (heard.isNotEmpty()) text = dictatedAfter(typed, heard) }
 
     ImportSheet(
         title = "Describe the recipe",
@@ -286,24 +290,36 @@ fun DescribeRecipeSheet(
             Row(
                 Modifier
                     .clip(CircleShape)
-                    .background(WF.colors.card)
-                    .border(1.dp, WF.colors.hair, CircleShape)
+                    .background(if (listening) WF.colors.primary else WF.colors.card)
+                    .border(1.dp, if (listening) Color.Transparent else WF.colors.hair, CircleShape)
                     .clickable {
-                        val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        noVoice = runCatching { dictation.launch(ask) }.isFailure
+                        if (!listening) {
+                            focus.clearFocus()
+                            typed = text
+                        }
+                        dictation.toggle()
                     }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Mic, null, tint = WF.colors.ink2, modifier = Modifier.size(15.dp))
-                Text("Dictate", style = WF.type.size(12.5.sp, FontWeight.Bold), color = WF.colors.ink2)
+                // White is right on coral, which stays saturated in both themes.
+                val tint = if (listening) Color.White else WF.colors.ink2
+                Icon(Icons.Filled.Mic, null, tint = tint, modifier = Modifier.size(15.dp))
+                Text(
+                    if (listening) "Listening… tap to stop" else "Dictate",
+                    style = WF.type.size(12.5.sp, FontWeight.Bold),
+                    color = tint,
+                )
             }
         }
         WaffledTextField(
             value = text,
-            onValueChange = { text = it },
+            onValueChange = {
+                // Otherwise the next words heard would write over the edit.
+                dictation.cancel()
+                text = it
+            },
             placeholder = "Grandma’s chili — brown a pound of ground beef with an onion, add two cans of " +
                 "kidney beans, a can of diced tomatoes, chili powder and cumin, simmer about 30 minutes…",
             singleLine = false,
@@ -322,6 +338,7 @@ fun DescribeRecipeSheet(
             isBusy = busy,
             isDisabled = busy || text.isBlank(),
             onClick = {
+                dictation.cancel()
                 busy = true
                 error = null
                 scope.launch {
