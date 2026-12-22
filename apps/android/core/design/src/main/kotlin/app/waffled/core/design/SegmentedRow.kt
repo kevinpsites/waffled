@@ -12,22 +12,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * A segmented control — the This-week / Recipes shell, the plan sheets, the cook-confirm
- * three-way.
+ * A segmented control: a grey track with a raised card-coloured thumb, like the iOS one.
  *
- * Three feature agents hand-rolled this independently before it lived here, so it is
- * shared now. It stays hand-drawn rather than wrapping M3's `SegmentedButton`: that
- * control is form-sized and draws a heavier container than these title-bar-scale rows
- * want.
- *
- * The selected segment fills with `ink` and uses `onInk` — never white, which would
- * vanish in dark where `ink` is warm off-white.
+ * Hand-drawn rather than M3's `SegmentedButton`, which is form-sized and outlined.
  */
 @Composable
 fun SegmentedRow(
@@ -40,7 +34,7 @@ fun SegmentedRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(WF.colors.panel, outer)
+            .background(if (WF.colors.isDark) WF.colors.panel else WF.colors.rail, outer)
             .clip(outer)
             .padding(3.dp),
     ) {
@@ -51,7 +45,7 @@ fun SegmentedRow(
                 modifier = Modifier
                     .weight(1f)
                     .then(
-                        if (selected) Modifier.background(WF.colors.ink, inner) else Modifier,
+                        if (selected) Modifier.shadow(1.dp, inner).background(WF.colors.card, inner) else Modifier,
                     )
                     .clip(inner)
                     .clickable { onSelect(index) }
@@ -64,8 +58,8 @@ fun SegmentedRow(
                         fontSize = 14.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                     ),
-                    // `onInk`, not white — see the onInk rule.
-                    color = if (selected) WF.colors.onInk else WF.colors.ink2,
+                    color = if (selected) WF.colors.ink else WF.colors.ink2,
+                    maxLines = 1,
                 )
             }
         }

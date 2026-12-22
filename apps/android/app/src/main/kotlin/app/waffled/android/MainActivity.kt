@@ -5,10 +5,13 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import app.waffled.feature.kiosk.KioskGate
 import app.waffled.feature.kiosk.KioskShellLayout
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -64,10 +67,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themePref by container.themeStore.prefFlow.collectAsStateWithLifecycle()
             val forcedDark = themePref.forcedDark
-            WaffledTheme(
-                darkTheme = forcedDark
-                    ?: androidx.compose.foundation.isSystemInDarkTheme(),
-            ) {
+            val dark = forcedDark ?: androidx.compose.foundation.isSystemInDarkTheme()
+            // The bar icons follow the app's theme, which can differ from the phone's.
+            LaunchedEffect(dark) {
+                val style = if (dark) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            WaffledTheme(darkTheme = dark) {
                 // A paired shared kiosk shows its profile picker instead of the login screen.
                 KioskGate(container.kioskMode, container.kioskServerAddress) {
                     AuthGate(container) {
