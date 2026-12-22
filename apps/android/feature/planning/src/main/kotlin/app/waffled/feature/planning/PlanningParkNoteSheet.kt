@@ -19,7 +19,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +60,7 @@ fun PlanningParkNoteSheet(
     var text by remember { mutableStateOf("") }
     var tag by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
     val focus = remember { FocusRequester() }
     val trimmed = text.trim()
 

@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.waffled.android.session.PerSession
+import app.waffled.android.shell.RecipePreviewSheet
 import app.waffled.feature.recipes.ToTryModel
 import app.waffled.feature.recipes.CookbookModel
 import app.waffled.core.food.FoodApi
@@ -671,6 +672,7 @@ class AppContainer(context: Context) {
             baseUrl = serverAddress.baseUrl(),
             store = keyValueStore,
             isKiosk = isKiosk,
+            recipePreview = { id, close -> RecipePreviewSheet(this, id, close) },
         ).also { planningCache = Triple(scope, isKiosk, it) }
     }
 

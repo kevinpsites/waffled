@@ -13,10 +13,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,7 +83,7 @@ fun PlanningHandoffBanner(
     val edited = remember { mutableStateMapOf<String, String>() }
     val hidden = remember { mutableStateMapOf<String, Boolean>() }
     val made = remember { mutableStateMapOf<String, Boolean>() }
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
 
     // A missing field costs the banner, never the session screen.
     val notes = step.parked.orEmpty().filter { hidden[it.id] != true }
@@ -118,7 +118,7 @@ fun PlanningHandoffBanner(
                     "📌",
                     if (notes.size == 1) "You parked this for right here" else "You parked ${notes.size} things for right here",
                 )
-                notes.forEach { note ->
+                notes.forEach { note -> key(note.id) {
                     val words = PlanningHandoffWords.of(note, edited)
                     if (editing == note.id) {
                         PlanningParkedNoteEditor(
@@ -180,7 +180,7 @@ fun PlanningHandoffBanner(
                             }
                         }
                     }
-                }
+                } }
             }
         }
         if (sent.isNotEmpty()) {

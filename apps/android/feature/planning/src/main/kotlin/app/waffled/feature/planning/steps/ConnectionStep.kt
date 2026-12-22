@@ -17,7 +17,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,12 +39,14 @@ import app.waffled.core.design.wfChip
 import app.waffled.core.design.wfField
 import app.waffled.core.model.Person
 import app.waffled.core.model.WaffledDates
+import app.waffled.core.network.RefreshDomain
 import app.waffled.feature.calendar.CalendarApi
 import app.waffled.feature.calendar.EventEditSheet
 import app.waffled.feature.planning.PlanningStepProps
 import app.waffled.feature.planning.api.PlanningConnectionApi
 import app.waffled.feature.planning.api.PlanningConnectionSlot
 import app.waffled.feature.planning.planningOptionChrome
+import app.waffled.feature.planning.planningWrites
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
@@ -67,7 +68,7 @@ fun ConnectionStepBody(props: PlanningStepProps) {
     val state by model.state.collectAsState()
     val members by env.sync.members.collectAsState()
     val zone by env.sync.householdZone.collectAsState()
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
 
     var picking by remember { mutableStateOf<String?>(null) }
     var compose by remember { mutableStateOf<PlanningConnectionCompose?>(null) }
@@ -211,9 +212,11 @@ fun ConnectionStepBody(props: PlanningStepProps) {
             initialDate = c.day,
             initialParticipantIds = c.participantIds,
             initialStart = c.start(zone),
+            writer = env.sync,
             onDismiss = { compose = null },
             onSaved = {
                 compose = null
+                env.refreshBus.bump(RefreshDomain.Goals)
                 val names = c.participantIds.mapNotNull { id -> members.firstOrNull { it.id == id }?.name }
                 // Re-read until the board includes what was just written (see the model's catch-up ladder).
                 scope.launch { model.settleAfterSave(props.weekStart, props.sessionId, c.participantIds, names) }

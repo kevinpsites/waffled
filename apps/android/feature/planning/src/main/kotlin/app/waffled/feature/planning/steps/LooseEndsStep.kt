@@ -32,7 +32,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +63,7 @@ import app.waffled.feature.planning.api.LooseEnd
 import app.waffled.feature.planning.api.LooseEndOwner
 import app.waffled.feature.planning.api.LooseEndRoute
 import app.waffled.feature.planning.api.PlanningLooseEndsApi
+import app.waffled.feature.planning.planningWrites
 import kotlinx.coroutines.launch
 
 /**
@@ -77,10 +77,12 @@ fun LooseEndsStepBody(props: PlanningStepProps) {
     val model = remember(env) { PlanningLooseEndsModel.from(PlanningLooseEndsApi(env.http), env.api) }
     val state by model.state.collectAsState()
     val me by env.sync.currentPerson.collectAsState()
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
 
     var group by rememberSaveable { mutableStateOf(LooseEndGroup.NotDone) }
     var seeAll by rememberSaveable { mutableStateOf(false) }
+    // Held here because the bar is drawn in two places, and moving between them must keep the words.
+    var note by rememberSaveable { mutableStateOf("") }
     var chooser by remember { mutableStateOf(false) }
     var ruling by remember { mutableStateOf<String?>(null) }
     // The crumb carries `routes`, so nothing is pushed until the seed has landed.
@@ -147,7 +149,7 @@ fun LooseEndsStepBody(props: PlanningStepProps) {
         state.errorMessage?.let { DismissibleErrorBanner(message = it, onDismiss = model::clearError) }
 
         val capture: @Composable () -> Unit = {
-            LooseEndsCaptureBar(disabled) { text, done ->
+            LooseEndsCaptureBar(note, { note = it }, disabled) { text, done ->
                 scope.launch {
                     val ok = model.park(text, props.weekStart, props.sessionId)
                     done(ok)
@@ -480,15 +482,19 @@ private fun Trail(state: LooseEndsState, disabled: Boolean, onUndo: (LooseEndRou
 
 /** [onPark] reports whether the note landed, so the field is cleared only then. */
 @Composable
-private fun LooseEndsCaptureBar(disabled: Boolean, onPark: (String, (Boolean) -> Unit) -> Unit) {
-    var note by rememberSaveable { mutableStateOf("") }
+private fun LooseEndsCaptureBar(
+    note: String,
+    onNote: (String) -> Unit,
+    disabled: Boolean,
+    onPark: (String, (Boolean) -> Unit) -> Unit,
+) {
     val focus = remember { FocusRequester() }
     val canPark = !disabled && note.isNotBlank()
     fun park() {
         if (!canPark) return
         onPark(note) { ok ->
             if (ok) {
-                note = ""
+                onNote("")
                 // Parking is a burst, so the cursor goes back rather than making you re-aim.
                 runCatching { focus.requestFocus() }
             }
@@ -496,7 +502,7 @@ private fun LooseEndsCaptureBar(disabled: Boolean, onPark: (String, (Boolean) ->
     }
     PlanningCaptureBar(
         value = note,
-        onValueChange = { note = it },
+        onValueChange = onNote,
         placeholder = LooseEndCopy.CAPTURE_PLACEHOLDER,
         glyph = "＋",
         onSubmit = ::park,

@@ -1,6 +1,7 @@
 package app.waffled.feature.planning
 
 import app.waffled.core.auth.KeyValueStore
+import app.waffled.core.network.WaffledApiException
 import app.waffled.feature.planning.api.PlanningConfigPatch
 import app.waffled.feature.planning.api.PlanningListCandidate
 import app.waffled.feature.planning.api.PlanningSession
@@ -731,5 +732,10 @@ class PlanningModelTest {
         val save = feed.configSaves.first()
         assertEquals(4, save.dayOfWeek)
         assertNull(save.steps)
+    }
+
+    @Test fun `only the api's own words are relayed`() {
+        assertEquals("Too long.", PlanningModel.errorText(WaffledApiException(400, "Too long.", "ValidationError"), "Try again."))
+        assertEquals("Try again.", PlanningModel.errorText(WaffledApiException(502, "Something went wrong (502)."), "Try again."))
     }
 }

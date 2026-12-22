@@ -24,7 +24,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +58,7 @@ import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.model.RecipeRef
 import app.waffled.core.network.MediaUrl
 import app.waffled.feature.lists.ListsApi
+import app.waffled.feature.planning.planningWrites
 import app.waffled.feature.recipes.PlanPickerSheet
 import app.waffled.feature.recipes.RecipesApi
 import app.waffled.feature.recipes.RecipesModel
@@ -69,6 +69,7 @@ import app.waffled.feature.planning.PlanningStepProps
 import app.waffled.feature.planning.api.PlanningMealsApi
 import app.waffled.feature.planning.planningOptionChrome
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The one place the Meals model is built, so the body and the footer build the same thing. */
@@ -113,7 +114,7 @@ fun MealsStepBody(props: PlanningStepProps) {
     val env = props.env
     val members by env.sync.members.collectAsState()
     val me by env.sync.currentPerson.collectAsState()
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
     // The library behind the planner's manual pick and the night picker's lookups.
     val recipes = remember(env) { RecipesModel(RecipesApi(env.client, env.tokens), env.baseUrl) }
     val food = remember(env) { FoodApi(env.client, env.tokens) }
@@ -209,9 +210,19 @@ fun MealsStepBody(props: PlanningStepProps) {
     // swaps controls once a fill lands, so a sheet there would hang off a vanishing control.
     if (state.plannerOpen) {
         val libState by recipes.state.collectAsState()
-        LaunchedEffect(Unit) { recipes.load() }
+        // The planner takes the library once, as it opens, to fill a night the AI can't. A slow
+        // server doesn't hold it back for long.
+        var libraryReady by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            launch {
+                recipes.load()
+                libraryReady = true
+            }
+            delay(LIBRARY_WAIT_MS)
+            libraryReady = true
+        }
         val weekStart by env.sync.householdWeekStart.collectAsState()
-        PlanWeekSheet(
+        if (libraryReady) PlanWeekSheet(
             start = props.weekStart,
             weekDays = PlanningMealsPlan.plannerDays(state.emptyDates),
             familySize = maxOf(1, members.size),
@@ -225,6 +236,8 @@ fun MealsStepBody(props: PlanningStepProps) {
             },
             onApplied = {},
             onDismiss = { model.setPlanner(false) },
+            recipePreview = env.recipePreview,
+            kiosk = env.isKiosk,
             mealTypes = listOf(PlanningMealsModel.MEAL_TYPE),
             initialDays = state.emptyDates,
             note = PlanningMealsText.plannerNote(state.emptyDates.size),
@@ -236,6 +249,8 @@ fun MealsStepBody(props: PlanningStepProps) {
         )
     }
 }
+
+private const val LIBRARY_WAIT_MS = 2_500L
 
 @Composable
 private fun NightCard(row: PlanningMealsNightRow, frozen: Boolean, baseUrl: String, onTap: () -> Unit) {
@@ -323,12 +338,16 @@ internal fun DishThumb(imageUrl: String?, emoji: String, baseUrl: String) {
     if (url == null) {
         WaffledEmojiTile(emoji = emoji, size = 22.dp, frame = 44.dp)
     } else {
-        AsyncImage(
-            model = WaffledImages.request(LocalContext.current, url, MediaUrl.cacheKey(imageUrl)),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(44.dp).clip(shape).background(WF.colors.panel, shape),
-        )
+        // The emoji shows until the photo arrives, and stays when it can't.
+        Box {
+            WaffledEmojiTile(emoji = emoji, size = 22.dp, frame = 44.dp)
+            AsyncImage(
+                model = WaffledImages.request(LocalContext.current, url, MediaUrl.cacheKey(imageUrl)),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(44.dp).clip(shape),
+            )
+        }
     }
 }
 
@@ -348,7 +367,7 @@ private fun GroceryLine(
 ) {
     var draft by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
     fun add() {
         val name = draft
         if (name.isBlank()) return

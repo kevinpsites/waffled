@@ -14,7 +14,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -59,7 +58,7 @@ fun PlanningParkedNoteEditor(
     var text by rememberSaveable { mutableStateOf(note) }
     var tag by rememberSaveable { mutableStateOf(stepKey) }
     var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 

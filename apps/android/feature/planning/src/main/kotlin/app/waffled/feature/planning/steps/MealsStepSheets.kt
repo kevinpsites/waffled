@@ -22,7 +22,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +43,7 @@ import app.waffled.core.model.Person
 import app.waffled.feature.lists.ListItemDTO
 import app.waffled.feature.planning.api.PlanningMealsShopper
 import app.waffled.feature.planning.api.PlanningShoppingTrip
+import app.waffled.feature.planning.planningWrites
 import kotlinx.coroutines.launch
 
 // Weekly Planning · step 7 (Meals): the shopper and grocery sheets. A night opens the Plan's
@@ -83,7 +83,10 @@ fun MealsStepShopperSheet(
             Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("The shopping trip", style = WF.type.serif(18.sp), color = WF.colors.ink)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("The shopping trip", Modifier.weight(1f), style = WF.type.serif(18.sp), color = WF.colors.ink)
+                PlanningTextAction("Cancel", enabled = true, tint = WF.colors.primary, onClick = onDismiss)
+            }
             Text(
                 "It lands on the Tasks board as a real assignment — leaving it up for grabs is a real answer.",
                 style = TextStyle(fontSize = 13.sp),
@@ -191,7 +194,7 @@ internal fun hhmm(hour: Int, minute: Int): String = "%02d:%02d".format(hour, min
 @Composable
 fun MealsStepGroceryListSheet(model: PlanningMealsModel, weekStart: String, onDismiss: () -> Unit) {
     val state by model.state.collectAsState()
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
     LaunchedEffect(Unit) { model.loadGroceries(weekStart) }
 
     ModalBottomSheet(
@@ -203,7 +206,10 @@ fun MealsStepGroceryListSheet(model: PlanningMealsModel, weekStart: String, onDi
             Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("This week’s groceries", style = WF.type.serif(18.sp), color = WF.colors.ink)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("This week’s groceries", Modifier.weight(1f), style = WF.type.serif(18.sp), color = WF.colors.ink)
+                PlanningTextAction("Done", enabled = true, tint = WF.colors.primary, onClick = onDismiss)
+            }
             state.groceryError?.let {
                 Text(it, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.danger)
             }

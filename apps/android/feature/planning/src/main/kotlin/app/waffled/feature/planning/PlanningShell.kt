@@ -40,14 +40,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -72,7 +74,10 @@ import app.waffled.core.model.WaffledModule
 import app.waffled.feature.planning.api.PlanningStep
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Weekly Planning — the session shell: the lobby, "Left for now", the agenda sheet, the
@@ -104,11 +109,9 @@ fun PlanningShell(
     val modules by env.sync.modules.collectAsStateWithLifecycle()
     LaunchedEffect(model, refreshKey) { model.load() }
 
-    // ONE scope for every model write, owned by the shell. A write often flips the screen
-    // it was launched from (discard leaves "Left for now", reopen leaves the record, a
-    // jump closes the agenda); a sub-screen's own scope would be cancelled with it,
-    // dropping the request or the reload. Do not push scopes back down into the screens.
-    val scope = rememberCoroutineScope()
+    // Not a screen's own scope: a write often flips the screen it was launched from (discard,
+    // reopen, a jump), and leaving mid-answer must not record half of it.
+    val scope = planningWrites
     val ui = remember(scope) { ShellUi(scope) }
 
     Box(modifier.fillMaxSize().background(WF.colors.canvas)) {
@@ -182,6 +185,9 @@ private class ShellUi(val scope: CoroutineScope) {
 
     /** A write the STEP owns is in flight; the footer goes cold. */
     var stepBusy by mutableStateOf(false)
+
+    /** An answer is waiting for a line that was still being typed to save. */
+    var answering by mutableStateOf(false)
 }
 
 /**
@@ -471,6 +477,10 @@ private fun SessionHeader(model: PlanningModel, state: PlanningState, ui: ShellU
     }
 }
 
+private const val BLUR_SETTLE_MS = 80L
+private const val BLUR_SAVE_MS = 10_000L
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SessionFooter(
     model: PlanningModel,
@@ -481,7 +491,28 @@ private fun SessionFooter(
     footerClearance: Dp,
 ) {
     val scope = ui.scope
-    val cold = state.busy || ui.stepBusy
+    val cold = state.busy || ui.stepBusy || ui.answering
+    val focus = LocalFocusManager.current
+    val typing by rememberUpdatedState(WindowInsets.isImeVisible)
+    // Putting the keyboard away finishes the line, as it does on iOS: the steps save on blur.
+    LaunchedEffect(typing) { if (!typing) focus.clearFocus() }
+    fun answer(how: String) {
+        val finishLine = typing
+        focus.clearFocus()
+        scope.launch {
+            if (finishLine) {
+                ui.answering = true
+                try {
+                    // The blur's save reports busy a frame later, and refreshes what the answer records.
+                    delay(BLUR_SETTLE_MS)
+                    withTimeoutOrNull(BLUR_SAVE_MS) { snapshotFlow { ui.stepBusy }.first { !it } }
+                } finally {
+                    ui.answering = false
+                }
+            }
+            model.answer(how)
+        }
+    }
     Column(Modifier.fillMaxWidth().background(WF.colors.card)) {
         HorizontalDivider(color = WF.colors.hair)
         Row(
@@ -493,7 +524,7 @@ private fun SessionFooter(
         ) {
             Text(
                 "Skip this step",
-                modifier = Modifier.clickable(enabled = !cold) { scope.launch { model.answer("skipped") } },
+                modifier = Modifier.clickable(enabled = !cold) { answer("skipped") },
                 style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                 color = WF.colors.ink3,
             )
@@ -511,7 +542,7 @@ private fun SessionFooter(
             }
             if (props != null) PlanningStepFooterExtra(props)
             Spacer(Modifier.weight(1f))
-            PrimaryAnswerButton(state, cold, isKiosk) { scope.launch { model.answer("done") } }
+            PrimaryAnswerButton(state, cold, isKiosk) { answer("done") }
         }
     }
 }

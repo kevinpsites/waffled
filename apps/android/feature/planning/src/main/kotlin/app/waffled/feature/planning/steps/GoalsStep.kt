@@ -1,5 +1,7 @@
 package app.waffled.feature.planning.steps
 
+import androidx.compose.runtime.key
+import app.waffled.core.network.RefreshDomain
 import app.waffled.feature.goals.GoalEditorHost
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,7 +31,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +74,7 @@ import app.waffled.feature.planning.api.PlanningGoalMember
 import app.waffled.feature.planning.api.PlanningGoalsApi
 import app.waffled.feature.planning.api.asGoalList
 import app.waffled.feature.planning.planningOptionChrome
+import app.waffled.feature.planning.planningWrites
 import kotlinx.coroutines.launch
 
 /**
@@ -86,12 +88,13 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoalsStepBody(props: PlanningStepProps) {
-    val model = remember(props.sessionId) {
-        PlanningGoalsStepModel(PlanningGoalsApi(props.env.http), GoalsApi(props.env.client, props.env.tokens))
-    }
+    val goalsApi = remember(props.env) { GoalsApi(props.env.client, props.env.tokens) }
+    val model = remember(props.sessionId) { PlanningGoalsStepModel(PlanningGoalsApi(props.env.http), goalsApi) }
+    // A pick pins the goal, so the Goals screen has to read again.
+    fun goalsChanged() = props.env.refreshBus.bump(RefreshDomain.Goals)
     val state by model.state.collectAsState()
     val me by props.env.sync.currentPerson.collectAsState()
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
 
     LaunchedEffect(props.sessionId) { model.load(props.sessionId) }
     LaunchedEffect(state.rev) { state.crumb?.let(props.setDecisionData) }
@@ -131,7 +134,7 @@ fun GoalsStepBody(props: PlanningStepProps) {
                         onPick = { goalId ->
                             if (!state.isFrozen(props.busy)) {
                                 scope.launch {
-                                    model.pick(props.sessionId, g.listId, goalId)
+                                    if (model.pick(props.sessionId, g.listId, goalId)) goalsChanged()
                                     props.refresh()
                                 }
                             }
@@ -158,13 +161,17 @@ fun GoalsStepBody(props: PlanningStepProps) {
                 onDismiss = model::closeNewGoal,
                 lockedGroupId = g.listId,
                 allowNewGroup = false,
+                loadGoals = { goalsApi.goalsIn(it) },
                 onSubmit = { body, _ ->
                     // The GROUP IS CAPTURED HERE: the editor closes itself on submit.
                     val target = g.listId
                     scope.launch {
                         // Only refresh on a real save: a refresh greys the step out, a second
                         // false failure on top of the banner.
-                        if (model.submitNewGoal(props.sessionId, target, body)) props.refresh()
+                        if (model.submitNewGoal(props.sessionId, target, body)) {
+                            goalsChanged()
+                            props.refresh()
+                        }
                     }
                 },
             )
@@ -229,14 +236,15 @@ private fun GroupCard(
             GroupHeader(g)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 g.goals.forEach { item ->
+                    // Keyed so a half-typed target stays with its goal when the tab changes.
                     // The target row shares the goal's frame, so it can't read as the next goal's.
-                    Column(Modifier.fillMaxWidth().planningOptionChrome(selected = g.focusGoalId == item.goal.id)) {
+                    key(item.id) { Column(Modifier.fillMaxWidth().planningOptionChrome(selected = g.focusGoalId == item.goal.id)) {
                         GoalOption(item, checked = g.focusGoalId == item.goal.id, frozen = frozen) { onPick(item.goal.id) }
                         if (item.weekTargetable) {
                             Box(Modifier.padding(horizontal = 10.dp).fillMaxWidth().height(1.dp).background(WF.colors.hair))
                             WeekTargetRow(item, frozen) { onTarget(item.id, it) }
                         }
-                    }
+                    } }
                 }
                 NothingOption(g, frozen) { onPick(null) }
             }

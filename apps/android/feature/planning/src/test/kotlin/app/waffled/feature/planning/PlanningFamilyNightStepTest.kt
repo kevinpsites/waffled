@@ -12,6 +12,9 @@ import app.waffled.feature.planning.api.PlanningWeekEvent
 import app.waffled.feature.planning.steps.PlanningFamilyNightDecision
 import app.waffled.feature.planning.steps.PlanningFamilyNightFormat
 import app.waffled.feature.planning.steps.PlanningFamilyNightModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -73,6 +76,7 @@ class PlanningFamilyNightStepTest {
         var fetchFails = false
         var saveFails = false
         var fetchCount = 0
+        var gate: CompletableDeferred<Unit>? = null
         val bodies = mutableListOf<JsonObject>()
 
         fun model() = PlanningFamilyNightModel(
@@ -83,6 +87,7 @@ class PlanningFamilyNightStepTest {
             },
             saveOccurrence = {
                 bodies += it
+                gate?.await()
                 if (saveFails) throw Rejected()
             },
             fetchWeekEvents = { _, _ -> emptyList() },
@@ -252,6 +257,21 @@ class PlanningFamilyNightStepTest {
         assertEquals(rev, model.state.value.rev)
         assertEquals("planned", model.state.value.board?.status)
         assertNotNull(model.state.value.errorMessage)
+        assertFalse(model.state.value.busy)
+    }
+
+    @Test fun `a line finished while another saves is saved after it`() = runTest {
+        val feed = Feed(board()).apply { gate = CompletableDeferred() }
+        val model = feed.model()
+        model.load("2026-09-06")
+        val first = async { model.write(FamilyNightBodies.setTheme("2026-09-09", "pizza"), "2026-09-06") }
+        val second = async { model.write(FamilyNightBodies.setDetail("2026-09-09", "treat", "ice cream"), "2026-09-06") }
+        runCurrent()
+        assertEquals(1, feed.bodies.size)
+
+        feed.gate!!.complete(Unit)
+        assertTrue(first.await() && second.await())
+        assertEquals(2, feed.bodies.size)
         assertFalse(model.state.value.busy)
     }
 

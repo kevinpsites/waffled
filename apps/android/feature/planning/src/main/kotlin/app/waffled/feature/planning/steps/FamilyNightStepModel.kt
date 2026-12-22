@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -182,10 +183,11 @@ class PlanningFamilyNightModel(
 
     /**
      * Post one body, then re-read. A FAILED write does not refetch and does not mutate.
-     * Returns whether the write landed.
+     * Returns whether the write landed. A line finished while another is saving waits its
+     * turn; dropping it would leave words on screen that were never kept.
      */
     suspend fun write(body: JsonObject, weekStart: String): Boolean {
-        if (_state.value.busy) return false
+        while (_state.value.busy) _state.first { !it.busy }
         _state.update { it.copy(busy = true, errorMessage = null) }
         try {
             saveOccurrence(body)
