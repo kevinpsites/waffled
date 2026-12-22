@@ -12,7 +12,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,8 +27,6 @@ import app.waffled.feature.kiosk.KioskNav
 import app.waffled.feature.kiosk.KioskPage
 import app.waffled.feature.kiosk.KioskPageContent
 import app.waffled.feature.kiosk.KioskRoot
-import app.waffled.feature.calendar.EventDetailSheet
-import app.waffled.feature.calendar.EventRow
 import app.waffled.feature.kioskcalendar.KioskCalendarPage
 import app.waffled.feature.kiosktoday.KioskTodayScreen
 import app.waffled.feature.lists.ListDetailModel
@@ -37,7 +34,6 @@ import app.waffled.feature.lists.ListDetailScreen
 import app.waffled.feature.meals.MealDTO as MealsMeal
 import app.waffled.feature.planning.PlanningTodayCard
 import app.waffled.feature.recipes.RecipeSummary
-import kotlinx.coroutines.launch
 import app.waffled.feature.today.TodayGoalPickerSheet
 
 /**
@@ -161,14 +157,9 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
     var layoutRaw by remember { mutableStateOf(container.devicePrefs.kioskDashLayout) }
     var pinnedGoalId by remember { mutableStateOf(container.devicePrefs.kioskGoalId) }
     var logging by remember { mutableStateOf<String?>(null) }
-    var openRow by remember { mutableStateOf<EventRow?>(null) }
     var showApprovals by rememberSaveable { mutableStateOf(false) }
     var showReview by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    // The Calendar page can still wait for an event this tablet hasn't synced yet.
-    val openEvent: (String) -> Unit = { id ->
-        container.calendarModel.rowFor(id)?.let { openRow = it } ?: actions.openEvent(id)
-    }
+    val openEvent = rememberEventOverlay(container, actions)
 
     KioskTodayScreen(
         model = container.kioskTodayModel,
@@ -245,20 +236,6 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
             val review = remember { ReviewEventsModel(container.goalsApi, container.refreshBus) }
             ReviewEventsScreen(model = review, members = members, onBack = close, zone = zone, kiosk = true)
         }
-    }
-
-    openRow?.let { row ->
-        EventDetailSheet(
-            api = container.calendarApi,
-            opened = row,
-            zone = zone,
-            members = members,
-            rows = rowsByDay,
-            writer = sync,
-            refreshBus = container.refreshBus,
-            onChanged = { scope.launch { container.countdownsModel.loadAfterQueuedWrite() } },
-            onDismiss = { openRow = null },
-        )
     }
 
     logging?.let { id ->

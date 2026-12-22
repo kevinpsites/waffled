@@ -54,6 +54,7 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
     val currencies = economy.value?.currencies.orEmpty()
     val scope = rememberCoroutineScope()
     val now = rememberNow()
+    val openEvent = rememberEventOverlay(container, actions)
 
     // Chore rows show each reward in its own currency.
     LaunchedEffect(Unit) { if (economy.value == null) container.rewardsModel.load() }
@@ -74,7 +75,7 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
         TodayCards.COUNTDOWNS to {
             CountdownsCard(
                 model = container.countdownsModel,
-                onOpenEvent = actions.openEvent,
+                onOpenEvent = openEvent,
                 refreshKey = surfaceRev to countdownsRev,
             )
         },
@@ -170,7 +171,7 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
         onDictate = { actions.capture(true) },
         onOpenPerson = { actions.push(AppRoute.Person(it)) },
         onOpenCalendar = { actions.selectTab(TAB_CALENDAR) },
-        onOpenEvent = { actions.openEvent(it.id) },
+        onOpenEvent = { openEvent(it.id) },
         onOpenChores = { actions.push(AppRoute.Chores) },
         onOpenGrocery = { actions.push(AppRoute.GROCERY) },
         onOpenReviewEvents = { actions.push(AppRoute.ReviewEvents) },
