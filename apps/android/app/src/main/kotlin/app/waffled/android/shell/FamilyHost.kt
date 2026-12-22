@@ -2,6 +2,8 @@ package app.waffled.android.shell
 
 import app.waffled.core.model.Capability
 import app.waffled.core.network.MediaUrl
+import app.waffled.core.sync.SyncedEvent
+import app.waffled.feature.calendar.EventEditSheet
 import app.waffled.feature.chores.ChoreProofReview
 import app.waffled.feature.chores.ChoreProofThumb
 import app.waffled.feature.chores.ChoreRow
@@ -195,6 +197,7 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
     val members by sync.members.collectAsStateWithLifecycle()
     val name = members.firstOrNull { it.id == personId }?.name.orEmpty()
     var trading by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<SyncedEvent?>(null) }
     val conversions by container.rewardsModel.conversionsState.collectAsStateWithLifecycle()
     // The Trade sheet spends from these balances.
     KeepRewardsFresh(container.rewardsModel)
@@ -205,7 +208,7 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
         eventsByDay = eventsByDay,
         zone = zone,
         onOpen = { hub -> actions.push(AppRoute.fromHub(hub)) },
-        onOpenEvent = { actions.openEvent(it.id) },
+        onOpenEvent = { editing = it },
         onAdd = { actions.capture(false) },
         modifier = modifier,
         kiosk = actions.isKiosk,
@@ -231,6 +234,23 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
             },
         ),
     )
+
+    editing?.let { event ->
+        EventEditSheet(
+            api = container.calendarApi,
+            zone = zone,
+            members = members,
+            event = event,
+            initialDate = LocalDate.now(zone),
+            writer = sync,
+            onDismiss = { editing = null },
+            onSaved = {
+                editing = null
+                coroutines.launch { container.countdownsModel.loadAfterQueuedWrite() }
+                coroutines.launch { model.load() }
+            },
+        )
+    }
 
     if (trading) {
         TradeSheet(personId, name.substringBefore(' '), conversions, container.rewardsModel, onDismiss = {
