@@ -77,12 +77,14 @@ fun FamilyTab(container: AppContainer, actions: ShellActions, modifier: Modifier
 
     if (showSync) {
         val pending by sync.pendingUploads.collectAsStateWithLifecycle()
+        val lastError by container.syncError.collectAsStateWithLifecycle()
         val lastSynced by sync.lastSyncedAt.collectAsStateWithLifecycle()
         SyncStatusSheet(
             state = syncState,
             members = members,
             eventCount = events.size,
             onDismiss = { showSync = false },
+            lastError = lastError,
             pendingUploads = pending,
             lastSyncedLabel = SyncRecency.label(lastSynced, Instant.now()),
         )

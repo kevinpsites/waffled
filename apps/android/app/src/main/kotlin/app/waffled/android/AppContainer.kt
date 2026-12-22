@@ -163,10 +163,16 @@ class AppContainer(context: Context) {
      */
     fun newSessionScope(endCook: Boolean = true) {
         if (endCook) cookStore.forget()
+        _syncError.value = null
         val fresh = Any()
         _sessionScope.value = fresh
         sessionKey = fresh
     }
+
+    private val _syncError = MutableStateFlow<String?>(null)
+
+    /** This session's last sync failure, for the Sync sheet: a change the server refused. */
+    val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
     /** Per-device choices — the iOS `@AppStorage` keys, so the meaning matches. */
     val devicePrefs: DevicePrefs = DevicePrefs(prefs)
@@ -215,7 +221,9 @@ class AppContainer(context: Context) {
         ).also { manager ->
             appScope.launch {
                 manager.lastUploadRejection.collect { r ->
-                    if (r != null) Log.w("WaffledSync", "Dropped a write the server refused (${r.status}): ${r.message}")
+                    if (r == null) return@collect
+                    Log.w("WaffledSync", "Dropped a write the server refused (${r.status}): ${r.message}")
+                    _syncError.value = r.message
                 }
             }
         }
