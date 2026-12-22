@@ -58,6 +58,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -131,6 +135,15 @@ fun PantryScanScreen(
     }
     val askForCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         camera = if (ok) CameraState.Ready else CameraState.Denied
+    }
+    // This screen is black in both themes, so the status bar icons have to be light.
+    val view = LocalView.current
+    val activity = LocalActivity.current
+    DisposableEffect(activity, view) {
+        val bars = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
+        val wasLight = bars?.isAppearanceLightStatusBars
+        bars?.isAppearanceLightStatusBars = false
+        onDispose { wasLight?.let { bars.isAppearanceLightStatusBars = it } }
     }
     LaunchedEffect(Unit) {
         if (camera == CameraState.Checking) askForCamera.launch(Manifest.permission.CAMERA)
