@@ -30,6 +30,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
+import app.waffled.core.design.horizontalFlick
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -66,7 +67,9 @@ fun WeekHeatmapView(
     val summary = remember(chart, weekStart) { weekSummary(chart.stats, weekStart, chart.unit) }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalFlick { weekOffset = minOf(0, weekOffset + it) },
         verticalArrangement = Arrangement.spacedBy(WF.spacing.xl),
     ) {
         ChartHeader(

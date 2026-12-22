@@ -3,7 +3,6 @@ package app.waffled.feature.kioskcalendar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,7 +32,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -54,6 +51,7 @@ import app.waffled.core.sync.EventWriter
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.SegmentedRow
 import app.waffled.core.design.WF
+import app.waffled.core.design.horizontalFlick
 import app.waffled.core.model.Person
 import app.waffled.feature.calendar.CalendarApi
 import app.waffled.feature.calendar.CalendarModel
@@ -62,7 +60,6 @@ import app.waffled.feature.calendar.EditCountdownSheet
 import app.waffled.feature.calendar.EventDetailSheet
 import app.waffled.feature.calendar.EventEditSheet
 import app.waffled.feature.calendar.EventRow
-import app.waffled.feature.calendar.HorizontalSwipe
 import app.waffled.feature.calendar.PeopleColumns
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -413,27 +410,6 @@ private fun PeopleContent(
         onTapCountdown = {},
         onPickDay = {},
     )
-}
-
-/**
- * A sideways flick steps the calendar like the header chevrons. Horizontal drags only, so
- * the week / day grids still scroll vertically underneath.
- */
-@Composable
-private fun Modifier.horizontalFlick(enabled: Boolean, onStep: (Int) -> Unit): Modifier {
-    val step by rememberUpdatedState(onStep)
-    if (!enabled) return this
-    return pointerInput(Unit) {
-        var dx = 0f
-        detectHorizontalDragGestures(
-            onDragStart = { dx = 0f },
-            // Thresholds are in dp; pointer deltas are pixels.
-            onDragEnd = { HorizontalSwipe.step(dx / density, 0f)?.let(step) },
-        ) { change, amount ->
-            dx += amount
-            change.consume()
-        }
-    }
 }
 
 @Composable

@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
+import app.waffled.core.design.horizontalFlick
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -65,7 +66,9 @@ fun MonthHeatmapView(
     }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalFlick { monthOffset = minOf(0, monthOffset + it) },
         verticalArrangement = Arrangement.spacedBy(WF.spacing.xl),
     ) {
         ChartHeader(

@@ -75,6 +75,7 @@ import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.KioskHeaderButton
 import app.waffled.core.design.KioskPageHeader
 import app.waffled.core.design.WF
+import app.waffled.core.design.horizontalFlick
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledLoading
@@ -350,7 +351,7 @@ fun ChoresScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .daySwipe { scope.launch { model.shift(it) } },
+                        .horizontalFlick(guardBackEdge = true) { scope.launch { model.shift(it) } },
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,

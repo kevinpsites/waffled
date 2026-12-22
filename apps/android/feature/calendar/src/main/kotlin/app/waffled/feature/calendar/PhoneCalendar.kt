@@ -9,7 +9,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.IsoFields
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.floor
 
 /**
@@ -270,18 +269,6 @@ object PhoneCalendar {
     /** Is the calendar still where it [opened]? Then a corrected "today" may move it. */
     fun followsToday(opened: LocalDate, month: LocalDate, selected: LocalDate): Boolean = month == opened && selected == opened
 
-    /** Width (dp) of the leading strip the system back gesture owns. */
-    const val BACK_SWIPE_EDGE: Float = 30f
-
-    /**
-     * Day paging: the shared flick thresholds, minus drags that start at the leading edge —
-     * those are the back gesture, and paging too would shift the day on the way out.
-     */
-    fun daySwipeStep(startX: Float, dx: Float, dy: Float): Int? {
-        if (startX < BACK_SWIPE_EDGE) return null
-        return HorizontalSwipe.step(dx, dy)
-    }
-
     /** The first day of each of the rail's weeks — the day strip's pages. */
     fun railWeeks(days: List<LocalDate>): List<LocalDate> = days.indices.step(7).map { days[it] }
 
@@ -422,17 +409,5 @@ object TimeLanes {
             i = j
         }
         return result
-    }
-}
-
-/**
- * Shared horizontal-flick → step direction for the date steppers. Thresholds are in dp —
- * convert pointer pixels before calling, or a dense screen pages on a twitch.
- */
-object HorizontalSwipe {
-    /** `+1` for a forward flick (swipe left = next), `-1` for back, null when too small or too vertical. */
-    fun step(dx: Float, dy: Float): Int? {
-        if (abs(dx) <= 50f || abs(dx) <= abs(dy) * 1.5f) return null
-        return if (dx < 0) 1 else -1
     }
 }

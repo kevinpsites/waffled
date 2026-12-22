@@ -117,17 +117,4 @@ class ChoreDatesTest {
         assertEquals("Dec 22, 2026", ChoreDates.dayLabel("2026-12-22", us))
         assertEquals("not a day", ChoreDates.dayLabel("not a day", us))
     }
-
-    @Test
-    fun `a sideways flick steps a day and a scroll does not`() {
-        assertEquals(1, ChoreDates.swipeStep(startX = 200f, dx = -80f, dy = 10f))
-        assertEquals(-1, ChoreDates.swipeStep(startX = 200f, dx = 80f, dy = 10f))
-        assertNull(ChoreDates.swipeStep(startX = 200f, dx = 40f, dy = 0f))
-        assertNull(ChoreDates.swipeStep(startX = 200f, dx = 80f, dy = 70f))
-    }
-
-    @Test
-    fun `a flick from the screen edge belongs to the back gesture`() {
-        assertNull(ChoreDates.swipeStep(startX = 10f, dx = 120f, dy = 0f))
-    }
 }

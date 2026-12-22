@@ -366,25 +366,6 @@ class PhoneCalendarMealEventTest {
     }
 }
 
-class PhoneCalendarDaySwipeTest {
-    @Test
-    fun aSidewaysFlickStepsTheDay() {
-        assertEquals(1, PhoneCalendar.daySwipeStep(startX = 200f, dx = -80f, dy = 5f))
-        assertEquals(-1, PhoneCalendar.daySwipeStep(startX = 200f, dx = 80f, dy = 5f))
-    }
-
-    @Test
-    fun aShortOrMostlyVerticalDragDoesNothing() {
-        assertNull(PhoneCalendar.daySwipeStep(startX = 200f, dx = 30f, dy = 0f))
-        assertNull(PhoneCalendar.daySwipeStep(startX = 200f, dx = 80f, dy = 70f))
-    }
-
-    @Test
-    fun aDragFromTheLeadingEdgeIsTheBackSwipeNotAPreviousDay() {
-        assertNull(PhoneCalendar.daySwipeStep(startX = 12f, dx = 150f, dy = 0f))
-    }
-}
-
 class PhoneCalendarFocusDayTest {
     @Test
     fun aSelectedDayInsideTheMonthIsKept() {
@@ -557,15 +538,7 @@ class MonthSpanGeometryTest {
     }
 }
 
-class HorizontalSwipeTest {
-    @Test
-    fun aLongMostlySidewaysFlickSteps() {
-        assertEquals(1, HorizontalSwipe.step(dx = -60f, dy = 10f))
-        assertEquals(-1, HorizontalSwipe.step(dx = 60f, dy = 10f))
-        assertNull(HorizontalSwipe.step(dx = 40f, dy = 0f))
-        assertNull(HorizontalSwipe.step(dx = 60f, dy = 50f))
-    }
-
+class PhoneCalendarFollowsTodayTest {
     @Test
     fun theHouseholdsTodayOnlyMovesACalendarNobodyHasMoved() {
         val opened = LocalDate.of(2026, 12, 22)
