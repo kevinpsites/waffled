@@ -153,7 +153,12 @@ class AppContainer(context: Context) {
 
     private fun <T : Any> perSession(build: () -> T) = PerSession({ sessionKey }, build)
 
-    fun newSessionScope() {
+    /**
+     * [endCook] is false only where the household can't have changed: a shared kiosk going
+     * to its profile picker and back must not stop the timer on the stove.
+     */
+    fun newSessionScope(endCook: Boolean = true) {
+        if (endCook) cookStore.forget()
         val fresh = Any()
         _sessionScope.value = fresh
         sessionKey = fresh
@@ -380,7 +385,7 @@ class AppContainer(context: Context) {
             alarm = CookTimerAlarm(appContext),
             persistence = SharedPrefsCookStateStore(appContext),
             refreshBus = refreshBus,
-        )
+        ).also { it.restore() }
     }
 
     // ---- Pantry ------------------------------------------------------------------
@@ -572,9 +577,11 @@ class AppContainer(context: Context) {
             val ok = syncManager.rescope(clearLocal = clear) { auth.adopt(TokenPair(accessToken, refreshToken)) }
             if (!ok) return false
             if (clear) kioskServerChanged = false
+            // Re-paired since the last profile, perhaps, and to another household.
+            val sameHousehold = MirrorBoundary.sameHousehold(mirrorBoundary.owner(), currentPrincipal())
             mirrorBoundary.record(currentPrincipal())
             identity.clear()
-            newSessionScope()
+            newSessionScope(endCook = !sameHousehold)
             sessionPhase.value = SessionPhase.SignedIn(emptyList())
             identity.load()
             return true
@@ -585,7 +592,7 @@ class AppContainer(context: Context) {
             eventReminders.clearEventReminders()
             auth.signOut()
             identity.clear()
-            newSessionScope()
+            newSessionScope(endCook = false)
             syncManager.stop()
             sessionPhase.value = SessionPhase.SignedOut(null)
         }

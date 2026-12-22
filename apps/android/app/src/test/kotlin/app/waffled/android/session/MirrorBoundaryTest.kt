@@ -118,4 +118,14 @@ class MirrorBoundaryTest {
         assertNotEquals(a, otherServer)
         assertNull(MirrorBoundary.principalOf("http://h:8080", "not-a-jwt"))
     }
+
+    /** A kiosk re-paired to another household must not show the last one's cook. */
+    @Test
+    fun onlyTheSamePlaceAndHouseholdCount() {
+        assertTrue(MirrorBoundary.sameHousehold("https://a|mum|h1", "https://a|kid|h1"))
+        assertFalse(MirrorBoundary.sameHousehold("https://a|mum|h1", "https://a|mum|h2"))
+        assertFalse(MirrorBoundary.sameHousehold("https://a|mum|h1", "https://b|mum|h1"))
+        assertFalse(MirrorBoundary.sameHousehold("https://a|mum|", "https://a|kid|"))
+        assertFalse(MirrorBoundary.sameHousehold(null, "https://a|kid|h1"))
+    }
 }

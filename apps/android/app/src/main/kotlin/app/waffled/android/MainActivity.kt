@@ -1,5 +1,6 @@
 package app.waffled.android
 
+import app.waffled.feature.recipes.LocalHouseholdMembers
 import coil3.request.ImageRequest
 import androidx.compose.runtime.remember
 import android.app.Application
@@ -94,12 +95,15 @@ class MainActivity : ComponentActivity() {
                     // A paired shared kiosk shows its profile picker instead of the login screen.
                     KioskGate(container.kioskMode, container.kioskServerAddress) {
                         AuthGate(container) {
-                            AppShell(
-                                container = container,
-                                launch = launchRequest,
-                                onLaunchHandled = { launchRequest = null },
-                                isTablet = tablet,
-                            )
+                            val members by container.syncManager.members.collectAsStateWithLifecycle()
+                            CompositionLocalProvider(LocalHouseholdMembers provides members) {
+                                AppShell(
+                                    container = container,
+                                    launch = launchRequest,
+                                    onLaunchHandled = { launchRequest = null },
+                                    isTablet = tablet,
+                                )
+                            }
                         }
                     }
                 }
@@ -119,13 +123,10 @@ class MainActivity : ComponentActivity() {
             (application as WaffledApp).container.pendingOidcCallback.value = uri.toString()
             return
         }
-        // A tapped cook-timer notification: resume that dish + step, then raise Cook Mode.
+        // A tapped cook-timer notification: Cook Mode comes up with the session, at that step.
         cookTimerLinkFrom(intent)?.let { link ->
             val store = (application as WaffledApp).container.cookStore
-            lifecycleScope.launch {
-                store.openFromNotification(link)
-                launchRequest = LaunchRequest.Cook
-            }
+            lifecycleScope.launch { store.openFromNotification(link) }
             return
         }
         // A tapped event reminder.
