@@ -26,6 +26,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.design.rememberCaretAtEnd
 import app.waffled.core.design.WF
 import app.waffled.core.design.wfField
 import app.waffled.feature.planning.api.ParkedTagChange
@@ -135,9 +136,10 @@ internal fun PlanningNoteField(
     fontSize: Int = 15,
 ) {
     val style = TextStyle(fontSize = fontSize.sp, fontWeight = FontWeight.SemiBold, color = WF.colors.ink)
+    val field = rememberCaretAtEnd(value, onValueChange)
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        value = field.value,
+        onValueChange = field.onValueChange,
         enabled = enabled,
         textStyle = style,
         minLines = 1,

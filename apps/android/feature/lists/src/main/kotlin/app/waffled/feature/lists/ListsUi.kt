@@ -1,5 +1,6 @@
 package app.waffled.feature.lists
 
+import app.waffled.core.design.rememberCaretAtEnd
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -96,9 +97,10 @@ fun ListTextField(
             color = WF.colors.ink,
             textAlign = textAlign,
         )
+        val field = rememberCaretAtEnd(value, onValueChange)
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+            value = field.value,
+            onValueChange = field.onValueChange,
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()

@@ -1,5 +1,11 @@
 package app.waffled.core.design
 
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -23,6 +29,34 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+/** What a text field shows and reports, with the cursor kept here. See [rememberCaretAtEnd]. */
+class CaretField internal constructor(val value: TextFieldValue, val onValueChange: (TextFieldValue) -> Unit)
+
+/**
+ * A plain string for a `BasicTextField`, with the cursor starting after the text already
+ * there. The string overload starts it before, so a field that takes focus by itself would
+ * put what is typed next in front of the old words.
+ */
+@Composable
+fun rememberCaretAtEnd(value: String, onValueChange: (String) -> Unit): CaretField {
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    // Two edits can land before the next composition; compare with the last one, not [value].
+    var reported by remember(value) { mutableStateOf(value) }
+    return CaretField(caretField(field, value)) {
+        field = it
+        val changed = it.text != reported
+        reported = it.text
+        if (changed) onValueChange(it.text)
+    }
+}
+
+/** [value] wins over what was typed; words that arrive in an empty field put the cursor after them. */
+internal fun caretField(field: TextFieldValue, value: String): TextFieldValue = when {
+    field.text == value -> field
+    field.text.isEmpty() -> TextFieldValue(value, TextRange(value.length))
+    else -> field.copy(text = value)
+}
 
 /**
  * The boxed text input.
@@ -72,9 +106,10 @@ fun WaffledTextField(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
         ) {
+            val field = rememberCaretAtEnd(value, onValueChange)
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = field.value,
+                onValueChange = field.onValueChange,
                 enabled = enabled,
                 singleLine = singleLine,
                 textStyle = style,
