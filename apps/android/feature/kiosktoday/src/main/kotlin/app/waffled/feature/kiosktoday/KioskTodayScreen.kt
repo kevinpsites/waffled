@@ -587,6 +587,7 @@ private fun GoalCardWithPicker(
         onSeeAll = onSeeAll,
         onLog = onLog,
         onSwitch = if (goals.size > 1 && picker != null) ({ picking = true }) else null,
+        kiosk = true,
     )
     if (picking) picker?.invoke(goals, pinnedGoalId, onPin) { picking = false }
 }
