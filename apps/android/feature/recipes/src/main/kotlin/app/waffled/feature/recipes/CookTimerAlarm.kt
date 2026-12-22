@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
 import android.os.Build
 import android.provider.Settings
 
@@ -25,10 +26,10 @@ import android.provider.Settings
  *     the inexact call is used as a fallback rather than letting the exact one throw. An
  *     inexact alarm may be several minutes late in Doze; the in-app ticker is unaffected,
  *     so this degrades to "the notification is late" rather than "the timer is wrong".
- *  2. **A high-importance channel.** `IMPORTANCE_HIGH` + `CATEGORY_ALARM` is the Android
- *     twin of iOS's time-sensitive interruption level. A channel's importance is fixed at
- *     creation, so the id carries a version suffix — bumping it is the only way to raise
- *     the importance of an already-created channel.
+ *  2. **A high-importance channel that sounds like an alarm.** The alert repeats
+ *     (`FLAG_INSISTENT`) until it is stopped, tapped or swiped away, on the alarm volume.
+ *     A channel's sound and importance are fixed at creation, so the id carries a version
+ *     suffix — bumping it is the only way to change either.
  *  3. **`POST_NOTIFICATIONS`.** A runtime permission on API 33+, requested by Cook Mode
  *     itself (see `CookModeScreen`). Denied, everything else still works: the alarm still
  *     fires, the post is simply dropped by the OS.
@@ -62,6 +63,18 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
         notificationManager(context)?.cancel(timerId, NOTIFICATION_ID)
     }
 
+    override fun ring(timer: CookTimer, link: CookTimerLink): Boolean {
+        val manager = notificationManager(context) ?: return false
+        ensureChannel(context)
+        if (!manager.areNotificationsEnabled()) return false
+        if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        return post(context, fireIntent(context, timer, link))
+    }
+
+    override fun onStopped(handler: (String) -> Unit) {
+        stopHandler = handler
+    }
+
     override fun stop() {
         // Deliberately nothing. `CookSessionStore.end()` already cancels every timer by
         // tag, so nothing of ours is left — and `cancelAll()` is APP-wide: it would take
@@ -71,16 +84,29 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
 
     companion object {
         /**
-         * Bump the suffix to raise the channel's importance: a channel's importance is
-         * fixed once created, and the user's own override always wins after that.
+         * Bump the suffix to change the channel's sound or importance: both are fixed once
+         * created, and the user's own override always wins after that.
          */
-        const val CHANNEL_ID = "waffled.cook.timers.v1"
+        const val CHANNEL_ID = "waffled.cook.timers.v2"
+        private const val OLD_CHANNEL_ID = "waffled.cook.timers.v1"
 
         /** One id for every cook notification; the per-timer identity is the tag. */
         const val NOTIFICATION_ID = 4201
 
         internal const val EXTRA_NAME = "cookTimerName"
         internal const val ACTION_FIRE = "app.waffled.feature.recipes.COOK_TIMER"
+        internal const val ACTION_STOP = "app.waffled.feature.recipes.COOK_TIMER_STOP"
+
+        /** The live session, when this process has one; without it Stop edits the saved session. */
+        private var stopHandler: ((String) -> Unit)? = null
+
+        internal fun stopTimer(context: Context, timerId: String) {
+            notificationManager(context)?.cancel(timerId, NOTIFICATION_ID)
+            stopHandler?.invoke(timerId)
+            // Also when a live store exists: it may not have read the saved session yet.
+            val disk = SharedPrefsCookStateStore(context)
+            disk.load()?.takeIf { s -> s.timers.any { it.id == timerId } }?.let { disk.save(it.without(timerId)) }
+        }
 
         /**
          * Is an exact alarm allowed right now?
@@ -117,10 +143,16 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
         internal fun ensureChannel(context: Context) {
             val manager = notificationManager(context) ?: return
             if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            manager.deleteNotificationChannel(OLD_CHANNEL_ID)
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "Cook timers", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "Rings when a step's timer is up while you're cooking."
                     enableVibration(true)
+                    setSound(
+                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                        CookChime.attributes,
+                    )
                     setShowBadge(false)
                 },
             )
@@ -129,17 +161,49 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
         /** A stable request code per timer, so re-scheduling replaces rather than piles up. */
         private fun requestCode(timerId: String): Int = timerId.hashCode()
 
-        private fun alarmIntent(context: Context, timer: CookTimer, link: CookTimerLink): PendingIntent {
-            val intent = Intent(context, CookTimerReceiver::class.java)
+        private fun fireIntent(context: Context, timer: CookTimer, link: CookTimerLink): Intent =
+            Intent(context, CookTimerReceiver::class.java)
                 .setAction(ACTION_FIRE)
                 .putExtra(EXTRA_NAME, timer.displayName)
-            link.writeTo(intent, timer.id)
-            return PendingIntent.getBroadcast(
+                .also { link.writeTo(it, timer.id) }
+
+        private fun alarmIntent(context: Context, timer: CookTimer, link: CookTimerLink): PendingIntent =
+            PendingIntent.getBroadcast(
                 context,
                 requestCode(timer.id),
-                intent,
+                fireIntent(context, timer, link),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
+
+        /** Post the repeating alert [fire] describes; it stops on Stop, a tap or a swipe. */
+        internal fun post(context: Context, fire: Intent): Boolean {
+            val manager = notificationManager(context) ?: return false
+            val name = fire.getStringExtra(EXTRA_NAME) ?: "Cook"
+            val timerId = fire.getStringExtra(CookTimerLink.KEY_TIMER) ?: return false
+            ensureChannel(context)
+            val stop = PendingIntent.getBroadcast(
+                context,
+                requestCode(timerId),
+                Intent(context, CookTimerReceiver::class.java)
+                    .setAction(ACTION_STOP)
+                    .putExtra(CookTimerLink.KEY_TIMER, timerId),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val alert = Notification.Builder(context, CHANNEL_ID)
+                .setContentTitle("Timer done")
+                // Several timers can ring at once, so this has to say WHICH pan.
+                .setContentText("$name — your cook timer is up.")
+                .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .setDeleteIntent(stop)
+                .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+                .apply { openAppIntent(context, fire)?.let(::setContentIntent) }
+                .build()
+            alert.flags = alert.flags or Notification.FLAG_INSISTENT
+            // The OS drops the post when notifications are off; that must not crash us.
+            return runCatching { manager.notify(timerId, NOTIFICATION_ID, alert) }.isSuccess
         }
 
         /**
@@ -178,7 +242,7 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
 }
 
 /**
- * Posts the notification when a scheduled cook timer comes due.
+ * Posts the alert when a scheduled cook timer comes due, and stops it from the alert.
  *
  * Declared in this module's own manifest — a feature module owns its own components, and
  * the merge carries it into the app.
@@ -186,27 +250,13 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
 class CookTimerReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != CookTimerAlarm.ACTION_FIRE) return
-        val name = intent.getStringExtra(CookTimerAlarm.EXTRA_NAME) ?: "Timer"
-        val tag = intent.getStringExtra(CookTimerLink.KEY_TIMER) ?: name
-
-        CookTimerAlarm.ensureChannel(context)
-        val manager = CookTimerAlarm.notificationManager(context) ?: return
-
-        val builder = Notification.Builder(context, CookTimerAlarm.CHANNEL_ID)
-            .setContentTitle("Timer’s up")
-            // The dish, the step and the duration — several timers can ring at once, so
-            // this has to say WHICH pan.
-            .setContentText(name)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setCategory(Notification.CATEGORY_ALARM)
-            .setAutoCancel(true)
-        CookTimerAlarm.openAppIntent(context, intent)?.let(builder::setContentIntent)
-
-        // POST_NOTIFICATIONS may be denied on API 33+. The alarm still fired and the
-        // in-app ticker is unaffected — the OS simply drops the post, so this must not be
-        // allowed to crash the receiver.
-        runCatching { manager.notify(tag, CookTimerAlarm.NOTIFICATION_ID, builder.build()) }
+        val timerId = intent.getStringExtra(CookTimerLink.KEY_TIMER) ?: return
+        when (intent.action) {
+            CookTimerAlarm.ACTION_STOP -> CookTimerAlarm.stopTimer(context, timerId)
+            // Cook Mode may have taken this one over, or paused it, as the alarm came due.
+            CookTimerAlarm.ACTION_FIRE ->
+                if (SharedPrefsCookStateStore(context).load()?.awaits(timerId) == true) CookTimerAlarm.post(context, intent)
+        }
     }
 }
 
