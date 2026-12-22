@@ -488,14 +488,14 @@ private fun LibraryControlsBar(
                     onNewRecipe?.let {
                         DropdownMenuItem(
                             text = { Text("New recipe", color = WF.colors.ink) },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = WF.colors.ink2) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null, tint = WF.colors.primary) },
                             onClick = { showNew = false; it() },
                         )
                     }
                     onNewMeal?.let {
                         DropdownMenuItem(
                             text = { Text("New meal", color = WF.colors.ink) },
-                            leadingIcon = { Icon(Icons.Outlined.Layers, null, tint = WF.colors.ink2) },
+                            leadingIcon = { Icon(Icons.Outlined.Layers, null, tint = WF.colors.primary) },
                             onClick = { showNew = false; it() },
                         )
                     }
@@ -531,7 +531,7 @@ private fun CheckableMenuItem(
             if (checked) Icon(Icons.Filled.Check, null, tint = WF.colors.primary, modifier = Modifier.size(16.dp))
         },
         trailingIcon = icon?.let {
-            { Icon(it, null, tint = WF.colors.ink2, modifier = Modifier.size(18.dp)) }
+            { Icon(it, null, tint = WF.colors.primary, modifier = Modifier.size(18.dp)) }
         },
         onClick = onClick,
     )

@@ -77,7 +77,7 @@ internal fun CookbookMenuItem(label: String, chosen: Boolean = false, icon: Imag
         text = { Text(label, style = WF.type.body, color = WF.colors.ink) },
         onClick = onClick,
         modifier = Modifier.semantics { if (chosen) selected = true },
-        leadingIcon = icon?.let { { Icon(it, null, Modifier.size(20.dp), tint = WF.colors.ink2) } },
+        leadingIcon = icon?.let { { Icon(it, null, Modifier.size(20.dp), tint = WF.colors.primary) } },
         trailingIcon = if (chosen) ({ Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = WF.colors.primary) }) else null,
     )
 }

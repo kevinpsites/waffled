@@ -460,7 +460,7 @@ private fun MenuItem(text: String, icon: ImageVector, destructive: Boolean = fal
     val color = if (destructive) WF.colors.danger else WF.colors.ink
     DropdownMenuItem(
         text = { Text(text, color = color) },
-        leadingIcon = { Icon(icon, contentDescription = null, tint = color) },
+        leadingIcon = { Icon(icon, contentDescription = null, tint = if (destructive) color else WF.colors.primary) },
         onClick = onClick,
     )
 }

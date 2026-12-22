@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -524,6 +525,7 @@ private fun PrimaryAnswerButton(state: PlanningState, cold: Boolean, isKiosk: Bo
     val shape = RoundedCornerShape(WF.radius.md)
     Row(
         Modifier
+            .alpha(if (cold) 0.5f else 1f)
             .clip(shape)
             .background(if (cold) WF.colors.ink3 else WF.colors.primary, shape)
             .clickable(enabled = !cold, onClick = onClick)

@@ -176,7 +176,7 @@ private fun BulkMenuChip(
 private fun BulkMenuItem(label: String, icon: ImageVector? = null, onClick: () -> Unit) {
     DropdownMenuItem(
         text = { Text(label, style = WF.type.body, color = WF.colors.ink) },
-        leadingIcon = icon?.let { { Icon(it, contentDescription = null, tint = WF.colors.ink2, modifier = Modifier.size(18.dp)) } },
+        leadingIcon = icon?.let { { Icon(it, contentDescription = null, tint = WF.colors.primary, modifier = Modifier.size(18.dp)) } },
         onClick = onClick,
     )
 }

@@ -495,7 +495,7 @@ private fun Header(
                                     if (l == layout) {
                                         Icon(Icons.Filled.Check, contentDescription = "Selected")
                                     } else {
-                                        Icon(l.icon, contentDescription = null)
+                                        Icon(l.icon, contentDescription = null, tint = WF.colors.primary)
                                     }
                                 },
                             )

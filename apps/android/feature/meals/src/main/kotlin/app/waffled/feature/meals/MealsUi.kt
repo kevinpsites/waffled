@@ -70,7 +70,7 @@ fun MealRowMenu(expanded: Boolean, onDismiss: () -> Unit, items: List<MenuAction
                     }
                 },
                 leadingIcon = action.icon?.let {
-                    { Icon(it, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp)) }
+                    { Icon(it, contentDescription = null, tint = if (tint == WF.colors.ink) WF.colors.primary else tint, modifier = Modifier.size(18.dp)) }
                 },
                 enabled = action.enabled,
                 onClick = {

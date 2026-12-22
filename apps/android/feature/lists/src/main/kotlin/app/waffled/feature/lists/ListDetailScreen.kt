@@ -90,6 +90,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.DisclosureChevron
 import app.waffled.core.design.SegmentedRow
+import app.waffled.core.design.SwipeAction
+import app.waffled.core.design.SwipeActionsRow
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledLoading
@@ -1071,151 +1073,160 @@ private fun ListItemRow(
     if (editing) LaunchedEffect(Unit) { nameFocus.requestFocus() }
     val filled = selected ?: item.checked
 
-    Row(
-        modifier
-            .fillMaxWidth()
-            .background(WF.colors.canvas)
-            .then(if (selected != null) Modifier.selectable(selected = selected, onClick = onSelect) else Modifier)
-            .heightIn(min = 52.dp)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    SwipeActionsRow(
+        modifier = modifier,
+        trailing = listOf(
+            SwipeAction("Details", Icons.Filled.Tune, WF.colors.ai, onDetails),
+            SwipeAction("Delete", Icons.Filled.Delete, WF.colors.danger, onDelete),
+        ),
+        enabled = selected == null && !editing,
     ) {
-        // The tick target is its own hit area, separate from the row body.
-        Icon(
-            imageVector = if (filled) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-            contentDescription = when {
-                selected != null -> null
-                item.checked -> "Mark as not done"
-                else -> "Mark as done"
-            },
-            tint = if (filled) WF.colors.primary else WF.colors.ink3,
-            modifier = Modifier
-                .size(26.dp)
-                // A template's items are its starting content, not a checklist to tick off.
-                .alpha(if (isTemplate && selected == null) 0.4f else 1f)
-                .then(
-                    if (selected == null) Modifier.clickable(enabled = !isTemplate, onClick = onToggle)
-                    else Modifier,
-                ),
-        )
-
-        if (editing && selected == null) {
-            ListTextField(
-                value = editName,
-                onValueChange = { editName = it },
-                placeholder = "Name",
-                boxed = false,
-                fontSize = 16.sp,
-                imeAction = ImeAction.Next,
-                capitalization = KeyboardCapitalization.Sentences,
-                modifier = Modifier.weight(1f),
-                focusRequester = nameFocus,
-                onSubmit = { qtyFocus.requestFocus() },
-            )
-            ListTextField(
-                value = editQty,
-                onValueChange = { editQty = it },
-                placeholder = "Qty",
-                boxed = false,
-                fontSize = 14.sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                modifier = Modifier.width(64.dp),
-                focusRequester = qtyFocus,
-                onSubmit = { onCommitEdit(editName, editQty) },
-            )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(WF.colors.canvas)
+                .then(if (selected != null) Modifier.selectable(selected = selected, onClick = onSelect) else Modifier)
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // The tick target is its own hit area, separate from the row body.
             Icon(
-                Icons.Filled.CheckCircle,
-                contentDescription = "Save",
-                tint = WF.colors.primary,
-                modifier = Modifier.size(22.dp).clickable { onCommitEdit(editName, editQty) },
-            )
-        } else {
-            Column(
-                Modifier
-                    .weight(1f)
+                imageVector = if (filled) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                contentDescription = when {
+                    selected != null -> null
+                    item.checked -> "Mark as not done"
+                    else -> "Mark as done"
+                },
+                tint = if (filled) WF.colors.primary else WF.colors.ink3,
+                modifier = Modifier
+                    .size(26.dp)
+                    // A template's items are its starting content, not a checklist to tick off.
+                    .alpha(if (isTemplate && selected == null) 0.4f else 1f)
                     .then(
-                        if (selected == null) Modifier.clickable(enabled = !isTemplate, onClick = onStartEdit)
+                        if (selected == null) Modifier.clickable(enabled = !isTemplate, onClick = onToggle)
                         else Modifier,
                     ),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val flag = ListItemPriority.meta(item.priority)
-                    if (flag.icon.isNotEmpty()) {
-                        Text(flag.icon, style = TextStyle(fontSize = 13.sp))
-                    }
-                    Text(
-                        text = item.name,
-                        style = TextStyle(
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textDecoration = if (item.checked) TextDecoration.LineThrough else null,
+            )
+
+            if (editing && selected == null) {
+                ListTextField(
+                    value = editName,
+                    onValueChange = { editName = it },
+                    placeholder = "Name",
+                    boxed = false,
+                    fontSize = 16.sp,
+                    imeAction = ImeAction.Next,
+                    capitalization = KeyboardCapitalization.Sentences,
+                    modifier = Modifier.weight(1f),
+                    focusRequester = nameFocus,
+                    onSubmit = { qtyFocus.requestFocus() },
+                )
+                ListTextField(
+                    value = editQty,
+                    onValueChange = { editQty = it },
+                    placeholder = "Qty",
+                    boxed = false,
+                    fontSize = 14.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    modifier = Modifier.width(64.dp),
+                    focusRequester = qtyFocus,
+                    onSubmit = { onCommitEdit(editName, editQty) },
+                )
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = "Save",
+                    tint = WF.colors.primary,
+                    modifier = Modifier.size(22.dp).clickable { onCommitEdit(editName, editQty) },
+                )
+            } else {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .then(
+                            if (selected == null) Modifier.clickable(enabled = !isTemplate, onClick = onStartEdit)
+                            else Modifier,
                         ),
-                        color = if (item.checked) WF.colors.ink3 else WF.colors.ink,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                provenance?.let {
-                    Column {
-                        Text(it.text, style = TextStyle(fontSize = 12.5.sp), color = WF.colors.ink3)
-                        it.detail?.let { recipes ->
-                            Text(
-                                recipes,
-                                style = TextStyle(fontSize = 12.5.sp),
-                                color = WF.colors.ink3,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val flag = ListItemPriority.meta(item.priority)
+                        if (flag.icon.isNotEmpty()) {
+                            Text(flag.icon, style = TextStyle(fontSize = 13.sp))
+                        }
+                        Text(
+                            text = item.name,
+                            style = TextStyle(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textDecoration = if (item.checked) TextDecoration.LineThrough else null,
+                            ),
+                            color = if (item.checked) WF.colors.ink3 else WF.colors.ink,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    provenance?.let {
+                        Column {
+                            Text(it.text, style = TextStyle(fontSize = 12.5.sp), color = WF.colors.ink3)
+                            it.detail?.let { recipes ->
+                                Text(
+                                    recipes,
+                                    style = TextStyle(fontSize = 12.5.sp),
+                                    color = WF.colors.ink3,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
+                    // The pantry badge sits UNDER the name, not among the trailing chips: the
+                    // row already carries meal dots, a store tag, a quantity and an avatar, and
+                    // on a narrow phone a fifth chip competing for that width starved the name
+                    // and wrapped it mid-word. On its own line it costs no horizontal room.
+                    item.pantry?.let { hit ->
+                        PantryBadgeChip(rowName = item.name, hit = hit, dimmed = item.checked)
+                    }
                 }
-                // The pantry badge sits UNDER the name, not among the trailing chips: the
-                // row already carries meal dots, a store tag, a quantity and an avatar, and
-                // on a narrow phone a fifth chip competing for that width starved the name
-                // and wrapped it mid-word. On its own line it costs no horizontal room.
-                item.pantry?.let { hit ->
-                    PantryBadgeChip(rowName = item.name, hit = hit, dimmed = item.checked)
+
+                MealDotsRow(dots)
+                if (showStoreTag) {
+                    item.store?.takeIf { it.isNotEmpty() }?.let { ListRowTag("🏬 $it") }
                 }
-            }
+                item.quantity?.takeIf { it.isNotEmpty() }?.let {
+                    Text(it, style = WF.type.bodySmall, color = WF.colors.ink3)
+                }
+                item.assignee?.takeIf { it.avatarEmoji != null || it.colorHex != null }?.let { a ->
+                    AvatarFromHex(colorHex = a.colorHex, emoji = a.avatarEmoji ?: "🙂", size = 24.dp)
+                }
 
-            MealDotsRow(dots)
-            if (showStoreTag) {
-                item.store?.takeIf { it.isNotEmpty() }?.let { ListRowTag("🏬 $it") }
-            }
-            item.quantity?.takeIf { it.isNotEmpty() }?.let {
-                Text(it, style = WF.type.bodySmall, color = WF.colors.ink3)
-            }
-            item.assignee?.takeIf { it.avatarEmoji != null || it.colorHex != null }?.let { a ->
-                AvatarFromHex(colorHex = a.colorHex, emoji = a.avatarEmoji ?: "🙂", size = 24.dp)
-            }
-
-            if (selected == null) Box {
-                Icon(
-                    Icons.Filled.MoreVert,
-                    contentDescription = "Item actions",
-                    tint = WF.colors.ink3,
-                    modifier = Modifier.size(20.dp).clickable { menu = true },
-                )
-                ListRowMenu(
-                    expanded = menu,
-                    onDismiss = { menu = false },
-                    items = listOf(
-                        MenuAction("Details", Icons.Filled.Tune, onDetails),
-                        MenuAction("Move to section", Icons.Filled.Checklist, { sectionMenu = true }),
-                        MenuAction("Delete", Icons.Filled.Delete, onDelete, destructive = true),
-                    ),
-                )
-                ListRowMenu(
-                    expanded = sectionMenu,
-                    onDismiss = { sectionMenu = false },
-                    items = buildList {
-                        // "No section" writes null, never a literal "Items" category.
-                        add(MenuAction("No section", Icons.AutoMirrored.Filled.Undo, { onMoveToSection(null) }))
-                        for (s in sections) add(MenuAction(s, Icons.Filled.Checklist, { onMoveToSection(s) }))
-                    },
-                )
+                if (selected == null) Box {
+                    Icon(
+                        Icons.Filled.MoreVert,
+                        contentDescription = "Item actions",
+                        tint = WF.colors.ink3,
+                        modifier = Modifier.size(20.dp).clickable { menu = true },
+                    )
+                    ListRowMenu(
+                        expanded = menu,
+                        onDismiss = { menu = false },
+                        items = listOf(
+                            MenuAction("Details", Icons.Filled.Tune, onDetails),
+                            MenuAction("Move to section", Icons.Filled.Checklist, { sectionMenu = true }),
+                            MenuAction("Delete", Icons.Filled.Delete, onDelete, destructive = true),
+                        ),
+                    )
+                    ListRowMenu(
+                        expanded = sectionMenu,
+                        onDismiss = { sectionMenu = false },
+                        items = buildList {
+                            // "No section" writes null, never a literal "Items" category.
+                            add(MenuAction("No section", Icons.AutoMirrored.Filled.Undo, { onMoveToSection(null) }))
+                            for (s in sections) add(MenuAction(s, Icons.Filled.Checklist, { onMoveToSection(s) }))
+                        },
+                    )
+                }
             }
         }
     }

@@ -691,7 +691,7 @@ internal fun PantryItemCard(
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(
                 text = { Text("Edit") },
-                leadingIcon = { Icon(Icons.Filled.Edit, null, tint = WF.colors.ink2) },
+                leadingIcon = { Icon(Icons.Filled.Edit, null, tint = WF.colors.primary) },
                 onClick = {
                     menu = false
                     onEdit()

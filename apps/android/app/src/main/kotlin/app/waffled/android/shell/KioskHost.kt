@@ -213,7 +213,7 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
         onOpenEventId = openEvent,
         onOpenRecipe = { r -> actions.push(AppRoute.Recipe(r.asKioskSummary())) },
         onCookRecipe = { r -> actions.push(AppRoute.Recipe(r.asKioskSummary(), autoCook = true, cookEntryId = r.entryId)) },
-        onOpenMeal = { m -> m.mealId?.let { actions.push(AppRoute.Meal(MealsMeal.placeholder(id = it, name = m.title))) } },
+        onOpenMeal = { m -> m.mealId?.let { actions.push(AppRoute.Meal(MealsMeal.placeholder(id = it, name = m.title, servings = m.servings ?: 4))) } },
         onCookMeal = { m -> m.mealId?.let { id -> actions.cook { startPlate(id, m.entryId) } } },
         onOpenGoal = { actions.push(AppRoute.Goal(it)) },
         onLogGoal = { logging = it.id },

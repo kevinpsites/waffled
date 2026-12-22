@@ -515,7 +515,7 @@ private fun MenuRow(
     }
     DropdownMenuItem(
         text = { Text(label, color = color) },
-        leadingIcon = { Icon(icon, null, tint = color, modifier = Modifier.size(20.dp)) },
+        leadingIcon = { Icon(icon, null, tint = if (enabled && !destructive) WF.colors.primary else color, modifier = Modifier.size(20.dp)) },
         enabled = enabled,
         onClick = onClick,
     )

@@ -332,7 +332,7 @@ private fun DetailMenu(onEdit: () -> Unit, onDelete: () -> Unit) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text("Edit", color = WF.colors.ink) },
-                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null, tint = WF.colors.ink2) },
+                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null, tint = WF.colors.primary) },
                 onClick = { open = false; onEdit() },
             )
             DropdownMenuItem(

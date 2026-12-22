@@ -439,7 +439,7 @@ fun ChorePersonMenu(
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
                 text = { Text("Family") },
-                leadingIcon = { Icon(Icons.Filled.Groups, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Filled.Groups, contentDescription = null, tint = WF.colors.primary) },
                 trailingIcon = if (selected == null) selectedMark else null,
                 onClick = { open = false; onPick(DashboardModel.FAMILY_CHORES_KEY) },
             )

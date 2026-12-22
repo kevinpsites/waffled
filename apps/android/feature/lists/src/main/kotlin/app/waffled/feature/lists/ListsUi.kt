@@ -326,7 +326,7 @@ fun ListRowMenu(
                     Text(action.label, style = WF.type.body, color = tint)
                 },
                 leadingIcon = {
-                    Icon(action.icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                    Icon(action.icon, contentDescription = null, tint = if (action.destructive) tint else WF.colors.primary, modifier = Modifier.size(18.dp))
                 },
                 onClick = {
                     onDismiss()
