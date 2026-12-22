@@ -138,15 +138,23 @@ class GoalLogHostModel(
         return true
     }
 
-    /** A checklist goal's "log" is a step tick; reload so the sheet shows it. */
+    /** A checklist goal's "log" is a step tick. It shows at once, and goes back if refused. */
     suspend fun tickStep(stepId: String, done: Boolean, meId: String?) {
-        val ok = runCatching { api.tickStep(goalId, stepId, done) }.isSuccess
+        markStep(stepId, done)
+        val ok = RestFetch.result { api.tickStep(goalId, stepId, done) }.isSuccess
         if (!ok) {
+            markStep(stepId, !done)
             _state.value = _state.value.copy(error = true)
             return
         }
         refreshBus?.bump(RefreshDomain.Goals)
         load(meId)
+    }
+
+    private fun markStep(stepId: String, done: Boolean) {
+        val detail = _state.value.detail ?: return
+        val steps = detail.steps.map { if (it.id == stepId) it.copy(done = done) else it }
+        _state.value = _state.value.copy(detail = detail.copy(steps = steps))
     }
 
     fun dismissError() {

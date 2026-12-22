@@ -248,7 +248,18 @@ fun GoalsScreen(
         }
     }
 
-    logging?.let { goal ->
+    // A card carries no checklist steps, so that sheet has to fetch the goal first.
+    logging?.takeIf { it.goalType == "checklist" }?.let { goal ->
+        GoalLogHost(
+            goalId = goal.id,
+            api = model.api,
+            onDone = { logging = null },
+            meId = me?.id,
+            refreshBus = model.refreshBus,
+        )
+    }
+
+    logging?.takeIf { it.goalType != "checklist" }?.let { goal ->
         ModalBottomSheet(
             onDismissRequest = { logging = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

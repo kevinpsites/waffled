@@ -1,5 +1,8 @@
 package app.waffled.feature.goals
 
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledHttp
@@ -137,6 +140,34 @@ class GoalLogHostModelTest {
         val ok = m.save(amount = 1.0, hours = null, minutes = null, personIds = emptyList(), note = "", loggedOn = null)
 
         assertFalse(ok)
+        assertTrue(m.current.error)
+        assertEquals(0, bus.revisionOf(RefreshDomain.Goals))
+    }
+
+    private val checklist = """
+        {"goal":{"id":"g1","title":"Garden","goalType":"checklist","trackingMode":"shared_total",
+          "steps":[{"id":"s1","label":"Dig"},{"id":"s2","label":"Plant"}]}}
+    """.trimIndent()
+
+    private fun checklistServer() = PathDispatcher()
+        .on("/api/goals/g1", checklist)
+        .on("/api/goals/g1/note-suggestions", """{"suggestions":[]}""")
+        .on("/api/goals/g1/activity", """{"startDate":"2026-01-01","today":"2026-10-06","days":[]}""")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a step ticks at once, and goes back when the server refuses it`() = runTest {
+        val server = checklistServer()
+        harness.server.dispatcher = server
+        val m = GoalLogHostModel(api, "g1", bus)
+        m.load(meId = null)
+
+        // No route for the tick, so the server refuses it.
+        val tick = launch(UnconfinedTestDispatcher(testScheduler)) { m.tickStep("s1", done = true, meId = null) }
+        assertEquals(listOf(true, false), m.current.detail?.steps?.map { it.done })
+        tick.join()
+
+        assertEquals(listOf(false, false), m.current.detail?.steps?.map { it.done })
         assertTrue(m.current.error)
         assertEquals(0, bus.revisionOf(RefreshDomain.Goals))
     }
