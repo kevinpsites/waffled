@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -31,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +53,7 @@ import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -75,8 +79,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import app.waffled.core.design.WF
 
 /** Three columns on a portrait tablet, four in landscape. */
@@ -89,13 +95,7 @@ private val COLUMN_HEIGHT = 460.dp
 private val EDGE_ZONE = 72.dp
 private val EDGE_STEP = 14.dp
 
-/**
- * The tablet board: a grid of person columns with chores that drag between them.
- *
- * One drop target covers the whole grid and works out the column from the finger's position.
- * With a target per card, scrolling the board under a still finger would leave the drop with
- * the card that used to be there.
- */
+/** The tablet board: a grid of person columns with chores that drag between them. */
 @Composable
 internal fun ChoreBoard(
     columns: List<ChoreColumn>,
@@ -105,64 +105,107 @@ internal fun ChoreBoard(
     column: @Composable (ChoreColumn, isDropTarget: Boolean) -> Unit,
 ) {
     val grid = rememberLazyGridState()
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    var finger by remember { mutableStateOf<Offset?>(null) }
-    val hovered by remember(grid) {
-        derivedStateOf { finger?.let { ChoreDrop.columnAt(it.x, it.y, grid.slots()) } }
-    }
-    val drop by rememberUpdatedState(onDrop)
-
-    val target = remember(grid) {
-        object : DragAndDropTarget {
-            private fun track(event: DragAndDropEvent) {
-                finger = event.toAndroidDragEvent().let { Offset(it.x, it.y) } - origin
-            }
-
-            override fun onEntered(event: DragAndDropEvent) = track(event)
-            override fun onMoved(event: DragAndDropEvent) = track(event)
-            override fun onExited(event: DragAndDropEvent) { finger = null }
-            override fun onEnded(event: DragAndDropEvent) { finger = null }
-
-            override fun onDrop(event: DragAndDropEvent): Boolean {
-                val drag = event.toAndroidDragEvent().localState as? ChoreDrag ?: return false
-                track(event)
-                val at = finger ?: return false
-                finger = null
-                drop(drag.choreId, ChoreDrop.columnAt(at.x, at.y, grid.slots()))
-                return true
-            }
-        }
-    }
-
-    val density = LocalDensity.current
-    val dragging by remember { derivedStateOf { finger != null } }
-    LaunchedEffect(dragging) {
-        val zone = with(density) { EDGE_ZONE.toPx() }
-        val step = with(density) { EDGE_STEP.toPx() }
-        while (finger != null) {
-            withFrameNanos { }
-            val y = finger?.y ?: break
-            val speed = ChoreDrop.edgeScroll(y, grid.layoutInfo.viewportSize.height.toFloat(), zone)
-            if (speed != 0f) grid.scrollBy(speed * step)
-        }
-    }
+    val drag = rememberChoreDragState(grid, { grid.slots() }, onDrop)
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(COLUMN_MIN_WIDTH),
         state = grid,
         modifier = modifier
             .fillMaxSize()
-            .onGloballyPositioned { origin = it.positionInRoot() }
-            .dragAndDropTarget(
-                shouldStartDragAndDrop = { ChoreDrag.MIME_TYPE in it.mimeTypes() },
-                target = target,
-            ),
+            .choreDropTarget(drag),
         contentPadding = PaddingValues(bottom = 20.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        items(columns, key = { it.id }) { column(it, it.id == hovered && canDropOn(it.id)) }
+        items(columns, key = { it.id }) { column(it, it.id == drag.hovered && canDropOn(it.id)) }
     }
+}
+
+/**
+ * A chore drag over a scrolling set of person cards, on the tablet's grid or the phone's list.
+ *
+ * One drop target covers the whole scroller and works out the card from the finger's position.
+ * With a target per card, scrolling under a still finger would leave the drop with the card
+ * that used to be there.
+ */
+@Stable
+internal class ChoreDragState(
+    private val slots: () -> List<ChoreBoardSlot>,
+    private val onDrop: (choreId: String, columnId: String?) -> Unit,
+) : DragAndDropTarget {
+    var area by mutableStateOf(Rect.Zero)
+    var finger by mutableStateOf<Offset?>(null)
+        private set
+
+    /** The card under the finger. */
+    val hovered: String? by derivedStateOf { finger?.let(::columnAt) }
+
+    private fun columnAt(at: Offset): String? = ChoreDrop.columnAt(at.x, at.y, slots())
+
+    private fun track(event: DragAndDropEvent) {
+        finger = event.toAndroidDragEvent().let { Offset(it.x, it.y) } - area.topLeft
+    }
+
+    override fun onEntered(event: DragAndDropEvent) = track(event)
+    override fun onMoved(event: DragAndDropEvent) = track(event)
+    override fun onExited(event: DragAndDropEvent) { finger = null }
+    override fun onEnded(event: DragAndDropEvent) { finger = null }
+
+    override fun onDrop(event: DragAndDropEvent): Boolean {
+        val drag = event.toAndroidDragEvent().localState as? ChoreDrag ?: return false
+        track(event)
+        val at = finger ?: return false
+        finger = null
+        onDrop(drag.choreId, columnAt(at))
+        return true
+    }
+}
+
+/**
+ * Also scrolls [scroller] while a held chore sits near its top or bottom edge.
+ * [bottomInset] is what floats over the bottom, so the edge starts above it.
+ */
+@Composable
+internal fun rememberChoreDragState(
+    scroller: ScrollableState,
+    slots: () -> List<ChoreBoardSlot>,
+    onDrop: (choreId: String, columnId: String?) -> Unit,
+    bottomInset: Dp = 0.dp,
+): ChoreDragState {
+    val drop by rememberUpdatedState(onDrop)
+    val drag = remember(scroller) { ChoreDragState(slots) { choreId, columnId -> drop(choreId, columnId) } }
+    val density = LocalDensity.current
+    val dragging by remember(drag) { derivedStateOf { drag.finger != null } }
+    LaunchedEffect(drag, dragging, bottomInset) {
+        val zone = with(density) { EDGE_ZONE.toPx() }
+        val step = with(density) { EDGE_STEP.toPx() }
+        val inset = with(density) { bottomInset.toPx() }
+        while (true) {
+            val y = drag.finger?.y ?: break
+            val speed = ChoreDrop.edgeScroll(y, drag.area.height - inset, zone)
+            if (speed != 0f) scroller.scrollBy(speed * step)
+            withFrameNanos { }
+        }
+    }
+    return drag
+}
+
+internal fun Modifier.choreDropTarget(drag: ChoreDragState): Modifier = this
+    .onGloballyPositioned { drag.area = Rect(it.positionInRoot(), it.size.toSize()) }
+    .dragAndDropTarget(
+        shouldStartDragAndDrop = { ChoreDrag.MIME_TYPE in it.mimeTypes() },
+        target = drag,
+    )
+
+/** The phone list's cards. Item offsets there start below the content padding. */
+internal fun LazyListLayoutInfo.slots(): List<ChoreBoardSlot> = visibleItemsInfo.map {
+    ChoreBoardSlot(
+        columnId = it.key.toString(),
+        left = 0,
+        top = it.offset + beforeContentPadding,
+        width = viewportSize.width,
+        height = it.size,
+    )
 }
 
 private fun LazyGridState.slots(): List<ChoreBoardSlot> = layoutInfo.visibleItemsInfo.map {

@@ -1,8 +1,12 @@
 package app.waffled.feature.chores
 
+import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.ui.unit.IntSize
 import app.waffled.core.model.Person
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -93,5 +97,33 @@ class ChoreBoardTest {
         assertEquals(1f, ChoreDrop.edgeScroll(y = 600f, height = 600f, zone = 60f))
         assertEquals(-0.5f, ChoreDrop.edgeScroll(y = 30f, height = 600f, zone = 60f))
         assertTrue(ChoreDrop.edgeScroll(y = 570f, height = 600f, zone = 60f) > 0f)
+    }
+
+    @Test
+    fun `the phone's cards sit below the list's own padding`() {
+        val layout = object : LazyListLayoutInfo {
+            override val visibleItemsInfo = listOf(item("date-nav", offset = -10, size = 40), item("elaine", offset = 50, size = 100))
+            override val viewportStartOffset = -8
+            override val viewportEndOffset = 592
+            override val totalItemsCount = 2
+            override val viewportSize = IntSize(360, 600)
+            override val beforeContentPadding = 8
+        }
+
+        val slots = layout.slots()
+
+        assertNull(ChoreDrop.columnAt(20f, 55f, slots), "the gap above the card")
+        assertEquals("elaine", ChoreDrop.columnAt(20f, 58f, slots))
+        assertEquals("elaine", ChoreDrop.columnAt(359f, 157f, slots))
+        assertNull(ChoreDrop.columnAt(20f, 158f, slots))
+        assertEquals("date-nav", ChoreDrop.columnAt(20f, 5f, slots))
+        assertFalse(ChoreDrop.accepts("date-nav", members), "only a person's card takes a chore")
+    }
+
+    private fun item(key: String, offset: Int, size: Int) = object : LazyListItemInfo {
+        override val index = 0
+        override val key: Any = key
+        override val offset = offset
+        override val size = size
     }
 }
