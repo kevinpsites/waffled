@@ -27,7 +27,8 @@ import android.provider.Settings
  *     inexact alarm may be several minutes late in Doze; the in-app ticker is unaffected,
  *     so this degrades to "the notification is late" rather than "the timer is wrong".
  *  2. **A high-importance channel that sounds like an alarm.** The alert repeats
- *     (`FLAG_INSISTENT`) until it is stopped, tapped or swiped away, on the alarm volume.
+ *     (`FLAG_INSISTENT`) until it is stopped, tapped or swiped away, or for [RING_MS], on
+ *     the alarm volume.
  *     A channel's sound and importance are fixed at creation, so the id carries a version
  *     suffix — bumping it is the only way to change either.
  *  3. **`POST_NOTIFICATIONS`.** A runtime permission on API 33+, requested by Cook Mode
@@ -90,6 +91,9 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
         const val CHANNEL_ID = "waffled.cook.timers.v2"
         private const val OLD_CHANNEL_ID = "waffled.cook.timers.v1"
 
+        /** How long an alert nobody answers keeps ringing. */
+        const val RING_MS = 10 * 60 * 1000L
+
         /** One id for every cook notification; the per-timer identity is the tag. */
         const val NOTIFICATION_ID = 4201
 
@@ -106,6 +110,15 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
             // Also when a live store exists: it may not have read the saved session yet.
             val disk = SharedPrefsCookStateStore(context)
             disk.load()?.takeIf { s -> s.timers.any { it.id == timerId } }?.let { disk.save(it.without(timerId)) }
+        }
+
+        /** Set the saved cook's alerts again, when the phone has dropped them all. */
+        internal fun rearm(context: Context) {
+            val saved = SharedPrefsCookStateStore(context).load() ?: return
+            val alarm = CookTimerAlarm(context)
+            for (t in saved.timersToRearm(System.currentTimeMillis())) {
+                alarm.schedule(t, CookTimerLink(t.dishId, t.stepIndex, saved.session?.plateId))
+            }
         }
 
         /**
@@ -197,6 +210,7 @@ class CookTimerAlarm(private val context: Context) : CookAlarm {
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
+                .setTimeoutAfter(RING_MS)
                 .setDeleteIntent(stop)
                 .addAction(Notification.Action.Builder(null, "Stop", stop).build())
                 .apply { openAppIntent(context, fire)?.let(::setContentIntent) }
@@ -257,6 +271,24 @@ class CookTimerReceiver : BroadcastReceiver() {
             CookTimerAlarm.ACTION_FIRE ->
                 if (SharedPrefsCookStateStore(context).load()?.awaits(timerId) == true) CookTimerAlarm.post(context, intent)
         }
+    }
+}
+
+/**
+ * A reboot and an app update both drop scheduled alarms, and allowing exact alarms doesn't
+ * change the ones already set. In each case the saved cook's timers are set again.
+ */
+class CookTimerRearmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action in ACTIONS) CookTimerAlarm.rearm(context)
+    }
+
+    private companion object {
+        val ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+        )
     }
 }
 

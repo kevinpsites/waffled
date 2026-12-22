@@ -20,6 +20,8 @@
     -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- A reboot drops every alarm; a running timer is set again from the saved cook. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application>
         <!--
@@ -32,6 +34,17 @@
             <intent-filter>
                 <action android:name="app.waffled.feature.recipes.COOK_TIMER" />
                 <action android:name="app.waffled.feature.recipes.COOK_TIMER_STOP" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Only the system can send these, so it needn't be exported. -->
+        <receiver
+            android:name=".CookTimerRearmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
 
