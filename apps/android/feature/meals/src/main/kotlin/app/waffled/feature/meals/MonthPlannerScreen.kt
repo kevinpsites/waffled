@@ -172,6 +172,7 @@ internal fun MonthPlannerScreen(
             libraryRecipes = host.libraryRecipes,
             householdWeekStart = host.householdWeekStart,
             api = model.api,
+            planned = entries,
             nightPicker = host.nightPicker,
             kiosk = kiosk,
             onApplied = {

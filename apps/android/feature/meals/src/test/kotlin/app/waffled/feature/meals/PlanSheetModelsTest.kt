@@ -2,6 +2,7 @@ package app.waffled.feature.meals
 
 import app.waffled.core.food.PlanEntryKind
 import app.waffled.core.food.PlanSlotPick
+import app.waffled.core.food.WeekEntryDTO
 import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.model.RecipeRef
 import app.waffled.core.network.WaffledHttp
@@ -624,6 +625,33 @@ class PlanSheetModelsTest {
         assertEquals(listOf("DELETE", "DELETE"), clears.map { it.method })
         assertContains(clears[0].path.orEmpty(), "date=2026-09-02")
         assertContains(clears[1].path.orEmpty(), "date=2026-09-16")
+    }
+
+    /** The draft answers an existing night with its title alone. */
+    @Test
+    fun `moving an existing eating-out night keeps its kind and line`() = runTest {
+        val model = PlanMonthModel(
+            api = api, libraryRecipes = pool, householdWeekStart = HouseholdWeekStart.Sunday,
+            familySize = 4, monthStart = "2026-09-01",
+            planned = {
+                listOf(WeekEntryDTO("a", "2026-09-16", "dinner", title = "Eating out", kind = "eating_out", detail = "Monk’s Café"))
+            },
+        )
+        harness.enqueueJson(
+            """{"start":"2026-09-01","mealType":"dinner",
+                "suggestions":[{"date":"2026-09-02","mealType":"dinner","title":"New","recipeId":"r1"}],
+                "existing":[{"date":"2026-09-16","mealType":"dinner","title":"Eating out","recipeId":null,"mealId":null}]}""",
+        )
+        model.suggest()
+        harness.takeRequest()
+        model.moveCard("2026-09-16", "2026-09-02")
+        repeat(4) { harness.enqueueJson("{}") }
+        assertTrue(model.apply())
+
+        val body = Json.parseToJsonElement(harness.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("2026-09-02", body["date"]?.jsonPrimitive?.content)
+        assertEquals("eating_out", body["kind"]?.jsonPrimitive?.content)
+        assertEquals("Monk’s Café", body["detail"]?.jsonPrimitive?.content)
     }
 
     @Test

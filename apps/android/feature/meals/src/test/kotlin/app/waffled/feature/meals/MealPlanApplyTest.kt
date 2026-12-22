@@ -1,5 +1,7 @@
 package app.waffled.feature.meals
 
+import app.waffled.core.food.WeekEntryDTO
+import app.waffled.core.food.PlanEntryKind
 import app.waffled.core.model.HouseholdWeekStart
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -67,6 +69,24 @@ class MealPlanApplyTest {
         val lastMutation = ops.indexOfLast { it !is MealPlanApply.Op.Rebuild }
         assertTrue(firstRebuild >= 0 && lastMutation >= 0)
         assertTrue(lastMutation < firstRebuild)
+    }
+
+    @Test
+    fun `an existing night with no recipe takes its kind and line from the plan`() {
+        val out = WeekEntryDTO("a", "2026-09-16", "dinner", title = "Eating out", kind = "eating_out", detail = "Monk’s Café")
+        val card = card("2026-09-16", "Eating out")
+
+        val known = MealPlanApply.withKind(card, listOf(out))
+        assertEquals("eating_out", known.kind)
+        assertEquals("Monk’s Café", known.detail)
+        assertEquals(PlanEntryKind.EatingOut.emoji, known.emoji)
+
+        // A dish, a night the plan no longer matches, and one it doesn't have stay as they came.
+        val dish = card.copy(recipeId = "r1")
+        assertEquals(dish, MealPlanApply.withKind(dish, listOf(out)))
+        assertEquals(card, MealPlanApply.withKind(card, listOf(out.copy(title = "Leftovers"))))
+        assertEquals(card, MealPlanApply.withKind(card, listOf(out.copy(recipeId = "r1", kind = "recipe"))))
+        assertEquals(card, MealPlanApply.withKind(card, emptyList()))
     }
 
     @Test

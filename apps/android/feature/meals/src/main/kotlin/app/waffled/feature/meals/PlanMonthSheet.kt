@@ -1,5 +1,6 @@
 package app.waffled.feature.meals
 
+import app.waffled.core.food.WeekEntryDTO
 import app.waffled.core.model.HouseholdWeekStart
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -25,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,11 +61,15 @@ fun PlanMonthSheet(
     onApplied: () -> Unit,
     onDismiss: () -> Unit,
     kiosk: Boolean = false,
+    /** The plan behind the sheet, for what the draft leaves out of nights already planned. */
+    planned: List<WeekEntryDTO> = emptyList(),
 ) {
+    val currentPlanned by rememberUpdatedState(planned)
     val model = remember(monthStart) {
         PlanMonthModel(
             api = api, libraryRecipes = libraryRecipes, householdWeekStart = householdWeekStart,
             familySize = familySize, monthStart = monthStart,
+            planned = { currentPlanned },
         )
     }
     val scope = rememberCoroutineScope()

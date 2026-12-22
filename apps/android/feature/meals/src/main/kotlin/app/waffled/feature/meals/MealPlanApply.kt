@@ -2,6 +2,7 @@ package app.waffled.feature.meals
 
 import app.waffled.core.food.PlanEntryKind
 import app.waffled.core.food.PlanSlotPick
+import app.waffled.core.food.WeekEntryDTO
 import app.waffled.core.model.HouseholdWeekStart
 
 /**
@@ -89,6 +90,24 @@ object MealPlanApply {
                 night.copy(title = choice.text.trim(), emoji = PlanEntryKind.Note.emoji, kind = PlanEntryKind.Note.wire)
         }
     }
+
+    /**
+     * An already-planned night with no recipe, given the kind and line the month draft leaves
+     * out, so moving it doesn't turn it into a typed dish. Unchanged when [planned] disagrees.
+     */
+    fun withKind(card: PlanCardDTO, planned: List<WeekEntryDTO>): PlanCardDTO {
+        if (card.recipeId != null || card.mealId != null || card.kind != null) return card
+        val entry = planned.firstOrNull { it.date == card.date && it.mealType == card.mealType } ?: return card
+        val kind = PlanEntryKind.of(entry)
+        if (kind.cooks || (entry.title ?: UNTITLED) != card.title) return card
+        return card.copy(
+            title = entry.title ?: kind.label, emoji = card.emoji ?: kind.emoji,
+            kind = kind.wire, detail = entry.detail, note = card.note ?: entry.detail,
+        )
+    }
+
+    /** What the server calls an existing night with no name of its own. */
+    private const val UNTITLED = "Planned"
 
     /**
      * Where a drafted dish comes from. A night with no recipe on purpose has none: it isn't a

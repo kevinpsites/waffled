@@ -1,6 +1,7 @@
 package app.waffled.feature.meals
 
 import app.waffled.core.food.PlanSlotPick
+import app.waffled.core.food.WeekEntryDTO
 import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.model.RecipeRef
 import kotlinx.coroutines.CancellationException
@@ -399,6 +400,8 @@ class PlanMonthModel(
     householdWeekStart: HouseholdWeekStart?,
     familySize: Int,
     private val monthStart: String,
+    /** The plan as the calendar behind the sheet has it; see [MealPlanApply.withKind]. */
+    private val planned: () -> List<WeekEntryDTO> = { emptyList() },
 ) : PlanSheetModel(api, libraryRecipes, householdWeekStart, familySize) {
 
     /** Mon-Fri, as day-of-week indices with Sunday = 0 (the server's convention). */
@@ -524,7 +527,7 @@ class PlanMonthModel(
                 val keptDates = kept.map { it.date }.toSet()
                 _dirty.value = _dirty.value intersect keptDates
                 // The server's existing nights include the ones skipped here, until Save clears them.
-                _suggestions.value = (result.suggestions + result.existing)
+                _suggestions.value = (result.suggestions + result.existing.map { MealPlanApply.withKind(it, planned()) })
                     .filterNot { it.date in _skipped.value || it.date in keptDates }
                     .plus(kept).sortedBy { it.date }
                 _phase.value = if (canApply) PlanPhase.Review else PlanPhase.Empty
