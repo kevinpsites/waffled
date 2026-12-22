@@ -4,8 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -42,7 +40,6 @@ import kotlinx.coroutines.launch
  * A refused save or delete keeps the sheet OPEN with the server's reason, so the typed note
  * is still there to retry with.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GoalEntryEditSheet(
     entry: GoalsApi.GoalDetail.LogEntry,
@@ -88,20 +85,28 @@ fun GoalEntryEditSheet(
 
         if (numeric) {
             GoalSection("Amount") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(WF.spacing.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    WaffledTextField(
-                        value = amountText,
-                        onValueChange = { amountText = it },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = if (isCount) KeyboardType.Number else KeyboardType.Decimal,
-                        ),
-                        modifier = Modifier.width(130.dp),
-                    )
-                    unit?.let { Text(it, style = WF.type.micro, color = WF.colors.ink3) }
+                if (isCount) {
+                    CountStepper(logAmount.roundToInt(), unit) { amountText = it.toString() }
+                } else {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(WF.spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        WaffledTextField(
+                            value = amountText,
+                            onValueChange = { amountText = it },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.width(110.dp),
+                        )
+                        unit?.let { Text(it, style = WF.type.micro, color = WF.colors.ink3) }
+                    }
                 }
+            }
+        }
+
+        if (showWho) {
+            GoalSection("Who took part?") {
+                GoalWhoRow(participants, who, onChange = { who = it })
             }
         }
 
@@ -114,39 +119,7 @@ fun GoalEntryEditSheet(
             )
         } else {
             GoalSection("When?") {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                ) {
-                    (0..6).map { today.minusDays(it.toLong()) }.forEach { day ->
-                        GoalChip(
-                            text = if (day == today) "Today" else day.toString(),
-                            selected = day == loggedOn,
-                            onClick = { loggedOn = day },
-                        )
-                    }
-                }
-            }
-        }
-
-        if (showWho) {
-            GoalSection("Who took part?") {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                ) {
-                    participants.forEach { p ->
-                        GoalPersonChip(
-                            name = p.name,
-                            colorHex = p.colorHex,
-                            emoji = p.avatarEmoji,
-                            selected = p.personId in who,
-                            onClick = {
-                                who = if (p.personId in who) who - p.personId else who + p.personId
-                            },
-                        )
-                    }
-                }
+                GoalDayChip(loggedOn, onPick = { loggedOn = it }, latest = today)
             }
         }
 

@@ -10,25 +10,31 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -43,15 +49,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.DismissibleErrorBanner
-import app.waffled.core.design.WaffledMenuPill
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmojiTile
 import app.waffled.core.design.WaffledEmptyState
@@ -290,7 +300,22 @@ private fun QueueHeader(tint: Color, title: String, subtitle: String, count: Int
         horizontalArrangement = Arrangement.spacedBy(WF.spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WaffledEmojiTile(emoji = "✨", size = 18.dp, frame = 34.dp, background = tint.copy(alpha = 0.14f))
+        Box(
+            Modifier
+                .size(34.dp)
+                .background(
+                    Brush.linearGradient(listOf(tint.copy(alpha = 0.8f), tint)),
+                    RoundedCornerShape(10.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = WF.type.cardTitle, color = WF.colors.ink)
             Text(subtitle, style = WF.type.caption, color = WF.colors.ink3)
@@ -351,9 +376,10 @@ private fun RecapCard(
                     color = WF.colors.ink2,
                 )
             }
-            Spacer(Modifier.weight(1f))
             Row(
                 Modifier
+                    .weight(1f)
+                    .wrapContentWidth(Alignment.End)
                     .clip(RoundedCornerShape(WF.radius.pill))
                     .clickable(onClick = onPickPeople)
                     .padding(horizontal = WF.spacing.xs, vertical = 4.dp),
@@ -364,31 +390,74 @@ private fun RecapCard(
                 val picked = draft.people.mapNotNull { id -> members.firstOrNull { it.id == id } }
                 Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
                     picked.take(3).forEach { p ->
-                        AvatarFromHex(colorHex = p.colorHex, emoji = p.displayEmoji, size = 22.dp)
+                        AvatarFromHex(
+                            colorHex = p.colorHex,
+                            emoji = p.displayEmoji,
+                            modifier = Modifier.border(1.5.dp, WF.colors.card, CircleShape),
+                            size = 22.dp,
+                        )
                     }
                 }
                 Text(
                     text = peopleNames(picked) + creditSuffix(item, draft.people.size),
-                    style = WF.type.label,
+                    style = WF.type.size(13.sp, FontWeight.Bold),
                     color = WF.colors.ink2,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Icon(
+                    Icons.Filled.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = WF.colors.ink3,
+                    modifier = Modifier.size(14.dp),
                 )
             }
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(WF.spacing.md)) {
-            Box(Modifier.weight(1f)) {
-                WaffledSecondaryCTA(label = "Skip", isDisabled = busy, onClick = onSkip)
-            }
-            Box(Modifier.weight(1f)) {
-                WaffledPrimaryCTA(
-                    label = "Confirm",
-                    isBusy = busy,
-                    isDisabled = !canConfirm,
-                    onClick = onConfirm,
-                )
-            }
+            CardButton("Skip", Modifier.weight(1f), enabled = !busy, onClick = onSkip)
+            CardButton(
+                "Confirm",
+                Modifier.weight(1f),
+                fill = if (canConfirm) WF.colors.primary else WF.colors.ink3,
+                leading = Icons.Filled.Check,
+                enabled = canConfirm && !busy,
+                onClick = onConfirm,
+            )
         }
+    }
+}
+
+/** A capsule at the foot of a card: outlined, or [fill]ed for the one that commits. */
+@Composable
+private fun CardButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    fill: Color? = null,
+    leading: ImageVector? = null,
+    trailing: ImageVector? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(WF.radius.pill)
+    // White on a saturated fill is correct; `onInk` is for an ink fill.
+    val ink = if (fill == null) WF.colors.ink2 else Color.White
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(
+                if (fill == null) Modifier.border(1.dp, WF.colors.hair, shape) else Modifier.background(fill, shape),
+            )
+            .clip(shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = WF.spacing.sm, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading?.let { Icon(it, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp)) }
+        Text(text, style = WF.type.size(14.sp, FontWeight.Bold), color = ink, maxLines = 1)
+        trailing?.let { Icon(it, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp)) }
     }
 }
 
@@ -413,16 +482,12 @@ private fun SuggestionCard(
         Row(horizontalArrangement = Arrangement.spacedBy(WF.spacing.md)) {
             Box(Modifier.weight(1f)) {
                 var menuOpen by remember { mutableStateOf(false) }
-                val canIgnore = item.ignoreWords.isNotEmpty()
-                if (canIgnore) {
-                    WaffledMenuPill(
-                        text = "Dismiss",
-                        modifier = Modifier
-                            .clickable(enabled = !busy) { menuOpen = true },
-                    )
-                } else {
-                    WaffledSecondaryCTA(label = "Dismiss", isDisabled = busy, onClick = onDismiss)
-                }
+                CardButton(
+                    "Dismiss",
+                    trailing = Icons.Filled.KeyboardArrowDown,
+                    enabled = !busy,
+                    onClick = { menuOpen = true },
+                )
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(
                         text = { Text("Dismiss this one", color = WF.colors.ink) },
@@ -431,18 +496,25 @@ private fun SuggestionCard(
                             onDismiss()
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text("Ignore events like this…", color = WF.colors.ink) },
-                        onClick = {
-                            menuOpen = false
-                            onIgnore()
-                        },
-                    )
+                    if (item.ignoreWords.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("Ignore events like this…", color = WF.colors.ink) },
+                            onClick = {
+                                menuOpen = false
+                                onIgnore()
+                            },
+                        )
+                    }
                 }
             }
-            Box(Modifier.weight(1f)) {
-                WaffledPrimaryCTA(label = "Link", isBusy = busy, onClick = onLink)
-            }
+            CardButton(
+                "Link",
+                Modifier.weight(1f),
+                fill = WF.colors.primary,
+                leading = Icons.Filled.Link,
+                enabled = !busy,
+                onClick = onLink,
+            )
         }
     }
 }
@@ -475,7 +547,14 @@ private fun EventHead(
         horizontalArrangement = Arrangement.spacedBy(WF.spacing.lg),
         verticalAlignment = Alignment.Top,
     ) {
-        WaffledEmojiTile(emoji = emoji, size = 21.dp, frame = 42.dp, background = WF.colors.card2)
+        WaffledEmojiTile(
+            emoji = emoji,
+            modifier = Modifier.border(1.dp, WF.colors.hair, RoundedCornerShape(WF.radius.sm)),
+            size = 21.dp,
+            frame = 42.dp,
+            background = WF.colors.card2,
+            cornerRadius = WF.radius.sm,
+        )
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = WF.type.cardTitle, color = WF.colors.ink)
             Text(when_, style = WF.type.caption, color = WF.colors.ink3)
@@ -489,9 +568,10 @@ private fun EventHead(
                 Box(Modifier.size(6.dp).background(chipDot, CircleShape))
                 Text(
                     text = "${chipEmoji?.let { "$it " }.orEmpty()}$chipText",
-                    style = WF.type.micro,
+                    style = WF.type.size(12.sp, FontWeight.Bold),
                     color = WF.colors.ink2,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -513,6 +593,7 @@ private fun AmountStepper(amount: Double, step: Double, onChange: (Double) -> Un
             text = goalFmt(amount),
             style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Black),
             color = WF.colors.ink,
+            textAlign = TextAlign.Center,
             modifier = Modifier.width(38.dp),
         )
         StepperButton(Icons.Filled.Add, "More", true) { onChange(amount + step) }
@@ -521,7 +602,7 @@ private fun AmountStepper(amount: Double, step: Double, onChange: (Double) -> Un
 
 @Composable
 private fun StepperButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -544,7 +625,6 @@ private fun StepperButton(
 }
 
 /** A compact people picker for one recap row — who among the goal's participants counts. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReviewPeopleSheet(
     item: GoalsApi.GoalRecapItem,
@@ -569,18 +649,39 @@ private fun ReviewPeopleSheet(
         verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
     ) {
         Text("Who gets credit?", style = WF.type.title, color = WF.colors.ink)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-            verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.md)) {
             eligible.forEach { m ->
-                GoalPersonChip(
-                    name = m.name,
-                    colorHex = m.colorHex,
-                    emoji = m.displayEmoji,
-                    selected = m.id in picked,
-                    onClick = { picked = if (m.id in picked) picked - m.id else picked + m.id },
-                )
+                val on = m.id in picked
+                val shape = RoundedCornerShape(WF.radius.md)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(WF.colors.card, shape)
+                        .border(1.dp, if (on) WF.colors.primary.copy(alpha = 0.5f) else WF.colors.hair, shape)
+                        .clip(shape)
+                        .toggleable(value = on, role = Role.Checkbox) {
+                            picked = if (on) picked - m.id else picked + m.id
+                        }
+                        .padding(13.dp),
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AvatarFromHex(colorHex = m.colorHex, emoji = m.displayEmoji, size = 30.dp)
+                    Text(
+                        m.name,
+                        style = WF.type.size(15.sp, FontWeight.SemiBold),
+                        color = WF.colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        if (on) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                        contentDescription = null,
+                        tint = if (on) WF.colors.primary else WF.colors.ink3,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
         WaffledPrimaryCTA(

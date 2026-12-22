@@ -189,11 +189,9 @@ class GoalSeriesBuilderTest {
     }
 
     @Test
-    fun anOpenEndedGoalsWindowEndsToday() {
-        // An open goal's window still has to end somewhere a view can draw to. Today is
-        // the only honest answer.
-        val s = build(endDate = null, today = "2026-07-17")
-        assertEquals(LocalDate.of(2026, 7, 17), s.rangeEnd)
+    fun aGoalWithNoDeadlineHasNoWindowEnd() {
+        // Null is what says "open-ended"; today would read as a goal ending today.
+        assertNull(build(endDate = null, today = "2026-07-17").rangeEnd)
     }
 
     @Test
@@ -208,7 +206,7 @@ class GoalSeriesBuilderTest {
     fun anUnparseableWindowDegradesToNullRatherThanThrowing() {
         val s = build(startDate = "", endDate = "not-a-date", today = "2026-07-17")
         assertNull(s.rangeStart)
-        assertEquals(LocalDate.of(2026, 7, 17), s.rangeEnd)
+        assertNull(s.rangeEnd)
     }
 
     // ---- labels + colours ------------------------------------------------------

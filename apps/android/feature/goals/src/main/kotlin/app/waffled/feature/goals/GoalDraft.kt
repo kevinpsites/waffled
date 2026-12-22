@@ -124,6 +124,22 @@ data class GoalDraft(
     /** The three backend fields the counting model actually writes, for assertions. */
     fun countingTriple(): Triple<String, String, String> = Triple(trackingMode, targetBasis, participantMode)
 
+    /** What the preview card calls the goal while it has no name yet. */
+    val previewTitle: String get() = title.trim().ifEmpty { "Name your goal" }
+
+    val previewSubtitle: String
+        get() {
+            val u = unit.trim().ifEmpty { "units" }
+            val by = if (hasDeadline) " · by ${monthDay(deadline)}" else ""
+            val who = if (trackingMode == "shared_total") " · shared" else " · each their own"
+            return when (goalType) {
+                "habit" -> "$habitPer× a $habitPeriod · keep the streak going"
+                "checklist" -> "A checklist of steps you tick off"
+                "count" -> "Count to $target $u$by$who"
+                else -> "Adds up in $u$by$who"
+            }
+        }
+
     /** Mirrors the web's per-type validation: a name, plus a valid measure. */
     val canSave: Boolean
         get() {
@@ -417,3 +433,40 @@ data class GoalDraft(
             ms.joinToString(";") { "${it.emoji}|${it.threshold}|${it.reward}" }
     }
 }
+
+/** One sentence showing how a group entry counts, with the number that matters set apart. */
+internal data class WorkedExample(val emoji: String, val lead: String, val delta: String, val tail: String) {
+    val sentence: String get() = lead + delta + tail
+}
+
+internal fun workedExample(draft: GoalDraft, memberNames: List<String>): WorkedExample {
+    val names = memberNames.map(::goalFirstName)
+    val unit = draft.countingUnit
+    val one = singularUnit(unit)
+    if (draft.goalType == "total") {
+        val two = names.take(2).joinToString(" + ").ifEmpty { "Two people" }
+        return if (draft.countChoice == "split") {
+            WorkedExample("🌳", "$two, 1 $one outside together → total ", "+1 $one", ", ½ each.")
+        } else {
+            WorkedExample("🌳", "$two, 1 $one each → total ", "+2 $unit", ".")
+        }
+    }
+    val some = (if (names.size > 3) names.take(3) + "…" else names).joinToString(", ").ifEmpty { "everyone" }
+    val lead = "Log “$some” → the total goes up by "
+    return if (draft.countChoice == "once") {
+        WorkedExample("🏞️", lead, "1", " $unit.")
+    } else {
+        WorkedExample("🏞️", lead, "${maxOf(2, names.size)}", " (one each).")
+    }
+}
+
+/** The goal's unit, or the word its counting examples use before one is typed. */
+internal val GoalDraft.countingUnit: String
+    get() = unit.trim().ifEmpty { if (goalType == "total") "hr" else "visit" }
+
+internal fun singularUnit(unit: String): String =
+    if (unit.length > 1 && unit.endsWith("s")) unit.dropLast(1) else unit
+
+/** The title of the spotlight a new one would push out, never the goal being edited. */
+internal fun replacedSpotlight(goals: List<GoalsApi.Goal>, editingId: String?): String? =
+    goals.firstOrNull { it.isSpotlight == true && it.id != editingId }?.title

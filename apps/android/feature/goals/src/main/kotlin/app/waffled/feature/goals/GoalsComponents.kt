@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,20 +15,35 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,6 +51,9 @@ import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.FamilyColor
 import app.waffled.core.design.WF
 import app.waffled.core.design.colorFromHex
+import app.waffled.core.design.wfChip
+import app.waffled.core.design.wfDashedBorder
+import app.waffled.core.design.wfField
 
 /**
  * The goal-specific glyphs the iOS `GoalsView` declares at file scope: the progress ring,
@@ -175,19 +194,8 @@ fun goalCategoryColor(category: String?): Color = when (category) {
     else -> WF.colors.primary
 }
 
-/**
- * A two-stop gradient for a hero card.
- *
- * Hand-rolled because the design system has **no gradient tokens** — iOS inlines a pair of
- * literal hexes per hero, which the no-hardcoded-hex rule forbids here. The second stop is
- * DERIVED from the token rather than invented, so the pair stays correct in both themes
- * and moves with the palette if the token ever changes.
- */
-@Composable
-fun goalHeroBrush(base: Color): Brush = Brush.linearGradient(listOf(base, base.deepened()))
-
-/** The darker end of a hero gradient — the token, taken 18% toward black. */
-internal fun Color.deepened(): Color = lerp(this, Color.Black, 0.18f)
+/** A hero card's fill, from one of the theme's gradient pairs, top left to bottom right. */
+fun goalHeroBrush(colors: List<Color>): Brush = Brush.linearGradient(colors)
 
 /** A translucent capsule label sitting on a hero's saturated fill. */
 @Composable
@@ -256,6 +264,87 @@ fun GoalPersonChip(
         tint = tint,
         leading = { AvatarFromHex(colorHex = colorHex, emoji = emoji ?: "🙂", size = 22.dp) },
     )
+}
+
+/** A scrolling multi-select of the goal's people. The tick keeps its space, so chips never shift. */
+@Composable
+internal fun GoalWhoRow(people: List<GoalsApi.Participant>, who: Set<String>, onChange: (Set<String>) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 1.dp),
+        horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+    ) {
+        people.forEach { p ->
+            val on = p.personId in who
+            Row(
+                Modifier
+                    .wfChip(selected = on)
+                    .toggleable(value = on, role = Role.Checkbox) {
+                        onChange(if (on) who - p.personId else who + p.personId)
+                    }
+                    .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AvatarFromHex(colorHex = p.colorHex, emoji = p.avatarEmoji ?: "🙂", size = 24.dp)
+                Text(
+                    goalFirstName(p.name),
+                    style = WF.type.label,
+                    color = if (on) WF.colors.ink else WF.colors.ink2,
+                    maxLines = 1,
+                )
+                Icon(
+                    Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    tint = WF.colors.primary,
+                    modifier = Modifier.size(16.dp).alpha(if (on) 1f else 0f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * A boxed number typed in the middle of its field. Local because `WaffledTextField` has no
+ * text style or alignment of its own to set.
+ */
+@Composable
+internal fun CenteredNumberField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = LocalTextStyle.current.merge(
+            WF.type.size(16.sp, FontWeight.SemiBold).copy(color = WF.colors.ink, textAlign = TextAlign.Center),
+        ),
+        cursorBrush = SolidColor(WF.colors.primary),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier
+            .semantics { description?.let { contentDescription = it } }
+            .wfField(radius = WF.radius.sm)
+            .padding(horizontal = WF.spacing.sm, vertical = 11.dp),
+    )
+}
+
+/** The dashed "New group" pill that ends a row of groups. */
+@Composable
+internal fun NewGroupChip(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .wfDashedBorder(WF.colors.hair, WF.radius.pill)
+            .clip(RoundedCornerShape(WF.radius.pill))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Add, contentDescription = null, tint = WF.colors.ink3, modifier = Modifier.size(14.dp))
+        Text("New group", style = WF.type.size(13.sp, FontWeight.Bold), color = WF.colors.ink3, maxLines = 1)
+    }
 }
 
 /** A labelled block: an uppercase section label with its content underneath. */

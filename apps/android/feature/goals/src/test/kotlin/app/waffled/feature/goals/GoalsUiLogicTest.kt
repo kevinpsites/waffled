@@ -226,4 +226,73 @@ class GoalsUiLogicTest {
         val count = GoalDraft.new(null).copy(goalType = "count", unit = "visits")
         assertEquals("2 at once → +2 (one each)", countExample(count, "each", people = 0))
     }
+
+    // ---- the spotlight heroes ---------------------------------------------------
+
+    @Test
+    fun aSharedHeroMeasuresEachPersonAgainstTheBiggestContributor() {
+        val goal = GoalsApi.Goal(
+            id = "g",
+            trackingMode = "shared_total",
+            participants = listOf(
+                participant("p1", "A").copy(progress = 3.0, target = 12.0),
+                participant("p2", "B").copy(progress = 6.0, target = 12.0),
+            ),
+        )
+        assertEquals(listOf(0.5f, 1f), goal.participants.map { contributionOfBiggest(it, goal) })
+        val none = goal.copy(participants = listOf(participant("p1", "A")))
+        assertEquals(0f, contributionOfBiggest(none.participants.first(), none))
+    }
+
+    @Test
+    fun anEachTracksHeroMeasuresEachPersonAgainstTheirOwnTarget() {
+        val goal = GoalsApi.Goal(id = "g", trackingMode = "each_tracks", target = 10.0)
+        assertEquals(0.5f, contributionOfOwnTarget(participant("p", "A").copy(progress = 5.0), goal))
+        assertEquals(0.25f, contributionOfOwnTarget(participant("p", "A").copy(progress = 5.0, target = 20.0), goal))
+    }
+
+    @Test
+    fun theHeroSublineSaysWhoTheTargetIsForAndWhenItEnds() {
+        val each = GoalsApi.Goal(id = "g", trackingMode = "each_tracks", target = 12.0, unit = "books")
+        assertEquals("12 books each", heroSubline(each))
+        assertEquals("12 each", heroSubline(each.copy(unit = null)))
+        assertEquals("Everyone tracks their own", heroSubline(each.copy(target = null)))
+
+        val shared = each.copy(trackingMode = "shared_total")
+        assertEquals("Everyone contributes to one pool", heroSubline(shared))
+        assertEquals("Everyone contributes to one pool · by Dec 31", heroSubline(shared.copy(deadline = "2026-12-31")))
+    }
+
+    // ---- log and edit -----------------------------------------------------------
+
+    @Test
+    fun theDateChipNamesTheDayItHolds() {
+        assertEquals("Dec 1, 2026", dayText(java.time.LocalDate.of(2026, 12, 1)))
+    }
+
+    @Test
+    fun onlyDaysUpToTodayCanBePicked() {
+        val today = java.time.LocalDate.of(2026, 12, 21)
+        val noon = 12 * 60 * 60 * 1000L
+        assertTrue(isPickable(dayMillis(today) + noon, latest = today))
+        assertFalse(isPickable(dayMillis(today.plusDays(1)), latest = today))
+        assertTrue(isPickable(dayMillis(today.plusDays(1)), latest = null))
+        assertEquals(today, dayOf(dayMillis(today)))
+    }
+
+    @Test
+    fun noteChipsFollowTheOnePersonPicked() {
+        assertEquals("p2", noteFocus(setOf("p2"), me = "p1"))
+        assertEquals("p1", noteFocus(setOf("p2", "p3"), me = "p1"))
+        assertEquals("p1", noteFocus(emptySet(), me = "p1"))
+    }
+
+    /** Minutes are time too, though only hours are LOGGED as hours and minutes. */
+    @Test
+    fun timeIsPlannedAndEverythingElseIsScheduled() {
+        assertEquals("Plan time on the calendar", scheduleLabel("Hours"))
+        assertEquals("Plan time on the calendar", scheduleLabel("minutes"))
+        assertEquals("Schedule on the calendar", scheduleLabel("books"))
+        assertEquals("Schedule on the calendar", scheduleLabel(null))
+    }
 }

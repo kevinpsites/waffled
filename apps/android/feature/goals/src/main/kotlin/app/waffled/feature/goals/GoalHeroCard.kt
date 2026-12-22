@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,13 +68,12 @@ fun GoalHeroCard(
     }
 
     val fraction = GoalDisplay.fraction(goal).toFloat()
-    val biggest = maxOf(1.0, goal.participants.maxOfOrNull { it.progress } ?: 1.0)
     val shape = RoundedCornerShape(WF.radius.lg)
 
     Column(
         modifier
             .fillMaxWidth()
-            .background(goalHeroBrush(WF.colors.success), shape)
+            .background(goalHeroBrush(WF.colors.heroGreen), shape)
             .clip(shape)
             .clickable { onOpen(goal) }
             .padding(15.dp),
@@ -178,7 +177,7 @@ fun GoalHeroCard(
                         )
                     }
                     GoalProgressBar(
-                        value = (p.progress / maxOf(1.0, p.target ?: biggest)).toFloat(),
+                        value = contributionOfBiggest(p, goal),
                         tint = Color.White,
                         track = Color.White.copy(alpha = 0.25f),
                         height = 6.dp,
@@ -199,16 +198,16 @@ fun GoalHeroCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Filled.Add,
+                imageVector = Icons.Filled.AddCircle,
                 contentDescription = null,
-                tint = WF.colors.success.deepened(),
+                tint = WF.colors.heroGreenInk,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(WF.spacing.xs))
             Text(
                 text = "Log ${goal.unit ?: "progress"}",
                 style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-                color = WF.colors.success.deepened(),
+                color = WF.colors.heroGreenInk,
             )
         }
 
@@ -225,7 +224,7 @@ fun GoalHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Filled.SwapHoriz,
+                    imageVector = Icons.Filled.Autorenew,
                     contentDescription = null,
                     tint = Color.White,
                     modifier = Modifier.size(15.dp),

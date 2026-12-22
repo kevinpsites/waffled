@@ -61,9 +61,9 @@ object GoalSeriesBuilder {
             target = target(goalType, target, habitTargetPerPeriod),
             cadence = cadence(goalType, habitPeriod),
             rangeStart = parseDayOrNull(startDate),
-            // An open-ended goal's window still has to end somewhere a view can draw to.
-            // Today is the only honest answer.
-            rangeEnd = parseDayOrNull(endDate) ?: householdToday,
+            // Null means open-ended. Standing in today would make a new goal read as a
+            // short one that ends today, which hides its long-range views.
+            rangeEnd = parseDayOrNull(endDate),
             unit = unit?.trim().orEmpty(),
             personColors = personColors,
             today = householdToday,

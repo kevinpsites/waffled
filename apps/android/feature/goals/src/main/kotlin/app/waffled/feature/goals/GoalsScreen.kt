@@ -21,10 +21,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,14 +40,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.Pill
 import app.waffled.core.design.SectionLabel
+import app.waffled.core.design.SegmentedRow
 import app.waffled.core.design.WF
+import app.waffled.core.design.WaffledEmojiTile
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledLoading
 import app.waffled.core.design.WaffledStatusBadge
@@ -88,6 +96,9 @@ fun GoalsScreen(
     var logging by remember { mutableStateOf<GoalsApi.Goal?>(null) }
     var creating by remember { mutableStateOf(false) }
     var creatingList by remember { mutableStateOf(false) }
+    // A group made from inside the goal form, which the form then selects.
+    var newGroupId by remember(creating) { mutableStateOf<String?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (state.lists.isEmpty()) model.loadLists()
@@ -138,85 +149,102 @@ fun GoalsScreen(
             }
         }
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = WF.spacing.xxl)
-                // Screens scroll UNDER the tab bar.
-                .padding(bottom = WF.spacing.tabBarClearance),
-            verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                scope.launch {
+                    model.loadLists()
+                    refreshing = false
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
         ) {
-            if (state.error) {
-                DismissibleErrorBanner(
-                    message = "Couldn't reach the server. Pull to refresh to try again.",
-                    onDismiss = model::dismissError,
-                )
-            }
-
-            ListPicker(
-                lists = state.lists,
-                selectedId = state.selectedList?.id,
-                canManage = canManage,
-                onSelect = { scope.launch { model.select(it) } },
-                onNewGroup = { creatingList = true },
-            )
-
-            state.selectedList?.let { ListHead(it) }
-
-            if (!state.isIndividual && state.selectedList != null) {
-                FilterSegments(state.filter, model::setFilter)
-            }
-
-            state.spotlight?.let { hero ->
-                SectionLabel("Spotlight")
-                GoalHero(
-                    goal = hero,
-                    onOpen = { onOpenGoal(hero) },
-                    onLog = { logging = hero },
-                )
-            }
-
-            if (state.pinned.isNotEmpty()) {
-                SectionLabel("Pinned")
-                state.pinned.forEach { g ->
-                    GoalCard(
-                        goal = g,
-                        pinned = true,
-                        canManage = canManage,
-                        onOpen = { onOpenGoal(g) },
-                        onTogglePin = { scope.launch { model.togglePin(g) } },
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = WF.spacing.xxl)
+                    // Screens scroll UNDER the tab bar.
+                    .padding(bottom = WF.spacing.tabBarClearance),
+                verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
+            ) {
+                if (state.error) {
+                    DismissibleErrorBanner(
+                        message = "Couldn't reach the server. Pull to refresh to try again.",
+                        onDismiss = model::dismissError,
                     )
                 }
-            }
 
-            if (state.more.isNotEmpty()) {
-                SectionLabel("More ${state.selectedList?.name.orEmpty()} goals · A–Z")
-                state.more.forEach { g ->
-                    GoalCard(
-                        goal = g,
-                        pinned = false,
-                        canManage = canManage,
-                        onOpen = { onOpenGoal(g) },
-                        onTogglePin = { scope.launch { model.togglePin(g) } },
+                ListPicker(
+                    lists = state.lists,
+                    selectedId = state.selectedList?.id,
+                    canManage = canManage,
+                    onSelect = { scope.launch { model.select(it) } },
+                    onNewGroup = { creatingList = true },
+                )
+
+                state.selectedList?.let { ListHead(it) }
+
+                if (!state.isIndividual && state.selectedList != null) {
+                    val filters = GoalsModel.Filter.entries
+                    SegmentedRow(
+                        options = filters.map { it.name },
+                        selectedIndex = filters.indexOf(state.filter),
+                        onSelect = { model.setFilter(filters[it]) },
                     )
                 }
-            }
 
-            if (state.loading && state.isEmpty) {
-                WaffledLoading()
-            } else if (state.isEmpty) {
-                WaffledEmptyState(
-                    emoji = if (state.error) "😕" else "🎯",
-                    title = if (state.error) "Couldn't load goals" else "No goals here yet",
-                    message = if (state.error) {
-                        "Pull to refresh to try again."
-                    } else if (canManage) {
-                        "Add one with the ＋ button."
-                    } else {
-                        "A parent can add one."
-                    },
-                )
+                state.spotlight?.let { hero ->
+                    SectionLabel("Spotlight")
+                    GoalHero(
+                        goal = hero,
+                        onOpen = { onOpenGoal(hero) },
+                        onLog = { logging = hero },
+                    )
+                }
+
+                if (state.pinned.isNotEmpty()) {
+                    SectionLabel("Pinned")
+                    state.pinned.forEach { g ->
+                        GoalCard(
+                            goal = g,
+                            pinned = true,
+                            canManage = canManage,
+                            onOpen = { onOpenGoal(g) },
+                            onTogglePin = { scope.launch { model.togglePin(g) } },
+                        )
+                    }
+                }
+
+                if (state.more.isNotEmpty()) {
+                    SectionLabel("More ${state.selectedList?.name.orEmpty()} goals · A–Z")
+                    state.more.forEach { g ->
+                        GoalCard(
+                            goal = g,
+                            pinned = false,
+                            canManage = canManage,
+                            onOpen = { onOpenGoal(g) },
+                            onTogglePin = { scope.launch { model.togglePin(g) } },
+                        )
+                    }
+                }
+
+                if (state.loading && state.isEmpty) {
+                    WaffledLoading()
+                } else if (state.isEmpty) {
+                    WaffledEmptyState(
+                        emoji = if (state.error) "😕" else "🎯",
+                        title = if (state.error) "Couldn't load goals" else "No goals here yet",
+                        message = if (state.error) {
+                            "Pull to refresh to try again."
+                        } else if (canManage) {
+                            "Add one with the ＋ button."
+                        } else {
+                            "A parent can add one."
+                        },
+                    )
+                }
             }
         }
     }
@@ -227,12 +255,13 @@ fun GoalsScreen(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = WF.colors.canvas,
         ) {
-            // This goal's own most-used notes, scoped to the logger so each member's box
-            // learns their own history. Best-effort: a failure leaves the defaults.
+            // This goal's own most-used notes, from one person's history. Best-effort: a
+            // failure keeps what is showing.
             var noteSuggestions by remember(goal.id) { mutableStateOf(emptyList<String>()) }
-            LaunchedEffect(goal.id, me?.id) {
-                noteSuggestions = runCatching { model.api.noteSuggestions(goal.id, me?.id) }
-                    .getOrDefault(emptyList())
+            var who by remember(goal.id) { mutableStateOf(emptySet<String>()) }
+            val focus = noteFocus(who, me?.id)
+            LaunchedEffect(goal.id, focus) {
+                runCatching { model.api.noteSuggestions(goal.id, focus) }.getOrNull()?.let { noteSuggestions = it }
             }
             // The card's goal may predate today's log; refetch who has ticked the habit off.
             var freshLoggedTodayBy by remember(goal.id) { mutableStateOf<List<String>?>(null) }
@@ -246,6 +275,7 @@ fun GoalsScreen(
                 noteSuggestions = noteSuggestions,
                 freshLoggedTodayBy = freshLoggedTodayBy,
                 today = java.time.LocalDate.now(zone),
+                onWhoChange = { who = it },
                 onDismiss = { logging = null },
                 onSave = { amount, hours, minutes, ids, note, loggedOn ->
                     scope.launch {
@@ -267,6 +297,8 @@ fun GoalsScreen(
                 initial = GoalDraft.new(defaultListId = state.selectedList?.id),
                 onDismiss = { creating = false },
                 onCreateList = { creatingList = true },
+                newGroupId = newGroupId,
+                loadGoals = { model.api.goalsIn(it) },
                 onSubmit = { body, listId -> scope.launch { model.create(body, listId) } },
             )
         }
@@ -282,7 +314,10 @@ fun GoalsScreen(
                 api = model.api,
                 members = members,
                 onDismiss = { creatingList = false },
-                onCreated = { id -> scope.launch { model.selectNewList(id) } },
+                onCreated = { id ->
+                    newGroupId = id
+                    scope.launch { model.selectNewList(id) }
+                },
             )
         }
     }
@@ -330,7 +365,7 @@ private fun ListPicker(
             }
         }
         if (canManage) {
-            GoalChip(text = "＋ New group", selected = false, onClick = onNewGroup)
+            NewGroupChip(onNewGroup)
         }
     }
 }
@@ -361,47 +396,21 @@ internal fun listSubtitle(list: GoalsApi.GoalList): String = when (list.members.
     else -> "Everyone · ${list.members.size} people"
 }
 
-@Composable
-private fun FilterSegments(selected: GoalsModel.Filter, onPick: (GoalsModel.Filter) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm)) {
-        GoalsModel.Filter.entries.forEach { filter ->
-            GoalChip(
-                text = filter.name,
-                selected = filter == selected,
-                onClick = { onPick(filter) },
-            )
-        }
-    }
-}
-
-/** The spotlight hero: a saturated card carrying the ring, the contributions and Log. */
+/**
+ * The spotlight: green for one shared pool, orange when each person tracks their own.
+ *
+ * Each-tracks shows the POOLED lifetime pair: the server's period count has no per-person
+ * filter, so a per-person cadence beside it could read "6/5".
+ */
 @Composable
 private fun GoalHero(goal: GoalsApi.Goal, onOpen: () -> Unit, onLog: () -> Unit) {
     val eachTracks = goal.trackingMode == "each_tracks"
-    // Green for a shared pool, amber for "each tracks their own" — the same two hues iOS
-    // uses, taken from the palette rather than fresh hexes.
-    val base = if (eachTracks) WF.colors.gold else WF.colors.success
-    // Each-tracks keeps the POOLED lifetime pair: the server's period count has no
-    // per-person filter, so a per-person cadence beside it could read "6/5".
-    val pooledTarget = GoalDisplay.pooledTarget(goal)
-    val fraction = if (eachTracks) {
-        pooledTarget?.takeIf { it > 0 }?.let { minOf(1.0, goal.totalProgress / it).toFloat() } ?: 0f
-    } else {
-        GoalDisplay.fraction(goal).toFloat()
-    }
-    val ringValue = if (eachTracks) goal.totalProgress else GoalDisplay.progress(goal)
-    val ringCaption = if (eachTracks) {
-        pooledTarget?.let { "of ${ringFmt(it)}${goal.unit?.let { u -> " $u" }.orEmpty()}" }
-    } else {
-        GoalDisplay.target(goal)?.let { GoalDisplay.targetCaption(goal, goal.unit, ::ringFmt) }
-    }
-    val biggest = maxOf(1.0, goal.participants.maxOfOrNull { it.progress } ?: 1.0)
     val shape = RoundedCornerShape(WF.radius.lg)
 
     Column(
         Modifier
             .fillMaxWidth()
-            .background(goalHeroBrush(base), shape)
+            .background(goalHeroBrush(if (eachTracks) WF.colors.heroOrange else WF.colors.heroGreen), shape)
             .clip(shape)
             .clickable(onClick = onOpen)
             .padding(WF.spacing.xxl),
@@ -411,43 +420,33 @@ private fun GoalHero(goal: GoalsApi.Goal, onOpen: () -> Unit, onLog: () -> Unit)
             horizontalArrangement = Arrangement.spacedBy(WF.spacing.xl),
             verticalAlignment = Alignment.Top,
         ) {
-            GoalRing(
-                value = fraction,
-                size = 96.dp,
-                lineWidth = 9.dp,
-                stroke = Color.White,
-                track = Color.White.copy(alpha = 0.25f),
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = ringFmt(ringValue),
-                        style = TextStyle(fontSize = 23.sp, fontWeight = FontWeight.Black),
-                        color = Color.White,
-                        maxLines = 1,
-                    )
-                    if (ringCaption != null) {
-                        Text(
-                            text = ringCaption,
-                            style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                            color = Color.White.copy(alpha = 0.85f),
-                            maxLines = 1,
-                        )
-                    }
-                }
+            if (eachTracks) {
+                WaffledEmojiTile(
+                    emoji = goal.emoji ?: "🎯",
+                    size = 38.dp,
+                    frame = 64.dp,
+                    background = Color.White.copy(alpha = 0.18f),
+                    cornerRadius = WF.radius.md,
+                )
+            } else {
+                HeroRing(goal)
             }
             Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.xs)) {
                 GoalHeroPill(
                     if (eachTracks) "🌟 Spotlight · each tracks their own" else "🌟 Spotlight · shared total",
                 )
-                Text(goal.title, style = WF.type.hero, color = Color.White, maxLines = 2)
                 Text(
-                    text = if (eachTracks) {
-                        "Everyone tracks their own"
-                    } else {
-                        "Everyone contributes to one pool"
-                    },
-                    style = WF.type.bodySmall,
+                    goal.title,
+                    style = WF.type.hero,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = heroSubline(goal),
+                    style = WF.type.size(13.sp, FontWeight.SemiBold),
                     color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 2,
                 )
                 GoalDisplay.weekTargetLabel(goal)?.let { week ->
                     Text(
@@ -460,33 +459,35 @@ private fun GoalHero(goal: GoalsApi.Goal, onOpen: () -> Unit, onLog: () -> Unit)
             }
         }
 
-        goal.participants.forEach { p ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        if (eachTracks) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "${p.avatarEmoji ?: "🙂"} ${goalFirstName(p.name)}",
-                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    maxLines = 1,
-                    modifier = Modifier.width(84.dp),
-                )
-                GoalProgressBar(
-                    value = (p.progress / maxOf(1.0, p.target ?: biggest)).toFloat(),
-                    tint = Color.White,
-                    track = Color.White.copy(alpha = 0.25f),
+                    "TOGETHER",
+                    style = WF.type.size(10.sp, FontWeight.Black).copy(letterSpacing = 0.6.sp),
+                    color = Color.White.copy(alpha = 0.8f),
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "${goalFmt(p.progress)}${goal.unit?.let { " $it" }.orEmpty()}",
-                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    "${goalFmt(goal.totalProgress)}/${goalFmt(GoalDisplay.pooledTarget(goal) ?: 0.0)}",
+                    style = WF.type.size(15.sp, FontWeight.Black),
                     color = Color.White,
-                    maxLines = 1,
                 )
             }
         }
 
+        if (goal.participants.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.sm)) {
+                goal.participants.forEach { p ->
+                    ContributionRow(
+                        participant = p,
+                        unit = goal.unit,
+                        fraction = if (eachTracks) contributionOfOwnTarget(p, goal) else contributionOfBiggest(p, goal),
+                    )
+                }
+            }
+        }
+
+        val ink = if (eachTracks) WF.colors.heroOrangeInk else WF.colors.heroGreenInk
         val shapeSm = RoundedCornerShape(WF.radius.sm)
         Row(
             Modifier
@@ -501,16 +502,78 @@ private fun GoalHero(goal: GoalsApi.Goal, onOpen: () -> Unit, onLog: () -> Unit)
             Icon(
                 imageVector = Icons.Filled.Add,
                 contentDescription = null,
-                tint = base.deepened(),
-                modifier = Modifier.size(14.dp),
+                tint = ink,
+                modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(WF.spacing.xs))
             Text(
                 text = "Log ${goal.unit ?: "progress"}",
                 style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                color = base.deepened(),
+                color = ink,
             )
         }
+    }
+}
+
+@Composable
+private fun HeroRing(goal: GoalsApi.Goal) {
+    GoalRing(
+        value = GoalDisplay.fraction(goal).toFloat(),
+        size = 96.dp,
+        lineWidth = 9.dp,
+        stroke = Color.White,
+        track = Color.White.copy(alpha = 0.25f),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = ringFmt(GoalDisplay.progress(goal)),
+                style = TextStyle(fontSize = 23.sp, fontWeight = FontWeight.Black),
+                color = Color.White,
+                maxLines = 1,
+            )
+            if (GoalDisplay.target(goal) != null) {
+                Text(
+                    text = GoalDisplay.targetCaption(goal, goal.unit, ::ringFmt),
+                    style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContributionRow(participant: GoalsApi.Participant, unit: String?, fraction: Float) {
+    val style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "${participant.avatarEmoji ?: "🙂"} ${goalFirstName(participant.name)}",
+            style = style,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(84.dp),
+        )
+        GoalProgressBar(
+            value = fraction,
+            tint = Color.White,
+            track = Color.White.copy(alpha = 0.25f),
+            modifier = Modifier.weight(1f),
+        )
+        // One width for every row, so the bars line up.
+        Text(
+            text = "${goalFmt(participant.progress)}${unit?.let { " $it" }.orEmpty()}",
+            style = style,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(66.dp),
+        )
     }
 }
 
@@ -542,7 +605,7 @@ private fun GoalCard(
             horizontalArrangement = Arrangement.spacedBy(WF.spacing.lg),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            app.waffled.core.design.WaffledEmojiTile(
+            WaffledEmojiTile(
                 emoji = goal.emoji ?: goalCategoryEmoji(goal.category),
                 size = 20.dp,
                 background = tint.copy(alpha = 0.14f),
@@ -554,31 +617,39 @@ private fun GoalCard(
                 ) {
                     Text(
                         text = goal.title,
-                        style = WF.type.label,
+                        style = WF.type.size(15.sp, FontWeight.Bold),
                         color = WF.colors.ink,
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (pinned) WaffledStatusBadge(text = "📌 PINNED", color = WF.colors.warn, size = 9.sp)
                 }
                 Text(
                     text = goalDescriptor(goal),
-                    style = WF.type.caption,
+                    style = WF.type.size(12.sp, FontWeight.SemiBold),
                     color = WF.colors.ink3,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 GoalDisplay.weekTargetLabel(goal)?.let { week ->
                     Text(text = week, style = WF.type.caption, color = WF.colors.ink2, maxLines = 1)
                 }
             }
+            val done = WF.type.size(16.sp, FontWeight.Black).toSpanStyle().copy(color = WF.colors.ink)
+            val target = WF.type.size(11.sp, FontWeight.SemiBold).toSpanStyle().copy(color = WF.colors.ink3)
             Text(
-                text = "${goalFmt(GoalDisplay.progress(goal))}/${goalFmt(GoalDisplay.target(goal))}",
-                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Black),
-                color = WF.colors.ink,
+                buildAnnotatedString {
+                    withStyle(done) { append(goalFmt(GoalDisplay.progress(goal))) }
+                    withStyle(target) { append("/${goalFmt(GoalDisplay.target(goal))}") }
+                },
+                maxLines = 1,
+                softWrap = false,
             )
             if (canManage) {
                 Icon(
-                    imageVector = Icons.Filled.PushPin,
+                    imageVector = if (goal.isFeatured) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                     contentDescription = if (goal.isFeatured) "Unpin ${goal.title}" else "Pin ${goal.title}",
                     tint = if (goal.isFeatured) WF.colors.primary else WF.colors.ink3.copy(alpha = 0.55f),
                     modifier = Modifier

@@ -451,4 +451,53 @@ class GoalDraftTest {
         assertEquals(listOf(a, b), GoalDraft.groupChoices(listOf(a, b), lockedGroupId = null))
         assertEquals("b", GoalDraft.new(defaultListId = "b").lockedTo(null).goalListId)
     }
+
+    // ---- the live preview ------------------------------------------------------
+
+    @Test
+    fun thePreviewDescribesTheGoalAsItIsBeingBuilt() {
+        val draft = GoalDraft(trackingMode = "shared_total", target = "1000", unit = "hours")
+        assertEquals("Name your goal", draft.previewTitle)
+        assertEquals("Read", draft.copy(title = "Read").previewTitle)
+        assertEquals("Adds up in hours · shared", draft.previewSubtitle)
+        assertEquals("Adds up in units · each their own", draft.copy(unit = " ", trackingMode = "each_tracks").previewSubtitle)
+        assertEquals("Count to 12 books · shared", draft.copy(goalType = "count", target = "12", unit = "books").previewSubtitle)
+        assertEquals("5× a week · keep the streak going", draft.copy(goalType = "habit").previewSubtitle)
+        assertEquals("A checklist of steps you tick off", draft.copy(goalType = "checklist").previewSubtitle)
+        assertEquals(
+            "Adds up in hours · by Dec 31 · shared",
+            draft.copy(hasDeadline = true, deadline = LocalDate.of(2026, 12, 31)).previewSubtitle,
+        )
+    }
+
+    @Test
+    fun theWorkedExampleNamesTheRealPeopleAndTheTotal() {
+        val names = listOf("Kevin Sites", "Kelly Sites", "Ana", "Bo")
+        val total = GoalDraft(unit = "hours").setSharedMode()
+        assertEquals("Kevin + Kelly, 1 hour each → total +2 hours.", workedExample(total, names).sentence)
+        assertEquals(
+            "Kevin + Kelly, 1 hour outside together → total +1 hour, ½ each.",
+            workedExample(total.setCountChoice("split"), names).sentence,
+        )
+        val count = GoalDraft(goalType = "count", unit = "parks").setSharedMode()
+        assertEquals(
+            "Log “Kevin, Kelly, Ana, …” → the total goes up by 4 (one each).",
+            workedExample(count, names).sentence,
+        )
+        assertEquals(
+            "Log “everyone” → the total goes up by 1 parks.",
+            workedExample(count.setCountChoice("once"), emptyList()).sentence,
+        )
+    }
+
+    @Test
+    fun onlyAnotherGoalsSpotlightIsReplaced() {
+        val goals = listOf(
+            GoalsApi.Goal(id = "g1", title = "Read", isSpotlight = false),
+            GoalsApi.Goal(id = "g2", title = "Run", isSpotlight = true),
+        )
+        assertEquals("Run", replacedSpotlight(goals, editingId = null))
+        assertNull(replacedSpotlight(goals, editingId = "g2"))
+        assertNull(replacedSpotlight(emptyList(), editingId = null))
+    }
 }

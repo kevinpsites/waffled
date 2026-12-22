@@ -1,5 +1,8 @@
 package app.waffled.feature.goals
 
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -125,3 +128,44 @@ fun goalUnitLabel(unit: String?, amount: Double): String {
     val isOne = abs(amount - 1) < 0.001
     return if (isOne && u.length > 1 && u.endsWith("s")) u.dropLast(1) else u
 }
+
+private val MONTH_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+private val FULL_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+
+/** "Dec 31". */
+internal fun monthDay(day: LocalDate): String = MONTH_DAY.format(day)
+
+/** "Dec 31" from an ISO timestamp or a bare day; empty when it is neither. */
+internal fun monthDay(iso: String): String = GoalDateKey.parseOrNull(iso)?.let(::monthDay).orEmpty()
+
+/** "Dec 31, 2026", for a date someone picks. */
+internal fun dayText(day: LocalDate): String = FULL_DAY.format(day)
+
+/** A shared pool reads against whoever has put in the most. */
+internal fun contributionOfBiggest(p: GoalsApi.Participant, goal: GoalsApi.Goal): Float =
+    (p.progress / maxOf(1.0, goal.participants.maxOfOrNull { it.progress } ?: 1.0)).toFloat()
+
+/** Someone tracking their own reads against their own target, else the goal's. */
+internal fun contributionOfOwnTarget(p: GoalsApi.Participant, goal: GoalsApi.Goal): Float =
+    (p.progress / maxOf(1.0, p.target ?: goal.target ?: 1.0)).toFloat()
+
+/** The spotlight's second line: "12 books each", or the pool and when it ends. */
+internal fun heroSubline(goal: GoalsApi.Goal): String {
+    if (goal.trackingMode != "each_tracks") {
+        val by = goal.deadline?.let(::monthDay)?.takeIf { it.isNotEmpty() }?.let { " · by $it" }.orEmpty()
+        return "Everyone contributes to one pool$by"
+    }
+    val target = goal.target ?: return "Everyone tracks their own"
+    return listOfNotNull(goalFmt(target), goal.unit?.takeIf { it.isNotBlank() }, "each").joinToString(" ")
+}
+
+/** Whose past notes to suggest: the one person picked, else whoever is logging. */
+internal fun noteFocus(who: Set<String>, me: String?): String? = who.singleOrNull() ?: me
+
+/** The detail screen's calendar button: you plan time, and schedule anything else. */
+internal fun scheduleLabel(unit: String?): String =
+    if (isHourUnit(unit) || unit?.lowercase() in setOf("minute", "minutes")) {
+        "Plan time on the calendar"
+    } else {
+        "Schedule on the calendar"
+    }

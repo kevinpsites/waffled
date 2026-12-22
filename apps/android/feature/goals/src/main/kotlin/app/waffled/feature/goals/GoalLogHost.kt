@@ -113,6 +113,12 @@ class GoalLogHostModel(
         )
     }
 
+    /** One person's own note chips. A failed read keeps the ones already showing. */
+    suspend fun loadNotes(personId: String?) {
+        val notes = runCatching { api.noteSuggestions(goalId, personId) }.getOrNull() ?: return
+        _state.value = _state.value.copy(noteSuggestions = notes)
+    }
+
     /** Returns whether the log landed; a refusal keeps the sheet open. */
     suspend fun save(
         amount: Double,
@@ -174,6 +180,15 @@ fun GoalLogHost(
 
     LaunchedEffect(model, meId) { model.load(meId) }
 
+    var who by remember { mutableStateOf(emptySet<String>()) }
+    var notesFor by remember(meId) { mutableStateOf(meId) }
+    val focus = noteFocus(who, meId)
+    LaunchedEffect(focus) {
+        if (focus == notesFor) return@LaunchedEffect
+        model.loadNotes(focus)
+        notesFor = focus
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDone,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -194,6 +209,7 @@ fun GoalLogHost(
             noteSuggestions = state.noteSuggestions,
             steps = state.detail?.steps.orEmpty(),
             stepsLoaded = state.detail != null,
+            onWhoChange = { who = it },
             onTickStep = { step, done -> scope.launch { model.tickStep(step.id, done, meId) } },
             onDismiss = { if (!saving) onDone() },
             onSave = { amount, hours, minutes, ids, note, loggedOn ->

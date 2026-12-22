@@ -295,6 +295,12 @@ class GoalDetailModel(
         )
     }
 
+    /** Just the editor's group picker, after a group is made from inside it. */
+    suspend fun loadLists() {
+        val lists = runCatching { api.goalLists() }.getOrNull() ?: return
+        _state.value = _state.value.copy(lists = lists)
+    }
+
     /**
      * The seam handed to the host-supplied data view.
      *

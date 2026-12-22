@@ -77,6 +77,24 @@ class GoalLogHostModelTest {
     }
 
     @Test
+    fun `picking one person reloads their own note chips`() = runTest {
+        harness.server.dispatcher = PathDispatcher()
+            .on("/api/goals/g1", detail)
+            .on("/api/goals/g1/note-suggestions", """{"suggestions":["Creek hike"]}""")
+            .on("/api/goals/g1/activity", """{"startDate":"2026-01-01","today":"2026-10-06","days":[]}""")
+
+        val m = GoalLogHostModel(api, "g1", bus)
+        m.load(meId = "p1")
+        m.loadNotes("p2")
+        assertEquals(listOf("Creek hike"), m.current.noteSuggestions)
+
+        // A failed read keeps the chips already there.
+        harness.server.dispatcher = PathDispatcher()
+        m.loadNotes("p1")
+        assertEquals(listOf("Creek hike"), m.current.noteSuggestions)
+    }
+
+    @Test
     fun `a failed detail read is an error, not an empty sheet`() = runTest {
         harness.server.dispatcher = PathDispatcher().onError("/api/goals/g1", 500)
 

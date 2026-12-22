@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,23 +23,32 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
@@ -74,6 +86,8 @@ fun GoalLogSheet(
     /** Today's habit loggers refetched on open; null until it lands (or for a non-habit). */
     freshLoggedTodayBy: List<String>? = null,
     onTickStep: (GoalsApi.GoalDetail.Step, Boolean) -> Unit = { _, _ -> },
+    /** Who is picked, now and on every change: the host's note chips follow one person. */
+    onWhoChange: (Set<String>) -> Unit = {},
     onDismiss: () -> Unit,
     /** (amount, hours, minutes, personIds, note, loggedOn) — see [GoalsApi.logProgress]. */
     onSave: (Double, Int?, Int?, List<String>, String, String?) -> Unit,
@@ -104,6 +118,9 @@ fun GoalLogSheet(
             if (goal.participants.size == 1) setOf(goal.participants.first().personId) else emptySet(),
         )
     }
+
+    val whoChanged by rememberUpdatedState(onWhoChange)
+    LaunchedEffect(who) { whoChanged(who) }
 
     val amount = AmountEntry.value(amountText)
     val hours = DurationEntry.value(hoursText)
@@ -199,28 +216,12 @@ fun GoalLogSheet(
             }
 
             isCount -> GoalSection("How many?") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    StepButton(
-                        increase = false,
-                        enabled = logAmount > 1,
-                        onClick = { amountText = goalFmt(maxOf(1.0, logAmount - 1)) },
-                    )
-                    Text(
-                        text = "${logAmount.roundToInt()}$unitSuffix",
-                        style = WF.type.title,
-                        color = WF.colors.ink,
-                        modifier = Modifier.width(110.dp),
-                    )
-                    StepButton(increase = true, enabled = true, onClick = { amountText = goalFmt(logAmount + 1) })
-                }
+                CountStepper(logAmount.roundToInt(), goal.unit) { amountText = it.toString() }
             }
 
             isTime -> GoalSection("How long?") {
                 Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.md)) {
-                    ChipRow(
+                    AmountChips(
                         chips = GoalLogChips.chips(isHours = true, unit = goal.unit),
                         isSelected = { GoalLogChips.isSelected(hours, minutes, it.value) },
                         onPick = { chip ->
@@ -231,37 +232,22 @@ fun GoalLogSheet(
                     )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                        verticalAlignment = Alignment.Bottom,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "or",
-                            style = WF.type.micro,
-                            color = WF.colors.ink3,
-                            modifier = Modifier.padding(bottom = 14.dp),
-                        )
-                        WaffledTextField(
-                            value = hoursText,
-                            onValueChange = { hoursText = it },
-                            label = "hr",
-                            placeholder = "0",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.width(90.dp),
-                        )
-                        WaffledTextField(
-                            value = minutesText,
-                            onValueChange = { minutesText = it },
-                            label = "min",
-                            placeholder = "0",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.width(90.dp),
-                        )
+                        Text(text = "or", style = WF.type.micro, color = WF.colors.ink3)
+                        DurationField(hoursText, "hr", onChange = { hoursText = it }) {
+                            hoursText = DurationEntry.normalized(hoursText)
+                        }
+                        DurationField(minutesText, "min", onChange = { minutesText = it }) {
+                            minutesText = DurationEntry.normalized(minutesText, cap = 59)
+                        }
                     }
                 }
             }
 
             else -> GoalSection("How much?") {
                 Column(verticalArrangement = Arrangement.spacedBy(WF.spacing.md)) {
-                    ChipRow(
+                    AmountChips(
                         chips = GoalLogChips.chips(isHours = false, unit = goal.unit),
                         // Compare on the PARSED amount, so "2" and "2.0" both light the chip.
                         isSelected = { GoalStats.sameAmount(amount, it.value) },
@@ -279,7 +265,7 @@ fun GoalLogSheet(
                             onValueChange = { amountText = it },
                             placeholder = "amount",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.width(130.dp),
+                            modifier = Modifier.width(110.dp),
                         )
                         goal.unit?.let {
                             Text(text = it, style = WF.type.micro, color = WF.colors.ink3)
@@ -290,8 +276,6 @@ fun GoalLogSheet(
         }
 
         GoalSection("When?") {
-            // Quick chips plus any earlier day, so a missed log can be backdated without
-            // breaking the streak. Future days are never offered.
             WhenRow(today = today, selected = loggedOn, onPick = { loggedOn = it })
         }
 
@@ -308,22 +292,7 @@ fun GoalLogSheet(
                     }
                 },
             ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-                ) {
-                    goal.participants.forEach { p ->
-                        GoalPersonChip(
-                            name = p.name,
-                            colorHex = p.colorHex,
-                            emoji = p.avatarEmoji,
-                            selected = p.personId in who,
-                            onClick = {
-                                who = if (p.personId in who) who - p.personId else who + p.personId
-                            },
-                        )
-                    }
-                }
+                GoalWhoRow(goal.participants, who, onChange = { who = it })
             }
         }
 
@@ -339,11 +308,7 @@ fun GoalLogSheet(
                     verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
                 ) {
                     noteChips(noteSuggestions).forEach { suggestion ->
-                        GoalChip(
-                            text = suggestion,
-                            selected = note == suggestion,
-                            onClick = { note = suggestion },
-                        )
+                        NoteChip(suggestion) { note = suggestion }
                     }
                 }
             }
@@ -391,20 +356,114 @@ internal fun noteChips(suggestions: List<String>): List<String> {
     return out
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** The quick amounts: equal boxes across the sheet, the chosen one solid coral. */
 @Composable
-private fun ChipRow(
+private fun AmountChips(
     chips: List<GoalLogChips.Chip>,
     isSelected: (GoalLogChips.Chip) -> Boolean,
     onPick: (GoalLogChips.Chip) -> Unit,
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-    ) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm)) {
         chips.forEach { chip ->
-            GoalChip(text = chip.label, selected = isSelected(chip), onClick = { onPick(chip) })
+            SolidChip(
+                text = chip.label,
+                selected = isSelected(chip),
+                shape = RoundedCornerShape(WF.radius.sm),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = WF.spacing.xxs, vertical = 11.dp),
+                onClick = { onPick(chip) },
+            )
         }
+    }
+}
+
+@Composable
+private fun SolidChip(
+    text: String,
+    selected: Boolean,
+    shape: Shape,
+    contentPadding: PaddingValues,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .background(if (selected) WF.colors.primary else WF.colors.card, shape)
+            .border(1.dp, if (selected) Color.Transparent else WF.colors.hair, shape)
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(contentPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = WF.type.size(14.sp, FontWeight.Bold),
+            // White on the saturated coral fill is correct; `onInk` is for an ink fill.
+            color = if (selected) Color.White else WF.colors.ink2,
+            maxLines = 1,
+        )
+    }
+}
+
+/** A suggestion, not a choice: it fills the note and never reads as selected. */
+@Composable
+private fun NoteChip(text: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(WF.radius.pill)
+    Text(
+        text = text,
+        modifier = Modifier
+            .background(WF.colors.card2, shape)
+            .border(1.dp, WF.colors.hair, shape)
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        style = WF.type.size(13.sp, FontWeight.SemiBold),
+        color = WF.colors.ink2,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** A centred whole number with its unit beside it, tidied by [onLeave] once focus moves on. */
+@Composable
+private fun DurationField(value: String, unit: String, onChange: (String) -> Unit, onLeave: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(WF.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CenteredNumberField(
+            value = value,
+            onValueChange = onChange,
+            modifier = Modifier
+                .width(64.dp)
+                .onFocusChanged {
+                    if (focused && !it.isFocused) onLeave()
+                    focused = it.isFocused
+                },
+            description = unit,
+        )
+        Text(unit, style = WF.type.size(13.sp, FontWeight.SemiBold), color = WF.colors.ink3)
+    }
+}
+
+/** "− 3 books +", never below one. */
+@Composable
+internal fun CountStepper(count: Int, unit: String?, onChange: (Int) -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StepButton(increase = false, enabled = count > 1, onClick = { onChange(maxOf(1, count - 1)) })
+        Text(
+            text = "$count${unit?.let { " $it" }.orEmpty()}",
+            style = WF.type.title,
+            color = WF.colors.ink,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(min = 90.dp),
+        )
+        StepButton(increase = true, enabled = true, onClick = { onChange(count + 1) })
     }
 }
 
@@ -428,34 +487,22 @@ private fun StepButton(increase: Boolean, enabled: Boolean, onClick: () -> Unit)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Today and yesterday in one tap, and any earlier day from the date chip. */
 @Composable
 private fun WhenRow(today: LocalDate, selected: LocalDate, onPick: (LocalDate) -> Unit) {
-    // The last week, newest first: enough to rescue a missed log without a date picker,
-    // and never a future day (you cannot have done it yet).
-    val days = remember(today) { (0..6).map { today.minusDays(it.toLong()) } }
-    FlowRow(
+    val pill = RoundedCornerShape(WF.radius.pill)
+    val padding = PaddingValues(horizontal = WF.spacing.lg, vertical = 9.dp)
+    Row(
+        Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(WF.spacing.sm),
-        verticalArrangement = Arrangement.spacedBy(WF.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        days.forEach { day ->
-            val label = when (day) {
-                today -> "Today"
-                today.minusDays(1) -> "Yesterday"
-                else -> dayLabel(day)
-            }
-            GoalChip(text = label, selected = day == selected, onClick = { onPick(day) })
-        }
+        SolidChip("Today", selected == today, pill, padding, onClick = { onPick(today) })
+        val yesterday = today.minusDays(1)
+        SolidChip("Yesterday", selected == yesterday, pill, padding, onClick = { onPick(yesterday) })
+        Spacer(Modifier.weight(1f))
+        GoalDayChip(selected, onPick, latest = today)
     }
-}
-
-/** "Mon 14" — precomputed per chip, never rebuilt inside a scrolling row. */
-private fun dayLabel(day: LocalDate): String {
-    val weekday = day.dayOfWeek.getDisplayName(
-        java.time.format.TextStyle.SHORT,
-        java.util.Locale.getDefault(),
-    )
-    return "$weekday ${day.dayOfMonth}"
 }
 
 @Composable
@@ -484,17 +531,24 @@ private fun ChecklistSection(
     }
 }
 
+/** A tickable step. [boxed] draws it as its own card, for where no card surrounds it. */
 @Composable
-internal fun StepRow(step: GoalsApi.GoalDetail.Step, onToggle: () -> Unit) {
+internal fun StepRow(step: GoalsApi.GoalDetail.Step, boxed: Boolean = true, onToggle: () -> Unit) {
     val shape = RoundedCornerShape(WF.radius.md)
+    val frame = if (boxed) {
+        Modifier.background(WF.colors.card, shape).border(1.dp, WF.colors.hair2, shape).clip(shape)
+    } else {
+        Modifier.clip(RoundedCornerShape(WF.radius.sm))
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .background(WF.colors.card, shape)
-            .border(1.dp, WF.colors.hair2, shape)
-            .clip(shape)
+            .then(frame)
             .clickable(onClick = onToggle)
-            .padding(horizontal = WF.spacing.xl, vertical = WF.spacing.lg),
+            .padding(
+                horizontal = if (boxed) WF.spacing.xl else 0.dp,
+                vertical = if (boxed) WF.spacing.lg else WF.spacing.sm,
+            ),
         horizontalArrangement = Arrangement.spacedBy(WF.spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -523,7 +577,7 @@ private fun StepTick(done: Boolean) {
     ) {
         if (done) {
             Icon(
-                imageVector = Icons.Filled.CheckCircle,
+                imageVector = Icons.Filled.Check,
                 contentDescription = null,
                 // White on the saturated coral fill is correct; `onInk` is for an ink fill.
                 tint = Color.White,

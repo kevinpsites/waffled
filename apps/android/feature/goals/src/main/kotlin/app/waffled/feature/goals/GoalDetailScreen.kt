@@ -23,13 +23,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,6 +105,8 @@ fun GoalDetailScreen(
      * household row arrives, which draws Sunday-first like the server's default.
      */
     householdWeekStart: HouseholdWeekStart? = null,
+    /** Household members, for making a new group from the editor. */
+    members: List<Person> = emptyList(),
     /** The host-supplied visualisation. Defaults to nothing at all. */
     dataView: @Composable (GoalSeries, HouseholdWeekStart) -> Unit = { _, _ -> },
 ) {
@@ -114,6 +118,10 @@ fun GoalDetailScreen(
     var editing by remember { mutableStateOf(false) }
     var editEntry by remember { mutableStateOf<GoalsApi.GoalDetail.LogEntry?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var creatingList by remember { mutableStateOf(false) }
+    // A group made from inside the editor, which the editor then selects.
+    var newGroupId by remember(editing) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(model.goal.id) { model.load() }
 
@@ -152,117 +160,134 @@ fun GoalDetailScreen(
                 style = WF.type.sectionTitle,
                 color = WF.colors.ink,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (canManage && detail != null) {
-                Icon(
-                    imageVector = Icons.Filled.Edit,
-                    contentDescription = "Edit goal",
-                    tint = WF.colors.ink2,
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable { editing = true }
-                        .padding(5.dp),
-                )
-            }
-        }
-
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = WF.spacing.xxl)
-                .padding(bottom = WF.spacing.tabBarClearance),
-            verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
-        ) {
-            if (state.error) {
-                DismissibleErrorBanner(
-                    message = "Couldn't reach the server.",
-                    onDismiss = model::dismissError,
-                )
-            }
-
-            DetailHero(
-                title = model.goal.title,
-                category = detail?.category,
-                displayed = model.displayed,
-                unit = unit,
-                thisWeek = detail?.thisWeek ?: 0.0,
-                currentPlan = detail?.currentPlan,
-                laterPlans = detail?.laterPlans.orEmpty(),
-                subtitle = heroSubtitle(detail, model.goal),
-            )
-
-            // Logging is the primary action, so it gets a full-width button rather than
-            // hiding in the header.
-            // Everyone has ticked the habit off today. Still opens: the sheet backdates a
-            // missed day.
-            val habitDoneToday = GoalDisplay.doneToday(
-                model.displayed,
-                GoalDisplay.logWho(model.displayed, model.participants.map { it.personId }.toSet()),
-            )
-            PrimaryAction(
-                label = if (habitDoneToday) "Done for today" else "Log progress",
-                icon = if (habitDoneToday) Icons.Filled.CheckCircle else Icons.Filled.Add,
-                fill = WF.colors.success,
-                modifier = Modifier.alpha(if (habitDoneToday) 0.65f else 1f),
-                onClick = { logging = true },
-            )
-
-            if (detail?.autoFromCalendar == true && onScheduleEvent != null) {
-                SecondaryAction(
-                    label = if (isHourUnit(unit)) {
-                        "Plan time on the calendar"
-                    } else {
-                        "Schedule on the calendar"
-                    },
-                    onClick = { onScheduleEvent(model.goal.id, model.participants.map { it.personId }) },
-                )
-            }
-
-            if (isChecklist && !detail?.steps.isNullOrEmpty()) {
-                DetailCard {
-                    SectionLabel("Steps")
-                    detail.steps.forEach { step ->
-                        StepRow(step) { scope.launch { model.tickStep(step.id, !step.done) } }
-                    }
-                }
-            }
-
-            // The host's visualisation, fed the already-derived series.
-            dataView(state.series, householdWeekStart ?: HouseholdWeekStart.Sunday)
-
-            if (!detail?.milestones.isNullOrEmpty()) {
-                MilestoneCard(milestones = detail.milestones, displayed = model.displayed)
-            }
-
-            RecentActivityCard(
-                entries = detail?.recent.orEmpty(),
-                unit = unit,
-                // A checklist's "entries" are step ticks, managed by the step rows above.
-                canEdit = !isChecklist,
-                onEdit = { editEntry = it },
-            )
-
-            if (state.loading && detail == null) WaffledLoading()
-
-            if (canManage) {
                 Text(
-                    text = if (confirmDelete) "Tap again to delete this goal" else "Delete goal",
-                    style = WF.type.label,
-                    color = if (confirmDelete) WF.colors.primary else WF.colors.ink3,
+                    "Edit",
+                    style = WF.type.size(16.sp, FontWeight.SemiBold),
+                    color = WF.colors.primary,
                     modifier = Modifier
                         .clip(RoundedCornerShape(WF.radius.sm))
-                        .clickable {
-                            if (confirmDelete) {
-                                scope.launch { if (model.delete()) onBack() }
-                            } else {
-                                confirmDelete = true
-                            }
-                        }
-                        .padding(vertical = WF.spacing.sm, horizontal = WF.spacing.xxs),
+                        .clickable { editing = true }
+                        .padding(horizontal = WF.spacing.xs, vertical = WF.spacing.xs),
                 )
+            }
+            Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = "Log progress",
+                tint = WF.colors.primary,
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable { logging = true }
+                    .padding(4.dp),
+            )
+        }
+
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                scope.launch {
+                    model.load()
+                    refreshing = false
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = WF.spacing.xxl)
+                    .padding(bottom = WF.spacing.tabBarClearance),
+                verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
+            ) {
+                if (state.error) {
+                    DismissibleErrorBanner(
+                        message = "Couldn't reach the server.",
+                        onDismiss = model::dismissError,
+                    )
+                }
+
+                DetailHero(
+                    title = model.goal.title,
+                    category = detail?.category,
+                    displayed = model.displayed,
+                    unit = unit,
+                    thisWeek = detail?.thisWeek ?: 0.0,
+                    currentPlan = detail?.currentPlan,
+                    laterPlans = detail?.laterPlans.orEmpty(),
+                    subtitle = heroSubtitle(detail, model.goal),
+                )
+
+                // Logging is the primary action, so it gets a full-width button rather than
+                // hiding in the header.
+                // Everyone has ticked the habit off today. Still opens: the sheet backdates a
+                // missed day.
+                val habitDoneToday = GoalDisplay.doneToday(
+                    model.displayed,
+                    GoalDisplay.logWho(model.displayed, model.participants.map { it.personId }.toSet()),
+                )
+                PrimaryAction(
+                    label = if (habitDoneToday) "Done for today" else "Log progress",
+                    icon = if (habitDoneToday) Icons.Filled.CheckCircle else Icons.Filled.AddCircle,
+                    modifier = Modifier.alpha(if (habitDoneToday) 0.65f else 1f),
+                    onClick = { logging = true },
+                )
+
+                if (detail?.autoFromCalendar == true && onScheduleEvent != null) {
+                    SecondaryAction(
+                        label = scheduleLabel(unit),
+                        onClick = { onScheduleEvent(model.goal.id, model.participants.map { it.personId }) },
+                    )
+                }
+
+                if (isChecklist && !detail?.steps.isNullOrEmpty()) {
+                    DetailCard {
+                        SectionLabel("Steps")
+                        detail.steps.forEach { step ->
+                            StepRow(step, boxed = false) { scope.launch { model.tickStep(step.id, !step.done) } }
+                        }
+                    }
+                }
+
+                // The host's visualisation, fed the already-derived series.
+                dataView(state.series, householdWeekStart ?: HouseholdWeekStart.Sunday)
+
+                if (!detail?.milestones.isNullOrEmpty()) {
+                    MilestoneCard(milestones = detail.milestones, displayed = model.displayed)
+                }
+
+                RecentActivityCard(
+                    entries = detail?.recent.orEmpty(),
+                    unit = unit,
+                    // A checklist's "entries" are step ticks, managed by the step rows above.
+                    canEdit = !isChecklist,
+                    onEdit = { editEntry = it },
+                )
+
+                if (state.loading && detail == null) WaffledLoading()
+
+                if (canManage) {
+                    Text(
+                        text = if (confirmDelete) "Tap again to delete this goal" else "Delete goal",
+                        style = WF.type.label,
+                        color = if (confirmDelete) WF.colors.primary else WF.colors.ink3,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(WF.radius.sm))
+                            .clickable {
+                                if (confirmDelete) {
+                                    scope.launch { if (model.delete()) onBack() }
+                                } else {
+                                    confirmDelete = true
+                                }
+                            }
+                            .padding(vertical = WF.spacing.sm, horizontal = WF.spacing.xxs),
+                    )
+                }
             }
         }
     }
@@ -276,12 +301,14 @@ fun GoalDetailScreen(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = WF.colors.canvas,
         ) {
-            // This goal's own most-used notes, scoped to the logger so each member's box
-            // learns their own history. Best-effort: a failure leaves the defaults.
+            // This goal's own most-used notes, from one person's history. Best-effort: a
+            // failure keeps what is showing.
             var noteSuggestions by remember(model.goal.id) { mutableStateOf(emptyList<String>()) }
-            LaunchedEffect(model.goal.id, me?.id) {
-                noteSuggestions = runCatching { model.api.noteSuggestions(model.goal.id, me?.id) }
-                    .getOrDefault(emptyList())
+            var who by remember(model.goal.id) { mutableStateOf(emptySet<String>()) }
+            val focus = noteFocus(who, me?.id)
+            LaunchedEffect(model.goal.id, focus) {
+                runCatching { model.api.noteSuggestions(model.goal.id, focus) }
+                    .getOrNull()?.let { noteSuggestions = it }
             }
             var freshLoggedTodayBy by remember(model.goal.id) { mutableStateOf<List<String>?>(null) }
             LaunchedEffect(model.goal.id) {
@@ -298,6 +325,7 @@ fun GoalDetailScreen(
                 noteSuggestions = noteSuggestions,
                 steps = detail?.steps.orEmpty(),
                 stepsLoaded = detail != null,
+                onWhoChange = { who = it },
                 onTickStep = { step, done -> scope.launch { model.tickStep(step.id, done) } },
                 onDismiss = { logging = false },
                 onSave = { amount, hours, minutes, ids, note, loggedOn ->
@@ -317,7 +345,29 @@ fun GoalDetailScreen(
                 lists = state.lists,
                 initial = GoalDraft.from(detail),
                 onDismiss = { editing = false },
+                onCreateList = { creatingList = true },
+                newGroupId = newGroupId,
+                loadGoals = { model.api.goalsIn(it) },
+                editingId = model.goal.id,
                 onSubmit = { body, _ -> scope.launch { model.update(body) } },
+            )
+        }
+    }
+
+    if (creatingList) {
+        ModalBottomSheet(
+            onDismissRequest = { creatingList = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = WF.colors.canvas,
+        ) {
+            GoalListCreateSheet(
+                api = model.api,
+                members = members,
+                onDismiss = { creatingList = false },
+                onCreated = { id ->
+                    newGroupId = id
+                    scope.launch { model.loadLists() }
+                },
             )
         }
     }
@@ -358,16 +408,6 @@ internal fun heroSubtitle(detail: GoalsApi.GoalDetail?, fallback: GoalsApi.Goal)
     return parts.joinToString(" · ")
 }
 
-/** "Jan 1" from an ISO timestamp or a bare day. Falls back to nothing worth showing. */
-private fun monthDay(iso: String): String {
-    val day = GoalDateKey.parseOrNull(iso) ?: return ""
-    val month = day.month.getDisplayName(
-        java.time.format.TextStyle.SHORT,
-        java.util.Locale.getDefault(),
-    )
-    return "$month ${day.dayOfMonth}"
-}
-
 @Composable
 private fun DetailHero(
     title: String,
@@ -384,7 +424,7 @@ private fun DetailHero(
     Row(
         Modifier
             .fillMaxWidth()
-            .background(goalHeroBrush(WF.colors.success), shape)
+            .background(goalHeroBrush(WF.colors.heroGreen), shape)
             .clip(shape)
             .padding(WF.spacing.xxl),
         horizontalArrangement = Arrangement.spacedBy(WF.spacing.xl),
@@ -453,7 +493,6 @@ private fun DetailHero(
 private fun PrimaryAction(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
-    fill: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -461,7 +500,7 @@ private fun PrimaryAction(
     Row(
         modifier
             .fillMaxWidth()
-            .background(goalHeroBrush(fill), shape)
+            .background(goalHeroBrush(WF.colors.heroGreen), shape)
             .clip(shape)
             .clickable(onClick = onClick)
             .padding(vertical = 13.dp),
@@ -470,7 +509,7 @@ private fun PrimaryAction(
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(WF.spacing.xs))
-        Text(label, style = WF.type.label, color = Color.White)
+        Text(label, style = WF.type.size(14.5.sp, FontWeight.Bold), color = Color.White)
     }
 }
 
@@ -495,7 +534,7 @@ private fun SecondaryAction(label: String, onClick: () -> Unit) {
             modifier = Modifier.size(15.dp),
         )
         Spacer(Modifier.width(WF.spacing.xs))
-        Text(label, style = WF.type.label, color = WF.colors.ai)
+        Text(label, style = WF.type.size(14.5.sp, FontWeight.Bold), color = WF.colors.ai)
     }
 }
 
@@ -516,53 +555,70 @@ private fun DetailCard(content: @Composable () -> Unit) {
 private fun MilestoneCard(milestones: List<GoalsApi.GoalDetail.Milestone>, displayed: GoalDisplayable) {
     val firstUnreached = milestones.indexOfFirst { !it.reached }
     DetailCard {
-        Text("Milestones", style = WF.type.cardTitle, color = WF.colors.ink)
-        milestones.forEachIndexed { index, m ->
-            val isNow = index == firstUnreached
-            val reachedTint = FamilyColor.Person3.solid
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(WF.spacing.lg),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .background(
-                            when {
-                                m.reached -> reachedTint.copy(alpha = 0.18f)
-                                isNow -> WF.colors.primary.copy(alpha = 0.12f)
-                                else -> WF.colors.panel
-                            },
-                            CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
+        Text("Milestones", style = WF.type.size(15.sp, FontWeight.Bold), color = WF.colors.ink)
+        Column {
+            milestones.forEachIndexed { index, m ->
+                val isNow = index == firstUnreached
+                val reachedTint = FamilyColor.Person3.solid
+                if (index > 0) RowDivider()
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(WF.spacing.lg),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(m.emoji ?: "⛳", style = TextStyle(fontSize = 16.sp))
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .background(
+                                when {
+                                    m.reached -> reachedTint.copy(alpha = 0.18f)
+                                    isNow -> WF.colors.primary.copy(alpha = 0.12f)
+                                    else -> WF.colors.panel
+                                },
+                                CircleShape,
+                            )
+                            .border(
+                                1.5.dp,
+                                when {
+                                    m.reached -> reachedTint
+                                    isNow -> WF.colors.primary
+                                    else -> Color.Transparent
+                                },
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(m.emoji ?: "⛳", style = TextStyle(fontSize = 16.sp))
+                    }
+                    Text(
+                        text = m.label ?: goalFmt(m.threshold),
+                        style = WF.type.fieldTitle,
+                        color = if (m.reached || isNow) WF.colors.ink else WF.colors.ink2,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = when {
+                            m.reached -> "reached"
+                            isNow -> GoalDisplay.milestoneToGo(displayed, m.threshold, ::goalFmt)
+                            else -> m.rewardText ?: "—"
+                        },
+                        style = WF.type.size(12.sp, FontWeight.SemiBold),
+                        color = when {
+                            m.reached -> reachedTint
+                            isNow -> WF.colors.primary
+                            else -> WF.colors.ink3
+                        },
+                        maxLines = 1,
+                    )
                 }
-                Text(
-                    text = m.label ?: goalFmt(m.threshold),
-                    style = WF.type.label,
-                    color = if (m.reached || isNow) WF.colors.ink else WF.colors.ink2,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = when {
-                        m.reached -> "reached"
-                        isNow -> GoalDisplay.milestoneToGo(displayed, m.threshold, ::goalFmt)
-                        else -> m.rewardText?.takeIf { it.isNotBlank() } ?: "—"
-                    },
-                    style = WF.type.caption,
-                    color = when {
-                        m.reached -> reachedTint
-                        isNow -> WF.colors.primary
-                        else -> WF.colors.ink3
-                    },
-                    maxLines = 1,
-                )
             }
         }
     }
+}
+
+@Composable
+private fun RowDivider() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(WF.colors.hair))
 }
 
 @Composable
@@ -573,7 +629,7 @@ private fun RecentActivityCard(
     onEdit: (GoalsApi.GoalDetail.LogEntry) -> Unit,
 ) {
     DetailCard {
-        Text("Recent activity", style = WF.type.cardTitle, color = WF.colors.ink)
+        Text("Recent activity", style = WF.type.size(15.sp, FontWeight.Bold), color = WF.colors.ink)
         if (entries.isEmpty()) {
             Text(
                 text = "No activity yet — log some progress.",
@@ -582,54 +638,58 @@ private fun RecentActivityCard(
             )
             return@DetailCard
         }
-        entries.forEach { log ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(WF.radius.sm))
-                    .clickable(enabled = canEdit) { onEdit(log) }
-                    .padding(vertical = WF.spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(WF.spacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = weekday(log.dateKey),
-                    style = WF.type.micro,
-                    color = WF.colors.ink3,
-                    modifier = Modifier.width(34.dp),
-                )
-                if (log.participants.isEmpty()) {
-                    AvatarFromHex(colorHex = null, emoji = "🙂", size = 24.dp)
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
-                        log.participants.take(4).forEach { p ->
-                            AvatarFromHex(
-                                colorHex = p.colorHex,
-                                emoji = p.avatarEmoji ?: "🙂",
-                                size = 24.dp,
-                            )
+        Column {
+            entries.forEachIndexed { index, log ->
+                if (index > 0) RowDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(WF.radius.sm))
+                        .clickable(enabled = canEdit) { onEdit(log) }
+                        .padding(vertical = WF.spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(WF.spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = weekday(log.dateKey),
+                        style = WF.type.micro,
+                        color = WF.colors.ink3,
+                        modifier = Modifier.width(34.dp),
+                    )
+                    if (log.participants.isEmpty()) {
+                        AvatarFromHex(colorHex = null, emoji = "🙂", size = 24.dp)
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+                            log.participants.take(4).forEach { p ->
+                                AvatarFromHex(
+                                    colorHex = p.colorHex,
+                                    emoji = p.avatarEmoji ?: "🙂",
+                                    size = 24.dp,
+                                )
+                            }
                         }
                     }
-                }
-                Text(
-                    text = log.note?.takeIf { it.isNotBlank() } ?: "Logged progress",
-                    style = WF.type.bodySmall,
-                    color = WF.colors.ink,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "+${goalFmt(log.amount)}${unit?.let { " $it" }.orEmpty()}",
-                    style = WF.type.label,
-                    color = FamilyColor.Person3.solid,
-                )
-                if (canEdit) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Edit entry",
-                        tint = WF.colors.ink3,
-                        modifier = Modifier.size(16.dp),
+                    Text(
+                        text = log.note?.takeIf { it.isNotBlank() } ?: "Logged progress",
+                        style = WF.type.size(13.sp, FontWeight.SemiBold),
+                        color = WF.colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    Text(
+                        text = "+${goalFmt(log.amount)}${unit?.let { " $it" }.orEmpty()}",
+                        style = WF.type.size(13.sp, FontWeight.Bold),
+                        color = FamilyColor.Person3.solid,
+                    )
+                    if (canEdit) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Edit entry",
+                            tint = WF.colors.ink3,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }
