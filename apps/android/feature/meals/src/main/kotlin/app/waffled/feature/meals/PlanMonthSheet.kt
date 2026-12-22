@@ -326,7 +326,7 @@ private fun MonthReview(model: PlanMonthModel, nightPicker: NightPicker, kiosk: 
         }
     }
 
-    PlanReviewSheets(model, sheets, suggestions, locked, "dinner", nightPicker)
+    PlanReviewSheets(model, sheets, suggestions, locked, nightPicker)
 }
 
 /** A menu pill backed by a list of options. */

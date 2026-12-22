@@ -65,8 +65,8 @@ import app.waffled.core.design.wfShadow1
 import app.waffled.core.network.RefreshDomain
 import kotlinx.coroutines.launch
 
-/** A week row shorter than this can't show a dinner's name, so the grid scrolls instead. */
-private val MinMonthRow = 104.dp
+/** The day, a picture or two-line name, and the Cooked or pick line. Any shorter and the grid scrolls. */
+private val MinMonthRow = 120.dp
 
 /** Below this a month cell has no room for a picture beside the name. */
 private val MinPicturedColumn = 104.dp
@@ -150,7 +150,7 @@ internal fun MonthPlannerScreen(
                 banner()
                 PhoneCalendar(layout, day?.date, drag, onSelect = model::select)
                 if (day != null) {
-                    ChosenDayCard(day, busyPick, actions, drag) { state.pick(day.date, "dinner") }
+                    ChosenDayCard(day, busyPick, actions) { state.pick(day.date, "dinner") }
                 }
             }
         }
@@ -436,7 +436,6 @@ private fun ChosenDayCard(
     day: MonthDayLayout,
     busyPick: String?,
     actions: PlanNightActions,
-    drag: PlanDragState,
     onAdd: () -> Unit,
 ) {
     WaffledCard(padding = 16.dp) {
@@ -448,7 +447,7 @@ private fun ChosenDayCard(
                 SectionLabel("Dinner")
             }
             val night = day.night
-            if (night != null) PlanNightRow(night, busyPick, actions, drag)
+            if (night != null) PlanNightRow(night, busyPick, actions, drag = null)
             else DashedAddTile("Add dinner", Modifier.fillMaxWidth().height(64.dp), onClick = onAdd)
         }
     }

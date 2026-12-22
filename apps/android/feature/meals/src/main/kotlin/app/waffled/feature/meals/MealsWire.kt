@@ -3,7 +3,7 @@ package app.waffled.feature.meals
 import kotlinx.serialization.Serializable
 
 /**
- * The meal-planner wire shapes, ported from `WaffledAPI.swift`.
+ * The meal-planner wire shapes.
  *
  * Only the slice the PLANNER needs lives here. The recipe library's own detail, editor
  * and import shapes belong to the recipes feature; where the planner has to name a

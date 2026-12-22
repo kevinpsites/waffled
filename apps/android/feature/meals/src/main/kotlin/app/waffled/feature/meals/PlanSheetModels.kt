@@ -115,9 +115,21 @@ abstract class PlanSheetModel(
      */
     suspend fun choose(date: String, choice: PlanSlotPick.Choice) {
         if (_suggestions.value.none { it.date == date }) return
-        val recipes = (choice as? PlanSlotPick.Choice.Recipe)?.let { listOfNotNull(recipe(it.id)) }.orEmpty()
-        val meals = (choice as? PlanSlotPick.Choice.Meal)
-            ?.let { pick -> listOfNotNull(attempt { api.meal(pick.id) }.getOrNull()) }.orEmpty()
+        var recipes = emptyList<RecipeSummary>()
+        var meals = emptyList<MealDTO>()
+        // Busy meanwhile: the card still shows the old dish, which an apply would send.
+        _redrafting.value = true
+        _draftingDates.value = setOf(date)
+        try {
+            when (choice) {
+                is PlanSlotPick.Choice.Recipe -> recipes = listOfNotNull(recipe(choice.id))
+                is PlanSlotPick.Choice.Meal -> meals = listOfNotNull(attempt { api.meal(choice.id) }.getOrNull())
+                else -> Unit
+            }
+        } finally {
+            _redrafting.value = false
+            _draftingDates.value = emptySet()
+        }
         // Read after the fetch: the night may have been moved or skipped meanwhile.
         val old = _suggestions.value.firstOrNull { it.date == date } ?: return
         val card = MealPlanApply.pickedCard(choice, old, recipes, meals)
@@ -215,6 +227,9 @@ class PlanWeekModel(
     /** Dinner, unless the host narrowed it away — then its first meal. */
     val mealType = MutableStateFlow(if ("dinner" in mealTypes) "dinner" else mealTypes.firstOrNull() ?: "dinner")
 
+    /** The meal on review. [mealType] stays editable beside it and only steers the next full draft. */
+    private var draftedMealType = mealType.value
+
     /** The host's nights, else Mon-Fri, matching the web kiosk. */
     val selectedDays = MutableStateFlow(
         initialDays?.toSet()
@@ -261,6 +276,7 @@ class PlanWeekModel(
 
     private suspend fun draft(dates: List<String>, avoid: List<String>, full: Boolean) {
         val avoiding = (rejected + avoid).distinct()
+        val meal = if (full) mealType.value else draftedMealType
         if (dates.isEmpty()) return
         _notice.value = null
         if (full) _phase.value = PlanPhase.Loading else {
@@ -271,7 +287,7 @@ class PlanWeekModel(
             val result = attempt {
                 api.planWeek(
                     start = start,
-                    mealType = mealType.value,
+                    mealType = meal,
                     dates = dates,
                     cookingFor = cookingFor.value.takeIf { it > 0 },
                     keepInMind = keepInMind.value,
@@ -287,7 +303,12 @@ class PlanWeekModel(
             val err = result.error
             if (err != null && result.suggestions.isEmpty()) return failWith(MealPlanText.friendly(err), full)
 
-            val changed = mergeDraft(dates, result.suggestions, avoiding, mealType.value)
+            if (full && meal != draftedMealType) {
+                _suggestions.value = emptyList()
+                _locked.value = emptySet()
+            }
+            draftedMealType = meal
+            val changed = mergeDraft(dates, result.suggestions, avoiding, meal)
             if (_suggestions.value.isEmpty()) {
                 if (full) _phase.value = PlanPhase.Empty
                 return

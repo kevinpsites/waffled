@@ -230,6 +230,44 @@ class PlanSheetModelsTest {
         assertEquals("Your pick", card.note)
     }
 
+    /** Until the pick arrives the card still shows the old dish, which Add must not send. */
+    @Test
+    fun `a night is busy while its pick is fetched`() = runTest {
+        val model = twoNightWeek()
+        for (status in listOf(200, 500)) {
+            if (status == 200) harness.enqueueDelayedJson("""{"recipe":{"id":"r9","title":"Ramen"}}""", millis = 200)
+            else harness.enqueueJson("{}", status = 500)
+
+            val job = launch(start = CoroutineStart.UNDISPATCHED) { model.choose("2026-09-07", PlanSlotPick.Choice.Recipe("r9")) }
+            assertTrue(model.redrafting.value)
+            assertEquals(setOf("2026-09-07"), model.draftingDates.value)
+            job.join()
+
+            assertFalse(model.redrafting.value)
+            assertTrue(model.draftingDates.value.isEmpty())
+        }
+    }
+
+    /** Beside the review the meal picker stays in reach; it configures the next plan, not this one. */
+    @Test
+    fun `a re-roll stays on the meal that was drafted`() = runTest {
+        val model = twoNightWeek()
+        fun sentMeal() = Json.parseToJsonElement(harness.takeRequest().body.readUtf8()).jsonObject["mealType"]?.jsonPrimitive?.content
+
+        model.mealType.value = "lunch"
+        harness.enqueueJson("""{"start":"2026-09-06","mealType":"dinner","suggestions":[]}""")
+        model.swap(model.suggestions.value.first())
+        assertEquals("dinner", sentMeal())
+        assertTrue(model.suggestions.value.all { it.mealType == "dinner" })
+
+        // Planning again for lunch starts over instead of mixing meals in one review.
+        model.selectedDays.value = setOf("2026-09-07")
+        harness.enqueueJson("""{"start":"2026-09-06","mealType":"lunch","suggestions":[{"date":"2026-09-07","mealType":"lunch","title":"Soup"}]}""")
+        model.suggest()
+        assertEquals("lunch", sentMeal())
+        assertEquals(listOf("Soup"), model.suggestions.value.map { it.title })
+    }
+
     @Test
     fun `a pick whose recipe can't be fetched falls back to the library's name for it`() = runTest {
         val model = twoNightWeek()

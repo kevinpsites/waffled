@@ -111,17 +111,11 @@ class MealsApi(
     // ---- planning one slot ------------------------------------------------------
 
     /**
-     * Upsert one planned slot.
+     * Upsert one planned slot: a recipe OR a plate (both is a 400), or a free-text [title].
+     * A plate's name must not be sent as a title, or renaming the plate stops showing here.
      *
-     * A slot points at EITHER a recipe or a Meal Builder plate — the server answers 400
-     * for both at once. Only a genuinely free-text night ("eating out") carries a
-     * [title]: sending a plate's name alongside its [mealId] would freeze that name in
-     * the row, so renaming the plate would stop showing here.
-     *
-     * Every key omitted is written as null server-side, which is exactly what makes
-     * replacing a recipe night with free text actually clear the recipe. [detail] is the
-     * exception: absent, the server keeps the night's old line while its kind is unchanged,
-     * so [writeDetail] sends it even when null.
+     * An omitted key is written as null, except [detail]: absent, the server keeps the night's
+     * old line while its kind is unchanged, so [writeDetail] sends it even when null.
      */
     suspend fun planMeal(
         date: String,

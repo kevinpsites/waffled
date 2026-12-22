@@ -285,15 +285,9 @@ fun PlanReshuffleButton(
 }
 
 /**
- * A single review-night card, shared by both plan sheets. Stateless — the few
- * wording/behaviour differences between week and month are parameters:
- *
- * - [metaTags] is built by the parent (week vs month wording).
- * - [belowTitleNote] is the week's note line; month folds its note into [metaTags].
- * - [onSkip] shows the trailing ✕ (month only).
- * - [onOpen] makes the title block tappable (week only — month wires no preview).
- * - [onMove] opens the move sheet: the drag's counterpart for TalkBack and one hand.
- * - [drag] lets the card be picked up; null keeps it still (locked, or a re-roll is running).
+ * A review-night card, shared by both plan sheets. The week passes [belowTitleNote] and
+ * [onOpen]; the month folds its note into [metaTags] and passes [onSkip] for the trailing ✕.
+ * [onMove] is the drag's counterpart for TalkBack; a null [drag] keeps the card still.
  */
 @Composable
 internal fun MealPlanReviewCard(

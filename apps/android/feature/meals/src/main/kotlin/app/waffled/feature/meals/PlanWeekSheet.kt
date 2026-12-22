@@ -382,7 +382,6 @@ private fun WeekReview(
     val redrafting by model.redrafting.collectAsStateWithLifecycle()
     val applying by model.applying.collectAsStateWithLifecycle()
     val via by model.via.collectAsStateWithLifecycle()
-    val mealType by model.mealType.collectAsStateWithLifecycle()
     val sheets = rememberReviewSheets()
     val drag = remember { PlanDragState() }
     val cards = remember(suggestions) { suggestions.map { PlanReviewNight.week(it) } }
@@ -426,7 +425,7 @@ private fun WeekReview(
         }
     }
 
-    PlanReviewSheets(model, sheets, suggestions, locked, mealType, nightPicker)
+    PlanReviewSheets(model, sheets, suggestions, locked, nightPicker)
     sheets.preview?.let { id -> recipePreview?.invoke(id) { sheets.preview = null } }
 }
 
@@ -460,22 +459,23 @@ internal fun PlanReviewSheets(
     sheets: PlanReviewSheetState,
     suggestions: List<PlanCardDTO>,
     locked: Set<String>,
-    mealType: String,
     nightPicker: NightPicker,
 ) {
     val scope = rememberCoroutineScope()
     sheets.pick?.let { date ->
-        nightPicker(
-            PlanSlotPick.title(mealType, date, change = true),
-            mealType,
-            suggestions.firstOrNull { it.date == date }?.slotCurrent,
-            { choice ->
-                sheets.pick = null
-                scope.launch { model.choose(date, choice) }
-            },
-            null,
-            { sheets.pick = null },
-        )
+        suggestions.firstOrNull { it.date == date }?.let { card ->
+            nightPicker(
+                PlanSlotPick.title(card.mealType, date, change = true),
+                card.mealType,
+                card.slotCurrent,
+                { choice ->
+                    sheets.pick = null
+                    scope.launch { model.choose(date, choice) }
+                },
+                null,
+                { sheets.pick = null },
+            )
+        }
     }
     sheets.move?.let { date ->
         suggestions.firstOrNull { it.date == date }?.let { card ->

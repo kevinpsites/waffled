@@ -350,19 +350,26 @@ internal fun PlanNightRow(
     night: PlanNight,
     busyPick: String?,
     actions: PlanNightActions,
-    drag: PlanDragState,
+    /** Null where the row can't be picked up. */
+    drag: PlanDragState?,
     modifier: Modifier = Modifier,
     large: Boolean = true,
 ) {
+    val tapLabel = if (night.entry.isOpenable) "Open" else "Change"
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier
                     .weight(1f)
-                    .planDragSource(
-                        drag, night.entry.date, night.entry.mealType, night.chipEmoji, night.title,
-                        tapLabel = if (night.entry.isOpenable) "Open" else "Change",
-                        onTap = { actions.open(night) },
+                    .then(
+                        if (drag == null) {
+                            Modifier.clickable(onClickLabel = tapLabel) { actions.open(night) }
+                        } else {
+                            Modifier.planDragSource(
+                                drag, night.entry.date, night.entry.mealType, night.chipEmoji, night.title,
+                                tapLabel, onTap = { actions.open(night) },
+                            )
+                        },
                     ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
