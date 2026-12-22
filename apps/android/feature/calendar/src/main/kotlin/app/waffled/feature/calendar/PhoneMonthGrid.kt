@@ -330,8 +330,10 @@ private fun ChipText(text: String, color: Color) {
         text = text,
         style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold),
         color = color,
+        // Wrapping would drop a long first word whole and leave the chip blank.
+        softWrap = false,
         maxLines = 1,
-        overflow = TextOverflow.Clip,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -347,7 +349,7 @@ private fun CountdownPill(c: CalendarApi.Countdown) {
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         val pill = TextStyle(fontSize = 8.sp, fontWeight = FontWeight.ExtraBold)
-        Text(c.title, Modifier.weight(1f), style = pill, color = WF.colors.warn, maxLines = 1, overflow = TextOverflow.Clip)
+        Text(c.title, Modifier.weight(1f), style = pill, color = WF.colors.warn, softWrap = false, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(CountdownFormat.short(c.daysLeft), style = pill.copy(fontWeight = FontWeight.Black), color = WF.colors.warn, maxLines = 1)
     }
 }

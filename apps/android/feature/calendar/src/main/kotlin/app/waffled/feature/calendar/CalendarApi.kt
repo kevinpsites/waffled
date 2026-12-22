@@ -31,8 +31,8 @@ import java.time.ZoneId
  * Calendar is the one PowerSync-backed feature: events STREAM in over sync. Everything
  * else it needs is REST, and lives here —
  *
- *  * **event writes**, because the thin local mirror has no goal columns and cannot expand
- *    an RRULE (iOS routes writes the same way);
+ *  * **repeating and goal- or rhythm-linked event writes** — only the server expands a rule.
+ *    Plain ones go to the mirror; [EventSaves] decides;
  *  * **the rich event detail**, for fields the mirror doesn't carry;
  *  * **countdowns**, merged server-side from three sources;
  *  * **ICS feeds** and the **household display settings**, neither of which syncs.
@@ -111,6 +111,75 @@ class CalendarApi(
             val colorHex: String? = null,
             val avatarEmoji: String? = null,
         )
+    }
+
+    /** The detail screen's prep card. [leaveBy] is a clock time, only when travel matters. */
+    @Serializable
+    data class EventInsight(val headline: String = "", val body: String = "", val leaveBy: String? = null)
+
+    /** A goal as the editor's "Counts toward" picker needs it. */
+    @Serializable
+    data class GoalOption(
+        val id: String,
+        val title: String,
+        val emoji: String? = null,
+        val goalType: String = "",
+        /** Opted in to counting calendar events. */
+        val autoFromCalendar: Boolean = false,
+        val participants: List<Member> = emptyList(),
+    ) {
+        val label: String get() = labelled(emoji, title)
+
+        @Serializable data class Member(val personId: String)
+    }
+
+    /** One linked goal: its name, and a checklist's steps. */
+    @Serializable
+    data class GoalLink(
+        val id: String,
+        val title: String,
+        val emoji: String? = null,
+        val steps: List<Step> = emptyList(),
+    ) {
+        val label: String get() = labelled(emoji, title)
+
+        @Serializable data class Step(val id: String, val label: String, val done: Boolean = false)
+    }
+
+    /** The goal an event looks like it counts toward. [auto] = sure enough to pre-link. */
+    @Serializable
+    data class GoalSuggestion(
+        val goalId: String,
+        val goalTitle: String,
+        val goalEmoji: String? = null,
+        val auto: Boolean = false,
+    ) {
+        val label: String get() = labelled(goalEmoji, goalTitle)
+    }
+
+    @Serializable
+    data class RhythmOption(
+        val id: String,
+        val title: String,
+        val emoji: String? = null,
+        val satisfiedBy: String = "",
+        val isActive: Boolean = true,
+    ) {
+        val label: String get() = labelled(emoji, title)
+    }
+
+    /** A connected calendar. [isWriteTarget] is its owner's starred default. */
+    @Serializable
+    data class CalendarLink(
+        val id: String,
+        val summary: String? = null,
+        val accessRole: String? = null,
+        val selected: Boolean = false,
+        val isWriteTarget: Boolean = false,
+        val personId: String? = null,
+    ) {
+        val isWritable: Boolean get() = accessRole == "owner" || accessRole == "writer"
+        val label: String get() = (summary ?: "Calendar") + if (isWriteTarget) " ★" else ""
     }
 
     /**
@@ -239,8 +308,8 @@ class CalendarApi(
     /**
      * Create an event. Returns the new event's id; PowerSync down-syncs it for display.
      *
-     * A recurring or goal-linked create MUST come through here rather than the local mirror
-     * — the mirror has no goal columns and cannot expand a rule.
+     * A recurring or goal-linked create MUST come through here rather than the local mirror,
+     * which cannot expand a rule.
      */
     suspend fun createEvent(
         title: String,
@@ -256,6 +325,7 @@ class CalendarApi(
         rrule: String? = null,
         recurrenceEndAt: String? = null,
         isCountdown: Boolean = false,
+        rhythmId: String? = null,
     ): String = send<NewEventEnvelope>(HttpMethod.Post, "api/events") {
         jsonBody(
             buildJsonObject {
@@ -272,6 +342,7 @@ class CalendarApi(
                 }
                 goalId?.let { put("goalId", JsonPrimitive(it)) }
                 goalStepId?.let { put("goalStepId", JsonPrimitive(it)) }
+                rhythmId?.let { put("rhythmId", JsonPrimitive(it)) }
                 calendarId?.let { put("calendarId", JsonPrimitive(it)) }
                 timezone?.let { put("timezone", JsonPrimitive(it)) }
                 rrule?.takeIf { it.isNotEmpty() }?.let { put("rrule", JsonPrimitive(it)) }
@@ -329,6 +400,34 @@ class CalendarApi(
             }
         }
     }
+
+    /** The detail screen's prep card for one event (its series, for an occurrence). */
+    suspend fun eventInsight(id: String): EventInsight = send(HttpMethod.Get, "api/events/$id/insight")
+
+    // ---- what an event can link to ---------------------------------------------
+
+    suspend fun goalOptions(): List<GoalOption> = send<GoalsEnvelope>(HttpMethod.Get, "api/goals").goals
+
+    suspend fun goalLink(id: String): GoalLink = send<GoalEnvelope>(HttpMethod.Get, "api/goals/$id").goal
+
+    suspend fun suggestGoal(title: String, personIds: List<String>): GoalSuggestion? =
+        send<SuggestionEnvelope>(HttpMethod.Post, "api/goal-calendar/suggest-one") {
+            jsonBody(
+                buildJsonObject {
+                    put("title", JsonPrimitive(title))
+                    if (personIds.isNotEmpty()) put("participantIds", JsonArray(personIds.map(::JsonPrimitive)))
+                },
+            )
+        }.suggestion
+
+    /** Only rhythms a booking satisfies: linking an event to any other kind settles nothing. */
+    suspend fun linkableRhythms(): List<RhythmOption> =
+        send<RhythmsEnvelope>(HttpMethod.Get, "api/rhythms").rhythms
+            .filter { it.satisfiedBy == "scheduling" && it.isActive }
+
+    /** The household's connected calendars (empty when none is). */
+    suspend fun calendarLinks(): List<CalendarLink> =
+        send<CalendarStatusEnvelope>(HttpMethod.Get, "api/calendar/google/status").calendars
 
     // ---- household -------------------------------------------------------------
 
@@ -410,6 +509,10 @@ class CalendarApi(
 
     @Serializable private data class IdEnvelope(val id: String)
     @Serializable private data class EventEnvelope(val event: EventDetail)
+    @Serializable private data class GoalsEnvelope(val goals: List<GoalOption> = emptyList())
+    @Serializable private data class GoalEnvelope(val goal: GoalLink)
+    @Serializable private data class SuggestionEnvelope(val suggestion: GoalSuggestion? = null)
+    @Serializable private data class RhythmsEnvelope(val rhythms: List<RhythmOption> = emptyList())
     @Serializable private data class NewEventEnvelope(val event: NewEvent) {
         @Serializable data class NewEvent(val id: String)
     }
@@ -463,13 +566,15 @@ class CalendarApi(
     }
 
     /**
-     * The calendar-status payload. Only `feeds` matters here; the OAuth accounts and
-     * calendars belong to Settings. A server older than the app omits `feeds` entirely, so
+     * The calendar-status payload; the OAuth accounts in it belong to Settings. A server older than the app omits `feeds` entirely, so
      * it defaults to none rather than throwing — a decode failure reads to the user as
      * "couldn't reach server", a misleading way to say "your server is a version behind".
      */
     @Serializable
-    private data class CalendarStatusEnvelope(val feeds: List<IcsFeed> = emptyList())
+    private data class CalendarStatusEnvelope(
+        val feeds: List<IcsFeed> = emptyList(),
+        val calendars: List<CalendarLink> = emptyList(),
+    )
 
     // ---- the request helper ----------------------------------------------------
 
@@ -564,6 +669,8 @@ class CalendarApi(
         }
     }
 }
+
+private fun labelled(emoji: String?, title: String): String = if (emoji.isNullOrEmpty()) title else "$emoji $title"
 
 /** A value, or an explicit JSON null — never an omitted key. */
 private fun String?.orNullJson(): JsonElement = if (this == null) JsonNull else JsonPrimitive(this)

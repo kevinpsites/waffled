@@ -447,4 +447,72 @@ class CalendarApiTest {
         daysLeft = 21,
         source = source,
     )
+
+    // ---- what the detail and the editor link to --------------------------------
+
+    @Test
+    fun readsAnEventsInsight() = runTest {
+        harness.enqueueJson("""{"headline":"Pack cleats","body":"Bring water.","leaveBy":"3:10 PM","reminder":"x","via":"heuristic"}""")
+        val insight = api.eventInsight("ev-1")
+        assertEquals("Pack cleats", insight.headline)
+        assertEquals("3:10 PM", insight.leaveBy)
+        assertEquals("/api/events/ev-1/insight", harness.takeRequest().path)
+    }
+
+    @Test
+    fun readsTheGoalsAnEventCanCountToward() = runTest {
+        harness.enqueueJson(
+            """{"goals":[{"id":"g1","title":"Hours outside","emoji":"🌳","goalType":"total","autoFromCalendar":true,
+               "participants":[{"personId":"p1","name":"Jerry"}]}]}""",
+        )
+        val goal = api.goalOptions().single()
+        assertEquals("🌳 Hours outside", goal.label)
+        assertTrue(goal.autoFromCalendar)
+        assertEquals(listOf("p1"), goal.participants.map { it.personId })
+        assertEquals("/api/goals", harness.takeRequest().path)
+    }
+
+    @Test
+    fun readsOneGoalsTitleAndSteps() = runTest {
+        harness.enqueueJson("""{"goal":{"id":"g1","title":"Trip","steps":[{"id":"s1","label":"Book","done":true}]}}""")
+        val goal = api.goalLink("g1")
+        assertEquals("Trip", goal.label)
+        assertEquals("s1", goal.steps.single().id)
+        assertTrue(goal.steps.single().done)
+        assertEquals("/api/goals/g1", harness.takeRequest().path)
+    }
+
+    @Test
+    fun asksForAGoalSuggestionAndTakesNoneForAnAnswer() = runTest {
+        harness.enqueueJson("""{"suggestion":{"goalId":"g1","goalTitle":"Hike","goalEmoji":null,"via":"memory","auto":true}}""")
+        assertTrue(api.suggestGoal("Hike", listOf("p1"))!!.auto)
+        val request = harness.takeRequest()
+        assertEquals("/api/goal-calendar/suggest-one", request.path)
+        assertEquals("""{"title":"Hike","participantIds":["p1"]}""", request.body.readUtf8())
+
+        harness.enqueueJson("""{"suggestion":null}""")
+        assertNull(api.suggestGoal("Hike", listOf("p1")))
+    }
+
+    @Test
+    fun onlyActiveSchedulingRhythmsAreOffered() = runTest {
+        harness.enqueueJson(
+            """{"rhythms":[
+              {"id":"r1","title":"Date night","emoji":"💕","satisfiedBy":"scheduling","isActive":true},
+              {"id":"r2","title":"Water plants","satisfiedBy":"completion","isActive":true},
+              {"id":"r3","title":"Old","satisfiedBy":"scheduling","isActive":false}]}""",
+        )
+        assertEquals(listOf("💕 Date night"), api.linkableRhythms().map { it.label })
+        assertEquals("/api/rhythms", harness.takeRequest().path)
+    }
+
+    @Test
+    fun readsTheCalendarsAnEventCanGoTo() = runTest {
+        harness.enqueueJson(
+            """{"configured":true,"calendars":[{"id":"c1","summary":"Family","accessRole":"writer","selected":true,"isWriteTarget":true,"personId":"p1"}]}""",
+        )
+        val link = api.calendarLinks().single()
+        assertTrue(link.isWritable)
+        assertEquals("Family ★", link.label)
+    }
 }

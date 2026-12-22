@@ -267,6 +267,9 @@ object PhoneCalendar {
         }
     }
 
+    /** Is the calendar still where it [opened]? Then a corrected "today" may move it. */
+    fun followsToday(opened: LocalDate, month: LocalDate, selected: LocalDate): Boolean = month == opened && selected == opened
+
     /** Width (dp) of the leading strip the system back gesture owns. */
     const val BACK_SWIPE_EDGE: Float = 30f
 

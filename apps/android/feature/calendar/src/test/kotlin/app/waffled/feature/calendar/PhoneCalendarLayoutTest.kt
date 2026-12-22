@@ -565,4 +565,12 @@ class HorizontalSwipeTest {
         assertNull(HorizontalSwipe.step(dx = 40f, dy = 0f))
         assertNull(HorizontalSwipe.step(dx = 60f, dy = 50f))
     }
+
+    @Test
+    fun theHouseholdsTodayOnlyMovesACalendarNobodyHasMoved() {
+        val opened = LocalDate.of(2026, 12, 22)
+        assertTrue(PhoneCalendar.followsToday(opened, month = opened, selected = opened))
+        assertFalse(PhoneCalendar.followsToday(opened, month = opened.plusMonths(1), selected = opened))
+        assertFalse(PhoneCalendar.followsToday(opened, month = opened, selected = opened.plusDays(1)))
+    }
 }

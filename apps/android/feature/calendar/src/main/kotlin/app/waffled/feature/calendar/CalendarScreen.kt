@@ -26,14 +26,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.ViewDay
-import androidx.compose.material.icons.filled.ViewWeek
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.ViewDay
+import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.design.AICaptureBar
 import app.waffled.core.design.Avatar
 import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.WF
@@ -69,6 +71,8 @@ import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.colorFromHex
 import app.waffled.core.model.Person
 import app.waffled.core.model.WaffledDates
+import app.waffled.core.sync.EventWriter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -76,6 +80,12 @@ import java.time.LocalTime
 import java.time.ZoneId
 
 private typealias CalMode = PhoneCalendar.Mode
+
+/** The Agenda's side margin. On each row, not the list, so the filter chips scroll edge to edge. */
+private val GUTTER = 18.dp
+
+/** Roughly how long a queued event takes to reach the server the countdown list is read from. */
+private const val UPLOAD_GRACE_MS = 3_000L
 
 private const val PREFS = "waffled.calendar"
 private const val MODE_KEY = "waffled.calendarMode"
@@ -110,6 +120,12 @@ fun CalendarScreen(
      * capture button. The host pads this screen down to the tab bar itself.
      */
     bottomClearance: Dp = 0.dp,
+    /** Saves and deletes plain events offline; null always asks the server. */
+    writer: EventWriter? = null,
+    /** Opens AI capture from the Agenda's "Add an event…" bar; null hides the bar. */
+    onCapture: (() -> Unit)? = null,
+    /** Opens capture already listening. */
+    onDictate: (() -> Unit)? = null,
 ) {
     val rows by model.rowsByDay.collectAsStateWithLifecycle()
     val members by model.members.collectAsStateWithLifecycle()
@@ -130,8 +146,9 @@ fun CalendarScreen(
     var showsDay by rememberSaveable { mutableStateOf(false) }
     val mode = if (showsDay) CalMode.Day else root
     var filterPerson by rememberSaveable { mutableStateOf<String?>(null) }
-    var monthAnchor by remember { mutableStateOf(LocalDate.now()) }
-    var selectedDay by remember { mutableStateOf(LocalDate.now()) }
+    var monthAnchor by rememberSaveable { mutableStateOf(model.today()) }
+    var selectedDay by rememberSaveable { mutableStateOf(monthAnchor) }
+    var openedOn by rememberSaveable { mutableStateOf(monthAnchor) }
 
     var detailRow by remember { mutableStateOf<EventRow?>(null) }
     var editing by remember { mutableStateOf<EditTarget?>(null) }
@@ -143,11 +160,14 @@ fun CalendarScreen(
     }
 
     // The household's zone arrives after first composition, so "today" is only correct once
-    // it lands — anchor on it rather than on the device day.
+    // it lands — but never pull back someone who has already moved to another day.
     LaunchedEffect(zone) {
         val today = model.today()
-        monthAnchor = today
-        selectedDay = today
+        if (PhoneCalendar.followsToday(openedOn, monthAnchor, selectedDay)) {
+            monthAnchor = today
+            selectedDay = today
+            openedOn = today
+        }
     }
 
     LaunchedEffect(openEventId, rows) {
@@ -179,6 +199,18 @@ fun CalendarScreen(
     BackHandler(enabled = showsDay) {
         showsDay = false
         monthAnchor = selectedDay
+    }
+
+    // Events arrive by sync, but the countdown list is REST: it must be asked again when an
+    // event's "show a countdown" flag may have moved, and once more after a queued write lands.
+    fun reloadCountdowns() {
+        scope.launch {
+            countdowns.load()
+            if (writer != null) {
+                delay(UPLOAD_GRACE_MS)
+                countdowns.load()
+            }
+        }
     }
 
     val visible = remember(rows, filterPerson) { model.filtered(filterPerson, rows) }
@@ -271,14 +303,26 @@ fun CalendarScreen(
                         maxLines = 1,
                     )
                 }
-                PersonFilterRow(members = members, selected = filterPerson, onSelect = { filterPerson = it })
                 // One clock read per data change, not one per row.
                 val now = remember(visible) { Instant.now() }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 8.dp + bottomClearance),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp + bottomClearance),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (onCapture != null) {
+                        item(key = "capture") {
+                            AICaptureBar(
+                                modifier = Modifier.padding(horizontal = GUTTER),
+                                placeholder = "Add an event…",
+                                onTap = onCapture,
+                                onMic = onDictate ?: onCapture,
+                            )
+                        }
+                    }
+                    item(key = "people") {
+                        PersonFilterRow(members = members, selected = filterPerson, onSelect = { filterPerson = it })
+                    }
                     agendaContent(
                         groups = Agenda.upcoming(visible, today),
                         countdownsByDate = countdownItems,
@@ -343,6 +387,13 @@ fun CalendarScreen(
                 editing = EditTarget.Edit(row)
                 detailRow = null
             },
+            members = members,
+            sameDay = rows[row.day].orEmpty(),
+            writer = writer,
+            onDeleted = {
+                detailRow = null
+                reloadCountdowns()
+            },
         )
     }
 
@@ -360,10 +411,9 @@ fun CalendarScreen(
             onDismiss = { editing = null },
             onSaved = {
                 editing = null
-                // Events down-sync on their own, but the countdown list is REST and would
-                // otherwise never hear that this event's "show a countdown" flag moved.
-                scope.launch { countdowns.load() }
+                reloadCountdowns()
             },
+            writer = writer,
         )
     }
 
@@ -453,10 +503,10 @@ private fun DayTopBar(backLabel: String, onBack: () -> Unit, menu: @Composable (
 }
 
 private fun CalMode.icon(): ImageVector = when (this) {
-    CalMode.Month -> Icons.Filled.CalendarMonth
-    CalMode.Week -> Icons.Filled.ViewWeek
-    CalMode.Day -> Icons.Filled.ViewDay
-    CalMode.Agenda -> Icons.AutoMirrored.Filled.FormatListBulleted
+    CalMode.Month -> Icons.Outlined.CalendarMonth
+    CalMode.Week -> Icons.Outlined.ViewWeek
+    CalMode.Day -> Icons.Outlined.ViewDay
+    CalMode.Agenda -> Icons.AutoMirrored.Outlined.FormatListBulleted
 }
 
 /**
@@ -500,12 +550,12 @@ private fun ViewMenu(
                     .background(WF.colors.primary, CircleShape),
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = WF.colors.card) {
             MenuSection("View")
             for (m in CalMode.entries) {
                 DropdownMenuItem(
                     text = { Text(m.label) },
-                    leadingIcon = { Icon(m.icon(), contentDescription = null) },
+                    leadingIcon = { Icon(m.icon(), contentDescription = null, tint = WF.colors.primary) },
                     trailingIcon = { if (m == mode) Icon(Icons.Filled.Check, contentDescription = "Selected") },
                     onClick = {
                         open = false
@@ -517,7 +567,7 @@ private fun ViewMenu(
             MenuSection("Show")
             DropdownMenuItem(
                 text = { Text("Everyone") },
-                leadingIcon = { Icon(Icons.Filled.Group, contentDescription = null) },
+                leadingIcon = { Icon(Icons.Outlined.Group, contentDescription = null, tint = WF.colors.primary) },
                 trailingIcon = { if (filterPerson == null) Icon(Icons.Filled.Check, contentDescription = "Selected") },
                 onClick = {
                     open = false
@@ -527,6 +577,8 @@ private fun ViewMenu(
             for (member in members) {
                 DropdownMenuItem(
                     text = { Text(member.name) },
+                    // Holds the icon column, so names line up under the labels above.
+                    leadingIcon = { Spacer(Modifier.size(24.dp)) },
                     trailingIcon = {
                         if (filterPerson == member.id) Icon(Icons.Filled.Check, contentDescription = "Selected")
                     },
@@ -575,7 +627,7 @@ private fun PersonFilterRow(
     if (members.isEmpty()) return
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = GUTTER, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item {
@@ -682,13 +734,23 @@ private fun androidx.compose.foundation.lazy.LazyListScope.agendaContent(
             DayHeading(day = day, today = today, zone = zone)
         }
         items(eventDays[day]?.items.orEmpty(), key = { "event-${it.id}-$day" }) { row ->
-            EventCard(row = row, isPast = Agenda.isPast(row, zone, now), onClick = { onOpenEvent(row) })
+            EventCard(
+                row = row,
+                isPast = Agenda.isPast(row, zone, now),
+                onClick = { onOpenEvent(row) },
+                modifier = Modifier.padding(horizontal = GUTTER),
+            )
         }
         items(
             countdownsByDate[day.toString()].orEmpty(),
             key = { "countdown-${it.id}-$day" },
         ) { countdown ->
-            CountdownCard(countdown = countdown, sleeps = sleeps, onClick = { onOpenCountdown(countdown) })
+            CountdownCard(
+                countdown = countdown,
+                sleeps = sleeps,
+                onClick = { onOpenCountdown(countdown) },
+                modifier = Modifier.padding(horizontal = GUTTER),
+            )
         }
     }
 }
@@ -702,13 +764,13 @@ private fun DayHeading(day: LocalDate, today: LocalDate, zone: ZoneId) {
         else -> WaffledDates.format(day.atStartOfDay(zone).toInstant(), "EEEE", zone)
     }
     Row(
-        modifier = Modifier.padding(top = 8.dp),
+        modifier = Modifier.padding(start = GUTTER, end = GUTTER, top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Bottom,
     ) {
-        Text(text = relative, style = WF.type.sectionTitle, color = WF.colors.ink)
+        Text(text = relative, modifier = Modifier.alignByBaseline(), style = WF.type.sectionTitle, color = WF.colors.ink)
         Text(
             text = WaffledDates.format(day.atStartOfDay(zone).toInstant(), "EEE · MMM d", zone),
+            modifier = Modifier.alignByBaseline(),
             style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
             color = WF.colors.ink3,
         )

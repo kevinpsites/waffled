@@ -339,6 +339,7 @@ private fun EventBlock(
             .clip(shape)
             .background(paint.background)
             .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(paint.color))
         Column(

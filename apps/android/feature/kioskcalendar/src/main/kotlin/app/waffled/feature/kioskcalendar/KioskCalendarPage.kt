@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.sync.EventWriter
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.SegmentedRow
 import app.waffled.core.design.WF
@@ -88,6 +89,8 @@ fun KioskCalendarPage(
      */
     openEventId: String? = null,
     onOpenEventConsumed: () -> Unit = {},
+    /** Saves plain events offline; null always asks the server. */
+    writer: EventWriter? = null,
 ) {
     val rows by model.rowsByDay.collectAsStateWithLifecycle()
     val members by model.members.collectAsStateWithLifecycle()
@@ -294,6 +297,13 @@ fun KioskCalendarPage(
             api = api,
             row = row,
             zone = zone,
+            members = members,
+            sameDay = rows[row.day].orEmpty(),
+            writer = writer,
+            onDeleted = {
+                detailRow = null
+                scope.launch { countdowns.load() }
+            },
             onDismiss = { detailRow = null },
             onEdit = {
                 editing = EditTarget.Edit(row)
@@ -308,6 +318,7 @@ fun KioskCalendarPage(
             zone = zone,
             members = members,
             event = (target as? EditTarget.Edit)?.row?.event,
+            writer = writer,
             initialDate = when (target) {
                 is EditTarget.New -> target.day
                 is EditTarget.Edit -> target.row.day

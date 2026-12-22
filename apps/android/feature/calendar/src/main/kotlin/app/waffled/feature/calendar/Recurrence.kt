@@ -2,6 +2,10 @@ package app.waffled.feature.calendar
 
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 /**
  * Pure helpers for the event editor's "Repeats" picker — the Kotlin port of
@@ -47,6 +51,30 @@ data class RepeatState(
     /** Advanced raw RRULE — overrides the builder. */
     val custom: String = "",
 ) {
+    /** Days only mean something to a weekly rule, so any other choice drops them. */
+    fun withFreq(next: RepeatFreq): RepeatState = copy(
+        freq = next,
+        byday = if (next == RepeatFreq.Weekly || next == RepeatFreq.Custom) byday else emptyList(),
+        custom = if (next == RepeatFreq.Custom) custom else "",
+    )
+
+    /** A change made in the builder, which then replaces any raw rule it couldn't show. */
+    fun built(change: (RepeatState) -> RepeatState): RepeatState = change(this).copy(custom = "")
+
+    /** The chosen days; none picked means the event's own weekday. */
+    fun weekdaysOn(start: LocalDate): List<String> = byday.ifEmpty { listOf(Recurrence.weekdayCode(start)) }
+
+    /** Flip one day, keeping at least one. */
+    fun toggleWeekday(code: String, start: LocalDate): RepeatState {
+        val days = weekdaysOn(start)
+        val next = when {
+            code !in days -> days + code
+            days.size > 1 -> days - code
+            else -> days
+        }
+        return built { it.copy(byday = Recurrence.weekdays.filter { day -> day in next }) }
+    }
+
     companion object {
         val NONE = RepeatState()
     }
@@ -60,7 +88,7 @@ data class RecurringEventSeriesFields(
     val goalId: String?,
     val goalStepId: String?,
     val rrule: String?,
-    /** ISO instant, or null for an open-ended series. */
+    /** When the series stops, or null for an open-ended one. Both sides must spell it alike. */
     val recurrenceEndAt: String?,
 )
 
@@ -286,6 +314,25 @@ object Recurrence {
         }
         return "${every("month")} on the $ord ${fullDay[code] ?: code}"
     }
+
+    private val countPart = Regex(";?COUNT=(\\d+)", RegexOption.IGNORE_CASE)
+    private val untilPart = Regex(";?UNTIL=(\\d{8})(T\\d{6}Z?)?", RegexOption.IGNORE_CASE)
+
+    /** How many times the rule runs, when it says so. */
+    fun count(rule: String?): Int? = rule?.let { countPart.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+
+    /** The last day an `UNTIL` in the rule allows, read in [zone]. */
+    fun until(rule: String?, zone: ZoneId): LocalDate? {
+        val (day, time) = rule?.let(untilPart::find)?.destructured ?: return null
+        return runCatching {
+            if (time.isEmpty()) return LocalDate.parse(day, DateTimeFormatter.BASIC_ISO_DATE)
+            val local = LocalDateTime.parse(day + time.removeSuffix("Z").uppercase(), DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss"))
+            local.atOffset(ZoneOffset.UTC).atZoneSameInstant(zone).toLocalDate()
+        }.getOrNull()
+    }
+
+    /** The cadence alone: the picker holds the end separately. */
+    fun withoutEnd(rule: String?): String? = rule?.replace(countPart, "")?.replace(untilPart, "")
 
     /** Strip a leading `RRULE:` (case-insensitive) and surrounding whitespace. */
     private fun stripPrefix(value: String): String =

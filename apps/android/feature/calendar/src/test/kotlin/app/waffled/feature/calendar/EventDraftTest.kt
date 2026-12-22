@@ -183,22 +183,33 @@ class EventDraftTest {
 
     // ---- the series-edit rules -------------------------------------------------
 
+    /** The series master as REST returns it. */
+    private fun detail(
+        rrule: String? = "FREQ=WEEKLY;BYDAY=TU",
+        recurrenceEndAt: String? = null,
+        personId: String? = "p1",
+        participants: List<String> = listOf("p1"),
+    ) = CalendarApi.EventDetail(
+        id = "series-1",
+        rrule = rrule,
+        recurrenceEndAt = recurrenceEndAt,
+        personId = personId,
+        participants = participants.map { CalendarApi.EventDetail.Participant(it, it) },
+    )
+
+    private fun loaded(d: CalendarApi.EventDetail = detail()) =
+        EventDraft.seed(event = occurrence(), initialDate = june16, zone = denver).withDetail(d, denver)
+
     @Test
     fun anUntouchedRecurringEventCanStillBeSavedForOneOccurrence() {
-        val draft = EventDraft.seed(event = event(), initialDate = june16, zone = denver)
-            .withSeriesBaseline(
-                RecurringEventSeriesFields(
-                    allDay = false,
-                    isCountdown = false,
-                    participantIds = listOf("p1"),
-                    goalId = null,
-                    goalStepId = null,
-                    rrule = null,
-                    recurrenceEndAt = null,
-                ),
-            )
-            .copy(personIds = listOf("p1"))
+        assertTrue(loaded().seriesUnchanged())
+        assertTrue(loaded(detail(rrule = "FREQ=WEEKLY;COUNT=10;BYDAY=TU")).seriesUnchanged())
+        assertTrue(loaded(detail(recurrenceEndAt = "2026-09-01T05:59:00.000Z")).seriesUnchanged())
+    }
 
+    @Test
+    fun movingOneOccurrenceToAnotherDayIsNotASeriesChange() {
+        val draft = loaded(detail(rrule = "FREQ=MONTHLY;BYDAY=3TU")).withDate(june16.plusDays(1))
         assertTrue(draft.seriesUnchanged())
     }
 
@@ -206,21 +217,127 @@ class EventDraftTest {
     fun changingWhoIsOnItTakesSingleOccurrenceOffTheMenu() {
         // A per-occurrence override can only carry title/start/end/location, so offering
         // "just this one" after a participant change would appear to save and then not.
-        val draft = EventDraft.seed(event = event(), initialDate = june16, zone = denver)
-            .withSeriesBaseline(
-                RecurringEventSeriesFields(
-                    allDay = false,
-                    isCountdown = false,
-                    participantIds = listOf("p1"),
-                    goalId = null,
-                    goalStepId = null,
-                    rrule = null,
-                    recurrenceEndAt = null,
-                ),
-            )
-            .copy(personIds = listOf("p1", "p2"))
+        assertFalse(loaded().copy(personIds = listOf("p1", "p2")).seriesUnchanged())
+    }
 
-        assertFalse(draft.seriesUnchanged())
+    @Test
+    fun changingTheRuleOrItsEndTakesSingleOccurrenceOffTheMenu() {
+        assertFalse(loaded().let { it.copy(repeat = it.repeat.withFreq(RepeatFreq.Daily)) }.seriesUnchanged())
+        assertFalse(loaded().copy(repeatEnd = RepeatEnd.After).seriesUnchanged())
+        assertFalse(loaded().copy(repeatEnd = RepeatEnd.On).seriesUnchanged())
+        assertFalse(loaded().copy(rhythmId = "r1").seriesUnchanged())
+    }
+
+    @Test
+    fun aRecurringEventNeedsItsSeriesLoadedBeforeItCanBeSaved() {
+        assertFalse(EventDraft.seed(event = occurrence(), initialDate = june16, zone = denver).readyToSave)
+        assertTrue(loaded().readyToSave)
+        assertTrue(EventDraft.seed(event = event(), initialDate = june16, zone = denver).readyToSave)
+    }
+
+    @Test
+    fun theOwnerStaysFirstWhateverOrderTheServerListsPeopleIn() {
+        val draft = loaded(detail(personId = "p2", participants = listOf("p1", "p2")))
+        assertEquals(listOf("p2", "p1"), draft.personIds)
+    }
+
+    // ---- when a repeat ends ----------------------------------------------------
+
+    @Test
+    fun aCountRidesInTheRuleAndReadsBack() {
+        val new = EventDraft.seed(null, june16, denver)
+            .copy(repeat = RepeatState(freq = RepeatFreq.Weekly), repeatEnd = RepeatEnd.After, occurrenceCount = 6)
+        assertEquals("FREQ=WEEKLY;BYDAY=TU;COUNT=6", new.seriesRrule(null))
+        assertNull(new.seriesEndAt(null, denver))
+
+        val back = loaded(detail(rrule = "FREQ=WEEKLY;BYDAY=TU;COUNT=6"))
+        assertEquals(RepeatEnd.After, back.repeatEnd)
+        assertEquals(6, back.occurrenceCount)
+        assertEquals(RepeatFreq.Weekly, back.repeat.freq)
+    }
+
+    @Test
+    fun anEndDateIsTheLastMinuteOfThatDayInTheHousehold() {
+        val draft = EventDraft.seed(null, june16, denver)
+            .copy(repeat = RepeatState(freq = RepeatFreq.Daily), repeatEnd = RepeatEnd.On, untilDate = LocalDate.of(2026, 7, 1))
+        assertEquals("FREQ=DAILY", draft.seriesRrule(null))
+        assertEquals("2026-07-02T05:59:00Z", draft.seriesEndAt(null, denver))
+        assertNull(draft.copy(repeat = RepeatState.NONE).seriesEndAt(null, denver))
+        assertNull(draft.seriesEndAt(EditScope.This, denver))
+    }
+
+    @Test
+    fun anUntouchedEndGoesBackExactlyAsItCame() {
+        // "This and following" caps a series mid-day; rounding that up to the end of the day
+        // would bring the deleted occurrence back.
+        val draft = loaded(detail(recurrenceEndAt = "2026-08-11T16:59:59.999Z"))
+        assertEquals(RepeatEnd.On, draft.repeatEnd)
+        assertEquals("2026-08-11T16:59:59.999Z", draft.seriesEndAt(EditScope.All, denver))
+        assertFalse(draft.clearsEnd(EditScope.All, denver))
+    }
+
+    @Test
+    fun removingTheEndClearsItOnTheSeries() {
+        val draft = loaded(detail(recurrenceEndAt = "2026-08-11T16:59:59.999Z")).copy(repeatEnd = RepeatEnd.Never)
+        assertNull(draft.seriesEndAt(EditScope.All, denver))
+        assertTrue(draft.clearsEnd(EditScope.All, denver))
+        assertFalse(draft.clearsEnd(EditScope.This, denver))
+    }
+
+    @Test
+    fun aRuleTheBuilderCannotSpellSurvivesAnUnrelatedEdit() {
+        val rule = "FREQ=WEEKLY;WKST=SU;UNTIL=20261231T235959Z;BYDAY=TU"
+        val draft = loaded(detail(rrule = rule)).copy(title = "Renamed")
+        assertEquals(rule, draft.seriesRrule(EditScope.All))
+        assertEquals(RepeatEnd.On, draft.repeatEnd)
+        assertEquals(LocalDate.of(2026, 12, 31), draft.untilDate)
+        assertNull(draft.seriesEndAt(EditScope.All, denver))
+
+        val changed = draft.copy(untilDate = LocalDate.of(2026, 7, 1))
+        assertEquals("FREQ=WEEKLY;BYDAY=TU", changed.seriesRrule(EditScope.All))
+        assertEquals("2026-07-02T05:59:00Z", changed.seriesEndAt(EditScope.All, denver))
+    }
+
+    @Test
+    fun theEndDateNeverFallsBeforeTheStart() {
+        val draft = EventDraft.seed(null, june16, denver).withDate(june16.plusYears(1))
+        assertFalse(draft.untilDate.isBefore(draft.date))
+    }
+
+    // ---- what the mirror knows, and where a save goes --------------------------
+
+    @Test
+    fun aSingleEventOpensWithEveryoneOnIt() {
+        // The people come from the mirror, owner first, so it can be edited offline
+        // without stripping anyone.
+        val draft = EventDraft.seed(
+            event = event().copy(personId = "p2", participantIds = listOf("p1", "p2")),
+            initialDate = june16,
+            zone = denver,
+        )
+        assertEquals(listOf("p2", "p1"), draft.personIds)
+    }
+
+    @Test
+    fun onlyAPlainEventCanBeSavedOffline() {
+        val new = EventDraft.seed(null, june16, denver)
+        val plain = EventDraft.seed(event(), june16, denver)
+        assertTrue(new.savesLocally)
+        assertTrue(plain.savesLocally)
+        assertFalse(new.copy(repeat = RepeatState(freq = RepeatFreq.Daily)).savesLocally)
+        assertFalse(new.copy(goalId = "g1").savesLocally)
+        assertFalse(new.copy(rhythmId = "r1").savesLocally)
+        assertFalse(loaded().savesLocally)
+        // Unlinking needs the server too: the local write never names the goal or the rhythm.
+        assertFalse(EventDraft.seed(event().copy(goalId = "g1"), june16, denver).copy(goalId = null).savesLocally)
+        val rhythm = EventDraft.seed(event().copy(rhythmId = "r1"), june16, denver)
+        assertTrue(rhythm.savesLocally)
+        assertFalse(rhythm.copy(rhythmId = null).savesLocally)
+    }
+
+    @Test
+    fun aNewEventStartsAtFive() {
+        assertEquals(LocalTime.of(17, 0), EventDraft.seed(null, june16, denver).startTime)
     }
 
     // ---- recurring occurrences -------------------------------------------------
@@ -322,6 +439,12 @@ class EventDraftTest {
     fun theTappedHourStillSeedsANewEventWithoutAPrefill() {
         val draft = EventDraft.seed(null, june16, denver, initialTime = LocalTime.of(8, 0))
         assertEquals(LocalTime.of(8, 0), draft.startTime)
+    }
+
+    @Test
+    fun aNewEventCanStartLinkedToAGoalAndAnExistingOneKeepsItsOwn() {
+        assertEquals("g1", EventDraft.seed(null, june16, denver, prefillGoalId = "g1").goalId)
+        assertEquals(event().goalId, EventDraft.seed(event(), june16, denver, prefillGoalId = "g1").goalId)
     }
 
     @Test

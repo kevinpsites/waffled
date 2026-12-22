@@ -66,14 +66,13 @@ fun EventCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            // First in the chain, so a finished event's whole card recedes and not just its text.
+            .alpha(if (isPast) PastAlpha else 1f)
             .wfShadow1(shape)
             .background(WF.colors.card, shape)
             .clip(shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 13.dp)
-            // Subtly fade events that have already finished, so the eye lands on what is
-            // still ahead.
-            .alpha(if (isPast) PastAlpha else 1f),
+            .padding(horizontal = 15.dp, vertical = 13.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -1,24 +1,23 @@
 package app.waffled.feature.calendar
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -37,10 +37,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.model.EmojiInput
-import app.waffled.core.design.DismissibleErrorBanner
+import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
-import app.waffled.core.design.WaffledFieldCard
-import app.waffled.core.design.WaffledPrimaryCTA
+import app.waffled.core.design.WaffledTextField
 import app.waffled.core.network.WaffledApiException
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -67,7 +66,7 @@ fun AddCountdownSheet(
         confirmLabel = "Add",
         busyLabel = "Adding…",
         initial = CountdownDraft(date = LocalDate.now()),
-        errorHeading = "Couldn't add this countdown. Check your connection and try again.",
+        errorHeading = "Couldn’t add this countdown. Check your connection and try again.",
         onDismiss = onDismiss,
         onConfirm = { draft -> onAdd(draft.title.trim(), draft.date.toString(), draft.emojiOrNull()) },
         // A countdown to a past date has nothing left to count, and the server drops past
@@ -99,7 +98,7 @@ fun EditCountdownSheet(
             date = CountdownFormat.parse(countdown.date) ?: LocalDate.now(),
             emoji = countdown.emoji.orEmpty(),
         ),
-        errorHeading = "Couldn't save this countdown. Check your connection and try again.",
+        errorHeading = "Couldn’t save this countdown. Check your connection and try again.",
         onDismiss = onDismiss,
         onConfirm = { draft -> onSave(draft.title.trim(), draft.date.toString(), draft.emojiOrNull()) },
         onRemove = onRemove,
@@ -151,113 +150,71 @@ private fun CountdownSheet(
         sheetState = sheetState,
         containerColor = WF.colors.canvas,
     ) {
+        fun attempt(failure: String, action: suspend () -> CountdownsModel.MutationOutcome) {
+            busy = true
+            error = null
+            scope.launch {
+                runCatching { action() }
+                    .onSuccess { outcome ->
+                        if (outcome == CountdownsModel.MutationOutcome.Refreshed) onDismiss() else savedNotice = SAVED_BUT_STALE
+                    }
+                    .onFailure { error = (it as? WaffledApiException)?.userMessage ?: failure }
+                busy = false
+            }
+        }
+
+        // Once saved, the only safe action left is to close, never to resend.
+        val saved = savedNotice != null
+        EventSheetBar(
+            title = heading,
+            leading = if (saved) "Done" else "Cancel",
+            onLeading = onDismiss,
+            trailing = if (saved) null else if (busy) busyLabel else confirmLabel,
+            onTrailing = { attempt(errorHeading) { onConfirm(draft) } },
+            trailingEnabled = draft.canSave && !busy,
+        )
         Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.verticalScroll(rememberScrollState()).imePadding().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Text(text = heading, style = WF.type.title, color = WF.colors.ink)
+            (error ?: savedNotice)?.let { SheetError(it) }
 
-            error?.let { DismissibleErrorBanner(message = it, onDismiss = { error = null }) }
-
-            WaffledFieldCard(title = "What are you counting down to?") {
-                OutlinedTextField(
+            LabelledField("What are you counting down to?") {
+                WaffledTextField(
                     value = draft.title,
                     onValueChange = { draft = draft.copy(title = it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("e.g. Beach trip") },
-                    singleLine = true,
+                    placeholder = "e.g. Beach trip",
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                WaffledFieldCard(title = "Emoji", modifier = Modifier.width(120.dp)) {
-                    OutlinedTextField(
+                LabelledField("Emoji", Modifier.width(96.dp)) {
+                    WaffledTextField(
                         value = draft.emoji,
-                        // Capped rather than validated: an emoji field that rejects input is
-                        // maddening, and one that swallows a whole sentence is worse.
                         onValueChange = { draft = draft.copy(emoji = EmojiInput.clamp(it)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("🏖️") },
-                        singleLine = true,
+                        placeholder = "🏖️",
                     )
                 }
-                WaffledFieldCard(title = "Date", modifier = Modifier.weight(1f)) {
-                    TextButton(onClick = { pickingDate = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = CountdownFormat.dateLabel(draft.date.toString()),
-                            style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-                            color = WF.colors.ink,
-                        )
-                    }
+                LabelledField("Date", Modifier.weight(1f)) {
+                    WhenPill(EventEnd.dayLabel(draft.date), "Date", isOpen = pickingDate, enabled = true) { pickingDate = true }
                 }
             }
 
-            savedNotice?.let { DismissibleErrorBanner(message = it, onDismiss = onDismiss) }
-
-            WaffledPrimaryCTA(
-                label = when {
-                    savedNotice != null -> "Done"
-                    busy -> busyLabel
-                    else -> confirmLabel
-                },
-                onClick = {
-                    // Already saved: the only safe action left is to close, never to resend.
-                    if (savedNotice != null) {
-                        onDismiss()
-                        return@WaffledPrimaryCTA
-                    }
-                    busy = true
-                    error = null
-                    scope.launch {
-                        runCatching { onConfirm(draft) }
-                            .onSuccess { outcome ->
-                                when (outcome) {
-                                    CountdownsModel.MutationOutcome.Refreshed -> onDismiss()
-                                    CountdownsModel.MutationOutcome.SavedButRefreshFailed -> {
-                                        savedNotice = SAVED_BUT_STALE
-                                        busy = false
-                                    }
-                                }
+            if (onRemove != null && !saved) {
+                Row(
+                    Modifier
+                        .clickable(enabled = !busy) {
+                            attempt("Couldn’t remove this countdown. Check your connection and try again.") {
+                                onRemove()
+                                CountdownsModel.MutationOutcome.Refreshed
                             }
-                            .onFailure { failure ->
-                                error = (failure as? WaffledApiException)?.userMessage ?: errorHeading
-                                busy = false
-                            }
-                    }
-                },
-                isBusy = busy,
-                isDisabled = !draft.canSave,
-            )
-
-            if (onRemove != null && savedNotice == null) {
-                TextButton(
-                    onClick = {
-                        busy = true
-                        error = null
-                        scope.launch {
-                            runCatching { onRemove() }
-                                .onSuccess { onDismiss() }
-                                .onFailure { failure ->
-                                    error = (failure as? WaffledApiException)?.userMessage
-                                        ?: "Couldn't remove this countdown. Check your connection and try again."
-                                    busy = false
-                                }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy,
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Delete,
-                        contentDescription = null,
-                        tint = WF.colors.danger,
-                        modifier = Modifier.height(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Outlined.Delete, contentDescription = null, tint = WF.colors.danger, modifier = Modifier.height(18.dp))
                     Text(
                         text = "Remove countdown",
                         style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
@@ -278,6 +235,14 @@ private fun CountdownSheet(
             },
             minDate = minDate,
         )
+    }
+}
+
+@Composable
+private fun LabelledField(label: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        SectionLabel(label)
+        content()
     }
 }
 
