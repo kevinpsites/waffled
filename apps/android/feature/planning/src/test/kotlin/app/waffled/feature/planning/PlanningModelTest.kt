@@ -281,6 +281,20 @@ class PlanningModelTest {
         assertTrue(feed.completes.isEmpty())
     }
 
+    @Test fun `an answer that waited never lands on a step the family has since moved to`() = runTest {
+        val feed = Feed(session())
+        val model = makeModel(feed)
+        model.load()
+        val tapped = model.s.current!!.key
+        model.show("calendar")
+
+        model.answer("done", expected = tapped)
+        assertTrue(feed.decisions.isEmpty())
+
+        model.answer("done", expected = "calendar")
+        assertEquals("calendar", feed.decisions.single().stepKey)
+    }
+
     @Test fun `skipping is a real answer`() = runTest {
         val feed = Feed(session())
         val model = makeModel(feed)

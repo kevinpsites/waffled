@@ -187,8 +187,10 @@ class PlanningFamilyNightModel(
      * turn; dropping it would leave words on screen that were never kept.
      */
     suspend fun write(body: JsonObject, weekStart: String): Boolean {
+        val waited = _state.value.busy
         while (_state.value.busy) _state.first { !it.busy }
-        _state.update { it.copy(busy = true, errorMessage = null) }
+        // After a wait, any error is the earlier line's and nobody has seen it yet.
+        _state.update { it.copy(busy = true, errorMessage = if (waited) it.errorMessage else null) }
         try {
             saveOccurrence(body)
         } catch (e: CancellationException) {

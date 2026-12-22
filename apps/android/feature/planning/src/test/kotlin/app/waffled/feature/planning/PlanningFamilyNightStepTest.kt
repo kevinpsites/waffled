@@ -75,6 +75,7 @@ class PlanningFamilyNightStepTest {
     private class Feed(var board: PlanningFamilyNightBoard) {
         var fetchFails = false
         var saveFails = false
+        var failOnlyFirst = false
         var fetchCount = 0
         var gate: CompletableDeferred<Unit>? = null
         val bodies = mutableListOf<JsonObject>()
@@ -88,7 +89,7 @@ class PlanningFamilyNightStepTest {
             saveOccurrence = {
                 bodies += it
                 gate?.await()
-                if (saveFails) throw Rejected()
+                if (saveFails && (!failOnlyFirst || bodies.size == 1)) throw Rejected()
             },
             fetchWeekEvents = { _, _ -> emptyList() },
         )
@@ -273,6 +274,21 @@ class PlanningFamilyNightStepTest {
         assertTrue(first.await() && second.await())
         assertEquals(2, feed.bodies.size)
         assertFalse(model.state.value.busy)
+    }
+
+    @Test fun `a waiting line doesn't wipe the failure of the one before it`() = runTest {
+        val feed = Feed(board()).apply { gate = CompletableDeferred(); saveFails = true }
+        val model = feed.model()
+        model.load("2026-09-06")
+        val first = async { model.write(FamilyNightBodies.setTheme("2026-09-09", "pizza"), "2026-09-06") }
+        val second = async { model.write(FamilyNightBodies.setDetail("2026-09-09", "treat", "ice cream"), "2026-09-06") }
+        runCurrent()
+        feed.failOnlyFirst = true
+        feed.gate!!.complete(Unit)
+
+        assertFalse(first.await())
+        assertTrue(second.await())
+        assertNotNull(model.state.value.errorMessage)
     }
 
     @Test fun `a write that lands rereads rather than patching locally`() = runTest {

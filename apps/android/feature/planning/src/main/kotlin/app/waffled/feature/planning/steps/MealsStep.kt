@@ -69,8 +69,9 @@ import app.waffled.feature.planning.PlanningStepProps
 import app.waffled.feature.planning.api.PlanningMealsApi
 import app.waffled.feature.planning.planningOptionChrome
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The one place the Meals model is built, so the body and the footer build the same thing. */
 internal fun mealsStepModel(props: PlanningStepProps): PlanningMealsModel =
@@ -124,6 +125,7 @@ fun MealsStepBody(props: PlanningStepProps) {
     var groceryList by remember { mutableStateOf(false) }
     val frozen = props.busy || state.busy
 
+    LaunchedEffect(recipes) { recipes.load() }
     LaunchedEffect(storeKey) { model.enter(props.weekStart, PlanningMealsCrumb.dates(props.step.data)) }
     // One push after every applied read and landed write; null passes straight through here
     // (unlike Goals) because it is the real answer "the app picked nothing".
@@ -212,13 +214,9 @@ fun MealsStepBody(props: PlanningStepProps) {
         val libState by recipes.state.collectAsState()
         // The planner takes the library once, as it opens, to fill a night the AI can't. A slow
         // server doesn't hold it back for long.
-        var libraryReady by remember { mutableStateOf(false) }
+        var libraryReady by remember { mutableStateOf(libState.recipes.isNotEmpty()) }
         LaunchedEffect(Unit) {
-            launch {
-                recipes.load()
-                libraryReady = true
-            }
-            delay(LIBRARY_WAIT_MS)
+            withTimeoutOrNull(LIBRARY_WAIT_MS) { recipes.state.first { !it.loading } }
             libraryReady = true
         }
         val weekStart by env.sync.householdWeekStart.collectAsState()

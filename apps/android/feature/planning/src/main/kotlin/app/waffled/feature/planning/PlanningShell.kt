@@ -498,6 +498,8 @@ private fun SessionFooter(
     LaunchedEffect(typing) { if (!typing) focus.clearFocus() }
     fun answer(how: String) {
         val finishLine = typing
+        val tapped = state.current?.key ?: return
+        val session = state.session?.id
         focus.clearFocus()
         scope.launch {
             if (finishLine) {
@@ -510,7 +512,8 @@ private fun SessionFooter(
                     ui.answering = false
                 }
             }
-            model.answer(how)
+            // The agenda and the week stay usable during the wait.
+            if (model.state.value.session?.id == session) model.answer(how, expected = tapped)
         }
     }
     Column(Modifier.fillMaxWidth().background(WF.colors.card)) {
