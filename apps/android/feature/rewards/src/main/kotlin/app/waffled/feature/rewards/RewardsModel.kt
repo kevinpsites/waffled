@@ -29,7 +29,14 @@ data class RewardsEconomy(
     val pending: List<RewardsApi.RewardRedemption> = emptyList(),
     /** Archived rewards — always empty for someone without `reward.manage`. */
     val archived: List<RewardsApi.Reward> = emptyList(),
-)
+) {
+    /**
+     * Has this person already asked for this reward? The stars stay in their balance until a
+     * parent approves, and the server accepts a second request, which would spend them twice.
+     */
+    fun isRequested(rewardId: String, personId: String): Boolean =
+        pending.any { it.rewardId == rewardId && it.personId == personId }
+}
 
 /**
  * REST-backed state for the Rewards tab — the port of the iOS `RewardsModel`.

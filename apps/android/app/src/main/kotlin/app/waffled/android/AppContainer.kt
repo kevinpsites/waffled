@@ -1,5 +1,8 @@
 package app.waffled.android
 
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -164,16 +167,19 @@ class AppContainer(context: Context) {
      */
     fun newSessionScope(endCook: Boolean = true) {
         if (endCook) cookStore.forget()
-        _syncError.value = null
+        _refusedWrite.value = null
         val fresh = Any()
         _sessionScope.value = fresh
         sessionKey = fresh
     }
 
-    private val _syncError = MutableStateFlow<String?>(null)
+    private val _refusedWrite = MutableStateFlow<String?>(null)
 
-    /** This session's last sync failure, for the Sync sheet. */
-    val syncError: StateFlow<String?> = _syncError.asStateFlow()
+    /** What is wrong with sync now, or the last change this session had refused, for the Sync sheet. */
+    val syncError: StateFlow<String?> by lazy {
+        combine(syncManager.lastError, _refusedWrite) { broken, refused -> broken ?: refused }
+            .stateIn(appScope, SharingStarted.Eagerly, null)
+    }
 
     /** Per-device choices — the iOS `@AppStorage` keys, so the meaning matches. */
     val devicePrefs: DevicePrefs = DevicePrefs(prefs)
@@ -220,12 +226,11 @@ class AppContainer(context: Context) {
             connector = WaffledConnector(KtorSyncBackend(httpClient, auth)),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         ).also { manager ->
-            appScope.launch { manager.lastError.collect { it?.let { e -> _syncError.value = e } } }
             appScope.launch {
                 manager.lastUploadRejection.collect { r ->
                     if (r == null) return@collect
                     Log.w("WaffledSync", "Dropped a write the server refused (${r.status}): ${r.message}")
-                    _syncError.value = r.message
+                    _refusedWrite.value = r.message
                 }
             }
         }

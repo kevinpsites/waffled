@@ -1,5 +1,6 @@
 package app.waffled.feature.family
 
+import app.waffled.core.design.OnReturn
 import app.waffled.core.model.RhythmMark
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.animation.AnimatedVisibility
@@ -124,6 +125,8 @@ fun PersonScreen(
     onTrade: (() -> Unit)? = null,
     slots: PersonSpotlightSlots = PersonSpotlightSlots(),
     kiosk: Boolean = false,
+    /** Reloads the page when it changes, as coming back to it does. */
+    refreshKey: Any? = null,
 ) {
     val s by model.state.collectAsStateWithLifecycle()
     val coroutines = rememberCoroutineScope()
@@ -136,7 +139,7 @@ fun PersonScreen(
     }
     val reload: () -> Unit = { coroutines.launch { model.load() } }
 
-    LaunchedEffect(model.personId) { model.load() }
+    OnReturn(model.personId, refreshKey) { model.load() }
 
     val day: @Composable () -> Unit = {
         DayList(

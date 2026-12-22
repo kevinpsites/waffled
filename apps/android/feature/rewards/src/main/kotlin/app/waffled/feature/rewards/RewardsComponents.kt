@@ -171,6 +171,8 @@ fun SavingTowardCard(
     onChange: () -> Unit,
     onRedeem: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Asked for and waiting for a parent: said in place of Redeem. */
+    requested: Boolean = false,
 ) {
     // Per device, like iOS `waffled.savingJar`.
     val prefs = LocalContext.current.getSharedPreferences("waffled.rewards", Context.MODE_PRIVATE)
@@ -186,7 +188,8 @@ fun SavingTowardCard(
                 jar = it
                 prefs.edit().putBoolean(JAR_KEY, it).apply()
             },
-            canRedeem = canRedeem,
+            canRedeem = canRedeem && !requested,
+            requested = requested,
             onChange = onChange,
             onRedeem = onRedeem,
             modifier = modifier,
@@ -204,6 +207,7 @@ private fun SavingHero(
     jar: Boolean,
     onJar: (Boolean) -> Unit,
     canRedeem: Boolean,
+    requested: Boolean,
     onChange: () -> Unit,
     onRedeem: () -> Unit,
     modifier: Modifier = Modifier,
@@ -272,7 +276,9 @@ private fun SavingHero(
                     }
                 }
                 Text(
-                    text = if (ready) {
+                    text = if (requested) {
+                        "⏳ Waiting for a parent’s OK"
+                    } else if (ready) {
                         "Ready to redeem! 🎉"
                     } else {
                         "${saving.have} of ${saving.cost} $symbol · " +

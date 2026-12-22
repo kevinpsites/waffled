@@ -440,4 +440,12 @@ class RewardsModelTest {
         assertFalse(model.error)
         assertFalse(model.loaded)
     }
+
+    @Test
+    fun aRewardWaitingForAParentCountsAsRequestedForThatPersonOnly() {
+        val asked = RewardsEconomy(pending = listOf(RewardsApi.RewardRedemption(id = "x", rewardId = "r1", personId = "kid")))
+        assertTrue(asked.isRequested("r1", "kid"))
+        assertFalse(asked.isRequested("r1", "other"))
+        assertFalse(asked.isRequested("r2", "kid"))
+    }
 }

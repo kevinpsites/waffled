@@ -86,6 +86,8 @@ private fun sessionViewModelFactory(container: AppContainer) =
                 onSessionChanged = container::newSessionScope,
                 _phase = container.sessionPhase,
                 onExpired = {
+                    // First, or an event arriving now would set this person's reminders again.
+                    container.identity.clear()
                     container.eventReminders.clearEventReminders()
                     container.kioskMode.onPersonSessionExpired()
                 },

@@ -185,6 +185,7 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
     val modules by sync.modules.collectAsStateWithLifecycle()
     val viewer by container.identity.viewer.collectAsStateWithLifecycle()
     val scope by container.sessionScope.collectAsStateWithLifecycle()
+    val revisions by container.refreshBus.state.collectAsStateWithLifecycle()
     val coroutines = rememberCoroutineScope()
     var awarding by remember { mutableStateOf(false) }
 
@@ -215,6 +216,8 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
         onAdd = { actions.capture(false) },
         modifier = modifier,
         kiosk = actions.isKiosk,
+        // Not Chores: this page's own ticks bump it, and a reload would undo one still being saved.
+        refreshKey = revisions[RefreshDomain.Goals] to revisions[RefreshDomain.Rewards],
         onTrade = if (conversions.isNotEmpty() && RewardsAccess.maySpend(viewer, personId)) ({ trading = true }) else null,
         onAward = if (RewardsAccess.canGrant(viewer)) ({ awarding = true }) else null,
         slots = PersonSpotlightSlots(
@@ -246,11 +249,10 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
             event = event,
             initialDate = LocalDate.now(zone),
             writer = sync,
+            refreshBus = container.refreshBus,
             onDismiss = { editing = null },
             onSaved = {
                 editing = null
-                // The event may count toward a goal.
-                container.refreshBus.bump(RefreshDomain.Goals)
                 coroutines.launch { container.countdownsModel.loadAfterQueuedWrite() }
                 coroutines.launch { model.load() }
             },
@@ -302,6 +304,8 @@ private fun SavingTowardSlot(
     var redeeming by remember { mutableStateOf(false) }
     var redeemError by remember { mutableStateOf<String?>(null) }
     val saving = overview.savingToward
+    val economy by container.rewardsModel.state.collectAsStateWithLifecycle()
+    val requested = saving != null && economy.value?.isRequested(saving.id, personId) == true
     val currency = overview.currencies.firstOrNull { it.key == saving?.currency }
         ?: overview.currencies.firstOrNull { it.isDefault }
     val symbolFor = { key: String ->
@@ -315,13 +319,15 @@ private fun SavingTowardSlot(
         // The pin is a personal nudge, not spending, so anyone may set it.
         canPick = overview.rewardShop.isNotEmpty(),
         canRedeem = canRedeem,
+        requested = requested,
         onChange = { picking = true },
         onRedeem = {
-            // Held until the reload lands: the button still looks affordable until then.
-            if (saving != null && !redeeming) {
+            // Held until both reloads land: the button still looks affordable until then.
+            if (saving != null && !redeeming && !requested) {
                 redeeming = true
                 coroutines.launch {
                     redeemError = container.rewardsModel.redeem(rewardId = saving.id, personId = personId)
+                    container.rewardsModel.load()
                     reload()
                     redeeming = false
                 }
