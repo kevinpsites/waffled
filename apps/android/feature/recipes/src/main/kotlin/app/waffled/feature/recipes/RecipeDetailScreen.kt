@@ -1,104 +1,108 @@
 package app.waffled.feature.recipes
 
-import app.waffled.core.model.HouseholdWeekStart
+import android.content.Context
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.AddShoppingCart
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoveToInbox
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.design.DisclosureChevron
+import app.waffled.core.design.FullBleedBand
+import app.waffled.core.design.Pill
 import app.waffled.core.design.SectionLabel
+import app.waffled.core.design.ServingsStepper
+import app.waffled.core.design.TimerPill
 import app.waffled.core.design.WF
+import app.waffled.core.design.WaffledActionPill
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.WaffledIcons
 import app.waffled.core.design.WaffledLoading
-import app.waffled.core.design.WaffledPrimaryCTA
+import app.waffled.core.design.WaffledPillSwitch
 import app.waffled.core.design.WaffledTextField
-import app.waffled.core.design.wfShadow3
-import kotlinx.coroutines.launch
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.AddShoppingCart
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.automirrored.outlined.Label
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.mutableFloatStateOf
-import app.waffled.core.design.DisclosureChevron
 import app.waffled.core.design.wfDashedBorder
+import app.waffled.core.food.CookbookMealCard
+import app.waffled.core.food.CookbookRecipeCard
+import app.waffled.core.model.HouseholdWeekStart
+import app.waffled.feature.recipes.RecipeDetailLayout.Section
+import app.waffled.feature.recipes.RecipeDetailLayout.TopAction
+import kotlinx.coroutines.launch
 
 /**
- * Full-screen recipe detail — the phone layout of iOS `RecipeDetailView`.
+ * The recipe page: a full-width photo, a title band with the page's actions, then ingredients,
+ * method, notes with the cook log, pairings and meals. It lays itself out by width, so a phone,
+ * a tablet and a tablet pane share it: two columns from 900dp ([RecipeDetailLayout]).
  *
- * Hero, title + metadata chips, a cooked tally, the Cook button, the ingredient list with
- * a servings scaler and an "on hand" banner, the numbered method (each step note-able),
- * and your-notes. Tags, notes and substitutions are editable here; they read-modify-write
- * the recipe's overrides blob (see [RecipeOverrideEdits]).
- *
- * **Scope:** phone layout only — the iPad two-column split is not ported.
+ * The host shows the pantry sheet when `model.pantryReconcile` fills, which is only once the
+ * rate-and-note sheet has closed.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecipeDetailScreen(
     model: RecipeDetailModel,
@@ -108,7 +112,7 @@ fun RecipeDetailScreen(
     onCook: (RecipeDetailModel.State) -> Unit = {},
     /** Open the editor seeded with this recipe. */
     onEdit: ((RecipeDetailDTO) -> Unit)? = null,
-    /** Open the Meal Builder with this recipe already the plate's main. */
+    /** Open the Meal Builder with this recipe on the plate, in its own course's slot. */
     onBuildMealAround: ((RecipeSummary) -> Unit)? = null,
     /** Hand compiled Markdown to the platform share sheet. */
     onShare: ((RecipeMarkdown) -> Unit)? = null,
@@ -116,287 +120,151 @@ fun RecipeDetailScreen(
     autoCook: Boolean = false,
     /** The household's `week_start`, so "This week" in the schedule sheet matches the planner. */
     householdWeekStart: HouseholdWeekStart? = null,
+    /** Open a recipe this one pairs with. */
+    onOpenRecipe: ((CookbookRecipeCard) -> Unit)? = null,
+    /** Open a meal that includes this recipe. */
+    onOpenMeal: ((CookbookMealCard) -> Unit)? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val r = state.recipe
 
-    val scroll = rememberScrollState()
-    // The title's bottom edge inside its own column, which starts below the hero.
-    var titleBottom by remember { mutableFloatStateOf(0f) }
-    val heroHeight = with(LocalDensity.current) { (HERO_HEIGHT + 32.dp).toPx() }
-    val titleGone by remember(heroHeight) { derivedStateOf { scroll.value > heroHeight + titleBottom } }
-    var showMenu by remember { mutableStateOf(false) }
-    var confirmingDelete by remember { mutableStateOf(false) }
-    var scheduling by remember { mutableStateOf(false) }
-    var pickingGrocery by remember { mutableStateOf(false) }
-    var editingTags by remember { mutableStateOf(false) }
-    var stepNoteFor by remember { mutableStateOf<Int?>(null) }
-    var subFor by remember { mutableStateOf<RecipeIngredientDTO?>(null) }
-    var tagsExpanded by remember { mutableStateOf(false) }
+    var scheduling by rememberSaveable { mutableStateOf(false) }
+    var pickingGrocery by rememberSaveable { mutableStateOf(false) }
+    var confirmingDelete by rememberSaveable { mutableStateOf(false) }
+    var confirmingDiscard by rememberSaveable { mutableStateOf(false) }
+    var stepNoteFor by rememberSaveable { mutableStateOf<Int?>(null) }
+    var subFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var loggingCook by rememberSaveable { mutableStateOf(false) }
+    var editingCook by rememberSaveable { mutableStateOf<String?>(null) }
+    var addingToCollection by rememberSaveable { mutableStateOf(false) }
+    var editingPairings by rememberSaveable { mutableStateOf(false) }
     var sharePreparing by remember { mutableStateOf(false) }
-    var notesDraft by remember(r.id) { mutableStateOf(r.userNotes.orEmpty()) }
-    // Seed the notes draft from the LOADED recipe, not the summary this screen opened
-    // with. A caller can hand us a `RecipeSummary.placeholder` (the Today card, the
-    // planner), whose `userNotes` is empty — which leaves the draft empty while the real
-    // recipe has notes, makes "Save notes" appear, and PATCHes them away on a tap.
-    // Guarded on the draft still being untouched, so it never overwrites typing.
+    var autoStarted by rememberSaveable { mutableStateOf(false) }
+
+    var notesDraft by rememberSaveable(r.id) { mutableStateOf(r.userNotes.orEmpty()) }
+    // A placeholder opens this page with no notes. Left empty, "Save notes" would appear over
+    // the loaded ones and wipe them. An untouched draft only, so typing is never overwritten.
     LaunchedEffect(state.loading) {
         if (!state.loading && notesDraft.isEmpty()) notesDraft = r.userNotes.orEmpty()
     }
 
     LaunchedEffect(model.id) {
+        // Separate, so the cook log and pairings never hold up Cook Mode.
+        launch { model.loadCooks() }
+        launch { model.loadPairings() }
         model.load()
-        // Feeds the library's "Recently viewed" rail. Once per visit.
+        if (autoCook && !autoStarted && model.state.value.steps.isNotEmpty()) {
+            autoStarted = true
+            onCook(model.state.value)
+        }
+        // Feeds the "Recently viewed" rail.
         model.recordView()
-        if (autoCook && model.state.value.steps.isNotEmpty()) onCook(model.state.value)
     }
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(WF.colors.canvas)
-            .statusBarsPadding(),
-    ) {
-        // A plain top row rather than Material3's TopAppBar: this screen is pushed inside
-        // a host that owns its own chrome, and the M3 bar draws from a colour scheme this
-        // app deliberately does not populate.
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                "Back",
-                tint = WF.colors.ink2,
-                modifier = Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onBack).padding(8.dp),
-            )
-            // Names the recipe once its own title has scrolled away.
-            Text(
-                text = if (titleGone) r.title else "",
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-                color = WF.colors.ink,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                imageVector = if (r.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                contentDescription = if (r.isFavorite) "Unfavourite" else "Favourite",
-                tint = if (r.isFavorite) WF.colors.primary else WF.colors.ink2,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable { scope.launch { model.toggleFavorite() } }
-                    .padding(8.dp),
-            )
-            Box {
-                Icon(
-                    Icons.Filled.MoreHoriz,
-                    "More",
-                    tint = WF.colors.ink2,
-                    modifier = Modifier.size(36.dp).clip(CircleShape).clickable { showMenu = true }.padding(8.dp),
-                )
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false },
-                    containerColor = WF.colors.card,
-                ) {
-                    MenuRow("Schedule…", Icons.Outlined.CalendarMonth) { showMenu = false; scheduling = true }
-                    // Disabled until the ingredients land: this menu is live from the
-                    // first frame, while the sheet builds its whole state from them, so
-                    // an early tap opened it empty. See RecipeGroceryPick.canAdd.
-                    MenuRow("Add to grocery list", Icons.Outlined.AddShoppingCart, enabled = RecipeGroceryPick.canAdd(state.ingredients)) {
-                        showMenu = false
-                        pickingGrocery = true
-                    }
-                    MenuRow("Tags & dietary", Icons.AutoMirrored.Outlined.Label) { showMenu = false; editingTags = true }
-                    onBuildMealAround?.let {
-                        MenuRow("Build a meal around this", Icons.Outlined.Layers) { showMenu = false; it(r) }
-                    }
-                    onShare?.let { share ->
-                        MenuRow(
-                            if (sharePreparing) "Preparing…" else "Share recipe",
-                            Icons.Outlined.Share,
-                            enabled = !sharePreparing,
-                        ) {
-                            showMenu = false
-                            sharePreparing = true
-                            scope.launch {
-                                model.shareMarkdown()?.let(share)
-                                sharePreparing = false
-                            }
-                        }
-                    }
-                    onEdit?.let {
-                        MenuRow("Edit recipe", Icons.Outlined.Edit) {
-                            showMenu = false
-                            it(RecipeDetailDTO(r, state.ingredients, state.steps))
-                        }
-                    }
-                    MenuRow("Delete recipe", Icons.Outlined.Delete, destructive = true) {
-                        showMenu = false
-                        confirmingDelete = true
-                    }
+    val units = rememberRecipeUnits(state.ingredients)
+    val actions = DetailActions(
+        favorite = { scope.launch { model.toggleFavorite() } },
+        grocery = { pickingGrocery = true },
+        edit = onEdit?.let { { it(RecipeDetailDTO(r, state.ingredients, state.steps)) } },
+        schedule = { scheduling = true },
+        share = onShare?.let { share ->
+            {
+                sharePreparing = true
+                scope.launch {
+                    model.shareMarkdown()?.let(share)
+                    sharePreparing = false
                 }
             }
-        }
+        },
+        delete = { confirmingDelete = true },
+        canAddGrocery = RecipeGroceryPick.canAdd(state.ingredients),
+        sharePreparing = sharePreparing,
+    )
 
-        Column(
-            Modifier
-                .verticalScroll(scroll)
-                .padding(16.dp)
-                // Screens scroll UNDER the tab bar.
-                .padding(bottom = WF.spacing.tabBarClearance),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+    BoxWithConstraints(modifier.fillMaxSize().background(WF.colors.canvas)) {
+        val page = maxWidth
+        val compact = page.value < RecipeDetailLayout.COMPACT_LIMIT
+        val edge = if (compact) 16.dp else 24.dp
+        val photoHeight = if (compact) 250.dp else 320.dp
+        val scroll = rememberScrollState()
+
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = WF.spacing.tabBarClearance)) {
             RecipeHero(
                 imageUrl = model.heroUrl,
                 cacheKey = model.heroCacheKey,
                 emoji = r.emoji,
                 category = r.category,
-                modifier = Modifier.clip(RoundedCornerShape(WF.radius.lg)),
-                height = HERO_HEIGHT,
-                emojiSize = 64,
+                height = photoHeight,
+                emojiSize = 84,
             )
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    r.title,
-                    Modifier.onGloballyPositioned { titleBottom = it.positionInParent().y + it.size.height },
-                    style = WF.type.hero,
-                    color = WF.colors.ink,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    // Prep + cook broken out here; the library card shows the combined total.
-                    r.prepTimeMinutes?.let { MetaBit("🔪", "$it min prep") }
-                    r.cookTimeMinutes?.let { MetaBit("🔥", "$it min cook") }
-                    MetaBit("🍽️", "Serves ${model.baseServings}")
-                    if (state.steps.isNotEmpty()) MetaBit("🪜", "${state.steps.size} steps")
-                    r.sourceName?.let { MetaBit("📖", it) }
-                }
-
-                // Progressive disclosure: three chips + a "+N more" toggle, with the
-                // free-text hashtags on a quiet line beneath — so the tags stop shouting
-                // over the recipe.
-                val all = model.chips
-                val shown = if (tagsExpanded) all else all.take(3)
-                if (all.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        for (c in shown) TagChip(c.text, style = c.style)
-                        if (all.size > 3) {
-                            Text(
-                                text = if (tagsExpanded) "Show less" else "+${all.size - shown.size} more",
-                                modifier = Modifier
-                                    .wfDashedBorder(WF.colors.hair, WF.radius.pill, 1.dp)
-                                    .clip(RoundedCornerShape(WF.radius.pill))
-                                    .clickable { tagsExpanded = !tagsExpanded }
-                                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                                style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                                color = WF.colors.ink3,
-                            )
-                        }
-                    }
-                }
-                if (model.hashtags.isNotEmpty()) {
-                    Text(
-                        text = model.hashtags.joinToString(" · ") { "#$it" },
-                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                        color = WF.colors.ink3,
-                    )
-                }
-            }
-
-            // The one primary action — the first thing your eye lands on after the title.
-            if (state.steps.isNotEmpty()) {
-                val shape = RoundedCornerShape(WF.radius.pill)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .wfShadow3(shape)
-                        .background(WF.colors.ink, shape)
-                        .clip(shape)
-                        .clickable { onCook(state) }
-                        .padding(vertical = 16.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("👨‍🍳", style = TextStyle(fontSize = 18.sp))
-                    Spacer(Modifier.width(9.dp))
-                    Text(
-                        "Cook Mode",
-                        style = TextStyle(fontSize = 16.5.sp, fontWeight = FontWeight.Black),
-                        // On a solid `ink` fill, never literal white.
-                        color = WF.colors.onInk,
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = state.message
-                        ?: if (r.cookedCount > 0) "👨‍🍳 Cooked ${r.cookedCount}×" else "Not cooked yet",
-                    modifier = Modifier.weight(1f),
-                    style = TextStyle(
-                        fontSize = 13.sp,
-                        fontWeight = if (state.message != null) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
-                    color = if (state.message != null) WF.colors.primary else WF.colors.ink3,
-                )
-                Text(
-                    text = "✓ Mark cooked",
-                    modifier = Modifier
-                        .background(WF.colors.panel, RoundedCornerShape(WF.radius.pill))
-                        .clip(RoundedCornerShape(WF.radius.pill))
-                        .clickable { scope.launch { model.markCooked() } }
-                        .padding(horizontal = 13.dp, vertical = 8.dp),
-                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                    color = WF.colors.ink,
-                )
-            }
-
+            TitleBand(
+                state = state,
+                servings = model.baseServings,
+                edge = edge,
+                page = page,
+                onCook = { onCook(state) },
+                onMarkCooked = { loggingCook = true },
+                onCollection = { addingToCollection = true },
+                onKeep = { scope.launch { model.keep() } },
+                onDiscard = { confirmingDiscard = true },
+            )
             when {
-                state.loading && state.ingredients.isEmpty() && state.steps.isEmpty() ->
-                    WaffledLoading(top = 30.dp)
+                state.loading && state.ingredients.isEmpty() && state.steps.isEmpty() -> WaffledLoading(top = 50.dp)
 
-                state.error && state.ingredients.isEmpty() -> Text(
-                    text = "Couldn’t load this recipe.",
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                    style = TextStyle(fontSize = 14.sp),
+                state.error && state.ingredients.isEmpty() && state.steps.isEmpty() -> Text(
+                    "Couldn’t load this recipe.",
+                    Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                    style = WF.type.size(14.sp),
                     color = WF.colors.ink3,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    textAlign = TextAlign.Center,
                 )
 
-                else -> {
-                    if (state.ingredients.isNotEmpty()) {
-                        IngredientsCard(
-                            model = model,
-                            state = state,
-                            onToggle = model::toggleChecked,
-                            onSub = { subFor = it },
-                        )
-                        OnHandBannerRow(model.banner()) { pickingGrocery = true }
-                    }
-                    if (state.steps.isNotEmpty()) {
-                        val notes = remember(r, state.steps) {
-                            state.steps.associate { it.stepNumber to model.noteFor(it.stepNumber) }
+                else -> Sections(page, edge, showDelete = !compact, onDelete = actions.delete) { section, inset ->
+                    when (section) {
+                        Section.Ingredients -> if (state.ingredients.isNotEmpty()) {
+                            Column(inset, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                IngredientsCard(model, state, units, onSub = { subFor = it.name })
+                                OnHandBannerRow(model.banner()) { pickingGrocery = true }
+                            }
                         }
-                        MethodCard(state.steps, notes) { stepNoteFor = it }
+
+                        Section.Method -> if (state.steps.isNotEmpty()) {
+                            val notes = remember(r, state.steps) {
+                                state.steps.associate { it.stepNumber to model.noteFor(it.stepNumber) }
+                            }
+                            MethodCard(state, notes, model.ratio, units.shown, inset) { stepNoteFor = it }
+                        }
+
+                        Section.Notes -> NotesCard(
+                            source = r.notes,
+                            draft = notesDraft,
+                            saved = r.userNotes.orEmpty(),
+                            cooks = state.cooks,
+                            modifier = inset,
+                            onDraft = { notesDraft = it },
+                            onSave = { model.saveNotes(notesDraft) },
+                            onEditCook = { editingCook = it },
+                        )
+
+                        Section.Pairings -> state.pairings?.let {
+                            PairingsShelf(it, page, edge, onEdit = { editingPairings = true }, onOpen = onOpenRecipe)
+                        }
+
+                        Section.Meals -> IncludedMealsShelf(
+                            meals = r.meals,
+                            addLabel = RecipeDetailCopy.mealTileLabel(r.course),
+                            page = page,
+                            edge = edge,
+                            onOpen = onOpenMeal,
+                            onAdd = onBuildMealAround?.let { { it(r) } },
+                        )
                     }
-                    NotesCard(
-                        notes = r.notes,
-                        draft = notesDraft,
-                        saved = r.userNotes.orEmpty(),
-                        onDraft = { notesDraft = it },
-                        onSave = { model.saveNotes(notesDraft) },
-                    )
                 }
             }
         }
+
+        DetailTopBar(r.title, r.isFavorite, compact, scroll, photoHeight, onBack, actions)
     }
 
     // ---- sheets ----------------------------------------------------------------
@@ -409,8 +277,7 @@ fun RecipeDetailScreen(
             onSchedule = { date, mealType -> model.schedule(date, mealType) },
         )
     }
-
-    if (pickingGrocery) {
+    if (pickingGrocery && state.ingredients.isNotEmpty()) {
         RecipeGrocerySheet(
             title = r.title,
             ingredients = state.ingredients,
@@ -419,7 +286,6 @@ fun RecipeDetailScreen(
             onAdd = { ids -> scope.launch { model.addToGrocery(ids) } },
         )
     }
-
     stepNoteFor?.let { step ->
         StepNoteSheet(
             stepNumber = step,
@@ -428,8 +294,7 @@ fun RecipeDetailScreen(
             onSave = { text -> model.saveStepNote(step, text) },
         )
     }
-
-    subFor?.let { ing ->
+    state.ingredients.firstOrNull { it.name == subFor }?.let { ing ->
         IngredientSubSheet(
             ingredientName = ing.name,
             sub = model.subFor(ing),
@@ -437,45 +302,192 @@ fun RecipeDetailScreen(
             onSave = { text -> model.saveSub(ing.name, text) },
         )
     }
-
-    if (editingTags) {
-        TagsEditorSheet(
-            tags = r.addedTags.orEmpty(),
-            dietary = r.dietary.orEmpty(),
-            onDismiss = { editingTags = false },
-            onSave = { tags, dietary -> model.saveTags(tags, dietary) },
+    if (loggingCook) {
+        RateAndNoteSheet(
+            title = r.title,
+            onSave = model::logCook,
+            onDismiss = { loggingCook = false; model.cookSheetClosed() },
+        )
+    }
+    state.cooks?.firstOrNull { it.cook.id == editingCook }?.let { logged ->
+        RateAndNoteSheet(
+            title = r.title,
+            editing = logged.cook,
+            onSave = { body -> model.editCook(logged.cook.id, body) },
+            onDelete = { model.deleteCook(logged.cook.id) },
+            onDismiss = { editingCook = null },
+        )
+    }
+    if (addingToCollection) {
+        AddToCollectionSheet(
+            food = model.food,
+            recipeId = r.id,
+            recipeTitle = r.title,
+            selected = r.collectionIds.orEmpty(),
+            onChange = model::collectionsChanged,
+            onSaved = model::collectionsSaved,
+            onDismiss = { addingToCollection = false },
+        )
+    }
+    state.pairings?.takeIf { editingPairings }?.let { pairings ->
+        EditPairingsSheet(
+            food = model.food,
+            recipeId = r.id,
+            recipeTitle = r.title,
+            pairings = pairings,
+            onSaved = model::pairingsSaved,
+            onDismiss = { editingPairings = false },
         )
     }
 
+    val delete: () -> Unit = { scope.launch { if (model.delete()) onBack() } }
     if (confirmingDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmingDelete = false },
-            containerColor = WF.colors.card,
-            title = { Text("Delete this recipe?", color = WF.colors.ink) },
-            text = {
-                Text(
-                    "This removes “${r.title}” from your recipe library. This can’t be undone.",
-                    color = WF.colors.ink2,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmingDelete = false
-                    scope.launch { if (model.delete()) onBack() }
-                }) {
-                    Text("Delete recipe", color = WF.colors.danger)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmingDelete = false }) {
-                    Text("Cancel", color = WF.colors.ink2)
-                }
-            },
+        RecipeConfirmDialog(
+            title = "Delete this recipe?",
+            body = "This removes “${r.title}” from your recipe library. This can’t be undone.",
+            confirm = "Delete recipe",
+            onDismiss = { confirmingDelete = false },
+            onConfirm = delete,
+        )
+    }
+    if (confirmingDiscard) {
+        RecipeConfirmDialog(
+            title = "Discard this recipe?",
+            body = "“${r.title}” leaves your To try shelf and your cookbook.",
+            confirm = "Discard",
+            cancel = "Keep it",
+            onDismiss = { confirmingDiscard = false },
+            onConfirm = delete,
         )
     }
 }
 
-private val HERO_HEIGHT = 190.dp
+/** What the unit switch shows, and how to flip it. */
+private class RecipeUnitChoice(val shown: MeasureSystem, val choose: (MeasureSystem) -> Unit)
+
+/** The switch is remembered on this device; until someone flips it, a recipe reads as written. */
+@Composable
+private fun rememberRecipeUnits(ingredients: List<RecipeIngredientDTO>): RecipeUnitChoice {
+    val prefs = LocalContext.current.let { context ->
+        remember(context) { context.getSharedPreferences(RecipeUnits.STORAGE_KEY, Context.MODE_PRIVATE) }
+    }
+    var stored by remember(prefs) { mutableStateOf(prefs.getString(UNITS, null).orEmpty()) }
+    val shown = remember(stored, ingredients) { RecipeUnits.displayed(stored, ingredients.map { it.unit }) }
+    return RecipeUnitChoice(shown) {
+        stored = it.stored
+        prefs.edit().putString(UNITS, it.stored).apply()
+    }
+}
+
+private const val UNITS = "units"
+
+// ---- top bar -------------------------------------------------------------------
+
+/** A null action is one the host doesn't offer, so its button isn't drawn. */
+private class DetailActions(
+    val favorite: () -> Unit,
+    val grocery: () -> Unit,
+    val edit: (() -> Unit)?,
+    val schedule: () -> Unit,
+    val share: (() -> Unit)?,
+    val delete: () -> Unit,
+    val canAddGrocery: Boolean,
+    val sharePreparing: Boolean,
+)
+
+/** Clear over the photo; once that has scrolled away it is a bar that names the recipe. */
+@Composable
+private fun DetailTopBar(
+    title: String,
+    isFavorite: Boolean,
+    compact: Boolean,
+    scroll: ScrollState,
+    photoHeight: Dp,
+    onBack: () -> Unit,
+    actions: DetailActions,
+) {
+    // Early by about the bar's own height, so the title band never slides under a clear bar.
+    val past = with(LocalDensity.current) { (photoHeight - 90.dp).toPx() }
+    val solid by remember(past) { derivedStateOf { scroll.value > past } }
+    var menu by remember { mutableStateOf(false) }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(if (solid) WF.colors.canvas else Color.Transparent)
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BarButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", solid, onClick = onBack)
+        Text(
+            if (solid) title else "",
+            Modifier.weight(1f).padding(horizontal = 4.dp),
+            style = WF.type.size(16.sp, FontWeight.SemiBold),
+            color = WF.colors.ink,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        for (action in RecipeDetailLayout.topActions(compact)) when (action) {
+            TopAction.Favorite -> BarButton(
+                if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                if (isFavorite) "Unfavorite" else "Favorite",
+                solid,
+                tint = if (isFavorite) WF.colors.primary else WF.colors.ink,
+                onClick = actions.favorite,
+            )
+            TopAction.Grocery -> BarButton(
+                Icons.Outlined.AddShoppingCart, "Add to grocery list", solid, enabled = actions.canAddGrocery, onClick = actions.grocery,
+            )
+            TopAction.Edit -> actions.edit?.let { BarButton(Icons.Outlined.Edit, "Edit recipe", solid, onClick = it) }
+            TopAction.Schedule -> BarButton(Icons.Outlined.CalendarMonth, "Schedule", solid, onClick = actions.schedule)
+            TopAction.Share -> actions.share?.let {
+                BarButton(Icons.Outlined.Share, "Share recipe", solid, enabled = !actions.sharePreparing, onClick = it)
+            }
+            TopAction.More -> Box {
+                BarButton(Icons.Filled.MoreHoriz, "More", solid) { menu = true }
+                DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = WF.colors.card) {
+                    val pick: (() -> Unit) -> () -> Unit = { action -> { menu = false; action() } }
+                    // Disabled until the ingredients land: the sheet builds its state from them.
+                    MenuRow("Add to grocery list", Icons.Outlined.AddShoppingCart, actions.canAddGrocery, onClick = pick(actions.grocery))
+                    actions.edit?.let { MenuRow("Edit recipe", Icons.Outlined.Edit, onClick = pick(it)) }
+                    MenuRow("Schedule…", Icons.Outlined.CalendarMonth, onClick = pick(actions.schedule))
+                    actions.share?.let {
+                        MenuRow(
+                            if (actions.sharePreparing) "Preparing…" else "Share recipe",
+                            Icons.Outlined.Share,
+                            !actions.sharePreparing,
+                            onClick = pick(it),
+                        )
+                    }
+                    MenuRow("Delete recipe", Icons.Outlined.Delete, destructive = true, onClick = pick(actions.delete))
+                }
+            }
+        }
+    }
+}
+
+/** Over the photo it carries its own disc, since any picture may be behind it. */
+@Composable
+private fun BarButton(
+    icon: ImageVector,
+    label: String,
+    solid: Boolean,
+    tint: Color = WF.colors.ink,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) = Box(
+    Modifier
+        .size(42.dp)
+        .background(if (solid) Color.Transparent else WF.colors.card.copy(alpha = 0.88f), CircleShape)
+        .clip(CircleShape)
+        .clickable(enabled = enabled, onClick = onClick),
+    contentAlignment = Alignment.Center,
+) {
+    Icon(icon, label, Modifier.size(22.dp).alpha(if (enabled) 1f else 0.4f), tint = tint)
+}
 
 @Composable
 private fun MenuRow(
@@ -498,72 +510,189 @@ private fun MenuRow(
     )
 }
 
+// ---- title band ----------------------------------------------------------------
+
 @Composable
-private fun IngredientsCard(
-    model: RecipeDetailModel,
+private fun TitleBand(
     state: RecipeDetailModel.State,
-    onToggle: (String) -> Unit,
-    onSub: (RecipeIngredientDTO) -> Unit,
+    servings: Int,
+    edge: Dp,
+    page: Dp,
+    onCook: () -> Unit,
+    onMarkCooked: () -> Unit,
+    onCollection: () -> Unit,
+    onKeep: () -> Unit,
+    onDiscard: () -> Unit,
 ) {
-    WaffledCard {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Ingredients",
-                    Modifier.weight(1f),
-                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
-                    color = WF.colors.ink,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Servings",
-                        style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.ink3,
-                    )
-                    ScalerGlyph(Icons.Filled.Remove, "Fewer servings") {
-                        model.setServings(model.currentServings - 1)
+    val r = state.recipe
+    val wide = page.value >= RecipeDetailLayout.TWO_COLUMN_MIN_WIDTH
+    val canCook = state.steps.isNotEmpty()
+    FullBleedBand(horizontalPadding = edge) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            RecipeDetailCopy.toTry(r.toTry, r.cookedCount)?.let { ToTryBand(it, onKeep, onDiscard) }
+            if (wide) {
+                Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.Bottom) {
+                    TitleBlock(state, servings, 34, Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        WaffledActionPill("Mark cooked", icon = Icons.Filled.Check, onClick = onMarkCooked)
+                        WaffledActionPill("Add to collection", onClick = onCollection)
+                        if (canCook) WaffledActionPill("Start cooking", icon = Icons.Filled.PlayArrow, prominent = true, onClick = onCook)
                     }
-                    Text(
-                        "${model.currentServings}",
-                        Modifier.widthIn(min = 18.dp),
-                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.ink,
-                    )
-                    ScalerGlyph(Icons.Filled.Add, "More servings") {
-                        model.setServings(model.currentServings + 1)
+                }
+            } else {
+                // At phone widths both labels only fit side by side in the smaller pill.
+                val small = page.value < RecipeDetailLayout.COMPACT_LIMIT
+                TitleBlock(state, servings, 28)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (canCook) {
+                        WaffledActionPill(
+                            "Start cooking", Modifier.fillMaxWidth(), Icons.Filled.PlayArrow, prominent = true, onClick = onCook,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        WaffledActionPill("Mark cooked", Modifier.weight(1f), Icons.Filled.Check, compact = small, onClick = onMarkCooked)
+                        WaffledActionPill("Add to collection", Modifier.weight(1f), compact = small, onClick = onCollection)
                     }
                 }
             }
-            state.ingredients.forEachIndexed { i, ing ->
-                IngredientRow(
-                    ing = ing,
-                    amount = model.amountText(ing),
-                    name = model.subFor(ing) ?: model.nameText(ing),
-                    sub = model.subFor(ing),
-                    checked = ing.id in state.checked,
-                    onToggle = { onToggle(ing.id) },
-                    onSub = { onSub(ing) },
-                )
-                if (i < state.ingredients.lastIndex) HorizontalDivider(color = WF.colors.hair)
+            state.message?.let {
+                Text(it, style = WF.type.size(13.sp, FontWeight.SemiBold), color = WF.colors.primaryD)
             }
         }
     }
 }
 
 @Composable
-private fun ScalerGlyph(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
+private fun ToTryBand(band: RecipeDetailCopy.Band, onKeep: () -> Unit, onDiscard: () -> Unit) = Row(
+    Modifier.fillMaxWidth().background(WF.colors.warnT, RoundedCornerShape(WF.radius.md)).padding(12.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
 ) {
-    Box(
-        Modifier.size(26.dp).background(WF.colors.panel, CircleShape).clip(CircleShape).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, label, tint = WF.colors.ink, modifier = Modifier.size(12.dp))
+    Icon(Icons.Outlined.MoveToInbox, null, Modifier.size(20.dp), tint = WF.colors.warn)
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(band.title, style = WF.type.size(15.sp, FontWeight.Bold), color = WF.colors.ink)
+        Text(band.body, style = WF.type.bodySmall, color = WF.colors.ink2)
+    }
+    RecipePillButton("Keep", WF.colors.success, filled = true, onClick = onKeep)
+    RecipePillButton("Discard", WF.colors.danger, onClick = onDiscard)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TitleBlock(state: RecipeDetailModel.State, servings: Int, titleSize: Int, modifier: Modifier = Modifier) {
+    val r = state.recipe
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        DetailTags(remember(r) { RecipeDetailChips.chips(r) }, r.tags.orEmpty())
+        Text(r.title, style = WF.type.serif(titleSize.sp, FontWeight.Bold), color = WF.colors.ink)
+        // The log's newest day, so a back-dated cook reads the same here and in the log.
+        val last = state.cooks?.firstOrNull()?.dateLabel ?: state.lastCooked
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            RecipeTitleMeta.parts(servings, r.totalTimeMinutes, r.cookedCount, last, r.ratings).forEach { part ->
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (part.startsWith("Taste")) Icon(Icons.Filled.Star, null, Modifier.size(14.dp), tint = WF.colors.gold)
+                    Text(part, style = WF.type.size(14.sp), color = WF.colors.ink2)
+                }
+            }
+        }
+    }
+}
+
+/** Four chips and a "+N more", then the free-text tags on one quiet line. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailTags(chips: List<RecipeChip>, hashtags: List<String>) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val shown = if (expanded) chips else chips.take(4)
+    if (chips.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            shown.forEach { TagChip(it.text, style = it.style) }
+            if (chips.size > 4) {
+                Text(
+                    if (expanded) "Show less" else "+${chips.size - shown.size} more",
+                    Modifier
+                        .wfDashedBorder(WF.colors.hair, WF.radius.pill)
+                        .clip(CircleShape)
+                        .clickable { expanded = !expanded }
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                    style = WF.type.size(12.5.sp, FontWeight.SemiBold),
+                    color = WF.colors.ink3,
+                )
+            }
+        }
+    }
+    if (hashtags.isNotEmpty()) {
+        Text(
+            hashtags.joinToString(" · ") { "#$it" },
+            style = WF.type.size(12.sp, FontWeight.SemiBold),
+            color = WF.colors.ink3,
+        )
+    }
+}
+
+// ---- sections ------------------------------------------------------------------
+
+/** Lays the sections out by width. A card gets its side inset; a shelf runs edge to edge. */
+@Composable
+private fun Sections(
+    page: Dp,
+    edge: Dp,
+    showDelete: Boolean,
+    onDelete: () -> Unit,
+    section: @Composable (Section, Modifier) -> Unit,
+) {
+    val plan = remember(page) { RecipeDetailLayout.plan(page.value) }
+    val inset = Modifier.padding(horizontal = edge)
+    Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        if (plan.columns.size > 1) {
+            Row(inset, horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.Top) {
+                plan.columns.forEachIndexed { i, column ->
+                    Column(Modifier.weight(if (i == 0) 0.38f else 0.62f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        column.forEach { section(it, Modifier) }
+                    }
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                plan.columns.first().forEach { section(it, inset) }
+            }
+        }
+        plan.below.forEach { section(it, inset) }
+        // The wide bar has no "more" menu to hold it.
+        if (showDelete) SheetTextButton("Delete recipe", WF.colors.danger, onClick = onDelete)
+    }
+}
+
+@Composable
+private fun CardTitle(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier, style = WF.type.size(20.sp, FontWeight.Bold), color = WF.colors.ink)
+
+@Composable
+private fun IngredientsCard(
+    model: RecipeDetailModel,
+    state: RecipeDetailModel.State,
+    units: RecipeUnitChoice,
+    onSub: (RecipeIngredientDTO) -> Unit,
+) = WaffledCard(padding = 20.dp) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CardTitle("Ingredients", Modifier.weight(1f))
+            ServingsStepper(model.currentServings, onChange = model::setServings)
+        }
+        state.ingredients.forEachIndexed { i, ing ->
+            if (i > 0) HorizontalDivider(color = WF.colors.hair)
+            IngredientRow(
+                ing = ing,
+                amount = model.amountText(ing, units.shown),
+                sub = model.subFor(ing),
+                checked = ing.id in state.checked,
+                onToggle = { model.toggleChecked(ing.id) },
+                onSub = { onSub(ing) },
+            )
+        }
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Amounts follow servings", Modifier.weight(1f), style = WF.type.bodySmall, color = WF.colors.ink2)
+            WaffledPillSwitch(MeasureSystem.entries.map { it to it.label }, units.shown, onSelect = units.choose)
+        }
     }
 }
 
@@ -571,72 +700,51 @@ private fun ScalerGlyph(
 private fun IngredientRow(
     ing: RecipeIngredientDTO,
     amount: String,
-    name: String,
     sub: String?,
     checked: Boolean,
     onToggle: () -> Unit,
     onSub: () -> Unit,
+) = Row(
+    Modifier.fillMaxWidth().alpha(if (checked) 0.6f else 1f),
+    horizontalArrangement = Arrangement.spacedBy(11.dp),
+    verticalAlignment = Alignment.Top,
 ) {
+    // The whole line toggles, not only the circle.
     Row(
-        Modifier.fillMaxWidth().alpha(if (checked) 0.6f else 1f),
+        Modifier.weight(1f).clickable(onClick = onToggle),
         horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Icon(
-            imageVector = if (checked) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-            contentDescription = if (checked) "Uncheck $name" else "Check off $name",
+            if (checked) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+            if (checked) "Checked off" else "Not checked off",
+            Modifier.size(22.dp),
             tint = if (checked) WF.colors.primary else WF.colors.ink3.copy(alpha = 0.55f),
-            modifier = Modifier.size(20.dp).clickable(onClick = onToggle),
         )
-        // Tapping the amount/name also toggles — a bigger target, like the web row.
-        Row(
-            Modifier.weight(1f).clickable(onClick = onToggle),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
+        Text(amount, Modifier.width(70.dp), style = WF.type.size(15.sp, FontWeight.SemiBold), color = WF.colors.ink)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                text = amount,
-                modifier = Modifier.width(58.dp),
-                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-                color = WF.colors.ink2,
-                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                buildAnnotatedString {
+                    append(ing.name)
+                    ing.prepNote?.takeIf { it.isNotEmpty() }?.let {
+                        withStyle(SpanStyle(color = WF.colors.ink2)) { append(", $it") }
+                    }
+                },
+                style = WF.type.body.copy(textDecoration = if (checked) TextDecoration.LineThrough else null),
+                color = WF.colors.ink,
             )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = name,
-                    style = TextStyle(
-                        fontSize = 15.sp,
-                        textDecoration = if (checked) TextDecoration.LineThrough else null,
-                    ),
-                    color = WF.colors.ink,
-                )
-                if (sub != null) {
-                    Text(
-                        "↺ instead of ${ing.name}",
-                        style = TextStyle(fontSize = 12.sp),
-                        color = WF.colors.ink3,
-                    )
-                }
-            }
+            if (sub != null) Text("Swap: $sub", style = WF.type.size(13.sp, FontWeight.Medium), color = WF.colors.ink2)
         }
-        Box(
-            Modifier
-                .size(30.dp)
-                .background(
-                    if (sub != null) WF.colors.ai.copy(alpha = 0.12f) else WF.colors.panel,
-                    CircleShape,
-                )
-                .clip(CircleShape)
-                .clickable(onClick = onSub),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Filled.SwapHoriz,
-                "Substitute ${ing.name}",
-                tint = if (sub != null) WF.colors.ai else WF.colors.ink3,
-                modifier = Modifier.size(14.dp),
-            )
-        }
+    }
+    Box(
+        Modifier
+            .size(32.dp)
+            .background(if (sub != null) WF.colors.ai.copy(alpha = 0.12f) else WF.colors.panel, CircleShape)
+            .clip(CircleShape)
+            .clickable(onClick = onSub),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Filled.SwapHoriz, "Swap ${ing.name}", Modifier.size(16.dp), tint = if (sub != null) WF.colors.ai else WF.colors.ink3)
     }
 }
 
@@ -662,7 +770,7 @@ private fun OnHandBannerRow(copy: OnHandBanner.Copy, onAdd: () -> Unit) {
                 WaffledIcons.Sparkles,
                 null,
                 // White on a saturated coloured fill is the one case the rule allows.
-                tint = androidx.compose.ui.graphics.Color.White,
+                tint = Color.White,
                 modifier = Modifier.size(13.dp),
             )
         }
@@ -687,72 +795,47 @@ private fun OnHandBannerRow(copy: OnHandBanner.Copy, onAdd: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MethodCard(
-    steps: List<RecipeStepDTO>,
+    state: RecipeDetailModel.State,
     /** By step number. A value, so a saved note redraws the card. */
     notes: Map<Int, String?>,
+    ratio: Double,
+    units: MeasureSystem,
+    modifier: Modifier,
     onEditNote: (Int) -> Unit,
-) {
-    WaffledCard {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(
-                "Method",
-                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
-                color = WF.colors.ink,
-            )
-            for (step in steps) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                    Box(
-                        Modifier.size(28.dp).background(WF.colors.panel, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "${step.stepNumber}",
-                            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                            color = WF.colors.ink2,
-                        )
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text(step.instruction, style = TextStyle(fontSize = 15.sp), color = WF.colors.ink)
-                        if (step.ingredients.isNotEmpty() || (step.timerSeconds ?: 0) > 0) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                if (step.ingredients.isNotEmpty()) {
-                                    Text(
-                                        text = buildAnnotatedString {
-                                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Uses: ") }
-                                            append(step.ingredients.joinToString(", "))
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        style = TextStyle(fontSize = 12.5.sp),
-                                        color = WF.colors.ink3,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                step.timerSeconds?.takeIf { it > 0 }?.let {
-                                    Text(
-                                        "⏱ ${CookTimer.mmss(it)}",
-                                        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                                        color = WF.colors.ink2,
-                                    )
-                                }
-                            }
-                        }
-                        notes[step.stepNumber]?.let {
-                            Text("📝 $it", style = TextStyle(fontSize = 13.sp), color = WF.colors.ink2)
-                        }
-                        Text(
-                            text = if (notes[step.stepNumber] == null) "＋ Add note" else "Edit note",
-                            modifier = Modifier.clickable { onEditNote(step.stepNumber) },
-                            style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                            color = WF.colors.ai,
-                        )
+) = WaffledCard(modifier, padding = 20.dp) {
+    CardTitle("Method", Modifier.padding(bottom = 6.dp))
+    state.steps.forEachIndexed { i, step ->
+        if (i > 0) HorizontalDivider(color = WF.colors.hair)
+        val chips = remember(step, state.ingredients, ratio, units) {
+            step.ingredients.map { StepChipText.label(it, state.ingredients, ratio, units) }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(Modifier.size(32.dp).background(WF.colors.panel, CircleShape), contentAlignment = Alignment.Center) {
+                Text("${step.stepNumber}", style = WF.type.size(15.sp, FontWeight.Bold), color = WF.colors.ink)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text(step.instruction, style = TextStyle(fontSize = 16.sp, lineHeight = 22.sp), color = WF.colors.ink)
+                val timer = step.timerSeconds?.takeIf { it > 0 }
+                if (chips.isNotEmpty() || timer != null) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        chips.forEach { Pill(it) }
+                        timer?.let { TimerPill(RecipeDetailCopy.timerLabel(it)) }
                     }
                 }
+                notes[step.stepNumber]?.let { Text("📝 $it", style = WF.type.bodySmall, color = WF.colors.ink2) }
+                Text(
+                    if (notes[step.stepNumber] == null) "＋ Add note" else "Edit note",
+                    Modifier.clickable { onEditNote(step.stepNumber) }.padding(vertical = 4.dp),
+                    style = WF.type.size(12.sp, FontWeight.SemiBold),
+                    color = WF.colors.ai,
+                )
             }
         }
     }
@@ -760,68 +843,79 @@ private fun MethodCard(
 
 @Composable
 private fun NotesCard(
-    notes: String?,
+    source: String?,
     draft: String,
     saved: String,
+    cooks: List<LoggedCook>?,
+    modifier: Modifier,
     onDraft: (String) -> Unit,
     onSave: suspend () -> Boolean,
+    onEditCook: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var showSource by remember { mutableStateOf(false) }
+    var showSource by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    WaffledCard {
+    WaffledCard(modifier, padding = 20.dp) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                "📝 Your notes",
-                style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
-                color = WF.colors.ink,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                CardTitle("Your notes")
+                Text("Kept with this recipe", style = WF.type.bodySmall, color = WF.colors.ink2)
+            }
             WaffledTextField(
                 value = draft,
                 onValueChange = onDraft,
                 placeholder = "e.g. doubles well · use less salt · the kids love this one…",
                 singleLine = false,
-                minHeight = 70.dp,
-                modifier = Modifier.heightIn(min = 70.dp),
+                minHeight = 76.dp,
+                fill = WF.colors.card2,
             )
             if (draft != saved) {
-                if (failed) {
-                    Text(
-                        "Couldn’t save that — try again.",
-                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                        color = WF.colors.danger,
-                    )
+                if (failed) SheetError("Couldn’t save that — try again.")
+                // Not coral: Start cooking is the page's one primary action.
+                RecipePillButton(if (saving) "Saving…" else "Save notes", WF.colors.ink, enabled = !saving) {
+                    saving = true
+                    scope.launch {
+                        failed = !onSave()
+                        saving = false
+                    }
                 }
-                WaffledPrimaryCTA(
-                    "Save notes",
-                    {
-                        saving = true
-                        scope.launch {
-                            failed = !onSave()
-                            saving = false
-                        }
-                    },
-                    isBusy = saving,
-                )
             }
-            if (!notes.isNullOrEmpty()) {
+            if (!source.isNullOrEmpty()) {
                 Row(
-                    Modifier.fillMaxWidth().clickable { showSource = !showSource },
+                    Modifier.fillMaxWidth().clickable { showSource = !showSource }.heightIn(min = 40.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "Recipe notes (from the source)",
                         Modifier.weight(1f),
-                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                        style = WF.type.size(13.sp, FontWeight.SemiBold),
                         color = WF.colors.ink2,
                     )
                     DisclosureChevron(isOpen = showSource)
                 }
-                if (showSource) {
-                    Text(notes, style = TextStyle(fontSize = 13.sp), color = WF.colors.ink2)
+                if (showSource) Text(source, style = WF.type.bodySmall, color = WF.colors.ink2)
+            }
+            if (cooks != null) {
+                SectionLabel("Cook log", Modifier.padding(top = 8.dp))
+                if (cooks.isEmpty()) {
+                    Text("Nothing logged yet. Mark cooked adds a line here.", style = WF.type.bodySmall, color = WF.colors.ink3)
                 }
+                cooks.forEach { CookLogLine(it.row) { onEditCook(it.row.id) } }
             }
         }
     }
+}
+
+@Composable
+private fun CookLogLine(row: CookLogRow, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClickLabel = "Edit or delete this cook", onClick = onClick).heightIn(min = 44.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(row.line, style = WF.type.size(14.sp), color = WF.colors.ink2)
+        row.ratings?.let { Text(it, style = WF.type.size(12.5.sp, FontWeight.Medium), color = WF.colors.ink3) }
+    }
+    Icon(Icons.Outlined.Edit, null, Modifier.size(16.dp), tint = WF.colors.ink3)
 }

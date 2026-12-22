@@ -7,8 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,12 +20,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -38,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +54,6 @@ import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledPrimaryCTA
 import app.waffled.core.design.WaffledSecondaryCTA
 import app.waffled.core.design.WaffledTextField
-import app.waffled.core.design.wfChip
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.TextStyle as JavaTextStyle
@@ -74,7 +73,7 @@ import androidx.compose.foundation.layout.ColumnScope
  * The recipe detail's sheets — the Compose twins of the sheets at the bottom of
  * `apps/ios/.../Features/Meals/RecipeDetailView.swift`.
  *
- * All five are `ModalBottomSheet` (the Material3 control) with `WF.*` inside, rather than
+ * All are `ModalBottomSheet` (the Material3 control) with `WF.*` inside, rather than
  * hand-rolled overlays: the native sheet already handles the drag handle, the scrim, the
  * back gesture and the insets.
  */
@@ -231,7 +230,7 @@ private fun SheetEyebrow(text: String) {
 }
 
 @Composable
-private fun SheetError(text: String) {
+internal fun SheetError(text: String) {
     Text(
         text,
         style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
@@ -426,7 +425,7 @@ fun StepNoteSheet(
     onDismiss: () -> Unit,
     onSave: suspend (String) -> Boolean,
 ) {
-    var text by remember(stepNumber) { mutableStateOf(note.orEmpty()) }
+    var text by rememberSaveable(stepNumber) { mutableStateOf(note.orEmpty()) }
     val focus = rememberInitialFocus()
     SheetForm(
         title = "Step note",
@@ -459,7 +458,7 @@ fun IngredientSubSheet(
     onDismiss: () -> Unit,
     onSave: suspend (String) -> Boolean,
 ) {
-    var text by remember(ingredientName) { mutableStateOf(sub.orEmpty()) }
+    var text by rememberSaveable(ingredientName) { mutableStateOf(sub.orEmpty()) }
     val focus = rememberInitialFocus()
     SheetForm(
         title = "Substitution",
@@ -492,99 +491,9 @@ fun IngredientSubSheet(
 }
 
 /**
- * A lightweight tags + dietary editor — add / remove free tags, toggle common dietary
- * flags. Not a full metadata editor; just the bits worth doing on a phone.
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun TagsEditorSheet(
-    tags: List<String>,
-    dietary: List<String>,
-    onDismiss: () -> Unit,
-    onSave: suspend (List<String>, List<String>) -> Boolean,
-) {
-    var current by remember { mutableStateOf(tags) }
-    var flags by remember { mutableStateOf(dietary.toSet()) }
-    var newTag by remember { mutableStateOf("") }
-
-    val options = remember(flags) { (COMMON_DIETARY + flags).distinct().sorted() }
-
-    fun addTag() {
-        val t = newTag.trim().lowercase()
-        if (t.isNotEmpty() && t !in current) current = current + t
-        newTag = ""
-    }
-
-    SheetForm(
-        title = "Tags & dietary",
-        onDismiss = onDismiss,
-        onSave = { onSave(current, flags.sorted()) },
-    ) {
-        SectionLabel("Tags")
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            for (t in current) {
-                TagChip("#$t", onRemove = { current = current.filterNot { it == t } })
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-            WaffledTextField(
-                value = newTag,
-                onValueChange = { newTag = it },
-                placeholder = "Add a tag…",
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .background(
-                        if (newTag.isBlank()) WF.colors.ink3 else WF.colors.primary,
-                        CircleShape,
-                    )
-                    .clip(CircleShape)
-                    .clickable(enabled = newTag.isNotBlank()) { addTag() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Add,
-                    "Add tag",
-                    // White on a saturated coloured fill.
-                    tint = androidx.compose.ui.graphics.Color.White,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-
-        SectionLabel("Dietary")
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            for (d in options) {
-                val on = d in flags
-                Text(
-                    text = d,
-                    modifier = Modifier
-                        .wfChip(on, WF.colors.ai)
-                        .clickable { flags = if (on) flags - d else flags + d }
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                    color = if (on) WF.colors.ai else WF.colors.ink2,
-                )
-            }
-        }
-    }
-}
-
-private val COMMON_DIETARY = listOf(
-    "vegetarian", "vegan", "gluten-free", "dairy-free", "nut-free", "keto", "paleo", "low-carb",
-)
-
-/**
  * The shared shape of the small editor sheets: a title, a scrolling form, and a
- * Cancel/Save pair. A failed save keeps the sheet, and the typed text, on screen. The pair uses the shared CTAs rather than a hand-rolled toolbar —
+ * Cancel/Save pair. A failed save keeps the sheet, and the typed text, on screen. The pair
+ * uses the shared CTAs rather than a hand-rolled toolbar —
  * `ModalBottomSheet` has no toolbar slot the way a SwiftUI `NavigationStack` does.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -645,3 +554,21 @@ internal fun rememberInitialFocus(): FocusRequester {
     }
     return focus
 }
+
+/** A yes-or-no question before something that can't be undone. */
+@Composable
+internal fun RecipeConfirmDialog(
+    title: String,
+    body: String,
+    confirm: String,
+    onDismiss: () -> Unit,
+    cancel: String = "Cancel",
+    onConfirm: () -> Unit,
+) = AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = WF.colors.card,
+    title = { Text(title, color = WF.colors.ink) },
+    text = { Text(body, color = WF.colors.ink2) },
+    confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(confirm, color = WF.colors.danger) } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text(cancel, color = WF.colors.ink2) } },
+)

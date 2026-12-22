@@ -5,6 +5,7 @@ import app.waffled.core.testing.ApiTestHarness
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
+import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -53,26 +54,18 @@ class RecipeDetailModelTest {
 
     // ---- derived ---------------------------------------------------------------
 
-    /**
-     * Most meaningful first, so the three chips shown before "+N more" are the useful
-     * ones. Favourite is absent on purpose — it is the heart in the toolbar.
-     */
+    /** The first four are what a reader sees before "+N more". The legacy meal type and folder are absent. */
     @Test
     fun ordersTheChipsMostMeaningfulFirst() {
-        val chips = model(tacos).chips.map { it.text }
-        assertEquals("🆕 New", chips.first())
-        assertEquals(listOf("🆕 New", "⏱️ easy", "🥬 onion"), chips.take(3))
-        assertTrue(chips.contains("🌍 mexican"))
-        // The meal type reads as words, not as a slug.
-        assertTrue(chips.contains("main dinner"))
+        val chips = model(tacos.copy(course = "main")).chips.map { it.text }
+        assertEquals(listOf("Main", "🆕 New", "mexican", "⏱️ easy", "🥬 onion", "🥩 beef", "gluten-free"), chips)
     }
 
     /** A cooked recipe loses the "New" chip; nothing else moves. */
     @Test
     fun aCookedRecipeIsNotNew() {
         val chips = model(tacos.copy(cookedCount = 3)).chips.map { it.text }
-        assertFalse(chips.contains("🆕 New"))
-        assertEquals("⏱️ easy", chips.first())
+        assertEquals("mexican", chips.first())
     }
 
     /** Dietary flags are their own colour; free tags are the quiet line underneath. */
@@ -96,9 +89,10 @@ class RecipeDetailModelTest {
         assertEquals("1 cup", m.amountText(flour))
         m.setServings(8)
         assertEquals(2.0, m.ratio)
-        assertEquals("2 cup", m.amountText(flour))
+        assertEquals("2 cups", m.amountText(flour))
+        assertEquals("475 ml", m.amountText(flour, MeasureSystem.Metric))
         m.setServings(6)
-        assertEquals("1½ cup", m.amountText(flour))
+        assertEquals("1½ cups", m.amountText(flour))
     }
 
     /** A recipe with no servings of its own is assumed to serve four. */
@@ -216,27 +210,111 @@ class RecipeDetailModelTest {
         assertFalse(m.recipe.isFavorite)
     }
 
+    // ---- the cook log ----
+
+    private val today = LocalDate.now()
+    private fun ymdBody(day: LocalDate) = CookDraft(day, note = "Good.").createBody(today)
+    private val logged = """{"recipe":{"id":"r1","title":"Tacos","cookedCount":1,"ratings":{"taste":4}},
+        "cook":{"id":"k1","cookedOn":"$today"}}"""
+    private val oneCook = """{"cooks":[{"id":"k1","cookedOn":"2025-11-18","note":"Good.","taste":4}]}"""
+    private val detail = """{"recipe":{"id":"r1","title":"Tacos","cookedCount":7,"collectionIds":[]},"ingredients":[],"steps":[]}"""
+
+    private fun sent() = harness.takeRequest().let { "${it.method} ${it.path} ${it.body.readUtf8()}".trim() }
+
     @Test
-    fun markingCookedOffersThePantryReconcileWhenSomethingMatched() = runTest {
+    fun aLoggedCookShowsAtOnceAndHoldsThePantryUntilTheSheetCloses() = runTest {
         val m = model(tacos)
-        harness.enqueueJson("""{"recipe":{"id":"r1","title":"Tacos","cookedCount":1}}""")
+        harness.enqueueJson(logged)
+        harness.enqueueJson(oneCook)
         harness.enqueueJson("""{"matches":[{"id":"p1","name":"Beef","suggested":"used_up"}]}""")
-        m.markCooked()
+        assertTrue(m.logCook(ymdBody(today)))
+
+        assertEquals("""POST /api/recipes/r1/cooked {"note":"Good."}""", sent())
+        assertEquals("GET /api/recipes/r1/cooks", sent())
+        assertEquals("GET /api/pantry/for-recipe/r1", sent())
         assertEquals(1, m.recipe.cookedCount)
-        assertEquals("Marked as cooked — nice work.", m.state.value.message)
+        assertEquals("Logged — nice work.", m.state.value.message)
+        assertEquals(CookLogRow("k1", "Nov 18, 2025 · Good.", "Taste 4"), m.state.value.cooks?.single()?.row)
+
+        assertTrue(m.pantryReconcile.value.isEmpty())
+        m.cookSheetClosed()
         assertEquals(1, m.pantryReconcile.value.size)
         m.clearPantryReconcile()
+        m.cookSheetClosed()
         assertTrue(m.pantryReconcile.value.isEmpty())
     }
 
-    /** No matches (or the pantry module off) means no sheet at all. */
     @Test
-    fun markingCookedWithNoPantryMatchesOffersNothing() = runTest {
+    fun aBackdatedCookLeavesThePantryAlone() = runTest {
         val m = model(tacos)
-        harness.enqueueJson("""{"recipe":{"id":"r1","title":"Tacos","cookedCount":1}}""")
-        harness.enqueueJson("""{"matches":[]}""")
-        m.markCooked()
+        harness.enqueueJson(logged)
+        harness.enqueueJson(oneCook)
+        assertTrue(m.logCook(ymdBody(today.minusDays(3))))
+        m.cookSheetClosed()
+        assertEquals(2, harness.requestCount)
         assertTrue(m.pantryReconcile.value.isEmpty())
+    }
+
+    @Test
+    fun aCookThatDidNotSaveSaysSoAndLogsNothing() = runTest {
+        val m = model(tacos)
+        harness.enqueueError(400, "BadRequest")
+        assertFalse(m.logCook(ymdBody(today)))
+        assertNull(m.state.value.message)
+        assertEquals(0, m.recipe.cookedCount)
+    }
+
+    /** An edit can move the shown rating and last-cooked date, so the recipe is read again. */
+    @Test
+    fun editingACookRefreshesTheLogAndTheRecipe() = runTest {
+        val m = model(tacos)
+        harness.enqueueJson("""{"cook":{"id":"k1","cookedOn":"2025-11-18"}}""")
+        harness.enqueueJson(oneCook)
+        harness.enqueueJson(detail)
+        assertTrue(m.editCook("k1", CookDraft(LocalDate.of(2025, 11, 18)).editBody()))
+        assertEquals(
+            """PATCH /api/recipes/r1/cooks/k1 {"date":"2025-11-18","note":null,"taste":null,"filling":null,"cost":null}""",
+            sent(),
+        )
+        assertEquals("Taste 4", m.state.value.cooks?.single()?.row?.ratings)
+        assertEquals(7, m.recipe.cookedCount)
+    }
+
+    @Test
+    fun deletingACookTakesItOffTheLog() = runTest {
+        val m = model(tacos)
+        harness.enqueueJson(oneCook)
+        harness.enqueueJson("""{"pairings":[],"suggestions":[]}""")
+        m.loadCooks()
+        m.loadPairings()
+        harness.enqueueNoContent()
+        harness.enqueueJson(detail)
+        assertTrue(m.deleteCook("k1"))
+        assertEquals(emptyList(), m.state.value.cooks)
+        assertEquals(7, m.recipe.cookedCount)
+    }
+
+    /** A server without the cook log or pairings hides those sections rather than erroring. */
+    @Test
+    fun missingExtrasStayNull() = runTest {
+        val m = model(tacos)
+        harness.enqueueError(404, "NotFound")
+        harness.enqueueError(404, "NotFound")
+        m.loadCooks()
+        m.loadPairings()
+        assertNull(m.state.value.cooks)
+        assertNull(m.state.value.pairings)
+        assertFalse(m.state.value.error)
+    }
+
+    @Test
+    fun keepingATryOutTakesItOffTheShelf() = runTest {
+        val m = model(tacos.copy(toTry = true, collectionIds = listOf("c1")))
+        harness.enqueueJson("""{"recipe":{"id":"r1","title":"Tacos","toTry":false}}""")
+        m.keep()
+        assertEquals("""PATCH /api/recipes/r1 {"toTry":false}""", sent())
+        assertEquals(false, m.recipe.toTry)
+        assertEquals(listOf("c1"), m.recipe.collectionIds)
     }
 
     @Test
