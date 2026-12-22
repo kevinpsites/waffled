@@ -473,7 +473,9 @@ class MealBuilderModel(
         val next = !isSaved
         val previous = isSaved
         _state.update { it.copy(isSaved = next) }
-        run(rollback = { _state.update { it.copy(isSaved = previous) } }) { id ->
+        run(
+            rollback = { _state.update { if (it.isSaved == next) it.copy(isSaved = confirmed?.isSaved ?: previous) else it } },
+        ) { id ->
             api.update(id, null, null, next)
         }
     }

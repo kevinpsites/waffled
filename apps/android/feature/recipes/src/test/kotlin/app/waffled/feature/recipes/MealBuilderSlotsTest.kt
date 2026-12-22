@@ -315,6 +315,21 @@ class MealBuilderSlotsTest {
         assertEquals(before, model.servings)
     }
 
+    /** Showing "saved" for a meal that isn't would let a picker plan the unsaved one. */
+    @Test
+    fun twoRefusedKeepsGoAllTheWayBack() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val model = builder(SlotServer(full).apply { this.gate = gate; failOn = "update" })
+        val before = model.isSaved
+        repeat(2) {
+            launch { model.toggleSaved() }
+            runCurrent()
+        }
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(before, model.isSaved)
+    }
+
     /** Leaving cancels whoever asked; the night is planned and the list filled all the same. */
     @Test
     fun planAndListLandAfterTheBuilderIsLeft() = runTest {
