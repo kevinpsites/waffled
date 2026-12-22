@@ -1,5 +1,6 @@
 package app.waffled.feature.goalcharts
 
+import app.waffled.core.model.UnitNames
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -60,14 +61,7 @@ internal fun axisText(value: Double): String =
 
 /** `"12 pages"`, `"1 page"`, or just `"12"` when the goal has no unit. */
 internal fun amount(value: Double, unit: String): String =
-    if (unit.isBlank()) amountText(value) else "${amountText(value)} ${unitLabel(unit, value)}"
-
-/** "1 hour" but "2 hours". The goals module, which this one cannot see, has the same rule. */
-private fun unitLabel(unit: String, amount: Double): String {
-    val u = unit.trim()
-    val isOne = abs(amount - 1) < 0.001
-    return if (isOne && u.length > 1 && u.endsWith("s")) u.dropLast(1) else u
-}
+    if (unit.isBlank()) amountText(value) else "${amountText(value)} ${UnitNames.label(unit, value)}"
 
 internal fun activeDaysLabel(count: Int): String = if (count == 1) "active day" else "active days"
 
@@ -76,7 +70,7 @@ private fun signedAmount(value: Double): String = (if (value >= 0) "+" else "") 
 
 /** "+99 pages vs pace", or null when there is no deadline to pace against. */
 internal fun paceBadgeText(stats: GoalChartStats): String? = paceDelta(stats)?.let { delta ->
-    listOf(signedAmount(delta), unitLabel(stats.unit, abs(delta)), "vs pace").filter { it.isNotBlank() }.joinToString(" ")
+    listOf(signedAmount(delta), UnitNames.label(stats.unit, abs(delta)), "vs pace").filter { it.isNotBlank() }.joinToString(" ")
 }
 
 /** Off a whole-number pace: a badge counting hundredths of a page reads as noise. */
