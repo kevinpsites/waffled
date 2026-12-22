@@ -55,7 +55,10 @@ import app.waffled.core.food.FoodApi
 import app.waffled.core.food.RecipePairingsDTO
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Edit "Pairs well with". Done saves the whole list; the close button discards the edits. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,9 +106,13 @@ fun EditPairingsSheet(
         saving = true
         failed = false
         scope.launch {
-            val saved = runCatching { food.savePairings(recipeId, draft.body()) }.getOrNull()
+            // The page hears of a save even when this sheet was swiped away meanwhile.
+            val saved = withContext(NonCancellable) {
+                runCatching { food.savePairings(recipeId, draft.body()) }.getOrNull()?.also(onSaved)
+            }
+            ensureActive()
             saving = false
-            if (saved == null) failed = true else { onSaved(saved); onDismiss() }
+            if (saved == null) failed = true else onDismiss()
         }
     }
 

@@ -111,7 +111,9 @@ import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledJson
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -214,7 +216,8 @@ fun RecipeEditorScreen(
         sheet = firstSheet
         out()
     }
-    BackHandler { close(onCancel) }
+    // Leaving mid-save would hide whether it worked.
+    BackHandler { if (!saving) close(onCancel) }
 
     val titleFocus = if (isCreating && startImport == null) rememberInitialFocus() else null
 
@@ -283,14 +286,17 @@ fun RecipeEditorScreen(
         errorText = null
         scope.launch {
             val id = draft.editingId
-            val saved = runCatching {
-                if (id == null) api.createRecipe(draft.body()) else api.saveRecipeContent(id, draft.body())
-            }.getOrNull()
+            val body = draft.body()
+            val saved = withContext(NonCancellable) {
+                runCatching { if (id == null) api.createRecipe(body) else api.saveRecipeContent(id, body) }
+                    .onSuccess { refreshBus?.bump(RefreshDomain.Meals) }
+                    .getOrNull()
+            }
+            ensureActive()
             saving = false
             if (saved == null) {
                 errorText = "Couldn’t save the recipe — please try again."
             } else {
-                refreshBus?.bump(RefreshDomain.Meals)
                 close { onSaved(saved) }
             }
         }
@@ -603,7 +609,9 @@ private fun EditorTopBar(title: String, saving: Boolean, canSave: Boolean, onCan
         Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TextButton(onCancel) { Text("Cancel", style = WF.type.size(15.sp), color = WF.colors.ink2) }
+        TextButton(onCancel, enabled = !saving) {
+            Text("Cancel", style = WF.type.size(15.sp), color = if (saving) WF.colors.ink3 else WF.colors.ink2)
+        }
         Text(
             title,
             Modifier.weight(1f),
