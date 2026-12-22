@@ -1,6 +1,7 @@
 package app.waffled.feature.kiosktoday
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,11 +13,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ListAlt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -31,8 +40,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,7 +53,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.AICaptureBar
 import app.waffled.core.design.WF
-import app.waffled.core.design.WaffledMenuPill
 import app.waffled.core.model.Person
 import app.waffled.core.model.WaffledDates
 import app.waffled.core.model.WaffledModule
@@ -77,6 +87,14 @@ import java.time.ZonedDateTime
 
 /** Where a card tap sends the kiosk shell. The shell maps these onto its own rail. */
 enum class KioskTodayDestination { Calendar, Meals, Tasks, Lists, Goals, Pantry, Rhythms }
+
+/** Draws the goal picker: the goals, the pinned id ("" = automatic), then select and dismiss. */
+typealias KioskGoalPicker = @Composable (
+    goals: List<GoalsApi.Goal>,
+    selectedId: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) -> Unit
 
 /**
  * The tablet Today page — port of iOS `Features/Kiosk/KioskDashboard.swift`. Three
@@ -137,6 +155,8 @@ fun KioskTodayScreen(
      * gates it on the `weeklyPlanning` module.
      */
     planningCard: (@Composable () -> Unit)? = null,
+    /** The sheet behind "Show a different goal"; a slot because `app` maps the goal types. */
+    goalPicker: KioskGoalPicker? = null,
 ) {
     val chores by model.choresSnapshot.collectAsStateWithLifecycle()
     val meals by model.mealsSnapshot.collectAsStateWithLifecycle()
@@ -248,9 +268,9 @@ fun KioskTodayScreen(
                     )
                 }
                 val rest = @Composable {
-                    countdowns?.let { CountdownsCard(it, onOpenEvent = onOpenEventId, refreshKey = surfaceRev) }
+                    countdowns?.let { CountdownsCard(it, onOpenEvent = onOpenEventId, refreshKey = surfaceRev, kiosk = true) }
                     if (pantry != null && modules.isOn(WaffledModule.Pantry)) {
-                        PantryTodayCard(pantry, onOpen = { navigate(KioskTodayDestination.Pantry) }, refreshKey = surfaceRev)
+                        PantryTodayCard(pantry, onOpen = { navigate(KioskTodayDestination.Pantry) }, refreshKey = surfaceRev, kiosk = true)
                     }
                 }
                 // A scrolling week takes the column's spare height; an empty one hugs its copy.
@@ -279,6 +299,7 @@ fun KioskTodayScreen(
             KioskColumn.ChoreGrocery -> KioskFillColumn(
                 22.dp,
                 colModifier,
+                columnScrollsFirst = true,
                 before = {
                     FamilyChoresCard(chores.value.orEmpty(), chores.rest, retryChores) {
                         navigate(KioskTodayDestination.Tasks)
@@ -320,6 +341,7 @@ fun KioskTodayScreen(
                             onSeeAll = { navigate(KioskTodayDestination.Goals) },
                             onLog = onLogGoal,
                             onPin = { id -> prefs.pinning(id).let { onPrefsChange(it.layout.raw, it.pinnedGoalId) } },
+                            picker = goalPicker,
                         )
                     }
                 }
@@ -459,16 +481,18 @@ private fun Header(
             }
             val layoutMenu: @Composable () -> Unit = {
                 Box {
-                    WaffledMenuPill(layout.label, Modifier.clickable { menuOpen = true })
+                    LayoutPill(layout.label) { menuOpen = true }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DashLayout.entries.forEach { l ->
                             DropdownMenuItem(
                                 text = { Text(l.label) },
                                 onClick = { menuOpen = false; onLayout(l) },
-                                trailingIcon = if (l == layout) {
-                                    { Icon(Icons.Filled.Check, contentDescription = "Selected") }
-                                } else {
-                                    null
+                                leadingIcon = {
+                                    if (l == layout) {
+                                        Icon(Icons.Filled.Check, contentDescription = "Selected")
+                                    } else {
+                                        Icon(l.icon, contentDescription = null)
+                                    }
                                 },
                             )
                         }
@@ -504,13 +528,40 @@ private fun Header(
     }
 }
 
+private val DashLayout.icon: ImageVector
+    get() = when (this) {
+        DashLayout.Balanced -> Icons.Outlined.ViewColumn
+        DashLayout.Agenda -> Icons.AutoMirrored.Outlined.ListAlt
+        DashLayout.Meals -> Icons.Filled.Restaurant
+        DashLayout.Goal -> Icons.Filled.TrackChanges
+    }
+
+/** Not `WaffledMenuPill`: on the wall this is a white, outlined pill with a layout glyph. */
+@Composable
+private fun LayoutPill(label: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(WF.colors.card)
+            .border(1.dp, WF.colors.hair, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Dashboard, contentDescription = null, tint = WF.colors.ink2, modifier = Modifier.size(16.dp))
+        Text(label, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink2, maxLines = 1)
+        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = WF.colors.ink2, modifier = Modifier.size(14.dp))
+    }
+}
+
 @Composable
 private fun Dot() =
     Text("·", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold), color = WF.colors.ink3)
 
 /**
- * The goals feature's hero card plus a pin picker. iOS's kiosk hero carries its own pin
- * menu; the Android card exposes only `onSwitch`, so the picker hangs off that.
+ * The goals feature's hero card plus the host's pin picker. With no picker the card hides
+ * its "Show a different goal" button.
  */
 @Composable
 private fun GoalCardWithPicker(
@@ -524,42 +575,20 @@ private fun GoalCardWithPicker(
     onSeeAll: () -> Unit,
     onLog: (GoalsApi.Goal) -> Unit,
     onPin: (String) -> Unit,
+    picker: KioskGoalPicker?,
 ) {
     var picking by remember { mutableStateOf(false) }
-    Box {
-        GoalHeroCard(
-            goal = goal,
-            goalsLoaded = goalsLoaded,
-            householdMemberIds = memberIds,
-            myPersonId = currentPersonId,
-            onOpen = onOpen,
-            onSeeAll = onSeeAll,
-            onLog = onLog,
-            onSwitch = if (goals.size > 1) ({ picking = true }) else null,
-        )
-        DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
-            DropdownMenuItem(
-                text = { Text("Automatic") },
-                onClick = { picking = false; onPin("") },
-                trailingIcon = if (pinnedGoalId.isEmpty()) {
-                    { Icon(Icons.Filled.Check, contentDescription = "Selected") }
-                } else {
-                    null
-                },
-            )
-            goals.forEach { g ->
-                DropdownMenuItem(
-                    text = { Text(listOfNotNull(g.emoji, g.title).joinToString(" ")) },
-                    onClick = { picking = false; onPin(g.id) },
-                    trailingIcon = if (g.id == pinnedGoalId) {
-                        { Icon(Icons.Filled.Check, contentDescription = "Selected") }
-                    } else {
-                        null
-                    },
-                )
-            }
-        }
-    }
+    GoalHeroCard(
+        goal = goal,
+        goalsLoaded = goalsLoaded,
+        householdMemberIds = memberIds,
+        myPersonId = currentPersonId,
+        onOpen = onOpen,
+        onSeeAll = onSeeAll,
+        onLog = onLog,
+        onSwitch = if (goals.size > 1 && picker != null) ({ picking = true }) else null,
+    )
+    if (picking) picker?.invoke(goals, pinnedGoalId, onPin) { picking = false }
 }
 
 /** Milliseconds until just past the next household midnight. */

@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AddCircle
@@ -78,10 +79,16 @@ internal fun CardHeader(title: String, trailing: String? = null, chevron: Boolea
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Black), color = WF.colors.ink)
-        Spacer(Modifier.weight(1f))
+        // The title takes the squeeze: in a third-width column a count must not break mid-word.
+        Text(title, Modifier.weight(1f), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Black), color = WF.colors.ink)
         if (trailing != null) {
-            Text(trailing, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink3)
+            Text(
+                trailing,
+                style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                color = WF.colors.ink3,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
         if (chevron) Chevron()
     }
@@ -315,7 +322,7 @@ private fun PrimaryButton(label: String, modifier: Modifier, onClick: () -> Unit
             .padding(vertical = 13.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1)
+        ButtonLabel(label, FontWeight.Bold, Color.White)
     }
 }
 
@@ -329,8 +336,22 @@ private fun SecondaryButton(label: String, modifier: Modifier, onClick: () -> Un
             .padding(vertical = 13.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink, maxLines = 1)
+        ButtonLabel(label, FontWeight.SemiBold, WF.colors.ink)
     }
+}
+
+/** Shrinks rather than truncates: two buttons share a third-width column in portrait. */
+@Composable
+private fun ButtonLabel(label: String, weight: FontWeight, color: Color) {
+    Text(
+        label,
+        Modifier.padding(horizontal = 4.dp),
+        style = TextStyle(fontSize = 16.sp, fontWeight = weight),
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 16.sp),
+    )
 }
 
 @Composable

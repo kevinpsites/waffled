@@ -62,7 +62,7 @@ object KioskGoalPick {
 
 /** The card-visibility and copy rules from `KioskDashboard`, kept out of the composables. */
 object KioskTodayRules {
-    const val HEADER_ONE_ROW_MIN_WIDTH = 720f
+    const val HEADER_ONE_ROW_MIN_WIDTH = 860f
 
     /** Narrower than this (dp) the capture bar gets its own line. */
     fun headerStacks(width: Float): Boolean = width < HEADER_ONE_ROW_MIN_WIDTH

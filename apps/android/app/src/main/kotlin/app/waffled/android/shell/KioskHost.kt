@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
+import app.waffled.android.today.TodayGoalPick
 import app.waffled.core.model.WaffledModule
 import app.waffled.feature.family.canApprove
 import app.waffled.feature.goals.GoalLogHost
@@ -20,6 +21,9 @@ import app.waffled.feature.kiosk.KioskNav
 import app.waffled.feature.kiosk.KioskPage
 import app.waffled.feature.kiosk.KioskPageContent
 import app.waffled.feature.kiosk.KioskRoot
+import app.waffled.feature.calendar.EventDetailSheet
+import app.waffled.feature.calendar.EventEditSheet
+import app.waffled.feature.calendar.EventRow
 import app.waffled.feature.kioskcalendar.KioskCalendarPage
 import app.waffled.feature.kiosktoday.KioskTodayScreen
 import app.waffled.feature.lists.ListDetailModel
@@ -28,6 +32,7 @@ import app.waffled.feature.meals.MealDTO as MealsMeal
 import app.waffled.feature.planning.PlanningTodayCard
 import app.waffled.feature.recipes.RecipeSummary
 import kotlinx.coroutines.launch
+import app.waffled.feature.today.TodayGoalPickerSheet
 import java.time.LocalDate
 
 /**
@@ -140,7 +145,13 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
     var layoutRaw by remember { mutableStateOf(container.devicePrefs.kioskDashLayout) }
     var pinnedGoalId by remember { mutableStateOf(container.devicePrefs.kioskGoalId) }
     var logging by remember { mutableStateOf<String?>(null) }
+    var openRow by remember { mutableStateOf<EventRow?>(null) }
+    var editRow by remember { mutableStateOf<EventRow?>(null) }
     val scope = rememberCoroutineScope()
+    // The Calendar page can still wait for an event this tablet hasn't synced yet.
+    val openEvent: (String) -> Unit = { id ->
+        container.calendarModel.rowFor(id)?.let { openRow = it } ?: actions.openEvent(id)
+    }
 
     KioskTodayScreen(
         model = container.kioskTodayModel,
@@ -168,11 +179,21 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
         pantry = if (modules.isOn(WaffledModule.Pantry)) container.pantryModel(zone) else null,
         rhythms = if (modules.isOn(WaffledModule.Rhythms)) container.rhythmsModel else null,
         familyNight = container.familyNightModel,
+        goalPicker = { goals, selectedId, onSelect, onDismiss ->
+            TodayGoalPickerSheet(
+                goals = remember(goals) { goals.map(TodayGoalPick::toToday) },
+                myPersonId = viewer?.id,
+                selectedId = selectedId,
+                onSelect = onSelect,
+                onDismiss = onDismiss,
+                loadLists = { container.goalsApi.goalLists().map(TodayGoalPick::toToday) },
+            )
+        },
         onCapture = { actions.capture(false) },
         onDictate = { actions.capture(true) },
         eventColor = { eventColors[it.id] },
-        onOpenEvent = { actions.openEvent(it.id) },
-        onOpenEventId = actions.openEvent,
+        onOpenEvent = { openEvent(it.id) },
+        onOpenEventId = openEvent,
         onOpenRecipe = { r -> actions.push(AppRoute.Recipe(r.asKioskSummary())) },
         onCookRecipe = { r -> actions.push(AppRoute.Recipe(r.asKioskSummary(), autoCook = true)) },
         onOpenMeal = { m -> m.mealId?.let { actions.push(AppRoute.Meal(MealsMeal.placeholder(id = it, name = m.title))) } },
@@ -194,6 +215,42 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
             null
         },
     )
+
+    openRow?.let { row ->
+        EventDetailSheet(
+            api = container.calendarApi,
+            row = row,
+            zone = zone,
+            members = members,
+            sameDay = rowsByDay[row.day].orEmpty(),
+            writer = sync,
+            onDeleted = {
+                openRow = null
+                scope.launch { container.countdownsModel.load() }
+            },
+            onDismiss = { openRow = null },
+            onEdit = {
+                editRow = row
+                openRow = null
+            },
+        )
+    }
+
+    editRow?.let { row ->
+        EventEditSheet(
+            api = container.calendarApi,
+            zone = zone,
+            members = members,
+            event = row.event,
+            initialDate = row.day,
+            writer = sync,
+            onDismiss = { editRow = null },
+            onSaved = {
+                editRow = null
+                scope.launch { container.countdownsModel.load() }
+            },
+        )
+    }
 
     logging?.let { id ->
         GoalLogHost(
