@@ -39,7 +39,11 @@ import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.model.RecipeRef
 import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.RefreshBus
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -166,10 +170,27 @@ internal fun rememberNightActions(model: PlanBoardModel, state: PlanBoardState, 
     }
 }
 
-/** Loads on arrival and again whenever something else changes the plan. */
+/** How often an open planner checks the household's clock; a wall tablet runs past midnight. */
+private const val CLOCK_CHECK_MS = 30_000L
+
+/**
+ * Loads on arrival, whenever something else changes the plan, and when the day or the
+ * household's week start moves the window on screen.
+ */
 @Composable
-internal fun PlanAutoReload(model: PlanBoardModel, refreshBus: RefreshBus?, reload: suspend () -> Unit) {
+internal fun PlanAutoReload(model: PlanBoardModel, host: PlanHost, reload: suspend () -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val refreshBus = host.refreshBus
     LaunchedEffect(model) { reload() }
+    // Keyed on the week start too, so one that syncs late reloads at once.
+    LaunchedEffect(model, lifecycle, host.householdWeekStart) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                model.reloadIfStale(reload)
+                delay(CLOCK_CHECK_MS)
+            }
+        }
+    }
     if (refreshBus != null) {
         LaunchedEffect(model, refreshBus) {
             refreshBus.state.map { it[RefreshDomain.Meals] ?: 0 }.distinctUntilChanged().drop(1).collect { reload() }

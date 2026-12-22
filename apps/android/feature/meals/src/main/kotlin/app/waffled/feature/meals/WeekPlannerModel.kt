@@ -8,6 +8,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -72,7 +73,7 @@ class WeekPlannerModel(
         val window = PlanReroll.window(weekDays.map(MealsFormat::ymd), todayYmd) ?: return
         withContext(NonCancellable) {
             _rerolling.value = true
-            if (attempt { food.rerollPlan(window.start, window.days) }.isFailure) {
+            if (api.slotWrites.withLock { attempt { food.rerollPlan(window.start, window.days) } }.isFailure) {
                 fail("Couldn't reroll the week. Try again.")
             }
             _rerolling.value = false

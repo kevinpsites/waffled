@@ -1,6 +1,7 @@
 package app.waffled.feature.meals
 
 import app.waffled.core.food.PlanSlotPick
+import app.waffled.core.food.WeekEntryDTO
 import app.waffled.core.model.HouseholdWeekStart
 import app.waffled.core.model.RecipeRef
 import kotlinx.coroutines.CancellationException
@@ -8,6 +9,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
@@ -30,6 +32,7 @@ abstract class PlanSheetModel(
     protected val _via = MutableStateFlow<String?>(null)
     protected val _errorMessage = MutableStateFlow<String?>(null)
     protected val _notice = MutableStateFlow<String?>(null)
+    protected val _applyError = MutableStateFlow<String?>(null)
 
     /** Dish titles shuffled away — kept out of later drafts. */
     protected val rejected = LinkedHashSet<String>()
@@ -44,6 +47,9 @@ abstract class PlanSheetModel(
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
     val notice: StateFlow<String?> = _notice.asStateFlow()
 
+    /** Why the last apply didn't finish, beside the button that retries it. */
+    val applyError: StateFlow<String?> = _applyError.asStateFlow()
+
     /** "Use up first" chips and the half-typed entry behind them. */
     val useUp = MutableStateFlow<List<String>>(emptyList())
     val useUpInput = MutableStateFlow("")
@@ -56,6 +62,11 @@ abstract class PlanSheetModel(
 
     val unlockedDates: List<String>
         get() = _suggestions.value.map { it.date }.filterNot { it in _locked.value }
+
+    /** Whether applying would send anything. */
+    open val canApply: Boolean get() = _suggestions.value.isNotEmpty() || unbuilt.isNotEmpty()
+
+    protected val lockedCards: List<PlanCardDTO> get() = _suggestions.value.filter { it.date in _locked.value }
 
     fun toggleLock(date: String) {
         _locked.value = _locked.value.let { if (date in it) it - date else it + date }
@@ -163,18 +174,47 @@ abstract class PlanSheetModel(
         val dates = unlockedDates.sorted()
         if (dates.isEmpty()) return
         rejected.addAll(_suggestions.value.filter { it.date in dates }.map { it.title })
-        redraft(dates, avoid = _suggestions.value.filter { it.date in _locked.value }.map { it.title })
+        redraft(dates, avoid = lockedCards.map { it.title })
     }
 
     /** Re-draft [dates], avoiding [avoid] this once on top of everything [rejected]. */
     protected abstract suspend fun redraft(dates: List<String>, avoid: List<String>)
 
+    /** What each slot last took from this sheet, so a retry sends only what is missing. */
+    private val landed = mutableMapOf<String, MealPlanApply.Op>()
+
+    /** Grocery weeks still to build for nights that were written. */
+    private val unbuilt = sortedSetOf<String>()
+
+    /** [op] reached the server. */
+    protected open fun onLanded(op: MealPlanApply.Op) = Unit
+
     /**
-     * Send [ops] in order. Finishes even when the sheet goes away: stopping part-way would
-     * leave nights planned with no grocery list built for them.
+     * Send [ops], writes before rebuilds, and answer whether everything landed. Finishes even
+     * when the sheet goes away: stopping part-way would leave nights with no grocery list.
      */
-    protected suspend fun send(ops: List<MealPlanApply.Op>) = withContext(NonCancellable) {
-        for (op in ops) attempt { api.perform(op) }
+    protected suspend fun send(ops: List<MealPlanApply.Op>): Boolean = withContext(NonCancellable) {
+        val writes = ops.filter { it.slot != null && landed[it.slot] != it }
+        if (writes.isNotEmpty()) ops.forEach { if (it is MealPlanApply.Op.Rebuild) unbuilt += it.weekStart }
+        val missed = api.slotWrites.withLock {
+            writes.count { op ->
+                val slot = op.slot!!
+                landed.remove(slot)
+                val ok = attempt { api.perform(op) }.isSuccess
+                if (ok) {
+                    landed[slot] = op
+                    onLanded(op)
+                }
+                !ok
+            }
+        }
+        unbuilt.removeAll(unbuilt.toList().filter { attempt { api.rebuildGrocery(it) }.isSuccess }.toSet())
+        _applyError.value = when {
+            missed > 0 -> "Some nights didn’t save. Check your connection and try again."
+            unbuilt.isNotEmpty() -> "The nights are saved, but the grocery list didn’t build. Try again."
+            else -> null
+        }
+        missed == 0 && unbuilt.isEmpty()
     }
 
     /** [runCatching] that lets a cancelled caller stop instead of reading it as a refusal. */
@@ -263,7 +303,15 @@ class PlanWeekModel(
     suspend fun suggest() {
         addUseUp()
         addWantToTry()
-        draft(selectedDays.value.sorted(), avoid = emptyList(), full = true)
+        // Locks belong to the meal on review; planning another one starts over.
+        val kept = if (mealType.value == draftedMealType) lockedCards else emptyList()
+        val dates = selectedDays.value - kept.map { it.date }.toSet()
+        if (dates.isEmpty() && kept.isNotEmpty()) {
+            _phase.value = PlanPhase.Review
+            _notice.value = "Every night you chose is locked. Unlock one to plan it again."
+            return
+        }
+        draft(dates.sorted(), avoid = kept.map { it.title }, full = true)
     }
 
     /** Re-roll one night. The other nights' dishes are off-limits too, so the week stays distinct. */
@@ -323,15 +371,17 @@ class PlanWeekModel(
         }
     }
 
-    /** Send the plan: to the host's own endpoint when it has one, else night by night. */
+    /** Send the plan, to the host's own endpoint when it has one. False keeps the review up to retry. */
     suspend fun apply(): Boolean {
         _applying.value = true
+        _applyError.value = null
         return try {
             if (onApply != null) {
-                withContext(NonCancellable) { onApply.invoke(_suggestions.value) }
+                val taken = withContext(NonCancellable) { attempt { onApply.invoke(_suggestions.value) }.getOrDefault(false) }
+                if (!taken) _applyError.value = "Couldn’t save the plan. Check your connection and try again."
+                taken
             } else {
                 send(MealPlanApply.week(_suggestions.value, householdWeekStart))
-                true
             }
         } finally {
             _applying.value = false
@@ -350,6 +400,8 @@ class PlanMonthModel(
     householdWeekStart: HouseholdWeekStart?,
     familySize: Int,
     private val monthStart: String,
+    /** The plan as the calendar behind the sheet has it; see [MealPlanApply.withKind]. */
+    private val planned: () -> List<WeekEntryDTO> = { emptyList() },
 ) : PlanSheetModel(api, libraryRecipes, householdWeekStart, familySize) {
 
     /** Mon-Fri, as day-of-week indices with Sunday = 0 (the server's convention). */
@@ -410,6 +462,10 @@ class PlanMonthModel(
         _skipped.value = _skipped.value + card.date
     }
 
+    /** Skipping every night still leaves the planned ones to clear. */
+    override val canApply: Boolean
+        get() = super.canApply || _skipped.value.any { it in _plannedDates.value }
+
     /**
      * An already-planned night must be REWRITTEN once its dish has changed, or the apply
      * would leave the old dinner in place.
@@ -442,7 +498,7 @@ class PlanMonthModel(
                 api.planMonth(
                     start = monthStart,
                     weekdays = if (full) weekdays.value.sorted() else null,
-                    skipDates = if (full) _skipped.value.sorted() else null,
+                    skipDates = if (full) (_skipped.value + lockedCards.map { it.date }).sorted() else null,
                     dates = if (full) null else dates,
                     cookingFor = cookingFor.value.takeIf { it > 0 },
                     keepInMind = keepInMind.value,
@@ -467,9 +523,14 @@ class PlanMonthModel(
                 // Show the WHOLE month: freshly drafted empty nights plus the nights that
                 // were already planned (editable, badged "Was planned").
                 _plannedDates.value = result.existing.map { it.date }.toSet()
-                _dirty.value = emptySet()
-                _suggestions.value = (result.suggestions + result.existing).sortedBy { it.date }
-                _phase.value = if (_suggestions.value.isEmpty()) PlanPhase.Empty else PlanPhase.Review
+                val kept = lockedCards
+                val keptDates = kept.map { it.date }.toSet()
+                _dirty.value = _dirty.value intersect keptDates
+                // The server's existing nights include the ones skipped here, until Save clears them.
+                _suggestions.value = (result.suggestions + result.existing.map { MealPlanApply.withKind(it, planned()) })
+                    .filterNot { it.date in _skipped.value || it.date in keptDates }
+                    .plus(kept).sortedBy { it.date }
+                _phase.value = if (canApply) PlanPhase.Review else PlanPhase.Empty
             } else {
                 // No library fill or de-duping here: a month is a rotation, so repeats are
                 // the plan's to make, and a night it skipped keeps its dinner.
@@ -486,10 +547,11 @@ class PlanMonthModel(
         }
     }
 
-    /** Send the month; [MealPlanApply.month] decides which nights and grocery weeks go out. */
+    /** Send the month; [MealPlanApply.month] decides which nights and grocery weeks go out. False: retry. */
     suspend fun apply(): Boolean {
         _applying.value = true
-        try {
+        _applyError.value = null
+        return try {
             send(
                 MealPlanApply.month(
                     suggestions = _suggestions.value,
@@ -502,6 +564,21 @@ class PlanMonthModel(
         } finally {
             _applying.value = false
         }
-        return true
+    }
+
+    /** A night that landed is planned like any other now: skipping it clears it, an edit rewrites it. */
+    override fun onLanded(op: MealPlanApply.Op) {
+        when (op) {
+            is MealPlanApply.Op.Clear -> _plannedDates.value = _plannedDates.value - op.date
+            is MealPlanApply.Op.Rebuild -> Unit
+            is MealPlanApply.Op.Set -> landedOn(op.date)
+            is MealPlanApply.Op.Placeholder -> landedOn(op.date)
+            is MealPlanApply.Op.SchedulePlate -> landedOn(op.date)
+        }
+    }
+
+    private fun landedOn(date: String) {
+        _plannedDates.value = _plannedDates.value + date
+        _dirty.value = _dirty.value - date
     }
 }

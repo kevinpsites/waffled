@@ -354,6 +354,58 @@ class WeekPlannerModelTest {
         assertEquals("Couldn't save that meal. Try again.", model.message.value)
     }
 
+    // ---- the window moving under the screen ----------------------------------------
+
+    @Test
+    fun `the week rolling over reloads once`() = runTest {
+        val baseline = loadWeek()
+        model.reloadIfStale(model::reloadIfAllowed)
+        assertEquals(baseline, harness.requestCount, "nothing moved")
+
+        today = LocalDate.parse("2026-07-19")
+        harness.enqueueJson(week)
+        model.reloadIfStale(model::reloadIfAllowed)
+        assertEquals(baseline + 1, harness.requestCount)
+        assertContains(harness.takeRequest().path.orEmpty(), "start=2026-07-19")
+        assertEquals("2026-07-19", model.day.value)
+
+        model.reloadIfStale(model::reloadIfAllowed)
+        assertEquals(baseline + 1, harness.requestCount)
+    }
+
+    @Test
+    fun `a rollover that couldn't load is tried again`() = runTest {
+        val baseline = loadWeek()
+        today = LocalDate.parse("2026-07-19")
+        harness.enqueueError(500, "ServerError")
+        model.reloadIfStale(model::reloadIfAllowed)
+        harness.enqueueJson(week)
+        model.reloadIfStale(model::reloadIfAllowed)
+        assertEquals(baseline + 2, harness.requestCount)
+    }
+
+    @Test
+    fun `a household week start that arrives late reloads its week`() = runTest {
+        firstDay = null
+        val baseline = loadWeek()
+        firstDay = HouseholdWeekStart.Monday
+        harness.enqueueJson(week)
+        model.reloadIfStale(model::reloadIfAllowed)
+        assertEquals(baseline + 1, harness.requestCount)
+        assertContains(harness.takeRequest().path.orEmpty(), "start=2026-07-13")
+        assertEquals(baseline + 1, harness.requestCount)
+    }
+
+    @Test
+    fun `paging loads its own week, so there is nothing stale to reload`() = runTest {
+        loadWeek()
+        harness.enqueueJson(week)
+        model.step(1)
+        val after = harness.requestCount
+        model.reloadIfStale(model::reloadIfAllowed)
+        assertEquals(after, harness.requestCount)
+    }
+
     // ---- a move in flight --------------------------------------------------------
 
     /**

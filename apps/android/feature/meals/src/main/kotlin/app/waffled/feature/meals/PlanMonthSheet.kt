@@ -1,5 +1,6 @@
 package app.waffled.feature.meals
 
+import app.waffled.core.food.WeekEntryDTO
 import app.waffled.core.model.HouseholdWeekStart
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -25,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +40,9 @@ import app.waffled.core.design.WaffledMenuPill
 import app.waffled.core.design.WaffledTextField
 import app.waffled.core.design.WeekdayToggleChip
 import app.waffled.core.model.RecipeRef
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The AI "Plan my month ✨" flow: guardrails (weeknights, rotation and gap, quick weeknights,
@@ -57,11 +61,15 @@ fun PlanMonthSheet(
     onApplied: () -> Unit,
     onDismiss: () -> Unit,
     kiosk: Boolean = false,
+    /** The plan behind the sheet, for what the draft leaves out of nights already planned. */
+    planned: List<WeekEntryDTO> = emptyList(),
 ) {
+    val currentPlanned by rememberUpdatedState(planned)
     val model = remember(monthStart) {
         PlanMonthModel(
             api = api, libraryRecipes = libraryRecipes, householdWeekStart = householdWeekStart,
             familySize = familySize, monthStart = monthStart,
+            planned = { currentPlanned },
         )
     }
     val scope = rememberCoroutineScope()
@@ -84,9 +92,9 @@ fun PlanMonthSheet(
         review = {
             MonthReview(model, nightPicker, kiosk) {
                 scope.launch {
-                    model.apply()
-                    onApplied()
-                    onDismiss()
+                    // See PlanWeekSheet: the planner behind refreshes even after a partial apply.
+                    val saved = withContext(NonCancellable) { model.apply().also { onApplied() } }
+                    if (saved) onDismiss()
                 }
             }
         },
@@ -311,14 +319,14 @@ private fun MonthReview(model: PlanMonthModel, nightPicker: NightPicker, kiosk: 
                         isBusy = card.date in drafting,
                         metaTags = night.tags,
                         belowTitleNote = null,
-                        actionsDisabled = redrafting || isLocked,
+                        actionsDisabled = redrafting || applying || isLocked,
                         onSwap = { scope.launch { model.swap(card) } },
                         onPick = { sheets.pick = card.date },
                         onMove = { sheets.move = card.date },
                         onToggleLock = { model.toggleLock(card.date) },
                         modifier = Modifier.reviewCard(drag, card.date),
-                        onSkip = { model.skip(card) },
-                        drag = drag.takeUnless { isLocked || redrafting },
+                        onSkip = { if (!applying) model.skip(card) },
+                        drag = drag.takeUnless { isLocked || redrafting || applying },
                         isDragTarget = drag.hovered == card.date && !isLocked,
                     )
                 }

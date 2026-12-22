@@ -10,6 +10,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import java.time.LocalDate
@@ -63,6 +64,18 @@ abstract class PlanBoardModel(
     private val gate = MealPlanSwap.Gate()
     private var newestLoad = 0
 
+    /** The day and window the newest load asked for. */
+    private var loadedFor: String? = null
+    private val stale = StaleSlots()
+
+    /** Slot writes waiting for their turn, aimed at the plan as the screen showed it. */
+    private var waitingWrites = 0
+
+    private val _day = MutableStateFlow("")
+
+    /** The household's day as of the last [reloadIfStale]: what a screen observes to redraw past midnight. */
+    val day: StateFlow<String> = _day.asStateFlow()
+
     val todayYmd: String get() = MealsFormat.ymd(today())
 
     protected val cut: HouseholdWeekStart get() = firstDay() ?: HouseholdWeekStart.Sunday
@@ -97,18 +110,25 @@ abstract class PlanBoardModel(
     suspend fun load() {
         val start = windowStart
         val ticket = ++newestLoad
+        loadedFor = clock
+        val asOf = stale.now
         _loading.value = true
         try {
             val fresh = attempt { fetch(start) }
             if (ticket != newestLoad || start != windowStart) return
             val rows = fresh.getOrNull()
             when {
-                rows == null -> if (!_loaded.value) fail(loadError)
+                rows == null -> {
+                    // Still stale: the next clock check asks again.
+                    loadedFor = null
+                    if (!_loaded.value) fail(loadError)
+                }
                 // A move began after this fetch left, so it describes the plan before it.
                 gate.inFlight > 0 -> gate.requestSettleReload()
                 else -> {
                     _entries.value = rows
                     _loaded.value = true
+                    stale.seen(asOf)
                 }
             }
         } finally {
@@ -121,17 +141,40 @@ abstract class PlanBoardModel(
         if (gate.shouldReloadNow()) load()
     }
 
+    /**
+     * [reload] when the day or the household's week start has changed since the last load left.
+     * Both come from providers, so nothing else tells a screen that stays open.
+     */
+    suspend fun reloadIfStale(reload: suspend () -> Unit) {
+        _day.value = todayYmd
+        if (loadedFor != clock) reload()
+    }
+
+    private val clock: String get() = "$todayYmd|$windowStart"
+
     // ---- a slot's writes -------------------------------------------------------
 
     /** Put the picker's choice on a slot, replacing whatever was there. */
     suspend fun plan(date: String, mealType: String, choice: PlanSlotPick.Choice) =
-        writeSlot("Couldn't save that meal. Try again.") { api.perform(choice.write(date, mealType)) }
+        writeSlot(date, mealType, "Couldn't save that meal. Try again.") { api.perform(choice.write(date, mealType)) }
 
     suspend fun clear(date: String, mealType: String) =
-        writeSlot("Couldn't remove that meal. Try again.") { api.clearMeal(date, mealType) }
+        writeSlot(date, mealType, "Couldn't remove that meal. Try again.") { api.clearMeal(date, mealType) }
 
-    private suspend fun writeSlot(failure: String, write: suspend () -> Unit) = withContext(NonCancellable) {
-        if (attempt { write() }.isFailure) fail(failure)
+    private suspend fun writeSlot(
+        date: String,
+        mealType: String,
+        failure: String,
+        write: suspend () -> Unit,
+    ) = withContext(NonCancellable) {
+        waitingWrites += 1
+        val written = api.slotWrites.withLock {
+            waitingWrites -= 1
+            // The move this waited on failed, so the slot holds a meal the screen didn't show.
+            if (stale.isMisplaced(date, mealType)) return@withLock false
+            attempt { write() }.also { stale.written(date, mealType) }.isSuccess
+        }
+        if (!written) fail(failure)
         refreshBus?.bump(RefreshDomain.Meals)
         reloadIfAllowed()
     }
@@ -164,7 +207,7 @@ abstract class PlanBoardModel(
         // Entry ids belong to slots: until a move settles, this card's id is another night's.
         if (gate.inFlight > 0) return@withContext
         _busyPick.value = "$entryId|$pickId"
-        val answer = attempt { write() }
+        val answer = api.slotWrites.withLock { attempt { write() } }
         _busyPick.value = null
         if (answer.isFailure) return@withContext fail(failure)
         replace(answer.getOrNull())
@@ -176,7 +219,7 @@ abstract class PlanBoardModel(
     /** Log a past night as cooked. False when it was refused, so the sheet stays open. */
     suspend fun markCooked(entryId: String, body: JsonObject): Boolean = withContext(NonCancellable) {
         if (gate.inFlight > 0) return@withContext false
-        val answer = attempt { food.markNightCooked(entryId, body) }
+        val answer = api.slotWrites.withLock { attempt { food.markNightCooked(entryId, body) } }
         if (answer.isFailure) return@withContext false
         replace(answer.getOrNull())
         refreshBus?.bump(RefreshDomain.Meals)
@@ -197,7 +240,7 @@ abstract class PlanBoardModel(
      *
      * Finishes even when the caller's scope goes away: stopping between the two writes would
      * leave the meal planned twice. A failure rolls back locally only when nothing reached the
-     * server; otherwise the settle reload brings its truth.
+     * server and nothing waits on this move; otherwise the settle reload brings the truth.
      */
     suspend fun move(srcDate: String, srcSlot: String, dstDate: String, dstSlot: String) {
         val snapshot = _entries.value
@@ -208,22 +251,27 @@ abstract class PlanBoardModel(
         _message.value = null
         gate.begin()
         withContext(NonCancellable) {
-            var failed = false
-            if (attempt { api.perform(plan.ordered[0]) }.isSuccess) {
-                gate.requestSettleReload()
-                if (attempt { api.perform(plan.ordered[1]) }.isFailure) {
-                    failed = true
-                    attempt { api.perform(plan.compensation) }
+            api.slotWrites.withLock {
+                // Both writes rest on what the screen showed in the two slots.
+                val current = !stale.isStale(srcDate, srcSlot) && !stale.isStale(dstDate, dstSlot)
+                var failed = true
+                if (current && attempt { api.perform(plan.ordered[0]) }.isSuccess) {
+                    gate.requestSettleReload()
+                    failed = attempt { api.perform(plan.ordered[1]) }.isFailure
+                    if (failed) attempt { api.perform(plan.compensation) }
                 }
-            } else {
-                failed = true
+                if (failed) {
+                    fail("Couldn't move that meal. Check your connection and try again.")
+                    if (current && waitingWrites == 0 && gate.mayApplyResult && windowStart == window) {
+                        _entries.value = snapshot
+                    } else {
+                        stale.misplaced(srcDate, srcSlot)
+                        stale.misplaced(dstDate, dstSlot)
+                        gate.requestSettleReload()
+                    }
+                }
             }
             refreshBus?.bump(RefreshDomain.Meals)
-            if (failed) {
-                fail("Couldn't move that meal. Check your connection and try again.")
-                if (gate.mayApplyResult && windowStart == window) _entries.value = snapshot
-                else gate.requestSettleReload()
-            }
             // Settle LAST, so no reload can slip in between the decrement and the rollback.
             if (gate.finish()) reloadIfAllowed()
         }
@@ -236,5 +284,30 @@ abstract class PlanBoardModel(
         throw e
     } catch (e: Exception) {
         Result.failure(e)
+    }
+}
+
+/**
+ * Slots where the screen and the server may differ, until a load that left afterwards lands.
+ * A write that waited its turn asks here whether what it was aimed at is still true.
+ */
+private class StaleSlots {
+    /** Counts the changes, so a load can tell which ones it saw. */
+    var now = 0
+        private set
+    private val written = mutableMapOf<String, Int>()
+    private val misplaced = mutableMapOf<String, Int>()
+
+    fun written(date: String, slot: String) { written["$date|$slot"] = ++now }
+
+    /** A failed move left something here the screen doesn't show. */
+    fun misplaced(date: String, slot: String) { misplaced["$date|$slot"] = ++now }
+
+    fun isMisplaced(date: String, slot: String) = "$date|$slot" in misplaced
+    fun isStale(date: String, slot: String) = "$date|$slot" in written || isMisplaced(date, slot)
+
+    fun seen(asOf: Int) {
+        written.values.removeAll { it <= asOf }
+        misplaced.values.removeAll { it <= asOf }
     }
 }
