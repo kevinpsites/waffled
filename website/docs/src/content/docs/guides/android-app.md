@@ -52,8 +52,11 @@ Android asks for each permission the first time a feature needs it:
 
 - **Notifications** — for event reminders. They are scheduled on the device from your
   calendar, with no push server involved. Decline and reminders simply don't fire.
-- **Microphone** — only for dictation in the "Add anything" capture bar. Typing always works.
-- **Camera** — for the pantry barcode scanner and for chore photo proof. Decline and you can
+- **Alarms & reminders** — so event reminders and Cook Mode timers arrive on time. Android 14
+  and later leaves this off, and may then hold a reminder back by up to an hour. Turn it on from
+  **Settings → Notifications → Allow alarms**.
+- **Microphone** — only for dictation, in "Add anything" and when you describe a recipe. Typing always works.
+- **Camera** — for the pantry barcode scanner, chore photo proof and photographing a recipe. Decline and you can
   type the barcode or pick a photo from the library.
 
 ## 4. (Tablet) Use it as a shared kiosk

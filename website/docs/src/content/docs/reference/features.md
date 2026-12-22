@@ -48,11 +48,11 @@ named under "Not on Android yet".
 | Sign-in (email/password, OIDC SSO), offline sync, dark mode | ✅ | ✅ | Same server, same account. Plain `http://` only on home-network addresses |
 | **Today** dashboard | ✅ | ✅ | Tablet uses the kiosk Today layout |
 | **Calendar** — Month / Week / Day + agenda, event editor | ✅ | ✅ | Tablet uses the kiosk calendar grids. One-off events can be added, changed and deleted offline |
-| On-device **event reminders** | ✅ | ✅ | Local notifications; Android asks for notification permission |
-| **Lists** + grocery board | ✅ | ✅ | Items move between sections from a menu; there is no drag to reorder |
-| **Chores** and **Rewards** | ✅ | ✅ | On a tablet, drag a chore to whoever did it |
+| On-device **event reminders** | ✅ | ✅ | Local notifications; Android asks for notification permission, and for permission to set alarms so they arrive on time |
+| **Lists** + grocery board | ✅ | ✅ | Hold an item and drag it to reorder or change section, or use its menu |
+| **Chores** and **Rewards** | ✅ | ✅ | Drag a chore to whoever did it |
 | **Photos** and screensaver | ✅ | ✅ | Screensaver runs on the tablet kiosk |
-| **Meals** planners, **Recipes** + Cook Mode, **Pantry** | ✅ | ✅ | The pantry barcode scanner asks for the camera; you can always type the number instead. Meals move between days with **Move…**, not by dragging |
+| **Meals** planners, **Recipes** + Cook Mode, **Pantry** | ✅ | ✅ | The pantry barcode scanner asks for the camera; you can always type the number instead. Drag a meal to another day, or use **Move…**. Cook Mode timers ring with the app closed |
 | **Goals** + the eight progress charts | ✅ | ✅ | |
 | **Rhythms** | ✅ | ✅ | |
 | **Weekly Planning** | ✅ | ✅ | |

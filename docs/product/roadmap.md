@@ -17,7 +17,7 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
 
 ## Done ✅
 
-- **Android app (phone + tablet kiosk)** — a native Kotlin / Jetpack Compose app at near-full
+- **Android app (phone + tablet kiosk)** — a native Kotlin / Jetpack Compose app at
   iOS parity: Today, Calendar (Month / Week / Day + agenda), Lists and the grocery board,
   Chores, Rewards, Photos, Meals, Recipes + Cook Mode, Pantry, Goals + charts, Rhythms, Weekly
   Planning, the family hub, "Add anything" capture with dictation, Waffled-Bites, Family Night,

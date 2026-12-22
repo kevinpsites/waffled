@@ -515,8 +515,8 @@ agent** and merged.
 
 | Item | Why |
 |---|---|
-| OIDC via Custom Tabs | The button renders from server status; the browser round-trip is Wave A work |
-| Splash / launcher icon | Cosmetic |
+| OIDC via Custom Tabs | ✅ Shipped since, in `AuthGate` |
+| Splash / launcher icon | ✅ Shipped since |
 | Settings screen for the server address | The plumbing (`MutableServerAddress`, `ServerUrl.validate`) exists; the UI shipped with Settings in Wave C |
 
 #### Bugs the exit criterion caught that no unit test would have
@@ -676,9 +676,10 @@ LOC — 56% of all feature code.**
 1. Merge every feature branch into `android-port`; resolve; full `./gradlew test` +
    `assembleDebug`; install on the emulator **and** on the physical device.
 2. ✅ Visual parity pass — side by side against the iOS simulator, screen by screen, using the
-   iOS app on this branch (not the Meals/Cookbook redesign on `main`). Left for later:
-   dragging to reorder lists and move meals, and the tablet layouts for recipe detail, the
-   person page and approvals.
+   iOS app on this branch, including the Cookbook redesign. Drag to reorder lists and move
+   meals, and the tablet layouts for recipe detail, the person page and approvals, are in.
+   Left out on purpose: what only Apple has (Apple Health, App Store updates, the app-icon
+   badge number) and iOS's developer-only tools.
 3. ✅ **`./waffled release` bumps the Android version site**: `versionName` = X.Y.Z and
    `versionCode` = major*10000 + minor*100 + patch (so 0.15.3 is 1503), covered by
    `tests/waffled.test.sh`. **Miss it and repo/images/`.env` silently disagree** — the
