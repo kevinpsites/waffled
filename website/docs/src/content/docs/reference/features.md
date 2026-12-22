@@ -47,12 +47,12 @@ named under "Not on Android yet".
 | --- | :---: | :---: | --- |
 | Sign-in (email/password, OIDC SSO), offline sync, dark mode | ✅ | ✅ | Same server, same account. Plain `http://` only on home-network addresses |
 | **Today** dashboard | ✅ | ✅ | Tablet uses the kiosk Today layout |
-| **Calendar** — Month / Week / Day + agenda, event editor | ✅ | ✅ | Tablet uses the kiosk calendar grids |
+| **Calendar** — Month / Week / Day + agenda, event editor | ✅ | ✅ | Tablet uses the kiosk calendar grids. One-off events can be added, changed and deleted offline |
 | On-device **event reminders** | ✅ | ✅ | Local notifications; Android asks for notification permission |
-| **Lists** + grocery board | ✅ | ✅ | |
+| **Lists** + grocery board | ✅ | ✅ | Items move between sections from a menu; there is no drag to reorder |
 | **Chores** and **Rewards** | ✅ | ✅ | |
 | **Photos** and screensaver | ✅ | ✅ | Screensaver runs on the tablet kiosk |
-| **Meals** planners, **Recipes** + Cook Mode, **Pantry** | ✅ | ✅ | |
+| **Meals** planners, **Recipes** + Cook Mode, **Pantry** | ✅ | ✅ | The pantry barcode scanner asks for the camera; you can always type the number instead. Meals move between days with **Move…**, not by dragging |
 | **Goals** + the eight progress charts | ✅ | ✅ | |
 | **Rhythms** | ✅ | ✅ | |
 | **Weekly Planning** | ✅ | ✅ | |

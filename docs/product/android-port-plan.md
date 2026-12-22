@@ -450,7 +450,7 @@ anywhere**.
 | `UNUserNotifications`, rolling horizon under the **64-pending cap** | AlarmManager / WorkManager + NotificationChannels | **Easier** — no 64 cap, so the whole rolling reconcile machinery simplifies. `.timeSensitive` → high-importance channel |
 | HealthKit (`HealthKitBridge`, 729 LOC, iPhone-only) | **Health Connect** | ⚠️ Hard — different permission model *and* different metric taxonomy. Expect a rewrite, not a port |
 | `SFSpeechRecognizer` + `AVAudioEngine` dictation | Android `SpeechRecognizer` | Medium |
-| `AVCaptureSession` barcode scanning (EAN-13/8, UPC-A/E, Code 128/39/93, ITF-14) | CameraX + ML Kit Barcode | Medium |
+| `AVCaptureSession` barcode scanning (EAN-13/8, UPC-A/E, Code 128/39/93, ITF-14) | CameraX + zxing-cpp (not ML Kit, which brings Google's usage-metrics transport) | Medium |
 | PHPicker (5 sites) | Photo Picker (`ACTION_PICK_IMAGES`) | Easy |
 | Drag & drop with two custom UTIs (`app.waffled.ingredient-row`, `app.waffled.meal-slot`), both conforming to `public.data` **so text fields don't intercept the drop** — ~25 files | Compose `dragAndDropSource/Target` with a custom MIME | ⚠️ Hard — **the UTI-vs-text trick has no Android analogue**; the iOS `List`-vs-`.dropDestination` constraints don't apply either, so reorder UX needs re-derivation |
 | `UIActivityViewController` share sheet | `Intent.ACTION_SEND` | Easy (`ShareList.swift` is pure logic and ports as-is) |
@@ -675,7 +675,7 @@ LOC — 56% of all feature code.**
 
 1. Merge every feature branch into `android-port`; resolve; full `./gradlew test` +
    `assembleDebug`; install on the emulator **and** on the physical device.
-2. Visual parity pass — side-by-side against the iOS simulator, screen by screen. This is
+2. ✅ Visual parity pass — side-by-side against the iOS simulator, screen by screen. This is
    where "copy the design exactly" is actually verified.
 3. ✅ **`./waffled release` bumps the Android version site**: `versionName` = X.Y.Z and
    `versionCode` = major*10000 + minor*100 + patch (so 0.15.3 is 1503), covered by
