@@ -2,14 +2,20 @@ package app.waffled.feature.meals
 
 import app.waffled.core.network.WaffledHttp
 import app.waffled.core.testing.ApiTestHarness
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+@OptIn(ExperimentalCoroutinesApi::class)
 /** What the plate detail groups, claims and writes. */
 class MealDetailModelTest {
 
@@ -68,5 +74,37 @@ class MealDetailModelTest {
         harness.enqueueError(500, "boom")
         assertFalse(model.schedule("2026-07-22", "dinner"))
         assertEquals(null, model.message.value)
+    }
+
+    @Test
+    fun aDishWithNoMethodSaysSoAndStaysPut() = runTest {
+        model.cookDish(MealDishDTO("r")) { false }
+        assertEquals("That recipe has no method steps to cook yet.", model.message.value)
+    }
+
+    @Test
+    fun aDishThatStartsCookingSaysNothing() = runTest {
+        model.cookDish(MealDishDTO("r")) { true }
+        assertEquals(null, model.message.value)
+    }
+
+    /** Being offline is not the same as the recipe having no method. */
+    @Test
+    fun aRecipeThatCannotBeReadAsksToTryAgain() = runTest {
+        model.cookDish(MealDishDTO("r")) { throw IOException("offline") }
+        assertEquals("Couldn’t open that recipe. Try again.", model.message.value)
+    }
+
+    @Test
+    fun aSecondTapWhileOneIsOpeningDoesNothing() = runTest {
+        val gate = CompletableDeferred<Boolean>()
+        var opened = 0
+        val first = launch { model.cookDish(MealDishDTO("r")) { opened++; gate.await() } }
+        runCurrent()
+        model.cookDish(MealDishDTO("r2")) { opened++; true }
+        gate.complete(true)
+        first.join()
+        model.cookDish(MealDishDTO("r2")) { opened++; true }
+        assertEquals(2, opened)
     }
 }

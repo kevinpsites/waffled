@@ -581,9 +581,11 @@ fun RouteHost(
                     )
                 },
                 onCookDish = { dish ->
-                    actions.push(
-                        AppRoute.Recipe(Placeholders.recipe(dish.recipeId, dish.title.orEmpty(), dish.emoji), autoCook = true),
-                    )
+                    val recipe = container.recipesApi.detail(dish.recipeId)
+                    if (recipe.steps.isNotEmpty()) {
+                        actions.cook { start(recipe.recipe.id, recipe.recipe.title, recipe.steps, recipe.ingredients) }
+                    }
+                    recipe.steps.isNotEmpty()
                 },
             )
         }

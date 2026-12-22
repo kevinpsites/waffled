@@ -47,6 +47,7 @@ import app.waffled.core.network.RefreshDomain
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import app.waffled.core.design.RecipeGradient
@@ -119,6 +120,23 @@ class MealDetailModel(
         refreshBus?.bump(RefreshDomain.Lists)
     }
 
+    private var openingDish = false
+
+    /** Cook one dish. [start] reads its method and starts cooking; false when it has no steps. */
+    suspend fun cookDish(dish: MealDishDTO, start: suspend (MealDishDTO) -> Boolean) {
+        if (openingDish) return
+        openingDish = true
+        try {
+            if (!start(dish)) _message.value = "That recipe has no method steps to cook yet."
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _message.value = "Couldn’t open that recipe. Try again."
+        } finally {
+            openingDish = false
+        }
+    }
+
     /** Copy the plate onto a night. False keeps the sheet open: nothing was scheduled. */
     suspend fun schedule(date: String, mealType: String): Boolean {
         val ok = runCatching { api.slotWrites.withLock { api.scheduleMeal(_meal.value.id, date, mealType) } }.isSuccess
@@ -165,7 +183,8 @@ fun MealDetailScreen(
     onOpenRecipe: (String) -> Unit,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    onCookDish: ((MealDishDTO) -> Unit)? = null,
+    /** Read a dish's method and start cooking it; false when it has no steps. Null hides "Cook". */
+    onCookDish: (suspend (MealDishDTO) -> Boolean)? = null,
     /** Cook the whole plate at once. Null hides the button. */
     onCookMeal: ((MealDTO) -> Unit)? = null,
     /** Open the meal builder on this plate. Null hides "Edit meal". */
@@ -286,7 +305,7 @@ fun MealDetailScreen(
                             PlateDishRow(
                                 dish = dishes[index],
                                 onOpen = { onOpenRecipe(dishes[index].recipeId) },
-                                onCook = onCookDish?.let { cook -> { cook(dishes[index]) } },
+                                onCook = onCookDish?.let { cook -> { scope.launch { model.cookDish(dishes[index], cook) } } },
                             )
                         }
                     }
