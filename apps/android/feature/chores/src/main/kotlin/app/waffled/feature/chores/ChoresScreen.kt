@@ -1,5 +1,7 @@
 package app.waffled.feature.chores
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WaffledBarIcon
 import app.waffled.core.design.WaffledPageBar
 import android.Manifest
@@ -80,9 +82,15 @@ import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledLoading
 import app.waffled.core.design.WaffledStatusBadge
+import app.waffled.core.design.rememberToday
 import app.waffled.core.model.Person
 import app.waffled.core.network.MediaImageEncoder
+import app.waffled.core.network.RefreshDomain
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -127,8 +135,9 @@ fun ChoresScreen(
     val claimCandidates = remember(permissions, members, viewer) {
         permissions.claimCandidates(members, viewer?.id)
     }
+    val today = rememberToday(ZoneId.systemDefault())
     // Recomputed only when the day changes, never per row.
-    val meta = remember(date) { model.meta() }
+    val meta = remember(date, today) { model.meta() }
 
     var collapsed by remember { mutableStateOf(emptySet<String>()) }
     var claiming by remember { mutableStateOf<String?>(null) }
@@ -216,17 +225,34 @@ fun ChoresScreen(
 
     fun rowCoin(row: ChoreRow): String? = choreRewardLabel(row.rewardAmount, model.currencySymbol(row.rewardCurrency))
 
+    // Only a pull spins: a reload on return is silent.
+    var refreshing by remember { mutableStateOf(false) }
     fun refresh() {
+        refreshing = true
         scope.launch {
             model.load()
             model.loadAwaiting()
+            refreshing = false
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (rows.isEmpty()) model.load()
-        model.loadCurrencies()
-        model.loadAwaiting()
+    // Saved with the page, so a tab switch keeps the chosen day and a fresh visit doesn't.
+    var opened by rememberSaveable { mutableStateOf(false) }
+    OnReturn(today) {
+        if (opened) model.followToday() else model.openToday()
+        opened = true
+        launch { model.load() }
+        launch { model.loadAwaiting() }
+        launch { model.loadCurrencies() }
+    }
+
+    LaunchedEffect(model) {
+        val bus = model.refreshBus ?: return@LaunchedEffect
+        bus.state.map { it[RefreshDomain.Chores] }.distinctUntilChanged().drop(1).collect {
+            // The board reloads after its own writes; the queue doesn't.
+            if (model.isStale()) model.load()
+            model.loadAwaiting()
+        }
     }
 
     // The queue loads after the board and is inserted above it, and a keyed lazy list then
@@ -286,7 +312,7 @@ fun ChoresScreen(
                 }
 
                 else -> PullToRefreshBox(
-                    isRefreshing = loading && rows.isNotEmpty(),
+                    isRefreshing = refreshing,
                     onRefresh = ::refresh,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 ) {
@@ -341,9 +367,7 @@ fun ChoresScreen(
             }
 
             PullToRefreshBox(
-                // Only a REFRESH spins here; the first load already draws WaffledLoading,
-                // and two spinners at once reads as a stutter.
-                isRefreshing = loading && rows.isNotEmpty(),
+                isRefreshing = refreshing,
                 onRefresh = ::refresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
