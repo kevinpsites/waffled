@@ -158,7 +158,7 @@ internal fun MealsHost(container: AppContainer, actions: ShellActions, modifier:
                 onPickRecipe = onPick,
             )
         },
-        recipesTab = { LibraryHost(container, actions, protein = null, newOnly = false) },
+        recipesTab = { CookbookHost(container, actions) },
         modifier = modifier,
         refreshBus = container.refreshBus,
     )
@@ -558,6 +558,11 @@ fun RouteHost(
         is AppRoute.RecipesLibrary -> withBack {
             LibraryHost(container, actions, route.protein, route.newOnly)
         }
+
+        is AppRoute.CookbookBrowse ->
+            CookbookBrowseHost(route.set, route.query, container, actions, modifier)
+
+        AppRoute.ToTry -> ToTryHost(container, actions, modifier)
 
         is AppRoute.RecipeEditor -> RecipeEditorScreen(
             api = container.recipesApi,

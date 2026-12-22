@@ -1,5 +1,6 @@
 package app.waffled.android.shell
 
+import app.waffled.feature.recipes.CookbookSet
 import app.waffled.feature.family.HubRoute
 import app.waffled.feature.goals.GoalsApi
 import app.waffled.feature.lists.ListSummary
@@ -41,6 +42,10 @@ sealed interface AppRoute {
     /** One plate's detail. Meals owns the screen, so it carries the meals-side DTO. */
     data class Meal(val meal: MealDTO) : AppRoute
     data class RecipesLibrary(val protein: String? = null, val newOnly: Boolean = false) : AppRoute
+
+    /** The Cookbook's Browse all / See all grid, opened on one set. */
+    data class CookbookBrowse(val set: CookbookSet, val query: String = "") : AppRoute
+    data object ToTry : AppRoute
     data class RecipeEditor(val editing: RecipeDetailDTO? = null) : AppRoute
     data class MealBuilder(val start: MealBuilderStart) : AppRoute
 
@@ -65,6 +70,8 @@ sealed interface AppRoute {
                 "pantry" -> Pantry
                 "photos" -> Photos
                 "recipes" -> RecipesLibrary()
+                "browse" -> CookbookBrowse(CookbookSet.All)
+                "totry" -> ToTry
                 "review" -> ReviewEvents
                 "settings" -> Settings(id)
                 "planning" -> Planning

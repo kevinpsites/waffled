@@ -1,5 +1,8 @@
 package app.waffled.android
 
+import app.waffled.feature.recipes.ToTryModel
+import app.waffled.feature.recipes.CookbookModel
+import app.waffled.core.food.FoodApi
 import android.content.Context
 import android.content.SharedPreferences
 import app.waffled.feature.capture.CaptureEventWriter
@@ -326,6 +329,14 @@ class AppContainer(context: Context) {
     }
 
     val recipesApi: RecipesApi by lazy { RecipesApi(httpClient, auth) }
+
+    val foodApi: FoodApi by lazy { FoodApi(httpClient, auth) }
+
+    /** One instance, so home and browse share filters and the home keeps its place. */
+    val cookbookModel: CookbookModel by lazy { CookbookModel(foodApi, refreshBus) }
+
+    fun toTryModel(zone: ZoneId): ToTryModel =
+        ToTryModel(foodApi, recipesApi, refreshBus, library = recipesModel, zone = zone)
 
     val recipesModel: RecipesModel by lazy {
         RecipesModel(api = recipesApi, baseUrl = serverAddress.baseUrl(), refreshBus = refreshBus)
