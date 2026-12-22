@@ -89,6 +89,8 @@ fun TodayScreen(
     modules: ModuleGate,
     members: List<Person>,
     currentPersonId: String?,
+    /** One agenda row — the calendar feature owns event colours. */
+    eventRow: @Composable (SyncedEvent, Modifier) -> Unit,
     modifier: Modifier = Modifier,
     /** Bumped by writes elsewhere in the app; Today re-fetches the affected cards. */
     refreshBus: RefreshBus? = null,
@@ -239,13 +241,14 @@ fun TodayScreen(
 
     val actions = remember(
         onOpenCalendar, onOpenEvent, onOpenChores, onOpenGrocery,
-        onOpenRecipe, onCookRecipe, onOpenMeal, onCookMeal, today,
+        onOpenRecipe, onCookRecipe, onOpenMeal, onCookMeal, today, eventRow,
     ) {
         TodayActions(
             onOpenCalendar, onOpenEvent, onOpenChores, onOpenGrocery,
             onOpenRecipe, onCookRecipe, onOpenMeal, onCookMeal,
             onRetryDashboard = { scope.launch { dash.load(today.toString()) } },
             onRetryGoals = { scope.launch { dash.loadGoals() } },
+            eventRow = eventRow,
         )
     }
 
@@ -328,7 +331,7 @@ fun TodayScreen(
                     )
                     when (row) {
                         is TodayCards.CardRow.Single ->
-                            CardView(row.key, cards, zone, cardContent, actions)
+                            CardView(row.key, cards, cardContent, actions)
 
                         is TodayCards.CardRow.Pair -> Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -341,7 +344,6 @@ fun TodayScreen(
                                 CardView(
                                     key = key,
                                     cards = cards,
-                                    zone = zone,
                                     cardContent = cardContent,
                                     actions = actions,
                                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -404,6 +406,7 @@ class TodayActions(
     val onCookMeal: (TonightMeal) -> Unit = {},
     val onRetryDashboard: () -> Unit = {},
     val onRetryGoals: () -> Unit = {},
+    val eventRow: @Composable (SyncedEvent, Modifier) -> Unit = { _, _ -> },
 )
 
 /** Dispatch one card key to its content. An unknown or unwired key renders nothing. */
@@ -411,7 +414,6 @@ class TodayActions(
 private fun CardView(
     key: String,
     cards: CardData,
-    zone: ZoneId,
     cardContent: Map<String, @Composable () -> Unit>,
     actions: TodayActions,
     modifier: Modifier = Modifier,
@@ -421,9 +423,9 @@ private fun CardView(
     when (key) {
         TodayCards.AGENDA -> AgendaCard(
             events = cards.events,
-            zone = zone,
             onOpenCalendar = actions.onOpenCalendar,
             onOpenEvent = actions.onOpenEvent,
+            eventRow = actions.eventRow,
             modifier = modifier,
         )
 

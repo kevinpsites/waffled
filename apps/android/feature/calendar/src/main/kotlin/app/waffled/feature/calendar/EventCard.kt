@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.AvatarFromHex
@@ -110,6 +112,34 @@ fun EventCard(
 }
 
 /**
+ * One event as a bare row for a card that lists a day (Today) — iOS `EventRow`. The bar
+ * takes the event's colour; the avatar stays the owner's, because that is identity.
+ */
+@Composable
+fun AgendaRow(row: EventRow, isPast: Boolean, modifier: Modifier = Modifier) {
+    val rhythm = row.event.isRhythm
+    Row(
+        modifier = modifier.alpha(if (isPast) PastAlpha else 1f),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AccentBar(colorFromHex(row.colorHex) ?: WF.colors.ink3, height = 30.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = RhythmMark.prefixed(row.title, rhythm),
+                modifier = Modifier.semantics { contentDescription = RhythmMark.accessibilityLabel(row.title, rhythm) },
+                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
+                color = WF.colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(text = row.timeLabel, style = TextStyle(fontSize = 12.sp), color = WF.colors.ink3)
+        }
+        row.ownerEmoji?.let { AvatarFromHex(colorHex = row.people.ownerColorHex, emoji = it, size = 30.dp) }
+    }
+}
+
+/**
  * A countdown rendered like an all-day event row — the same card as [EventCard] — so
  * countdowns appear inline in the agenda and the month day-list. The "time" column shows
  * the days-left instead of a clock.
@@ -163,11 +193,11 @@ fun CountdownCard(
  * the wrong semantics (a separator, not an identity marker).
  */
 @Composable
-private fun AccentBar(color: Color) {
+private fun AccentBar(color: Color, height: Dp = AccentBarHeight) {
     Box(
         Modifier
             .width(AccentBarWidth)
-            .height(AccentBarHeight)
+            .height(height)
             .background(color, RoundedCornerShape(WF.radius.pill)),
     )
 }

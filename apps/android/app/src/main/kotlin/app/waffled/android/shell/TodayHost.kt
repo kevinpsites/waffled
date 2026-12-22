@@ -11,6 +11,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
 import app.waffled.android.today.TodayGoalPick
 import app.waffled.core.network.RefreshDomain
+import app.waffled.feature.calendar.Agenda
+import app.waffled.feature.calendar.AgendaRow
 import app.waffled.feature.calendar.CountdownsCard
 import app.waffled.feature.goals.GoalHeroCard
 import app.waffled.feature.goals.GoalsApi
@@ -25,6 +27,7 @@ import app.waffled.feature.familynight.FamilyNightCard
 import app.waffled.feature.rhythms.RhythmsTodayCard
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import app.waffled.feature.goals.GoalLogHost
 import app.waffled.feature.today.TodayGoalPickerSheet
 
@@ -45,6 +48,7 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
     val surfaceRev by container.surfaceRev.collectAsStateWithLifecycle()
     val revisions by container.refreshBus.state.collectAsStateWithLifecycle()
     val countdownsRev by container.countdownsRev.collectAsStateWithLifecycle()
+    val rowsByDay by container.calendarModel.rowsByDay.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var chorePick by remember { mutableStateOf(container.devicePrefs.todayChorePersonId) }
@@ -139,6 +143,10 @@ fun TodayHost(container: AppContainer, actions: ShellActions, modifier: Modifier
         modules = modules,
         members = members,
         currentPersonId = viewer?.id,
+        eventRow = { event, rowModifier ->
+            // Looked up at render, not remembered: "today" moves on at midnight.
+            rowsByDay[LocalDate.now(zone)]?.firstOrNull { it.id == event.id }?.let { AgendaRow(it, isPast = Agenda.isPast(it, zone), modifier = rowModifier) }
+        },
         modifier = modifier,
         refreshBus = container.refreshBus,
         cardContent = cards,

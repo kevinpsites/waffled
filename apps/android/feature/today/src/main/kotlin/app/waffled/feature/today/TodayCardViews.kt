@@ -99,9 +99,10 @@ fun ProgressBar(
 @Composable
 fun AgendaCard(
     events: List<SyncedEvent>,
-    zone: ZoneId,
     onOpenCalendar: () -> Unit,
     onOpenEvent: (SyncedEvent) -> Unit,
+    /** The calendar feature owns event colours, so the host supplies the row. */
+    eventRow: @Composable (SyncedEvent, Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     WaffledCard(modifier = modifier, padding = 17.dp) {
@@ -144,10 +145,9 @@ fun AgendaCard(
             )
         } else {
             events.forEachIndexed { index, event ->
-                AgendaEventRow(
-                    event = event,
-                    zone = zone,
-                    modifier = Modifier
+                eventRow(
+                    event,
+                    Modifier
                         .fillMaxWidth()
                         .clickable { onOpenEvent(event) }
                         .padding(vertical = 11.dp),
@@ -161,48 +161,6 @@ fun AgendaCard(
                     )
                 }
             }
-        }
-    }
-}
-
-/**
- * One agenda row: a colour bar, the title, and the local start time.
- *
- * Hand-rolled because the iOS twin lives in `Features/Shared/EventRow.swift` and Android
- * has no shared equivalent yet — `core:design` owns generic chrome, not event rows. When
- * the calendar feature lands one, this should collapse into it. It also deliberately omits
- * iOS's per-event palette and past-event fade: `eventPalette` is calendar state this
- * module can't reach, and guessing at it would put the wrong colour on the wrong event.
- */
-@Composable
-private fun AgendaEventRow(event: SyncedEvent, zone: ZoneId, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .width(4.dp)
-                .height(30.dp)
-                // iOS colours this bar from `sync.eventPalette`, which is calendar state
-                // this module can't reach; the brand accent is the honest stand-in until
-                // that palette exists on Android.
-                .background(WF.colors.primary, RoundedCornerShape(WF.radius.pill)),
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = event.title,
-                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                color = WF.colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = TodayFormat.eventTime(event, zone),
-                style = TextStyle(fontSize = 12.sp),
-                color = WF.colors.ink3,
-            )
         }
     }
 }
