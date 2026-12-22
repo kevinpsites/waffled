@@ -27,8 +27,6 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -46,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.FamilyColor
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
@@ -409,16 +408,9 @@ private fun ToggleRow(
             Text(title, style = WF.type.label, color = WF.colors.ink)
             Text(subtitle, style = WF.type.caption, color = WF.colors.ink3)
         }
-        Switch(
+        WaffledSwitch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = FamilyColor.Person3.solid,
-                uncheckedThumbColor = WF.colors.card,
-                uncheckedTrackColor = WF.colors.panel,
-                uncheckedBorderColor = WF.colors.hair,
-            ),
         )
     }
 }

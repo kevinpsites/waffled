@@ -25,8 +25,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -45,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledImages
@@ -143,10 +142,9 @@ fun PantryFoundSheet(
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionLabel("Best by", Modifier.weight(1f))
-                    Switch(
+                    WaffledSwitch(
                         checked = expiry != null,
                         onCheckedChange = { on -> expiry = if (on) (expiry ?: today) else null },
-                        colors = SwitchDefaults.colors(checkedTrackColor = WF.colors.primary),
                     )
                 }
                 expiry?.let { date ->

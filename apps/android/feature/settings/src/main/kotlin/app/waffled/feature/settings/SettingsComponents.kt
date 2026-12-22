@@ -27,8 +27,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -47,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.statusBarsPadding
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmojiTile
 import app.waffled.core.design.colorFromHex
@@ -199,11 +198,10 @@ internal fun SettingsIcon(emoji: String) {
 /** The brand switch: native Material3, coral when on (matches iOS `.tint(WF.primary)`). */
 @Composable
 internal fun SettingsSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
-    Switch(
+    WaffledSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
-        colors = SwitchDefaults.colors(checkedTrackColor = WF.colors.primary),
     )
 }
 

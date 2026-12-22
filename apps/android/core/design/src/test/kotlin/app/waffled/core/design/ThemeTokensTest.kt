@@ -25,6 +25,19 @@ class ThemeTokensTest {
 
     private fun rgbOf(vararg v: Int) = Triple(v[0], v[1], v[2])
 
+    @Test
+    fun heroAndMealFillsDeepenInDark() {
+        assertEquals(rgbOf(0x2B, 0xA8, 0x6B), rgb(LightColors.heroGreen.first()))
+        assertEquals(rgbOf(0x1F, 0x8A, 0x57), rgb(DarkColors.heroGreen.first()))
+        assertEquals(rgbOf(0xF3, 0xA9, 0x3B), rgb(LightColors.heroOrange.first()))
+        assertEquals(rgbOf(0xC9, 0x86, 0x2A), rgb(DarkColors.heroOrange.first()))
+        assertEquals(rgbOf(0x1C, 0x7A, 0x4E), rgb(LightColors.successInk))
+        assertEquals(rgbOf(0x5C, 0xCB, 0x95), rgb(DarkColors.successInk))
+        assertEquals(rgbOf(0xF6, 0xD9, 0xC6), rgb(LightColors.mealPanel.first()))
+        assertEquals(rgbOf(0x3A, 0x2A, 0x20), rgb(DarkColors.mealPanel.first()))
+        assertEquals(LightColors.heroGreenInk, DarkColors.heroGreenInk)
+    }
+
     // ---- surfaces + ink mirror the source of truth ----
 
     @Test

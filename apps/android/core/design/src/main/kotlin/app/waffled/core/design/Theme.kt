@@ -76,8 +76,22 @@ data class WaffledColors(
     val onMedia: Color,
     /** The darkening gradient placed under [onMedia]. Fixed across themes. */
     val scrim: Color,
+    /** Chart strokes and points; lifted in dark so they read on a card. */
+    val successD: Color,
+    /** Success-green text on a card or panel. */
+    val successInk: Color,
+    // Goal heroes carry white text, so they deepen in dark. The "Log" pill on them is a fixed
+    // white fill, so its ink ([heroGreenInk] / [heroOrangeInk]) is fixed too.
+    val heroGreen: List<Color>,
+    val heroOrange: List<Color>,
+    /** The picture panel behind a meal's emoji: cooked at home / eating out. */
+    val mealPanel: List<Color>,
+    val mealPanelOut: List<Color>,
     val isDark: Boolean,
-)
+) {
+    val heroGreenInk: Color get() = Color(0xFF1C8A56)
+    val heroOrangeInk: Color get() = Color(0xFFC77A1A)
+}
 
 private fun hex(value: Long): Color = Color(0xFF000000L or value)
 
@@ -115,6 +129,12 @@ internal val LightColors = WaffledColors(
     infoT = hex(0xE7F0FE),
     onMedia = Color.White,
     scrim = hex(0x000000, 0.42f),
+    successD = hex(0x1C9160),
+    successInk = hex(0x1C7A4E),
+    heroGreen = listOf(hex(0x2BA86B), hex(0x1C8A56)),
+    heroOrange = listOf(hex(0xF3A93B), hex(0xE08A1C)),
+    mealPanel = listOf(hex(0xF6D9C6), hex(0xE9B596)),
+    mealPanelOut = listOf(hex(0xD9E7F6), hex(0xBCD0E9)),
     isDark = false,
 )
 
@@ -150,6 +170,12 @@ internal val DarkColors = WaffledColors(
     // Fixed across themes on purpose — these sit on a photo, not on a theme surface.
     onMedia = Color.White,
     scrim = hex(0x000000, 0.42f),
+    successD = hex(0x34B87A),
+    successInk = hex(0x5CCB95),
+    heroGreen = listOf(hex(0x1F8A57), hex(0x146B42)),
+    heroOrange = listOf(hex(0xC9862A), hex(0xA9650F)),
+    mealPanel = listOf(hex(0x3A2A20), hex(0x54392A)),
+    mealPanelOut = listOf(hex(0x22303F), hex(0x2C3E55)),
     isDark = true,
 )
 
@@ -192,6 +218,9 @@ object WaffledRadius {
  * declared properly here so Android doesn't inherit that inconsistency.
  */
 object WaffledSpacing {
+    /** The phone tab bar above the system navigation inset. */
+    val tabBarHeight: Dp = 64.dp
+
     val xxs: Dp = 4.dp
     val xs: Dp = 6.dp
     val sm: Dp = 8.dp

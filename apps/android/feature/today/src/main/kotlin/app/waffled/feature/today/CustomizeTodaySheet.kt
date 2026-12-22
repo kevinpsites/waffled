@@ -20,8 +20,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -38,6 +36,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledPrimaryCTA
@@ -211,16 +210,9 @@ private fun CardToggleRow(
                 modifier = Modifier.size(20.dp),
             )
         }
-        Switch(
+        WaffledSwitch(
             checked = isShown,
             onCheckedChange = onToggle,
-            colors = SwitchDefaults.colors(
-                // White on the saturated coral fill is correct; `onInk` is for `ink` fills.
-                checkedThumbColor = Color.White,
-                checkedTrackColor = WF.colors.primary,
-                uncheckedTrackColor = WF.colors.panel,
-                uncheckedBorderColor = WF.colors.hair,
-            ),
         )
     }
 }

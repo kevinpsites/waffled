@@ -23,8 +23,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -43,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
@@ -213,11 +212,10 @@ private fun CalendarCard(state: FamilyNightSettingsState, isAdmin: Boolean, onTo
                     color = WF.colors.ink3,
                 )
             }
-            Switch(
+            WaffledSwitch(
                 checked = state.onCalendar,
                 onCheckedChange = onToggle,
                 enabled = isAdmin && !state.busyCalendar,
-                colors = SwitchDefaults.colors(checkedTrackColor = WF.colors.primary),
                 modifier = Modifier.padding(start = 8.dp),
             )
         }
@@ -255,11 +253,10 @@ private fun AgendaCard(
                         enabled = isAdmin,
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(
+                    WaffledSwitch(
                         checked = part.rotates,
                         onCheckedChange = { on -> model.updatePart(part.id) { it.copy(rotates = on) } },
                         enabled = isAdmin,
-                        colors = SwitchDefaults.colors(checkedTrackColor = WF.colors.primary),
                     )
                     if (isAdmin) {
                         Icon(

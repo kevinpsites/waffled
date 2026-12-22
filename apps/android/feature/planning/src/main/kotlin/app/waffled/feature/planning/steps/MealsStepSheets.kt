@@ -18,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -43,6 +42,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledFieldCard
 import app.waffled.core.design.WaffledLoading
@@ -350,7 +350,7 @@ fun MealsStepShopperSheet(
                         style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                         color = WF.colors.ink,
                     )
-                    Switch(checked = hasTime, onCheckedChange = { hasTime = it })
+                    WaffledSwitch(checked = hasTime, onCheckedChange = { hasTime = it })
                 }
                 if (hasTime) TimePicker(state = time)
             }

@@ -21,8 +21,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -43,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
@@ -337,11 +336,10 @@ private fun PlanningSwitch(
     modifier: Modifier = Modifier,
     onChange: (Boolean) -> Unit,
 ) {
-    Switch(
+    WaffledSwitch(
         checked = checked,
         onCheckedChange = onChange,
         enabled = enabled,
         modifier = modifier,
-        colors = SwitchDefaults.colors(checkedTrackColor = WF.colors.primary),
     )
 }

@@ -106,8 +106,8 @@ fun CalendarScreen(
     openEventId: String? = null,
     onOpenEventConsumed: () -> Unit = {},
     /**
-     * Extra bottom padding for the scrolling Agenda list. The host owns tab-bar clearance
-     * (it pads this screen), so the default adds none — every mode ends at the same edge.
+     * Extra bottom padding for the scrolling Agenda list, so its last row clears the raised
+     * capture button. The host pads this screen down to the tab bar itself.
      */
     bottomClearance: Dp = 0.dp,
 ) {

@@ -13,8 +13,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
@@ -46,6 +48,7 @@ fun WaffledTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    fill: Color = WF.colors.card,
 ) {
     Column(modifier) {
         if (label != null) {
@@ -61,9 +64,9 @@ fun WaffledTextField(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = minHeight)
-                .wfField()
+                .wfField(fill = fill)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            contentAlignment = androidx.compose.ui.Alignment.CenterStart,
+            contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
         ) {
             BasicTextField(
                 value = value,
@@ -81,10 +84,13 @@ fun WaffledTextField(
                     .fillMaxWidth()
                     .padding(vertical = 2.dp),
                 decorationBox = { inner ->
-                    if (value.isEmpty() && placeholder != null) {
-                        Text(placeholder, style = WF.type.body, color = WF.colors.ink3)
+                    // A Box, so the placeholder and the text share one baseline.
+                    Box(contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart) {
+                        if (value.isEmpty() && placeholder != null) {
+                            Text(placeholder, style = WF.type.body, color = WF.colors.ink3)
+                        }
+                        inner()
                     }
-                    inner()
                 },
             )
         }
@@ -120,8 +126,7 @@ fun WaffledSecondaryCTA(
                 fontSize = 16.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
             ),
-            // `ink2`, not white — this is a panel fill, not a saturated one.
-            color = if (isDisabled) WF.colors.ink3 else WF.colors.ink2,
+            color = if (isDisabled) WF.colors.ink3 else WF.colors.ink,
         )
     }
 }

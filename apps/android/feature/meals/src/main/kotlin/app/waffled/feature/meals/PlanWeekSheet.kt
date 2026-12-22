@@ -24,8 +24,6 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -481,16 +479,10 @@ internal fun SegmentedRow(
 /** M3's `Switch`, with the colours the app's own theme would have supplied. */
 @Composable
 internal fun WaffledSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Switch(
+    app.waffled.core.design.WaffledSwitch(
         checked = checked,
         onCheckedChange = onChange,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
-            checkedTrackColor = WF.colors.ai,
-            uncheckedThumbColor = WF.colors.card,
-            uncheckedTrackColor = WF.colors.panel,
-            uncheckedBorderColor = WF.colors.hair,
-        ),
+        tint = WF.colors.ai,
     )
 }
 

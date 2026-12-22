@@ -39,6 +39,9 @@ internal fun WaffledColors.toMaterialScheme(): ColorScheme {
 
         tertiary = gold,
         onTertiary = Color.White,
+        // The time picker's selected AM/PM.
+        tertiaryContainer = primaryT,
+        onTertiaryContainer = ink,
 
         // Surfaces. Note elevation INVERTS in dark: card sits above canvas.
         background = canvas,

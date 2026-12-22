@@ -31,8 +31,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -52,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledSettingsMenuLabel
 import java.time.LocalTime
@@ -204,18 +203,10 @@ internal fun SettingRow(
 
 @Composable
 internal fun WFSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
-    Switch(
+    WaffledSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
-        colors = SwitchDefaults.colors(
-            checkedTrackColor = WF.colors.primary,
-            checkedThumbColor = Color.White,
-            checkedBorderColor = WF.colors.primary,
-            uncheckedTrackColor = WF.colors.panel,
-            uncheckedThumbColor = WF.colors.ink3,
-            uncheckedBorderColor = WF.colors.hair,
-        ),
     )
 }
 

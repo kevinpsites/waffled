@@ -24,7 +24,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -45,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.Avatar
 import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.LockNote
@@ -492,7 +492,7 @@ private fun ToggleRow(label: String, checked: Boolean, enabled: Boolean, onChang
             style = TextStyle(fontSize = 15.sp),
             color = WF.colors.ink,
         )
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+        WaffledSwitch(checked = checked, onCheckedChange = onChange, enabled = enabled)
     }
 }
 

@@ -19,8 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -46,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.SectionLabel
@@ -538,12 +537,11 @@ private fun ListsSheet(
                             style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
                             color = WF.colors.ink,
                         )
-                        Switch(
+                        WaffledSwitch(
                             checked = list.relevant,
                             onCheckedChange = { onRule(list.id, it) },
                             enabled = !disabled && ruling == null,
                             modifier = Modifier.semantics { contentDescription = "Ask about ${list.name} in the weekly planning session" },
-                            colors = SwitchDefaults.colors(checkedTrackColor = WF.colors.primary),
                         )
                     }
                 }

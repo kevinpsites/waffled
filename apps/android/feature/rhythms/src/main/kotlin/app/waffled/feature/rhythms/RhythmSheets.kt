@@ -16,8 +16,6 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SelectableDates
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -36,6 +34,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledFieldCard
 import app.waffled.core.design.WaffledPrimaryCTA
@@ -302,10 +301,9 @@ internal fun LabeledSwitch(label: String, checked: Boolean, onChange: (Boolean) 
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier)
-        Switch(
+        WaffledSwitch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = WF.colors.primary),
         )
     }
 }
