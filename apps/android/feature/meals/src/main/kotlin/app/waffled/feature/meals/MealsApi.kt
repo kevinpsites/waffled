@@ -17,6 +17,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -43,6 +44,12 @@ class MealsApi(
     private val client: HttpClient,
     private val tokens: TokenProvider,
 ) {
+    /**
+     * Held for the whole of any change to planned slots. A move is two writes; another landing
+     * between them can be cleared by the second. Here, so the week, month and sheets share it.
+     */
+    internal val slotWrites = Mutex()
+
 
     @Serializable
     private data class WeekEnvelope(
