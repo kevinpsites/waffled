@@ -132,6 +132,8 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
     val viewer by container.identity.viewer.collectAsStateWithLifecycle()
     val rewardsSub by container.identity.rewardsEnabled.collectAsStateWithLifecycle()
     val sessionScope by container.sessionScope.collectAsStateWithLifecycle()
+    val rowsByDay by container.calendarModel.rowsByDay.collectAsStateWithLifecycle()
+    val eventColors = remember(rowsByDay) { rowsByDay.values.flatten().associate { it.id to it.colorHex } }
     var layoutRaw by remember { mutableStateOf(container.devicePrefs.kioskDashLayout) }
     var pinnedGoalId by remember { mutableStateOf(container.devicePrefs.kioskGoalId) }
     var logging by remember { mutableStateOf<String?>(null) }
@@ -165,6 +167,7 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
         familyNight = container.familyNightModel,
         onCapture = { actions.capture(false) },
         onDictate = { actions.capture(true) },
+        eventColor = { eventColors[it.id] },
         onOpenEvent = { actions.openEvent(it.id) },
         onOpenEventId = actions.openEvent,
         onOpenRecipe = { r -> actions.push(AppRoute.Recipe(r.asKioskSummary())) },

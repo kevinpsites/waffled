@@ -117,6 +117,8 @@ fun KioskTodayScreen(
     familyNight: FamilyNightModel? = null,
     onCapture: () -> Unit = {},
     onDictate: () -> Unit = {},
+    /** The household palette's colour for an event (hex), or null for unassigned. */
+    eventColor: (SyncedEvent) -> String? = { null },
     onOpenEvent: (SyncedEvent) -> Unit = {},
     onOpenEventId: (String) -> Unit = {},
     onOpenRecipe: (TonightRecipe) -> Unit = {},
@@ -237,17 +239,28 @@ fun KioskTodayScreen(
     @Composable
     fun column(kind: KioskColumn, colModifier: Modifier) {
         when (kind) {
-            KioskColumn.Agenda -> Column(colModifier, verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                AgendaWeekCard(
-                    week = week, today = today, zone = zone, members = membersById,
-                    onOpenCalendar = { navigate(KioskTodayDestination.Calendar) },
-                    onOpenEvent = onOpenEvent,
-                    // A scrolling week takes the column's spare height; an empty one hugs its copy.
-                    modifier = if (week.isEmpty()) Modifier else Modifier.weight(1f),
-                )
-                countdowns?.let { CountdownsCard(it, onOpenEvent = onOpenEventId, refreshKey = surfaceRev) }
-                if (pantry != null && modules.isOn(WaffledModule.Pantry)) {
-                    PantryTodayCard(pantry, onOpen = { navigate(KioskTodayDestination.Pantry) }, refreshKey = surfaceRev)
+            KioskColumn.Agenda -> {
+                val agenda = @Composable {
+                    AgendaWeekCard(
+                        week = week, today = today, zone = zone, members = membersById, eventColor = eventColor,
+                        onOpenCalendar = { navigate(KioskTodayDestination.Calendar) },
+                        onOpenEvent = onOpenEvent,
+                    )
+                }
+                val rest = @Composable {
+                    countdowns?.let { CountdownsCard(it, onOpenEvent = onOpenEventId, refreshKey = surfaceRev) }
+                    if (pantry != null && modules.isOn(WaffledModule.Pantry)) {
+                        PantryTodayCard(pantry, onOpen = { navigate(KioskTodayDestination.Pantry) }, refreshKey = surfaceRev)
+                    }
+                }
+                // A scrolling week takes the column's spare height; an empty one hugs its copy.
+                if (week.isEmpty()) {
+                    Column(
+                        colModifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(22.dp),
+                    ) { agenda(); rest() }
+                } else {
+                    KioskFillColumn(22.dp, colModifier, after = rest, fill = agenda)
                 }
             }
 
@@ -263,16 +276,21 @@ fun KioskTodayScreen(
                 planningCard?.invoke()
             }
 
-            KioskColumn.ChoreGrocery -> Column(colModifier, verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                FamilyChoresCard(chores.value.orEmpty(), chores.rest, retryChores) {
-                    navigate(KioskTodayDestination.Tasks)
-                }
-                // Renders nothing when the register is quiet — same rule as the web card.
-                if (rhythms != null && modules.isOn(WaffledModule.Rhythms)) {
-                    RhythmsTodayCard(
-                        rhythms, onOpen = { navigate(KioskTodayDestination.Rhythms) }, kiosk = true, refreshKey = surfaceRev,
-                    )
-                }
+            KioskColumn.ChoreGrocery -> KioskFillColumn(
+                22.dp,
+                colModifier,
+                before = {
+                    FamilyChoresCard(chores.value.orEmpty(), chores.rest, retryChores) {
+                        navigate(KioskTodayDestination.Tasks)
+                    }
+                    // Renders nothing when the register is quiet — same rule as the web card.
+                    if (rhythms != null && modules.isOn(WaffledModule.Rhythms)) {
+                        RhythmsTodayCard(
+                            rhythms, onOpen = { navigate(KioskTodayDestination.Rhythms) }, kiosk = true, refreshKey = surfaceRev,
+                        )
+                    }
+                },
+            ) {
                 // Grocery stays last: it takes what the column has left and scrolls inside.
                 GroceryKioskCard(
                     active = groceryActive,
@@ -281,7 +299,6 @@ fun KioskTodayScreen(
                     onOpenLists = { navigate(KioskTodayDestination.Lists) },
                     onToggle = { item -> scope.launch { model.toggleGrocery(item.id, scope) } },
                     onAdd = { showAddGrocery = true },
-                    modifier = Modifier.weight(1f),
                 )
             }
 

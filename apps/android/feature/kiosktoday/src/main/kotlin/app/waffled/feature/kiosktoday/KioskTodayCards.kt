@@ -171,6 +171,7 @@ internal fun AgendaWeekCard(
     today: LocalDate,
     zone: ZoneId,
     members: Map<String, Person>,
+    eventColor: (SyncedEvent) -> String?,
     onOpenCalendar: () -> Unit,
     onOpenEvent: (SyncedEvent) -> Unit,
     modifier: Modifier = Modifier,
@@ -199,7 +200,7 @@ internal fun AgendaWeekCard(
                                 color = WF.colors.ink3,
                             )
                             items.forEach { ev ->
-                                EventRow(ev, zone, ev.personId?.let(members::get), onClick = { onOpenEvent(ev) })
+                                EventRow(ev, zone, ev.personId?.let(members::get), eventColor(ev), onClick = { onOpenEvent(ev) })
                             }
                         }
                     }
@@ -210,19 +211,17 @@ internal fun AgendaWeekCard(
 }
 
 @Composable
-private fun EventRow(ev: SyncedEvent, zone: ZoneId, person: Person?, onClick: () -> Unit) {
+private fun EventRow(ev: SyncedEvent, zone: ZoneId, person: Person?, colorHex: String?, onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // iOS colours this from the calendar's event palette, which Android doesn't
-        // expose yet; the person's colour (else the brand accent) is the honest stand-in.
         Box(
             Modifier
                 .width(5.dp)
                 .height(40.dp)
-                .background(colorFromHex(person?.colorHex) ?: WF.colors.primary, RoundedCornerShape(WF.radius.pill)),
+                .background(colorFromHex(colorHex) ?: WF.colors.ink3, RoundedCornerShape(WF.radius.pill)),
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
