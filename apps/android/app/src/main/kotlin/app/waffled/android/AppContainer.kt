@@ -172,7 +172,7 @@ class AppContainer(context: Context) {
 
     private val _syncError = MutableStateFlow<String?>(null)
 
-    /** This session's last sync failure, for the Sync sheet: a change the server refused. */
+    /** This session's last sync failure, for the Sync sheet. */
     val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
     /** Per-device choices — the iOS `@AppStorage` keys, so the meaning matches. */
@@ -220,6 +220,7 @@ class AppContainer(context: Context) {
             connector = WaffledConnector(KtorSyncBackend(httpClient, auth)),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         ).also { manager ->
+            appScope.launch { manager.lastError.collect { it?.let { e -> _syncError.value = e } } }
             appScope.launch {
                 manager.lastUploadRejection.collect { r ->
                     if (r == null) return@collect

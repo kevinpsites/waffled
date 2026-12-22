@@ -42,7 +42,7 @@ data class AuthStatus(
      * Okta", "Sign in with Google"), so relay it rather than inventing generic wording.
      */
     val oidcButtonLabel: String
-        get() = oidc?.buttonLabel?.takeIf { it.isNotBlank() } ?: "Continue with single sign-on"
+        get() = oidc?.buttonLabel?.takeIf { it.isNotBlank() } ?: "Sign in with SSO"
 }
 
 /** One household this account belongs to. */

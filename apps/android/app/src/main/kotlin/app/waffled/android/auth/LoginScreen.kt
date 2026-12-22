@@ -161,7 +161,7 @@ fun LoginScreen(
 
                     if (showOidc) {
                         WaffledPrimaryCTA(
-                            label = status?.oidcButtonLabel ?: "Continue with single sign-on",
+                            label = status?.oidcButtonLabel ?: "Sign in with SSO",
                             onClick = onStartOidc,
                             tint = WF.colors.ai,
                             isDisabled = state.isBusy,

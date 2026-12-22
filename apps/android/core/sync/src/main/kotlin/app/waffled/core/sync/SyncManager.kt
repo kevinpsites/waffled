@@ -26,6 +26,12 @@ import java.time.ZoneId
 /** What the sync engine is doing, mirrored from the iOS status enum. */
 enum class SyncState { Idle, Connecting, Connected, Offline }
 
+internal fun syncStateOf(connected: Boolean, connecting: Boolean): SyncState = when {
+    connected -> SyncState.Connected
+    connecting -> SyncState.Connecting
+    else -> SyncState.Offline
+}
+
 /**
  * Owns the PowerSync database and the derived state every screen reads.
  *
@@ -87,6 +93,15 @@ class SyncManager(
     /** The last queued write the server refused for good (dropped so the queue drains). */
     val lastUploadRejection: StateFlow<UploadRejection?> = connector.lastRejection
 
+    private val _lastError = MutableStateFlow<String?>(null)
+
+    /** Why the local copy couldn't be opened or read, for the Sync sheet; null while it works. */
+    val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    private fun failed(error: Throwable) {
+        _lastError.value = error.message ?: error.toString()
+    }
+
     private val lifecycle = SyncLifecycle(
         open = { openWithRetry() },
         connect = { db -> db.connect(connector) },
@@ -112,7 +127,7 @@ class SyncManager(
 
     private fun watchStatus(db: PowerSyncDatabase): Job = scope.launch {
         db.currentStatus.asFlow().collect { status ->
-            _state.value = if (status.connected) SyncState.Connected else SyncState.Offline
+            _state.value = syncStateOf(status.connected, status.connecting)
             status.lastSyncedAt?.let { _lastSyncedAt.value = Instant.ofEpochMilli(it.toEpochMilliseconds()) }
             _pendingUploads.value = lifecycle.pendingUploadCount()
         }
@@ -133,7 +148,7 @@ class SyncManager(
                 db.watch(EventRowMapper.EVENTS_SQL, mapper = EventRowMapper::map),
                 db.watch(EventRowMapper.OCCURRENCES_SQL, mapper = EventRowMapper::map),
             ) { events, occurrences -> events + occurrences }
-                .catch { /* one malformed row must not tear the whole stream down */ }
+                .catch { failed(it) } // one malformed row must not tear the whole stream down
                 .collect { derived.setEvents(it) }
         }
 
@@ -154,7 +169,7 @@ class SyncManager(
                 val ws = cols["week_start"]?.let { cursor.getString(it) }.orEmpty()
                 tz to ws
             }
-                .catch { }
+                .catch { failed(it) }
                 .collect { rows ->
                     val (tz, weekStart) = rows.firstOrNull() ?: return@collect
                     if (tz.isNotEmpty()) {
@@ -173,7 +188,7 @@ class SyncManager(
     private fun watchMembers(db: PowerSyncDatabase): Job =
         scope.launch {
             db.watch(PersonRowMapper.PERSONS_SQL, mapper = PersonRowMapper::map)
-                .catch { }
+                .catch { failed(it) }
                 .collect { people -> _members.value = people }
         }
 
@@ -185,8 +200,11 @@ class SyncManager(
                     schema = WaffledSyncSchema.schema,
                     dbFilename = DB_FILE,
                 )
-            }.getOrNull()
-            if (db != null) return db
+            }.onFailure(::failed).getOrNull()
+            if (db != null) {
+                _lastError.value = null
+                return db
+            }
             delay(200L * (attempt + 1))
         }
         return null

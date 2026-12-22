@@ -82,7 +82,7 @@ class AuthApiTest {
     @Test
     fun theSsoButtonFallsBackToGenericWordingWhenTheServerNamesNothing() = runTest {
         harness.enqueueJson("""{"initialized":true,"methods":["oidc"]}""")
-        assertEquals("Continue with single sign-on", api.status()!!.oidcButtonLabel)
+        assertEquals("Sign in with SSO", api.status()!!.oidcButtonLabel)
     }
 
     @Test
