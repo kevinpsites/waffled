@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
+import app.waffled.android.R
 import app.waffled.android.BuildConfig
 import app.waffled.feature.familynight.FamilyNightSettingsModel
 import app.waffled.feature.familynight.FamilyNightSettingsScreen
@@ -74,6 +75,7 @@ fun SettingsRoute(
             appVersion = BuildConfig.VERSION_NAME,
             appBuild = BuildConfig.VERSION_CODE.toString(),
             healthConnectAvailable = false,
+            appMark = R.drawable.waffled_mark,
         )
     }
 
@@ -92,7 +94,16 @@ fun SettingsRoute(
                 bus = bus,
             )
         },
-        panel(HouseholdSettingsPanels.display) { DisplayKioskSettingsPanel(api, isParent = viewer?.memberType == "adult") },
+        panel(HouseholdSettingsPanels.display) {
+            val motion by container.devicePrefs.screensaverMotion.collectAsStateWithLifecycle()
+            DisplayKioskSettingsPanel(
+                api,
+                isParent = viewer?.memberType == "adult",
+                preview = { cfg, close -> ScreensaverPreviewHost(container, cfg, close) },
+                slowZoom = motion,
+                onSlowZoom = container.devicePrefs::setScreensaverMotion,
+            )
+        },
         panel(HouseholdSettingsPanels.ai) { AiSettingsPanel(api) },
         SettingsPanelEntry(
             id = SettingsPanelId.FAMILY_NIGHT,
@@ -144,8 +155,6 @@ private fun thisTabletPanel(container: AppContainer) = SettingsPanelEntry(
     content = { onBack ->
         val modules by container.syncManager.modules.collectAsStateWithLifecycle()
         val rewardsSub by container.identity.rewardsEnabled.collectAsStateWithLifecycle()
-        val events by container.syncManager.visibleEvents.collectAsStateWithLifecycle()
-        val zone by container.syncManager.householdZone.collectAsStateWithLifecycle()
         val scope = rememberCoroutineScope()
         var preview by remember { mutableStateOf<SettingsHouseholdApi.DisplayConfig?>(null) }
         var previewFailed by remember { mutableStateOf(false) }
@@ -169,19 +178,31 @@ private fun thisTabletPanel(container: AppContainer) = SettingsPanelEntry(
                 Spacer(Modifier.height(24.dp))
             }
         }
-        preview?.let { cfg ->
-            ScreensaverPreview(
-                config = cfg,
-                fetchPhotos = { container.photosApi.list() },
-                fetchWeather = { container.todayApi.weather() },
-                events = events,
-                zone = zone,
-                baseUrl = container.serverAddress.baseUrl(),
-                onDismiss = { preview = null },
-            )
-        }
+        preview?.let { cfg -> ScreensaverPreviewHost(container, cfg, onDismiss = { preview = null }) }
     },
 )
+
+/** The screensaver, full screen, for a config that may not be saved yet. */
+@Composable
+private fun ScreensaverPreviewHost(
+    container: AppContainer,
+    config: SettingsHouseholdApi.DisplayConfig,
+    onDismiss: () -> Unit,
+) {
+    val events by container.syncManager.visibleEvents.collectAsStateWithLifecycle()
+    val zone by container.syncManager.householdZone.collectAsStateWithLifecycle()
+    val motion by container.devicePrefs.screensaverMotion.collectAsStateWithLifecycle()
+    ScreensaverPreview(
+        config = config,
+        fetchPhotos = { container.photosApi.list() },
+        fetchWeather = { container.todayApi.weather() },
+        events = events,
+        zone = zone,
+        baseUrl = container.serverAddress.baseUrl(),
+        onDismiss = onDismiss,
+        motion = motion,
+    )
+}
 
 /**
  * A household panel as a Settings row. Panels draw no header, so the page adds the back

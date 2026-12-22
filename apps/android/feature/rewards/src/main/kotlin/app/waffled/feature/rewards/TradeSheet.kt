@@ -70,7 +70,7 @@ internal data class TradeQuote(val rate: RewardsApi.Conversion, val times: Int, 
 /** Trade a person's balance through one of the household's rates. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TradeSheet(
+fun TradeSheet(
     personId: String,
     personName: String,
     conversions: List<RewardsApi.Conversion>,

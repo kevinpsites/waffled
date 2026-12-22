@@ -682,6 +682,13 @@ class DevicePrefs(private val prefs: SharedPreferences) {
     fun goalView(goalId: String): String? = prefs.getString("waffled.goalView.$goalId", null)
     fun setGoalView(goalId: String, key: String) = prefs.edit().putString("waffled.goalView.$goalId", key).apply()
 
+    /** The screensaver's slow drift on photos (iOS `waffled.screensaverMotion`), on by default. */
+    val screensaverMotion = MutableStateFlow(prefs.getBoolean("waffled.screensaverMotion", true))
+    fun setScreensaverMotion(on: Boolean) {
+        prefs.edit().putBoolean("waffled.screensaverMotion", on).apply()
+        screensaverMotion.value = on
+    }
+
     /** Today lists card: the pinned list id. */
     var todayListPick: String
         get() = prefs.getString("waffled.todayListPick", null).orEmpty()

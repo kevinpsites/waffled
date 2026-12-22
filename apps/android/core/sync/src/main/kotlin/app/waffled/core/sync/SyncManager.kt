@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.Instant
 import java.time.ZoneId
 
 /** What the sync engine is doing, mirrored from the iOS status enum. */
@@ -78,6 +79,11 @@ class SyncManager(
      */
     val pendingUploads: StateFlow<Int> = _pendingUploads.asStateFlow()
 
+    private val _lastSyncedAt = MutableStateFlow<Instant?>(null)
+
+    /** When this device last finished a full sync; null until it has. */
+    val lastSyncedAt: StateFlow<Instant?> = _lastSyncedAt.asStateFlow()
+
     /** The last queued write the server refused for good (dropped so the queue drains). */
     val lastUploadRejection: StateFlow<UploadRejection?> = connector.lastRejection
 
@@ -107,6 +113,7 @@ class SyncManager(
     private fun watchStatus(db: PowerSyncDatabase): Job = scope.launch {
         db.currentStatus.asFlow().collect { status ->
             _state.value = if (status.connected) SyncState.Connected else SyncState.Offline
+            status.lastSyncedAt?.let { _lastSyncedAt.value = Instant.ofEpochMilli(it.toEpochMilliseconds()) }
             _pendingUploads.value = lifecycle.pendingUploadCount()
         }
     }
@@ -310,6 +317,7 @@ class SyncManager(
         _members.value = emptyList()
         derived.setEvents(emptyList())
         _pendingUploads.value = 0
+        _lastSyncedAt.value = null
         if (clearedLocal) {
             // Household-scoped: the next scope's rows and identity supply them afresh.
             _householdWeekStart.value = null

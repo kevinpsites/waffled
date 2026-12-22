@@ -29,6 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
 import app.waffled.feature.calendar.EventEditSheet
@@ -54,6 +56,7 @@ import app.waffled.feature.meals.MealDTO as MealsMeal
 import app.waffled.feature.meals.MealDetailModel
 import app.waffled.feature.meals.MealDetailScreen
 import app.waffled.feature.meals.MealsScreen
+import app.waffled.feature.kiosk.ScreensaverView
 import app.waffled.feature.pantry.CookConfirmSheet
 import app.waffled.feature.pantry.CookHooks
 import app.waffled.feature.pantry.PantryApi
@@ -396,10 +399,32 @@ fun RouteHost(
             footerClearance = if (actions.isKiosk) 0.dp else WF.spacing.tabBarHeight,
         )
 
-        AppRoute.Photos -> withBack {
+        AppRoute.Photos -> {
+            val motion by container.devicePrefs.screensaverMotion.collectAsStateWithLifecycle()
             PhotosScreen(
                 model = container.photosModel,
-                modifier = if (showBack) Modifier else modifier,
+                modifier = modifier,
+                onBack = if (showBack) actions.pop else null,
+                slideshow = { photos, close ->
+                    Dialog(
+                        onDismissRequest = close,
+                        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+                    ) {
+                        ScreensaverView(
+                            content = "photos",
+                            photos = photos,
+                            weather = null,
+                            nextEvent = null,
+                            zone = zone,
+                            dimmed = false,
+                            interval = 8,
+                            baseUrl = container.serverAddress.baseUrl(),
+                            onWake = close,
+                            bare = true,
+                            motion = motion,
+                        )
+                    }
+                },
             )
         }
 
@@ -411,7 +436,7 @@ fun RouteHost(
             onBack = if (showBack) actions.pop else null,
         )
 
-        AppRoute.Approvals -> PageWithBack(onBack = actions.pop, modifier = modifier, title = "Approvals") {
+        AppRoute.Approvals -> PageWithBack(onBack = actions.pop, modifier = modifier, title = "Needs your OK") {
             ApprovalsHost(container)
         }
 
@@ -425,7 +450,11 @@ fun RouteHost(
             onChanged = container::bumpCountdowns,
         )
 
-        is AppRoute.Person -> PageWithBack(onBack = actions.pop, modifier = modifier) {
+        is AppRoute.Person -> PageWithBack(
+            onBack = actions.pop,
+            modifier = modifier,
+            title = members.firstOrNull { it.id == route.personId }?.name?.substringBefore(' '),
+        ) {
             PersonHost(route.personId, container, actions)
         }
 

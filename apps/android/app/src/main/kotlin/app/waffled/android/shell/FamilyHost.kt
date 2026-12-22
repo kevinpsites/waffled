@@ -27,6 +27,7 @@ import app.waffled.feature.family.FamilyScreen
 import app.waffled.feature.family.PersonOverviewModel
 import app.waffled.feature.family.PersonScreen
 import app.waffled.feature.family.PersonSpotlightSlots
+import app.waffled.feature.family.SyncRecency
 import app.waffled.feature.family.SyncStatusSheet
 import app.waffled.feature.goals.goalCategoryColor
 import app.waffled.feature.rewards.AwardStarsPickerSheet
@@ -34,8 +35,10 @@ import app.waffled.feature.rewards.RewardsAccess
 import app.waffled.feature.rewards.RewardsApi
 import app.waffled.feature.rewards.SavingTowardCard
 import app.waffled.feature.rewards.SavingTowardPickerSheet
+import app.waffled.feature.rewards.TradeSheet
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import java.time.Instant
 import java.time.LocalDate
 
 /** The Family tab root — the iOS `FamilyView` hub. Every tile pushes on this tab's stack. */
@@ -66,11 +69,15 @@ fun FamilyTab(container: AppContainer, actions: ShellActions, modifier: Modifier
     )
 
     if (showSync) {
+        val pending by sync.pendingUploads.collectAsStateWithLifecycle()
+        val lastSynced by sync.lastSyncedAt.collectAsStateWithLifecycle()
         SyncStatusSheet(
             state = syncState,
             members = members,
             eventCount = events.size,
             onDismiss = { showSync = false },
+            pendingUploads = pending,
+            lastSyncedLabel = SyncRecency.label(lastSynced, Instant.now()),
         )
     }
 }
@@ -130,6 +137,11 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
         )
     }
     val bitesOn = modules.isOn(WaffledModule.WaffledBites)
+    val members by sync.members.collectAsStateWithLifecycle()
+    val name = members.firstOrNull { it.id == personId }?.name.orEmpty()
+    var trading by remember { mutableStateOf(false) }
+    val conversions by container.rewardsModel.conversionsState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { if (!container.rewardsModel.loaded) container.rewardsModel.load() }
 
     PersonScreen(
         model = model,
@@ -140,6 +152,7 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
         onOpenEvent = { actions.openEvent(it.id) },
         onAdd = { actions.capture(false) },
         modifier = modifier,
+        onTrade = if (conversions.isNotEmpty()) ({ trading = true }) else null,
         onAward = if (RewardsAccess.canGrant(viewer)) ({ awarding = true }) else null,
         slots = PersonSpotlightSlots(
             savingToward = { raw, canRedeem, onChanged ->
@@ -164,16 +177,23 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
         ),
     )
 
+    if (trading) {
+        TradeSheet(personId, name.substringBefore(' '), conversions, container.rewardsModel, onDismiss = {
+            trading = false
+            coroutines.launch { model.load() }
+        })
+    }
+
     if (awarding) {
         val economy by container.rewardsModel.state.collectAsStateWithLifecycle()
         val e = economy.value
         LaunchedEffect(Unit) { if (e == null) container.rewardsModel.load() }
         if (e != null) {
-            // The sheet picks its recipient from [people]; offering only this person
-            // pre-selects them, which is what an Award tap on their spotlight means.
-            val people = e.people.filter { it.personId == personId }.ifEmpty { e.people }
+            val recipient = e.people.firstOrNull { it.personId == personId }
+                ?: RewardsApi.PersonBalance(personId = personId, name = name)
             AwardStarsPickerSheet(
-                people = people,
+                people = listOf(recipient),
+                recipient = recipient,
                 currencies = e.currencies,
                 model = container.rewardsModel,
                 onDismiss = {
@@ -223,6 +243,7 @@ private fun SavingTowardSlot(
             options = overview.rewardShop,
             currentId = saving?.id,
             symbolFor = symbolFor,
+            colorHexFor = { key -> overview.currencies.firstOrNull { it.key == key }?.color },
             onPick = { id ->
                 picking = false
                 coroutines.launch {
