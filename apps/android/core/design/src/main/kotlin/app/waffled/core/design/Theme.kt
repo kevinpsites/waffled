@@ -90,6 +90,10 @@ data class WaffledColors(
     val isDark: Boolean,
 ) {
     val heroGreenInk: Color get() = Color(0xFF1C8A56)
+
+    /** The star wallet's gradient, deep enough for white text in both themes (iOS wallet hero). */
+    val walletHero: List<Color>
+        get() = if (isDark) listOf(Color(0xFF6E56CF), Color(0xFF574299)) else listOf(Color(0xFF9169EA), Color(0xFF7B54E8))
     val heroOrangeInk: Color get() = Color(0xFFC77A1A)
 }
 

@@ -322,7 +322,7 @@ private fun WalletHero(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(WF.radius.lg))
-            .background(Brush.linearGradient(listOf(WF.colors.ai2, WF.colors.ai)))
+            .background(Brush.linearGradient(WF.colors.walletHero))
             .padding(18.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
