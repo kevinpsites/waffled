@@ -148,6 +148,11 @@ fun MealBuilderScreen(
     var newPoolRole by rememberSaveable { mutableStateOf<SlotRole?>(null) }
     fun slot(id: String?) = state.slots.firstOrNull { it.id == id }
 
+    // A field left focused gets it back when the sheet closes, and the keyboard covers the new slot.
+    val focus = LocalFocusManager.current
+    val sheetUp = scheduling || newPoolRole != null || listOf(changing, fixing, fixingFromLibrary, editingPool).any { it != null }
+    LaunchedEffect(sheetUp) { if (sheetUp) focus.clearFocus() }
+
     RestoreOrSeed(model, start)
     LaunchedEffect(model) { model.loadPoolChoices() }
     LaunchedEffect(state.meal?.id, MealTemplate.mainRecipeId(state.slots)) { model.loadExtras() }
