@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class ListsIndexModel(
     private val api: ListsApi,
-    private val refreshBus: RefreshBus? = null,
+    internal val refreshBus: RefreshBus? = null,
 ) {
     private val _lists = MutableStateFlow<List<ListSummary>>(emptyList())
     val listsState: StateFlow<List<ListSummary>> = _lists.asStateFlow()
@@ -40,20 +40,27 @@ class ListsIndexModel(
      * Templates are a secondary group, so a server that has no templates route (or one
      * that fails on it) leaves them empty rather than taking the whole index down.
      */
-    suspend fun load() {
-        _loading.value = true
+    suspend fun load(silent: Boolean = false) {
+        if (!silent) _loading.value = true
         try {
             _lists.value = api.lists()
             _templates.value = RestFetch.result { api.templates() }.getOrDefault(emptyList())
+            loaded = true
             _error.value = false
         } catch (e: CancellationException) {
+            // Left before the first answer: still loading, not empty.
+            if (loaded) _loading.value = false
             throw e
         } catch (_: Exception) {
             _error.value = true
-        } finally {
-            _loading.value = false
         }
+        _loading.value = false
     }
+
+    private var loaded = false
+
+    /** For opening the page and coming back to it: rows already on screen stay up. */
+    suspend fun refresh() = load(silent = loaded)
 
     /**
      * Create a list and return it, so the caller can open it straight away.

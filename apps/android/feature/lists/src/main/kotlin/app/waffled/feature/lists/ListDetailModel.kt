@@ -1,13 +1,28 @@
 package app.waffled.feature.lists
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
+import app.waffled.core.network.RestFetch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /** How the grocery board is grouped. */
 enum class GroceryViewMode { Aisle, Store, Meal }
+
+/** What is typed in the add bar but not sent. */
+data class AddDraft(val name: String = "", val quantity: String = "", val section: String? = null)
+
+/** The row being edited in place, as typed so far. */
+data class ItemEdit(val id: String, val name: String, val quantity: String)
 
 /**
  * One list's items — works for any list, grocery included.
@@ -23,11 +38,21 @@ class ListDetailModel(
     initialList: ListSummary,
     /** Public so the staples sheet can issue its own writes against the same slice. */
     val api: ListsApi,
-    private val refreshBus: RefreshBus? = null,
+    internal val refreshBus: RefreshBus? = null,
     /** Opens the grocery board on a planned week; [openWeekOffset] only labels it. */
     openWeekStart: String? = null,
     openWeekOffset: Int = 0,
+    /** Where writes run: not on the page, so one made on the way out still lands. */
+    writes: CoroutineScope? = null,
 ) {
+    private val writes by lazy { writes ?: CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+    private var pendingWrites = 0
+
+    // Snapshot state, not flows: a text field fed a frame late drops characters.
+    var draft by mutableStateOf(AddDraft())
+    var editing by mutableStateOf<ItemEdit?>(null)
+        private set
+
     private val _list = MutableStateFlow(initialList)
 
     /** Mutable so converting to/from a template flips this screen in place. */
@@ -169,6 +194,11 @@ class ListDetailModel(
 
     // ---- loading ---------------------------------------------------------------
 
+    private var loaded = false
+
+    /** For opening the page and coming back to it: rows already on screen stay up. */
+    suspend fun refresh() = load(silent = loaded)
+
     /**
      * [silent] keeps the current items on screen (no spinner) — used by the foreground
      * refresh and the 20-second liveness poll, so another device's edits fold in without
@@ -180,28 +210,34 @@ class ListDetailModel(
             _settling.value = emptySet()
         }
         val startedAt = edits
+        val settled = pendingWrites == 0
+        fun usable() = !silent || (settled && pendingWrites == 0 && edits == startedAt)
         try {
             if (isGrocery) {
                 val board = api.groceryBoard(requestedWeekStart)
                 // Grocery rows group by AISLE, but only the board sends it — backfill the
                 // section so the board on screen and the shared text can never disagree.
                 val rows = board.items.map { if (it.section == null) it.copy(section = it.aisle) else it }
-                val stores = runCatching { api.stores() }.getOrDefault(_knownStores.value)
-                if (!silent || edits == startedAt) {
+                val stores = RestFetch.result { api.stores() }.getOrDefault(_knownStores.value)
+                if (usable()) {
                     _board.value = board
                     setItems(rows)
                     _knownStores.value = stores
                 }
             } else {
                 val rows = api.items(list.id)
-                if (!silent || edits == startedAt) setItems(rows)
+                if (usable()) setItems(rows)
             }
+            loaded = true
             _error.value = false
+        } catch (e: CancellationException) {
+            // Left before the first answer: still loading, not empty.
+            if (!silent && loaded) _loading.value = false
+            throw e
         } catch (_: Exception) {
             _error.value = true
-        } finally {
-            if (!silent) _loading.value = false
         }
+        if (!silent) _loading.value = false
     }
 
     /** Items always move through here, so the share text can't fall out of step. */
@@ -216,6 +252,52 @@ class ListDetailModel(
     }
 
     // ---- writes ----------------------------------------------------------------
+
+    /** Runs a write that finishes even if the page is left. */
+    fun write(block: suspend ListDetailModel.() -> Unit) {
+        writes.launch {
+            pendingWrites += 1
+            try {
+                block()
+            } finally {
+                pendingWrites -= 1
+            }
+        }
+    }
+
+    /** Sends what is typed in the add bar. The section stays, so the next item lands there too. */
+    fun submitDraft() {
+        val typed = draft
+        if (typed.name.isBlank()) return
+        draft = AddDraft(section = typed.section)
+        write { add(typed.name, typed.quantity, typed.section) }
+    }
+
+    /** Opens [item] for editing in place, saving the row that was open. */
+    fun startEdit(item: ListItemDTO) {
+        if (editing?.id == item.id) return
+        commitEdit()
+        editing = ItemEdit(item.id, item.name, item.editableQuantity)
+    }
+
+    fun changeEdit(name: String, quantity: String) {
+        editing = editing?.copy(name = name, quantity = quantity)
+    }
+
+    /** Closes the open row without saving, handing back what was typed. */
+    fun takeEdit(): ItemEdit? = editing.also { editing = null }
+
+    /** Taken before it is sent, so closing the row twice saves it once. */
+    fun commitEdit() {
+        val typed = takeEdit() ?: return
+        write { edit(typed.id, typed.name, typed.quantity) }
+    }
+
+    /** The page is going away: nothing typed is lost. */
+    fun leave() {
+        submitDraft()
+        commitEdit()
+    }
 
     suspend fun add(name: String, quantity: String, section: String? = null): ListItemDTO? {
         val n = name.trim()
@@ -551,6 +633,8 @@ class ListDetailModel(
     /** Soft-delete the whole list. */
     suspend fun deleteList(): Boolean = try {
         api.deleteList(list.id)
+        draft = AddDraft()
+        editing = null
         invalidate()
         true
     } catch (_: Exception) {

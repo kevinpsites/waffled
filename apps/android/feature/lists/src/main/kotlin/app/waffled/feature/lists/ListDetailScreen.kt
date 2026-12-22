@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -67,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +94,7 @@ import app.waffled.core.design.DisclosureChevron
 import app.waffled.core.design.SegmentedRow
 import app.waffled.core.design.SwipeAction
 import app.waffled.core.design.SwipeActionsRow
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledLoading
@@ -147,16 +150,15 @@ fun ListDetailScreen(
     var mode by remember { mutableStateOf(GroceryViewMode.Aisle) }
     var collapsed by remember { mutableStateOf(setOf<String>()) }
     var showCompleted by remember { mutableStateOf(false) }
-    var editingId by remember { mutableStateOf<String?>(null) }
+    val editing = model.editing
+    val editingId = editing?.id
+    val draft = model.draft
     var detailItem by remember { mutableStateOf<ListItemDTO?>(null) }
     var addingWithDetails by remember { mutableStateOf<String?>(null) }
     var editingStaples by remember { mutableStateOf(false) }
     var editingList by remember { mutableStateOf(false) }
     var confirmingDelete by remember { mutableStateOf(false) }
     var newSectionPrompt by remember { mutableStateOf(false) }
-    var draftName by remember { mutableStateOf("") }
-    var draftQty by remember { mutableStateOf("") }
-    var draftSection by remember { mutableStateOf<String?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
     var selecting by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
@@ -172,7 +174,12 @@ fun ListDetailScreen(
         bulkEdit = BulkEdit()
     }
 
-    LaunchedEffect(list.id) { model.load() }
+    val revision = listsRevision(model.refreshBus)
+    OnReturn(model, revision) {
+        if (editingId == null && !selecting && dragGroups == null) model.refresh()
+    }
+    DisposableEffect(model) { onDispose { model.leave() } }
+    var refreshing by remember { mutableStateOf(false) }
 
     // The cross-device liveness poll: another family member's tick shows up without a
     // manual pull-to-refresh. Silent (no spinner), and skipped while a row is being
@@ -256,10 +263,10 @@ fun ListDetailScreen(
                 rebuilding = rebuilding,
                 onOpenRecipe = onOpenRecipe,
                 onOpenMeal = onOpenMeal,
-                onRebuild = { scope.launch { model.rebuild() } },
-                onStartOver = { scope.launch { model.startOver() } },
-                onRemoveRecipe = { scope.launch { model.removeRecipe(it) } },
-                onRemoveMeal = { scope.launch { model.removeMeal(it) } },
+                onRebuild = { model.write { rebuild() } },
+                onStartOver = { model.write { startOver() } },
+                onRemoveRecipe = { model.write { removeRecipe(it) } },
+                onRemoveMeal = { model.write { removeMeal(it) } },
             )
         }
     } else {
@@ -271,8 +278,8 @@ fun ListDetailScreen(
                 staples = board.staples,
                 onEdit = { editingStaples = true },
                 onAdd = { name ->
-                    scope.launch {
-                        val aisle = model.addStaple(name)
+                    model.write {
+                        val aisle = addStaple(name)
                         toast = "Added $name" + (aisle?.let { " to $it" } ?: "")
                     }
                 },
@@ -305,24 +312,24 @@ fun ListDetailScreen(
             onCopy = onCopy,
             onCopied = { toast = "Copied as Markdown" },
             onSelect = {
-                editingId = null
+                model.commitEdit()
                 setSelecting(true)
             },
             onEditList = { editingList = true },
             onDelete = { confirmingDelete = true },
             onConvert = {
-                scope.launch {
-                    if (model.convertToTemplate()) toast = "Turned “${list.name}” into a template"
+                model.write {
+                    if (convertToTemplate()) toast = "Turned “${list.name}” into a template"
                 }
             },
             onUseTemplate = {
-                scope.launch {
-                    model.useTemplate()?.let { toast = "Made “${it.name}” from this template" }
+                model.write {
+                    useTemplate()?.let { toast = "Made “${it.name}” from this template" }
                 }
             },
             onMoveToLists = {
-                scope.launch {
-                    if (model.moveToLists()) toast = "Moved “${list.name}” back to Lists"
+                model.write {
+                    if (moveToLists()) toast = "Moved “${list.name}” back to Lists"
                 }
             },
         )
@@ -350,7 +357,7 @@ fun ListDetailScreen(
                     val ids = selectedIds.toList()
                     val edit = bulkEdit
                     if (ids.isNotEmpty() && edit.hasChange) {
-                        scope.launch { model.bulkPatch(ids, edit.section, edit.assignee, edit.priority) }
+                        model.write { bulkPatch(ids, edit.section, edit.assignee, edit.priority) }
                     }
                     setSelecting(false)
                 },
@@ -379,8 +386,17 @@ fun ListDetailScreen(
 
         Box(Modifier.weight(1f)) {
             PullToRefreshBox(
-                isRefreshing = loading && items.isNotEmpty(),
-                onRefresh = { scope.launch { model.load() } },
+                isRefreshing = refreshing,
+                onRefresh = {
+                    scope.launch {
+                        refreshing = true
+                        try {
+                            model.load()
+                        } finally {
+                            refreshing = false
+                        }
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 LazyColumn(
@@ -421,8 +437,8 @@ fun ListDetailScreen(
                             } else {
                                 MealHeaderRow(
                                     group = mealGroup!!,
-                                    onRemoveRecipe = { scope.launch { model.removeRecipe(it) } },
-                                    onRemoveMeal = { scope.launch { model.removeMeal(it) } },
+                                    onRemoveRecipe = { model.write { removeRecipe(it) } },
+                                    onRemoveMeal = { model.write { removeMeal(it) } },
                                     isOpen = open,
                                     onToggle = { collapsed = if (open) collapsed + id else collapsed - id },
                                 )
@@ -444,19 +460,25 @@ fun ListDetailScreen(
                                         enabled = sectioned && !selecting && editingId != item.id,
                                     ),
                                 dots = if (model.isGrocery) model.dotColors(item) else emptyList(),
-                                editing = editingId == item.id,
+                                editing = editing?.takeIf { it.id == item.id },
                                 selected = if (selecting) item.id in selectedIds else null,
                                 onSelect = { selectedIds = selectedIds.toggled(item.id) },
                                 sections = sectionSuggestions,
-                                onStartEdit = { editingId = item.id },
-                                onCommitEdit = { name, qty ->
-                                    editingId = null
-                                    scope.launch { model.edit(item.id, name, qty) }
+                                onStartEdit = { model.startEdit(item) },
+                                onChangeEdit = model::changeEdit,
+                                onCommitEdit = model::commitEdit,
+                                onEditDetails = {
+                                    model.takeEdit()?.let {
+                                        detailItem = item.copy(name = it.name, quantity = it.quantity, quantityInput = it.quantity)
+                                    }
                                 },
-                                onToggle = { scope.launch { model.toggle(item.id) } },
-                                onDetails = { detailItem = item },
-                                onDelete = { scope.launch { model.remove(item.id) } },
-                                onMoveToSection = { scope.launch { model.moveToSection(item.id, it) } },
+                                onToggle = { model.commitEdit(); model.write { toggle(item.id) } },
+                                onDetails = {
+                                    model.commitEdit()
+                                    detailItem = item
+                                },
+                                onDelete = { model.write { remove(item.id) } },
+                                onMoveToSection = { model.write { moveToSection(item.id, it) } },
                             )
                         }
                         if (open && mealGroup?.isFullyCovered == true) {
@@ -481,7 +503,7 @@ fun ListDetailScreen(
                                 // is a server-side no-op, so offering it there would wipe
                                 // rows optimistically that come straight back.
                                 onClear = if (list.isGrocery || list.isTemplate) null
-                                else ({ scope.launch { model.clearCompleted() } }),
+                                else ({ model.write { clearCompleted() } }),
                             )
                         }
                         if (showCompleted) {
@@ -492,16 +514,13 @@ fun ListDetailScreen(
                                     showStoreTag = mode != GroceryViewMode.Store,
                                     provenance = provenance[item.id],
                                     dots = emptyList(),
-                                    editing = false,
                                     selected = if (selecting) item.id in selectedIds else null,
                                     onSelect = { selectedIds = selectedIds.toggled(item.id) },
                                     sections = sectionSuggestions,
-                                    onStartEdit = {},
-                                    onCommitEdit = { _, _ -> },
-                                    onToggle = { scope.launch { model.toggle(item.id) } },
+                                    onToggle = { model.commitEdit(); model.write { toggle(item.id) } },
                                     onDetails = { detailItem = item },
-                                    onDelete = { scope.launch { model.remove(item.id) } },
-                                    onMoveToSection = { scope.launch { model.moveToSection(item.id, it) } },
+                                    onDelete = { model.write { remove(item.id) } },
+                                    onMoveToSection = { model.write { moveToSection(item.id, it) } },
                                 )
                             }
                         }
@@ -516,26 +535,18 @@ fun ListDetailScreen(
 
         AddItemBar(
             bottomBarHeight = bottomBarHeight,
-            name = draftName,
-            onName = { draftName = it },
-            quantity = draftQty,
-            onQuantity = { draftQty = it },
-            section = draftSection,
+            name = draft.name,
+            onName = { model.draft = model.draft.copy(name = it) },
+            quantity = draft.quantity,
+            onQuantity = { model.draft = model.draft.copy(quantity = it) },
+            section = draft.section,
             sections = sectionSuggestions,
-            onSection = { draftSection = it },
+            onSection = { model.draft = model.draft.copy(section = it) },
             onNewSection = { newSectionPrompt = true },
-            onSubmit = {
-                val name = draftName
-                val qty = draftQty
-                val sec = draftSection
-                draftName = ""
-                draftQty = ""
-                if (name.isNotBlank()) scope.launch { model.add(name, qty, sec) }
-            },
+            onSubmit = model::submitDraft,
             onDetails = {
-                addingWithDetails = draftName
-                draftName = ""
-                draftQty = ""
+                addingWithDetails = draft.name
+                model.draft = AddDraft(section = draft.section)
             },
         )
     }
@@ -552,7 +563,7 @@ fun ListDetailScreen(
             onDismiss = { detailItem = null },
             onSave = { name, qty, assignee, section, store, priority ->
                 detailItem = null
-                scope.launch { model.editDetails(item.id, name, qty, assignee, section, store, priority) }
+                model.write { editDetails(item.id, name, qty, assignee, section, store, priority) }
             },
         )
     }
@@ -567,9 +578,9 @@ fun ListDetailScreen(
             onDismiss = { addingWithDetails = null },
             onSave = { name, qty, assignee, section, store, priority ->
                 addingWithDetails = null
-                scope.launch {
-                    model.add(name, qty, section)?.let { created ->
-                        model.editDetails(created.id, name, qty, assignee, section, store, priority)
+                model.write {
+                    add(name, qty, section)?.let { created ->
+                        editDetails(created.id, name, qty, assignee, section, store, priority)
                     }
                 }
             },
@@ -581,7 +592,7 @@ fun ListDetailScreen(
             initial = board.staples,
             api = model.api,
             onDismiss = { editingStaples = false },
-            onChange = { scope.launch { model.reloadStaples() } },
+            onChange = { model.write { reloadStaples() } },
         )
     }
 
@@ -591,7 +602,7 @@ fun ListDetailScreen(
             onDismiss = { editingList = false },
             onSave = { name, emoji ->
                 editingList = false
-                scope.launch { model.editList(name, emoji) }
+                model.write { editList(name, emoji) }
             },
         )
     }
@@ -601,7 +612,7 @@ fun ListDetailScreen(
             message = "New items will be added to this section.",
             onDismiss = { newSectionPrompt = false },
             onUse = {
-                draftSection = it
+                model.draft = model.draft.copy(section = it)
                 newSectionPrompt = false
             },
         )
@@ -1051,26 +1062,24 @@ private fun ListItemRow(
     isTemplate: Boolean,
     showStoreTag: Boolean,
     dots: List<String>,
-    editing: Boolean,
     selected: Boolean?,
     onSelect: () -> Unit,
     sections: List<String>,
-    onStartEdit: () -> Unit,
-    onCommitEdit: (String, String) -> Unit,
     onToggle: () -> Unit,
     onDetails: () -> Unit,
     onDelete: () -> Unit,
     onMoveToSection: (String?) -> Unit,
     provenance: GroceryProvenance.Line?,
     modifier: Modifier = Modifier,
+    /** What is typed so far, while this row is edited in place. */
+    editing: ItemEdit? = null,
+    onStartEdit: () -> Unit = {},
+    onChangeEdit: (name: String, quantity: String) -> Unit = { _, _ -> },
+    onCommitEdit: () -> Unit = {},
+    onEditDetails: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     var sectionMenu by remember { mutableStateOf(false) }
-    var editName by remember(item.id, editing) { mutableStateOf(item.name) }
-    var editQty by remember(item.id, editing) { mutableStateOf(item.editableQuantity) }
-    val nameFocus = remember { FocusRequester() }
-    val qtyFocus = remember { FocusRequester() }
-    if (editing) LaunchedEffect(Unit) { nameFocus.requestFocus() }
     val filled = selected ?: item.checked
 
     SwipeActionsRow(
@@ -1079,7 +1088,7 @@ private fun ListItemRow(
             SwipeAction("Details", Icons.Filled.Tune, WF.colors.ai, onDetails),
             SwipeAction("Delete", Icons.Filled.Delete, WF.colors.danger, onDelete),
         ),
-        enabled = selected == null && !editing,
+        enabled = selected == null && editing == null,
     ) {
         Row(
             Modifier
@@ -1110,36 +1119,8 @@ private fun ListItemRow(
                     ),
             )
 
-            if (editing && selected == null) {
-                ListTextField(
-                    value = editName,
-                    onValueChange = { editName = it },
-                    placeholder = "Name",
-                    boxed = false,
-                    fontSize = 16.sp,
-                    imeAction = ImeAction.Next,
-                    capitalization = KeyboardCapitalization.Sentences,
-                    modifier = Modifier.weight(1f),
-                    focusRequester = nameFocus,
-                    onSubmit = { qtyFocus.requestFocus() },
-                )
-                ListTextField(
-                    value = editQty,
-                    onValueChange = { editQty = it },
-                    placeholder = "Qty",
-                    boxed = false,
-                    fontSize = 14.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                    modifier = Modifier.width(64.dp),
-                    focusRequester = qtyFocus,
-                    onSubmit = { onCommitEdit(editName, editQty) },
-                )
-                Icon(
-                    Icons.Filled.CheckCircle,
-                    contentDescription = "Save",
-                    tint = WF.colors.primary,
-                    modifier = Modifier.size(22.dp).clickable { onCommitEdit(editName, editQty) },
-                )
+            if (editing != null && selected == null) {
+                InlineEditFields(editing, onChangeEdit, onCommitEdit, onEditDetails)
             } else {
                 Column(
                     Modifier
@@ -1230,6 +1211,57 @@ private fun ListItemRow(
             }
         }
     }
+}
+
+/** Name and quantity in place of the row's text. Tapping into any other field saves them. */
+@Composable
+private fun RowScope.InlineEditFields(
+    edit: ItemEdit,
+    onChange: (name: String, quantity: String) -> Unit,
+    onCommit: () -> Unit,
+    onDetails: () -> Unit,
+) {
+    val nameFocus = remember { FocusRequester() }
+    val qtyFocus = remember { FocusRequester() }
+    var onName by remember { mutableStateOf(false) }
+    var onQty by remember { mutableStateOf(false) }
+    // Both fields report unfocused before the first one gets it.
+    var wasFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { nameFocus.requestFocus() }
+    LaunchedEffect(onName || onQty) {
+        if (onName || onQty) wasFocused = true else if (wasFocused) onCommit()
+    }
+    ListTextField(
+        value = edit.name,
+        onValueChange = { onChange(it, edit.quantity) },
+        placeholder = "Name",
+        boxed = false,
+        fontSize = 16.sp,
+        imeAction = ImeAction.Next,
+        capitalization = KeyboardCapitalization.Sentences,
+        modifier = Modifier.weight(1f),
+        focusRequester = nameFocus,
+        onFocusChanged = { onName = it },
+        onSubmit = { qtyFocus.requestFocus() },
+    )
+    ListTextField(
+        value = edit.quantity,
+        onValueChange = { onChange(edit.name, it) },
+        placeholder = "Qty",
+        boxed = false,
+        fontSize = 14.sp,
+        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        modifier = Modifier.width(64.dp),
+        focusRequester = qtyFocus,
+        onFocusChanged = { onQty = it },
+        onSubmit = onCommit,
+    )
+    Icon(
+        Icons.Filled.Tune,
+        contentDescription = "Details",
+        tint = WF.colors.ai,
+        modifier = Modifier.size(22.dp).clickable(onClick = onDetails),
+    )
 }
 
 /** The add bar: above the keyboard when it is up, otherwise above whatever bar the host draws. */
