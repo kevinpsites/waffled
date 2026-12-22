@@ -53,7 +53,7 @@ data class LibraryRow(
 class RecipesModel(
     val api: RecipesApi,
     val baseUrl: String,
-    private val refreshBus: RefreshBus? = null,
+    internal val refreshBus: RefreshBus? = null,
 ) {
 
     @Immutable

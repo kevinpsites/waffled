@@ -110,8 +110,8 @@ fun RecipeDetailScreen(
     model: RecipeDetailModel,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
-    /** Hand the loaded recipe to the app-level cook session. */
-    onCook: (RecipeDetailModel.State) -> Unit = {},
+    /** Hand the loaded recipe to the app-level cook session. Null hides Start cooking. */
+    onCook: ((RecipeDetailModel.State) -> Unit)? = null,
     /** Open the editor seeded with this recipe. */
     onEdit: ((RecipeDetailDTO) -> Unit)? = null,
     /** Open the Meal Builder with this recipe on the plate, in its own course's slot. */
@@ -159,7 +159,7 @@ fun RecipeDetailScreen(
         model.load()
         if (autoCook && !autoStarted && model.state.value.steps.isNotEmpty()) {
             autoStarted = true
-            onCook(model.state.value)
+            onCook?.invoke(model.state.value)
         }
         // Feeds the "Recently viewed" rail.
         model.recordView()
@@ -207,7 +207,7 @@ fun RecipeDetailScreen(
                 servings = model.baseServings,
                 edge = edge,
                 page = page,
-                onCook = { onCook(state) },
+                onCook = onCook?.let { cook -> { cook(state) } },
                 onMarkCooked = { loggingCook = true },
                 onCollection = { addingToCollection = true },
                 onKeep = { scope.launch { model.keep() } },
@@ -529,7 +529,7 @@ private fun TitleBand(
     servings: Int,
     edge: Dp,
     page: Dp,
-    onCook: () -> Unit,
+    onCook: (() -> Unit)?,
     onMarkCooked: () -> Unit,
     onCollection: () -> Unit,
     onKeep: () -> Unit,
@@ -537,7 +537,7 @@ private fun TitleBand(
 ) {
     val r = state.recipe
     val wide = page.value >= RecipeDetailLayout.TWO_COLUMN_MIN_WIDTH
-    val canCook = state.steps.isNotEmpty()
+    val cook = onCook.takeIf { state.steps.isNotEmpty() }
     val canCollect = r.collectionIds != null
     FullBleedBand(horizontalPadding = edge) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -548,7 +548,7 @@ private fun TitleBand(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         WaffledActionPill("Mark cooked", icon = Icons.Filled.Check, onClick = onMarkCooked)
                         WaffledActionPill("Add to collection", enabled = canCollect, onClick = onCollection)
-                        if (canCook) WaffledActionPill("Start cooking", icon = Icons.Filled.PlayArrow, prominent = true, onClick = onCook)
+                        if (cook != null) WaffledActionPill("Start cooking", icon = Icons.Filled.PlayArrow, prominent = true, onClick = cook)
                     }
                 }
             } else {
@@ -556,9 +556,9 @@ private fun TitleBand(
                 val small = page.value < RecipeDetailLayout.COMPACT_LIMIT
                 TitleBlock(state, servings, 28)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (canCook) {
+                    if (cook != null) {
                         WaffledActionPill(
-                            "Start cooking", Modifier.fillMaxWidth(), Icons.Filled.PlayArrow, prominent = true, onClick = onCook,
+                            "Start cooking", Modifier.fillMaxWidth(), Icons.Filled.PlayArrow, prominent = true, onClick = cook,
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
