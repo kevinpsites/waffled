@@ -1,7 +1,6 @@
 package app.waffled.feature.meals
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,12 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,27 +30,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
-import app.waffled.core.design.WaffledPrimaryCTA
-import app.waffled.core.design.wfDashedBorder
 import app.waffled.core.design.RecipeGradient
 import app.waffled.core.design.WaffledCard
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.graphics.Brush
 
-/**
- * Small pieces the two planners share.
- *
- * `MealRowMenu` deliberately mirrors `feature:lists`' `ListRowMenu`. Feature modules can't
- * depend on each other, so the pattern is re-stated rather than reused — it belongs in
- * `core:design` and is called out in the hand-off notes.
- */
-
+/** One line of an overflow menu. [note] sits under the label: why the line is off. */
 data class MenuAction(
     val label: String,
-    val icon: ImageVector,
+    val icon: ImageVector? = null,
     val onClick: () -> Unit,
     val destructive: Boolean = false,
+    val enabled: Boolean = true,
+    val note: String? = null,
 )
 
 /**
@@ -70,12 +57,22 @@ data class MenuAction(
 fun MealRowMenu(expanded: Boolean, onDismiss: () -> Unit, items: List<MenuAction>) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, containerColor = WF.colors.card) {
         for (action in items) {
-            val tint = if (action.destructive) WF.colors.danger else WF.colors.ink
+            val tint = when {
+                !action.enabled -> WF.colors.ink3
+                action.destructive -> WF.colors.danger
+                else -> WF.colors.ink
+            }
             DropdownMenuItem(
-                text = { Text(action.label, style = WF.type.body, color = tint) },
-                leadingIcon = {
-                    Icon(action.icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                text = {
+                    Column {
+                        Text(action.label, style = WF.type.body, color = tint)
+                        action.note?.let { Text(it, style = WF.type.caption, color = WF.colors.ink3) }
+                    }
                 },
+                leadingIcon = action.icon?.let {
+                    { Icon(it, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp)) }
+                },
+                enabled = action.enabled,
                 onClick = {
                     onDismiss()
                     action.onClick()
@@ -86,111 +83,10 @@ fun MealRowMenu(expanded: Boolean, onDismiss: () -> Unit, items: List<MenuAction
 }
 
 /**
- * A circular chevron used by both planners' period steppers.
- *
- * Hand-rolled: `core:design` has no icon-button, and M3's `IconButton` would render its
- * ripple and container from the baseline colour scheme the app never installs.
- */
-@Composable
-fun PeriodChevron(forward: Boolean, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(WF.colors.card)
-            .border(1.dp, WF.colors.hair, CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            if (forward) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft,
-            contentDescription = contentDescription,
-            tint = WF.colors.ink2,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-/**
- * The chevron · title · chevron header both planners use, with an optional "jump" link.
- *
- * Hand-rolled: it is a meals-specific composition of [PeriodChevron] and two labels, with
- * no `core:design` equivalent. If Calendar and Chores grow the same stepper it should move
- * there rather than being copied a third time.
- */
-@Composable
-fun PeriodHeader(
-    title: String,
-    jumpLabel: String?,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onJump: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier.fillMaxWidth().padding(top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PeriodChevron(forward = false, contentDescription = "Previous", onClick = onPrevious)
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = WF.type.cardTitle, color = WF.colors.ink)
-            if (jumpLabel != null) {
-                Text(
-                    jumpLabel,
-                    style = WF.type.caption,
-                    color = WF.colors.primary,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(onClick = onJump)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
-        }
-        PeriodChevron(forward = true, contentDescription = "Next", onClick = onNext)
-    }
-}
-
-/** The full-width ✨ CTA that opens a plan sheet — the shared primary button, AI-tinted. */
-@Composable
-fun PlanCta(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    WaffledPrimaryCTA(label = "✨ $label", onClick = onClick, modifier = modifier, tint = WF.colors.ai)
-}
-
-/**
- * The dashed "Plan Dinner" placeholder for an empty slot.
- *
- * Hand-rolled: `core:design` has no dashed-outline add affordance, and neither CTA fits —
- * this reads as an empty slot inviting a tap, not as a call to action competing with the
- * ✨ plan button directly above it.
- */
-@Composable
-fun PlanSlotButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(WF.radius.md)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(WF.colors.card2)
-            .wfDashedBorder(WF.colors.hair, WF.radius.md, 1.dp)
-            .clickable(onClick = onClick)
-            .padding(vertical = 11.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Filled.Add, contentDescription = null, tint = WF.colors.ink2, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.size(7.dp))
-        Text(label, style = WF.type.label, color = WF.colors.ink2)
-    }
-}
-
-/**
  * Choose where a planned meal moves to.
  *
- * This replaces the iOS drag. iOS keeps the drop safe with a custom non-text UTI so a
- * TextField can't swallow the payload; Compose has no equivalent payload typing and its
- * drag-and-drop modifiers are still experimental, so a drag here would be fragile and
- * hard to use one-handed on a scrolling list. An explicit list is also strictly more
- * informative: it says up front which targets are a SWAP.
+ * The drag's counterpart for TalkBack and one hand, and more informative: it says up front
+ * which targets are a swap.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
