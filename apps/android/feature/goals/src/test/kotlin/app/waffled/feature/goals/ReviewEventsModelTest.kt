@@ -1,5 +1,8 @@
 package app.waffled.feature.goals
 
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledHttp
@@ -160,6 +163,40 @@ class ReviewEventsModelTest {
         m.load()
 
         assertTrue(m.current.drafts.isEmpty())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `refreshing an empty queue keeps saying all caught up`() = runTest {
+        routes.on(RECAP, """{"items":[]}""").on(SUGGESTIONS, """{"items":[]}""")
+        val m = model().also { it.load() }
+
+        val spun = mutableListOf<Boolean>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { m.state.collect { spun += it.loading } }
+        m.load()
+
+        assertFalse(spun.any { it })
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `a reload already under way does not bring back a row just answered`() = runTest {
+        val m = loaded()
+        accept(SKIP)
+        val slow = java.util.concurrent.CountDownLatch(1)
+        harness.server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                if (request.method == "GET") slow.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                return routes.dispatch(request)
+            }
+        }
+
+        val reload = launch(UnconfinedTestDispatcher(testScheduler)) { m.load() }
+        m.skip(m.current.recap.single())
+        slow.countDown()
+        reload.join()
+
+        assertEquals(emptyList(), m.current.recap)
     }
 
     @Test

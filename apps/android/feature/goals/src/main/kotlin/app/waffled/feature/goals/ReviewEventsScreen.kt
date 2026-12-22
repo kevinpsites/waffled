@@ -40,9 +40,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.DismissibleErrorBanner
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmojiTile
 import app.waffled.core.design.WaffledEmptyState
@@ -72,7 +73,9 @@ import app.waffled.core.design.WaffledPrimaryCTA
 import app.waffled.core.design.WaffledSecondaryCTA
 import app.waffled.core.model.Person
 import app.waffled.core.model.WaffledDates
+import app.waffled.core.network.RefreshDomain
 import java.time.ZoneId
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -107,7 +110,13 @@ fun ReviewEventsScreen(
     var editingPeople by remember { mutableStateOf<GoalsApi.GoalRecapItem?>(null) }
     var ignoring by remember { mutableStateOf<GoalsApi.GoalSuggestionItem?>(null) }
 
-    LaunchedEffect(Unit) { model.load() }
+    var refreshing by remember { mutableStateOf(false) }
+
+    val busState = remember(model) {
+        model.refreshBus?.state ?: MutableStateFlow(emptyMap<RefreshDomain, Int>())
+    }
+    val revisions by busState.collectAsStateWithLifecycle()
+    OnReturn(revisions[RefreshDomain.Goals]) { model.load() }
 
     Column(
         modifier
@@ -136,79 +145,91 @@ fun ReviewEventsScreen(
             Text("Review events", style = WF.type.sectionTitle, color = WF.colors.ink)
         }
 
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = WF.spacing.xxl)
-                .padding(bottom = if (kiosk) 24.dp else WF.spacing.tabBarClearance),
-            verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                scope.launch {
+                    model.load()
+                    refreshing = false
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
         ) {
-            Text(
-                text = "Confirm linked events that have happened, and link any that look " +
-                    "like they count.",
-                style = WF.type.body,
-                color = WF.colors.ink2,
-            )
-
-            if (state.error) {
-                DismissibleErrorBanner(
-                    message = "Couldn't reach the server.",
-                    onDismiss = model::dismissError,
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = WF.spacing.xxl)
+                    .padding(bottom = if (kiosk) 24.dp else WF.spacing.tabBarClearance),
+                verticalArrangement = Arrangement.spacedBy(WF.spacing.xxl),
+            ) {
+                Text(
+                    text = "Confirm linked events that have happened, and link any that look " +
+                        "like they count.",
+                    style = WF.type.body,
+                    color = WF.colors.ink2,
                 )
-            }
 
-            if (state.isEmpty) {
-                if (state.loading) {
-                    WaffledLoading(top = 60.dp)
-                } else {
-                    WaffledEmptyState(
-                        emoji = "🎉",
-                        title = "You're all caught up",
-                        message = "Nothing to review or link right now.",
+                if (state.error) {
+                    DismissibleErrorBanner(
+                        message = "Couldn't reach the server.",
+                        onDismiss = model::dismissError,
                     )
                 }
-            }
 
-            if (state.recap.isNotEmpty()) {
-                QueueHeader(
-                    tint = WF.colors.ai,
-                    title = "Did these happen?",
-                    subtitle = "Confirm each to log its progress — or mark it skipped.",
-                    count = state.recap.size,
-                )
-                state.recap.forEach { item ->
-                    RecapCard(
-                        item = item,
-                        draft = model.draft(item),
-                        members = members,
-                        busy = item.id in busy,
-                        canConfirm = model.canConfirm(item),
-                        zone = zone,
-                        onAmount = { model.setAmount(item, it) },
-                        onPickPeople = { editingPeople = item },
-                        onSkip = { scope.launch { model.skip(item) } },
-                        onConfirm = { scope.launch { model.confirm(item) } },
-                    )
+                if (state.isEmpty) {
+                    if (state.loading) {
+                        WaffledLoading(top = 60.dp)
+                    } else {
+                        WaffledEmptyState(
+                            emoji = "🎉",
+                            title = "You're all caught up",
+                            message = "Nothing to review or link right now.",
+                        )
+                    }
                 }
-            }
 
-            if (state.suggestions.isNotEmpty()) {
-                QueueHeader(
-                    tint = WF.colors.gold,
-                    title = "Might count toward a goal",
-                    subtitle = "Link the ones that fit — or dismiss them.",
-                    count = state.suggestions.size,
-                )
-                state.suggestions.forEach { item ->
-                    SuggestionCard(
-                        item = item,
-                        busy = item.id in busy,
-                        zone = zone,
-                        onDismiss = { scope.launch { model.dismiss(item) } },
-                        onIgnore = { ignoring = item },
-                        onLink = { scope.launch { model.link(item) } },
+                if (state.recap.isNotEmpty()) {
+                    QueueHeader(
+                        tint = WF.colors.ai,
+                        title = "Did these happen?",
+                        subtitle = "Confirm each to log its progress — or mark it skipped.",
+                        count = state.recap.size,
                     )
+                    state.recap.forEach { item ->
+                        RecapCard(
+                            item = item,
+                            draft = model.draft(item),
+                            members = members,
+                            busy = item.id in busy,
+                            canConfirm = model.canConfirm(item),
+                            zone = zone,
+                            onAmount = { model.setAmount(item, it) },
+                            onPickPeople = { editingPeople = item },
+                            onSkip = { scope.launch { model.skip(item) } },
+                            onConfirm = { scope.launch { model.confirm(item) } },
+                        )
+                    }
+                }
+
+                if (state.suggestions.isNotEmpty()) {
+                    QueueHeader(
+                        tint = WF.colors.gold,
+                        title = "Might count toward a goal",
+                        subtitle = "Link the ones that fit — or dismiss them.",
+                        count = state.suggestions.size,
+                    )
+                    state.suggestions.forEach { item ->
+                        SuggestionCard(
+                            item = item,
+                            busy = item.id in busy,
+                            zone = zone,
+                            onDismiss = { scope.launch { model.dismiss(item) } },
+                            onIgnore = { ignoring = item },
+                            onLink = { scope.launch { model.link(item) } },
+                        )
+                    }
                 }
             }
         }

@@ -1,5 +1,6 @@
 package app.waffled.feature.goals
 
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WaffledBarIcon
 import app.waffled.core.design.WaffledPageBar
 import androidx.compose.foundation.background
@@ -112,14 +113,11 @@ fun GoalsScreen(
     var newGroupId by remember(creating) { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (state.lists.isEmpty()) model.loadLists()
-    }
+    // Lists too: their goal counts move with the goals.
+    OnReturn { model.loadLists() }
 
     // Re-fetch when something ELSE changed goals — the detail screen owns a separate
-    // model, so logging progress or deleting a goal there leaves this list stale. iOS
-    // reloads on nav pop; watching the bus is the Android equivalent, and `isStale()`
-    // keeps this model's own writes from triggering a second, redundant fetch.
+    // model. `isStale()` keeps this model's own writes from fetching a second time.
     val busState = remember(model) {
         model.refreshBus?.state ?: MutableStateFlow(emptyMap<RefreshDomain, Int>())
     }
