@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -49,6 +50,9 @@ class ReorderState internal constructor(
     private var top by mutableFloatStateOf(0f)
     private var scroll: Job? = null
 
+    /** False from a move until the list has laid it out: until then the row positions are old. */
+    private var laidOut = true
+
     internal fun offset(key: Any): Float =
         if (key != draggingKey) 0f else item(key)?.let { top - it.offset } ?: 0f
 
@@ -80,11 +84,23 @@ class ReorderState internal constructor(
 
     private fun settle() {
         val key = draggingKey ?: return
+        if (!laidOut) return
         val current = item(key) ?: return
         val others = list.layoutInfo.visibleItemsInfo
             .filter { it.key != key && canPass(it.key) }
             .map { RowBounds(it.key, it.offset, it.size) }
-        reorderTarget(top, RowBounds(key, current.offset, current.size), others)?.let { onMove(key, it) }
+        reorderTarget(top, RowBounds(key, current.offset, current.size), others)?.let {
+            // The list keeps its first visible row in view by key; without this it would
+            // scroll along when that row is the one being dragged or passed.
+            list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+            onMove(key, it)
+            laidOut = false
+            scope.launch {
+                repeat(2) { withFrameNanos { } }
+                laidOut = true
+                settle()
+            }
+        }
     }
 
     private fun edgeSpeed(): Float {
