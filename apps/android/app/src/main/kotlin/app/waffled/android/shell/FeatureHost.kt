@@ -514,6 +514,8 @@ fun RouteHost(
                 onShare = { md -> shareText(context, md.filename, md.markdown) },
                 autoCook = route.autoCook,
                 householdWeekStart = weekStart,
+                onOpenRecipe = { actions.push(AppRoute.Recipe(knownRecipe(container, it.id, it.title, it.emoji))) },
+                onOpenMeal = { actions.push(AppRoute.Meal(MealsMeal.placeholder(id = it.id, name = it.title))) },
             )
         }
 
@@ -568,6 +570,9 @@ fun RouteHost(
             api = container.recipesApi,
             modifier = modifier,
             editing = route.editing,
+            keepOnSave = route.keepOnSave,
+            startImport = route.startImport,
+            refreshBus = container.refreshBus,
             baseUrl = container.serverAddress.baseUrl(),
             onCancel = actions.pop,
             onSaved = { saved ->

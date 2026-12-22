@@ -169,13 +169,19 @@ fun AppShell(
                 .then(if (shellCovered) Modifier else Modifier.statusBarsPadding())
                 .then(if (coversTabBar) Modifier.navigationBarsPadding() else Modifier),
         ) {
-            val stack = nav.stackOf(nav.tab)
             val top = nav.top
             // Each tab root and each pushed screen gets its own saveable-state slot, so the
             // Meals segment, a list's scroll position… survive a push/pop or a tab switch
             // the way an iOS NavigationStack keeps them. Keyed by the route too, so a new
             // screen at the same depth never inherits a popped one's state.
-            val slot = if (top == null) "root/${nav.tab}" else "route/${nav.tab}/${stack.size}/$top"
+            val slot = nav.slot
+            // A closed page's state goes with it, or reopening it would bring back old drafts.
+            val pages = nav.pageSlots
+            var lastPages by remember { mutableStateOf(pages) }
+            LaunchedEffect(pages) {
+                (lastPages - pages).forEach(saveable::removeState)
+                lastPages = pages
+            }
             key(slot) {
                 saveable.SaveableStateProvider(slot) {
                     if (top == null) TabRoot(nav.tab, container, actions) else RouteHost(top, container, actions)

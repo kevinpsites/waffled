@@ -16,6 +16,13 @@ data class NavState<R>(
     /** The pushed screen on the current tab, or null at the tab's root. */
     val top: R? get() = stackOf(tab).lastOrNull()
 
+    /** The saved-state slot of what is on screen, and of every pushed page on any tab. */
+    val slot: String get() = top?.let { pageSlot(tab, stackOf(tab).size, it) } ?: "root/$tab"
+    val pageSlots: Set<String>
+        get() = stacks.flatMap { (tab, stack) -> stack.mapIndexed { i, r -> pageSlot(tab, i + 1, r) } }.toSet()
+
+    private fun pageSlot(tab: String, depth: Int, route: R) = "route/$tab/$depth/$route"
+
     fun push(route: R): NavState<R> = copy(stacks = stacks + (tab to stackOf(tab) + route))
 
     fun replaceTop(route: R): NavState<R> =

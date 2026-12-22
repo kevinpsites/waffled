@@ -55,4 +55,14 @@ class NavStateTest {
         assertEquals("family", s.tab)
         assertEquals(listOf("pantry"), s.stackOf("family"))
     }
+
+    /** A page's saved state goes when the page does, so reopening it starts fresh. */
+    @Test
+    fun onlyPagesStillOnAStackKeepASlot() {
+        val s = start.push("goals").push("goal:1").select("flex").push("recipe:1")
+        assertEquals("route/flex/1/recipe:1", s.slot)
+        assertEquals(setOf("route/today/1/goals", "route/today/2/goal:1", "route/flex/1/recipe:1"), s.pageSlots)
+        assertEquals("root/flex", s.pop()?.slot)
+        assertEquals(setOf("route/today/1/goals", "route/today/2/goal:1"), s.pop()?.pageSlots)
+    }
 }

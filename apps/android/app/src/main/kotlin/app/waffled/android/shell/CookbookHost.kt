@@ -16,6 +16,8 @@ import app.waffled.feature.recipes.CookbookSet
 import app.waffled.feature.recipes.MealBuilderStart
 import app.waffled.feature.recipes.RecipeScheduleSheet
 import app.waffled.feature.recipes.RecipeSummary
+import app.waffled.feature.recipes.RecipeImportStart
+import app.waffled.feature.recipes.ToTryCapture
 import app.waffled.feature.recipes.ToTryScreen
 import kotlinx.coroutines.CancellationException
 
@@ -75,9 +77,16 @@ internal fun ToTryHost(container: AppContainer, actions: ShellActions, modifier:
         model = model,
         kiosk = actions.isKiosk,
         onPlan = { planning = it },
-        onEdit = { actions.push(AppRoute.RecipeEditor(it)) },
+        onEdit = { actions.push(AppRoute.RecipeEditor(it, keepOnSave = true)) },
         onOpenRecipe = { actions.push(AppRoute.Recipe(it)) },
-        onCapture = { actions.push(AppRoute.RecipeEditor()) },
+        onCapture = {
+            val start = when (it) {
+                ToTryCapture.Photo -> RecipeImportStart.Photo
+                ToTryCapture.Describe -> RecipeImportStart.Describe
+                ToTryCapture.Type -> null
+            }
+            actions.push(AppRoute.RecipeEditor(startImport = start))
+        },
         onBack = actions.pop,
         modifier = modifier,
     )
@@ -102,5 +111,5 @@ internal fun ToTryHost(container: AppContainer, actions: ShellActions, modifier:
 }
 
 /** The library's copy of a recipe, or a placeholder the detail screen fills in. */
-internal fun knownRecipe(container: AppContainer, id: String): RecipeSummary =
-    container.recipesModel.state.value.recipes.firstOrNull { it.id == id } ?: Placeholders.recipe(id)
+internal fun knownRecipe(container: AppContainer, id: String, title: String = "", emoji: String? = null): RecipeSummary =
+    container.recipesModel.state.value.recipes.firstOrNull { it.id == id } ?: Placeholders.recipe(id, title, emoji)

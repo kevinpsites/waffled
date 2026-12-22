@@ -1,5 +1,6 @@
 package app.waffled.android.shell
 
+import app.waffled.feature.recipes.RecipeImportStart
 import app.waffled.feature.recipes.CookbookSet
 import app.waffled.feature.family.HubRoute
 import app.waffled.feature.goals.GoalsApi
@@ -37,7 +38,12 @@ sealed interface AppRoute {
     data class WaffledBites(val personId: String, val personName: String) : AppRoute
 
     /** A recipe's detail; [autoCook] opens Cook Mode once the steps load (Today's Cook button). */
-    data class Recipe(val summary: RecipeSummary, val autoCook: Boolean = false) : AppRoute
+    data class Recipe(
+        val summary: RecipeSummary,
+        val autoCook: Boolean = false,
+        /** The planned night being cooked, so finishing logs it against that night. */
+        val cookEntryId: String? = null,
+    ) : AppRoute
 
     /** One plate's detail. Meals owns the screen, so it carries the meals-side DTO. */
     data class Meal(val meal: MealDTO) : AppRoute
@@ -46,7 +52,12 @@ sealed interface AppRoute {
     /** The Cookbook's Browse all / See all grid, opened on one set. */
     data class CookbookBrowse(val set: CookbookSet, val query: String = "") : AppRoute
     data object ToTry : AppRoute
-    data class RecipeEditor(val editing: RecipeDetailDTO? = null) : AppRoute
+    data class RecipeEditor(
+        val editing: RecipeDetailDTO? = null,
+        /** "Edit, then keep" from To try. */
+        val keepOnSave: Boolean = false,
+        val startImport: RecipeImportStart? = null,
+    ) : AppRoute
     data class MealBuilder(val start: MealBuilderStart) : AppRoute
 
     companion object {
