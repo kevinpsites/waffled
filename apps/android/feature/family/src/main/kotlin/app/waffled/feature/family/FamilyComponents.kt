@@ -115,7 +115,7 @@ internal fun FamilyRestNotice(
 
 /** A gold count capsule ("9+" past nine). White is right on the saturated gold fill. */
 @Composable
-internal fun CountBadge(count: Int, modifier: Modifier = Modifier) {
+fun CountBadge(count: Int, modifier: Modifier = Modifier) {
     val pill = RoundedCornerShape(WF.radius.pill)
     Text(
         text = if (count > 9) "9+" else "$count",

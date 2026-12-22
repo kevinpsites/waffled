@@ -110,6 +110,14 @@ class FlexSlotTest {
     }
 
     @Test
+    fun choresFillingTheSlotIsLabelledChores() {
+        val chores = FlexSlot.tabs(
+            gate(WaffledModule.Meals to false, WaffledModule.Goals to false, WaffledModule.Chores to true),
+        )[2]
+        assertEquals("Chores", chores.label)
+    }
+
+    @Test
     fun defaultsApplyBeforeModuleFlagsLoad() {
         // Meals defaults on, so a cold start shows Meals rather than an empty slot.
         assertEquals(WaffledModule.Meals, FlexSlot.resolve(ModuleGate(loaded = false)))

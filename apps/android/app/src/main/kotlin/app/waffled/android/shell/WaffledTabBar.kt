@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +28,12 @@ import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledIcons
 import app.waffled.core.design.wfShadow3
+import app.waffled.core.model.Capability
+import app.waffled.core.model.Person
+import app.waffled.core.model.WaffledModule
+import app.waffled.core.sync.ModuleGate
+import app.waffled.feature.family.ApprovalsSnapshot
+import app.waffled.feature.family.CountBadge
 
 /**
  * The phone tab bar — hand-drawn rather than a Material `NavigationBar`.
@@ -47,6 +53,8 @@ fun WaffledTabBar(
     onSelect: (TabSlot) -> Unit,
     onCapture: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Approvals waiting on the viewer, shown on the Family tab. */
+    familyBadge: Int = 0,
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -54,26 +62,29 @@ fun WaffledTabBar(
                 .fillMaxWidth()
                 .background(WF.colors.card)
                 .navigationBarsPadding()
-                .height(64.dp),
+                .height(64.dp)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             // Slots 1-2, then the FAB's gap, then 4-5.
             tabs.take(2).forEach { TabButton(it, it == selected) { onSelect(it) } }
 
-            Box(Modifier.size(56.dp)) // the FAB's reserved gap
+            Box(Modifier.weight(1f)) // the FAB's reserved gap
 
-            tabs.drop(2).forEach { TabButton(it, it == selected) { onSelect(it) } }
+            tabs.drop(2).forEach {
+                TabButton(it, it == selected, badge = if (it.id == TAB_FAMILY) familyBadge else 0) { onSelect(it) }
+            }
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(WF.colors.hair))
 
         // The raised capture FAB, breaking the bar's plane.
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset(y = (-18).dp)
-                .size(56.dp)
+                .size(54.dp)
                 .wfShadow3(CircleShape)
-                .background(WF.colors.ai, CircleShape)
+                .background(WF.colors.primary, CircleShape)
                 .clickable(onClick = onCapture),
             contentAlignment = Alignment.Center,
         ) {
@@ -88,26 +99,30 @@ fun WaffledTabBar(
 }
 
 @Composable
-private fun TabButton(slot: TabSlot, isSelected: Boolean, onClick: () -> Unit) {
+private fun RowScope.TabButton(slot: TabSlot, isSelected: Boolean, badge: Int = 0, onClick: () -> Unit) {
     val tint = if (isSelected) WF.colors.primary else WF.colors.ink3
     Column(
         modifier = Modifier
+            .weight(1f)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(
-            imageVector = slot.icon,
-            contentDescription = slot.label,
-            tint = tint,
-            modifier = Modifier.size(22.dp),
-        )
+        Box {
+            Icon(
+                imageVector = slot.icon,
+                contentDescription = null, // the label below names the tab
+                tint = tint,
+                modifier = Modifier.size(24.dp),
+            )
+            if (badge > 0) CountBadge(badge, Modifier.align(Alignment.TopEnd).offset(x = 11.dp, y = (-6).dp))
+        }
         Text(
             text = slot.label,
             style = TextStyle(
-                fontSize = 10.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
             ),
             color = tint,
         )
@@ -120,3 +135,19 @@ data class TabSlot(
     val label: String,
     val icon: ImageVector,
 )
+
+/**
+ * What the viewer can action, not what is pending — someone who can't approve owes nothing.
+ * iOS `AppRoot.approvalCount`.
+ */
+internal fun approvalBadgeCount(
+    queue: ApprovalsSnapshot,
+    modules: ModuleGate,
+    rewardsOn: Boolean,
+    viewer: Person?,
+): Int {
+    if (viewer == null || !modules.isOn(WaffledModule.Chores)) return 0
+    val chores = if (viewer.can(Capability.CHORE_APPROVE)) queue.chores.size else 0
+    val redemptions = if (rewardsOn && viewer.can(Capability.REWARD_APPROVE)) queue.redemptions.size else 0
+    return chores + redemptions
+}

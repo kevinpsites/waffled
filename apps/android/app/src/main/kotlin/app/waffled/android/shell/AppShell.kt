@@ -88,6 +88,7 @@ fun AppShell(
 
     val choresOn = modules.isOn(WaffledModule.Chores)
     val rewardsOn = modules.rewardsOn(rewardsSub)
+    val approvals by container.approvals.state.collectAsStateWithLifecycle()
     suspend fun loadApprovals() = container.approvals.load(sessionScope, choresOn, rewardsOn)
     // The one approvals queue feeds the hub badges, Today's banner and the screen — load
     // it here so none of them waits for a pull-to-refresh.
@@ -178,6 +179,7 @@ fun AppShell(
             onSelect = { actions.selectTab(it.id) },
             onCapture = { capture = false },
             modifier = Modifier.align(Alignment.BottomCenter),
+            familyBadge = approvalBadgeCount(approvals, modules, rewardsOn, viewer),
         )
 
         if (cookShown && cook.session != null) {

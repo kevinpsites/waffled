@@ -3,12 +3,12 @@ package app.waffled.android.shell
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.waffled.core.model.WaffledModule
 import app.waffled.core.sync.ModuleGate
@@ -39,11 +39,11 @@ object FlexSlot {
         // The flex tab's id is stable whatever fills it, so a module toggle never strands
         // the selection or its push stack on a tab that no longer exists.
         return listOf(
-            TabSlot(TAB_TODAY, "Today", Icons.Filled.Today),
+            TabSlot(TAB_TODAY, "Today", Icons.Filled.Home),
             TabSlot(TAB_CALENDAR, "Calendar", Icons.Filled.CalendarMonth),
             flex?.let { TabSlot(TAB_FLEX, it.tabLabel, it.tabIcon) }
                 ?: TabSlot(TAB_FLEX, "More", Icons.Filled.ListAlt),
-            TabSlot(TAB_FAMILY, "Family", Icons.Filled.Group),
+            TabSlot(TAB_FAMILY, "Family", Icons.Filled.Checklist),
         )
     }
 }
@@ -52,7 +52,7 @@ private val WaffledModule.tabLabel: String
     get() = when (this) {
         WaffledModule.Meals -> "Meals"
         WaffledModule.Goals -> "Goals"
-        WaffledModule.Chores -> "Tasks"
+        WaffledModule.Chores -> "Chores"
         WaffledModule.Lists -> "Lists"
         WaffledModule.Pantry -> "Pantry"
         else -> name
@@ -61,7 +61,7 @@ private val WaffledModule.tabLabel: String
 private val WaffledModule.tabIcon: ImageVector
     get() = when (this) {
         WaffledModule.Meals -> Icons.Filled.Restaurant
-        WaffledModule.Goals -> Icons.Filled.Flag
+        WaffledModule.Goals -> Icons.Filled.TrackChanges
         WaffledModule.Chores -> Icons.Filled.CheckCircle
         WaffledModule.Lists -> Icons.Filled.ListAlt
         WaffledModule.Pantry -> Icons.Filled.Inventory2
