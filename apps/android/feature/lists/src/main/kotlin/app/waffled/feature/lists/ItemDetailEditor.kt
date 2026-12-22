@@ -27,6 +27,19 @@ import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledPrimaryCTA
 import app.waffled.core.model.Person
 
+/** Turns the picked id into the assignee to save. */
+internal object ItemAssignee {
+    /**
+     * Saving always sends the assignee, so an id that isn't in [members] (they haven't
+     * loaded, or the person has left) keeps [original] instead of becoming "nobody".
+     */
+    fun resolve(id: String?, members: List<Person>, original: ListItemDTO.Assignee?): ListItemDTO.Assignee? {
+        if (id == null) return null
+        val person = members.firstOrNull { it.id == id } ?: return original?.takeIf { it.personId == id }
+        return ListItemDTO.Assignee(person.id, person.name, person.avatarEmoji, person.colorHex)
+    }
+}
+
 /**
  * The fuller "Details" editor — name, quantity, priority, assignee, section and (for
  * grocery) store. The 90% case stays on the inline row editor; this is for the rest.
@@ -54,13 +67,7 @@ fun ItemDetailEditor(
     item: ListItemDTO? = null,
     /** Add mode: a blank sheet, optionally seeded with whatever was typed in the add bar. */
     newItemName: String? = null,
-    /**
-     * The household, for the assignee picker.
-     *
-     * Passed in rather than read from `SyncManager` here because `SyncManager.members` is
-     * declared but never populated from the synced `persons` table (flagged in the port
-     * report). An empty list simply hides the picker.
-     */
+    /** The household, for the assignee picker; empty hides it. */
     members: List<Person> = emptyList(),
 ) {
     var name by remember { mutableStateOf(item?.name ?: newItemName.orEmpty()) }
@@ -87,7 +94,7 @@ fun ItemDetailEditor(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text(
-                if (item == null) "Add item" else "Item details",
+                if (item == null) "Add item" else "Edit ${item.name}",
                 style = WF.type.title,
                 color = WF.colors.ink,
             )
@@ -167,7 +174,7 @@ fun ItemDetailEditor(
             if (showStore) {
                 Field("Store") {
                     ChipFlow {
-                        ListChip("No store", selected = store.isBlank(), onClick = { store = "" })
+                        ListChip("None", selected = store.isBlank(), onClick = { store = "" })
                         for (s in stores) {
                             ListChip(s, selected = store.equals(s, ignoreCase = true), onClick = { store = s })
                         }
@@ -188,20 +195,12 @@ fun ItemDetailEditor(
             }
 
             WaffledPrimaryCTA(
-                label = if (item == null) "Add item" else "Save",
+                label = if (item == null) "Add" else "Save",
                 onClick = {
-                    val picked = members.firstOrNull { it.id == assigneeId }
                     onSave(
                         name.trim(),
                         quantity.trim(),
-                        picked?.let {
-                            ListItemDTO.Assignee(
-                                personId = it.id,
-                                name = it.name,
-                                avatarEmoji = it.avatarEmoji,
-                                colorHex = it.colorHex,
-                            )
-                        },
+                        ItemAssignee.resolve(assigneeId, members, item?.assignee),
                         section.trim(),
                         store.trim(),
                         priority,

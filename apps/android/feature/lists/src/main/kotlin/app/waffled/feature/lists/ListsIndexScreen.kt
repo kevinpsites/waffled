@@ -38,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +53,7 @@ import app.waffled.core.design.WaffledEmojiTile
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledLoading
 import app.waffled.core.design.WaffledPrimaryCTA
+import app.waffled.core.model.EmojiInput
 import kotlinx.coroutines.launch
 
 /**
@@ -89,7 +91,7 @@ fun ListsIndexScreen(
                 Icon(
                     imageVector = Icons.Filled.Add,
                     contentDescription = "New list",
-                    tint = WF.colors.ink,
+                    tint = WF.colors.primary,
                     modifier = Modifier
                         .padding(end = 12.dp)
                         .clickable { creating = true },
@@ -245,14 +247,13 @@ private fun ListIndexRow(
                             },
                         )
                     }
-                } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = WF.colors.ink3,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
                 }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = WF.colors.ink3,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
             }
         }
     }
@@ -413,6 +414,8 @@ private fun NameAndEmojiFields(
     onEmoji: (String) -> Unit,
     namePlaceholder: String,
 ) {
+    val nameFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { nameFocus.requestFocus() }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             SectionLabel("List name")
@@ -421,15 +424,14 @@ private fun NameAndEmojiFields(
                 onValueChange = onName,
                 placeholder = namePlaceholder,
                 capitalization = KeyboardCapitalizationWords,
+                focusRequester = nameFocus,
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             SectionLabel("Emoji")
             ListTextField(
                 value = emoji,
-                // Two code points is enough for every emoji this field accepts, including
-                // the ones built from a base plus a modifier.
-                onValueChange = { onEmoji(it.take(4)) },
+                onValueChange = { onEmoji(EmojiInput.clamp(it)) },
                 placeholder = "📝",
                 modifier = Modifier.width(72.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,

@@ -1,49 +1,54 @@
 package app.waffled.feature.lists
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -58,21 +63,28 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.DisclosureChevron
+import app.waffled.core.design.SegmentedRow
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledLoading
+import app.waffled.core.design.colorFromHex
 import app.waffled.core.design.wfField
+import app.waffled.core.design.wfShadow1
+import app.waffled.core.model.Person
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -97,6 +109,12 @@ fun ListDetailScreen(
     onShare: (subject: String, text: String) -> Unit = { _, _ -> },
     /** Copies the Markdown checklist to the clipboard. */
     onCopy: (text: String) -> Unit = {},
+    /** The household, for assigning items; empty hides the assignee picker. */
+    members: List<Person> = emptyList(),
+    onOpenRecipe: ((id: String, title: String, emoji: String?) -> Unit)? = null,
+    onOpenMeal: ((id: String, name: String) -> Unit)? = null,
+    /** The bar the add field must clear. A page root sits in the tablet shell, which has none. */
+    bottomBarHeight: Dp = if (onBack == null) 0.dp else WF.spacing.tabBarHeight,
 ) {
     val scope = rememberCoroutineScope()
     val list by model.listState.collectAsStateWithLifecycle()
@@ -123,14 +141,25 @@ fun ListDetailScreen(
     var draftQty by remember { mutableStateOf("") }
     var draftSection by remember { mutableStateOf<String?>(null) }
     var toast by remember { mutableStateOf<String?>(null) }
+    var selecting by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
+    var bulkEdit by remember { mutableStateOf(BulkEdit()) }
+    var bulkSectionPrompt by remember { mutableStateOf(false) }
+    val rebuilding by model.rebuildingState.collectAsStateWithLifecycle()
+
+    fun setSelecting(on: Boolean) {
+        selecting = on
+        selectedIds = emptySet()
+        bulkEdit = BulkEdit()
+    }
 
     LaunchedEffect(list.id) { model.load() }
 
     // The cross-device liveness poll: another family member's tick shows up without a
     // manual pull-to-refresh. Silent (no spinner), and skipped while a row is being
-    // edited so it can't clobber an in-progress change.
-    LaunchedEffect(list.id, editingId) {
-        while (editingId == null) {
+    // edited or rows are being picked so it can't clobber an in-progress change.
+    LaunchedEffect(list.id, editingId, selecting) {
+        while (editingId == null && !selecting) {
             delay(POLL_INTERVAL_MS)
             model.load(silent = true)
         }
@@ -154,6 +183,20 @@ fun ListDetailScreen(
     val searchActive = query.isNotBlank()
     val showSearch = items.size > SEARCH_THRESHOLD
 
+    // The model derives these from plain `.value`s, which Compose can't observe — least of
+    // all from inside the lazy list — so they are keyed here on everything they read.
+    val groups: List<Pair<ListSectionGroup?, MealGroup?>> =
+        remember(items, query, settling, board, mode, list) {
+            when {
+                model.isGrocery && mode == GroceryViewMode.Store -> model.storeSections.map { it to null }
+                model.isGrocery && mode == GroceryViewMode.Meal -> model.mealSections.map { null to it }
+                else -> model.activeSections.map { it to null }
+            }
+        }
+    val canStartOver = remember(items) { MealsRecap.canStartOver(items) }
+    val completed = remember(items, query, settling) { model.completed }
+    val sectionSuggestions = remember(items, list) { model.sectionSuggestions }
+
     Column(modifier.fillMaxSize()) {
         ListDetailAppBar(
             list = list,
@@ -162,6 +205,11 @@ fun ListDetailScreen(
             onBack = onBack,
             onShare = onShare,
             onCopy = onCopy,
+            onCopied = { toast = "Copied as Markdown" },
+            onSelect = {
+                editingId = null
+                setSelecting(true)
+            },
             onEditList = { editingList = true },
             onDelete = { confirmingDelete = true },
             onConvert = {
@@ -185,13 +233,29 @@ fun ListDetailScreen(
 
         // Pinned controls: search (long lists only), then the grocery week + grouping.
         if (showSearch) {
-            ListTextField(
+            ListSearchField(
                 value = query,
                 onValueChange = model::setSearch,
-                placeholder = "Search this list",
-                fill = WF.colors.panel,
-                fontSize = 15.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
+        if (selecting) {
+            BulkEditBar(
+                count = selectedIds.size,
+                edit = bulkEdit,
+                sections = sectionSuggestions,
+                members = members,
+                onEdit = { bulkEdit = it },
+                onNewSection = { bulkSectionPrompt = true },
+                onCancel = { setSelecting(false) },
+                onDone = {
+                    val ids = selectedIds.toList()
+                    val edit = bulkEdit
+                    if (ids.isNotEmpty() && edit.hasChange) {
+                        scope.launch { model.bulkPatch(ids, edit.section, edit.assignee, edit.priority) }
+                    }
+                    setSelecting(false)
+                },
             )
         }
         if (model.isGrocery && !searchActive) {
@@ -237,20 +301,17 @@ fun ListDetailScreen(
                         item {
                             MealsRecapPanel(
                                 board = board,
+                                title = MealsRecap.title(model.weekOffset, board.weekStart),
+                                canStartOver = canStartOver,
+                                rebuilding = rebuilding,
+                                onOpenRecipe = onOpenRecipe,
+                                onOpenMeal = onOpenMeal,
                                 onRebuild = { scope.launch { model.rebuild() } },
                                 onStartOver = { scope.launch { model.startOver() } },
                                 onRemoveRecipe = { scope.launch { model.removeRecipe(it) } },
                                 onRemoveMeal = { scope.launch { model.removeMeal(it) } },
                             )
                         }
-                    }
-
-                    val groups: List<Pair<ListSectionGroup?, MealGroup?>> = when {
-                        model.isGrocery && mode == GroceryViewMode.Store ->
-                            model.storeSections.map { it to null }
-                        model.isGrocery && mode == GroceryViewMode.Meal ->
-                            model.mealSections.map { null to it }
-                        else -> model.activeSections.map { it to null }
                     }
 
                     for ((section, mealGroup) in groups) {
@@ -260,6 +321,11 @@ fun ListDetailScreen(
                             if (section != null) {
                                 SectionHeaderRow(
                                     title = section.title,
+                                    leading = when {
+                                        !model.isGrocery || mode != GroceryViewMode.Store -> null
+                                        section.sectionValue == null -> "🛒"
+                                        else -> "🏬"
+                                    },
                                     count = section.items.size,
                                     isOpen = open,
                                     onToggle = { collapsed = if (open) collapsed + id else collapsed - id },
@@ -267,6 +333,8 @@ fun ListDetailScreen(
                             } else {
                                 MealHeaderRow(
                                     group = mealGroup!!,
+                                    onRemoveRecipe = { scope.launch { model.removeRecipe(it) } },
+                                    onRemoveMeal = { scope.launch { model.removeMeal(it) } },
                                     isOpen = open,
                                     onToggle = { collapsed = if (open) collapsed + id else collapsed - id },
                                 )
@@ -281,7 +349,9 @@ fun ListDetailScreen(
                                 showStoreTag = mode != GroceryViewMode.Store,
                                 dots = if (model.isGrocery) model.dotColors(item) else emptyList(),
                                 editing = editingId == item.id,
-                                sections = model.sectionSuggestions,
+                                selected = if (selecting) item.id in selectedIds else null,
+                                onSelect = { selectedIds = selectedIds.toggled(item.id) },
+                                sections = sectionSuggestions,
                                 onStartEdit = { editingId = item.id },
                                 onCommitEdit = { name, qty ->
                                     editingId = null
@@ -305,11 +375,10 @@ fun ListDetailScreen(
                         }
                     }
 
-                    val done = model.completed
-                    if (done.isNotEmpty()) {
+                    if (completed.isNotEmpty()) {
                         item(key = "completed-header") {
                             CompletedHeaderRow(
-                                count = done.size,
+                                count = completed.size,
                                 isOpen = showCompleted,
                                 onToggle = { showCompleted = !showCompleted },
                                 // On grocery, `checked` means "in cart" and clear-completed
@@ -320,14 +389,16 @@ fun ListDetailScreen(
                             )
                         }
                         if (showCompleted) {
-                            items(done, key = { "c:${it.id}" }) { item ->
+                            items(completed, key = { "c:${it.id}" }) { item ->
                                 ListItemRow(
                                     item = item,
                                     isTemplate = list.isTemplate,
                                     showStoreTag = mode != GroceryViewMode.Store,
                                     dots = emptyList(),
                                     editing = false,
-                                    sections = model.sectionSuggestions,
+                                    selected = if (selecting) item.id in selectedIds else null,
+                                    onSelect = { selectedIds = selectedIds.toggled(item.id) },
+                                    sections = sectionSuggestions,
                                     onStartEdit = {},
                                     onCommitEdit = { _, _ -> },
                                     onToggle = { scope.launch { model.toggle(item.id) } },
@@ -360,12 +431,13 @@ fun ListDetailScreen(
         }
 
         AddItemBar(
+            bottomBarHeight = bottomBarHeight,
             name = draftName,
             onName = { draftName = it },
             quantity = draftQty,
             onQuantity = { draftQty = it },
             section = draftSection,
-            sections = model.sectionSuggestions,
+            sections = sectionSuggestions,
             onSection = { draftSection = it },
             onNewSection = { newSectionPrompt = true },
             onSubmit = {
@@ -389,7 +461,8 @@ fun ListDetailScreen(
     detailItem?.let { item ->
         ItemDetailEditor(
             item = item,
-            sections = model.sectionSuggestions,
+            members = members,
+            sections = sectionSuggestions,
             stores = model.storeSuggestions,
             showStore = model.isGrocery,
             onDismiss = { detailItem = null },
@@ -403,7 +476,8 @@ fun ListDetailScreen(
     addingWithDetails?.let { seed ->
         ItemDetailEditor(
             newItemName = seed,
-            sections = model.sectionSuggestions,
+            members = members,
+            sections = sectionSuggestions,
             stores = model.storeSuggestions,
             showStore = model.isGrocery,
             onDismiss = { addingWithDetails = null },
@@ -440,10 +514,22 @@ fun ListDetailScreen(
 
     if (newSectionPrompt) {
         NewSectionDialog(
+            message = "New items will be added to this section.",
             onDismiss = { newSectionPrompt = false },
             onUse = {
                 draftSection = it
                 newSectionPrompt = false
+            },
+        )
+    }
+
+    if (bulkSectionPrompt) {
+        NewSectionDialog(
+            message = "Move the selected items into this new section.",
+            onDismiss = { bulkSectionPrompt = false },
+            onUse = {
+                bulkEdit = bulkEdit.copy(section = Field.Set(it))
+                bulkSectionPrompt = false
             },
         )
     }
@@ -481,6 +567,8 @@ fun ListDetailScreen(
     }
 }
 
+private fun Set<String>.toggled(id: String): Set<String> = if (id in this) this - id else this + id
+
 private const val POLL_INTERVAL_MS = 20_000L
 private const val SETTLE_DELAY_MS = 2_000L
 private const val TOAST_MS = 2_500L
@@ -513,6 +601,8 @@ private fun ListDetailAppBar(
     onBack: (() -> Unit)?,
     onShare: (String, String) -> Unit,
     onCopy: (String) -> Unit,
+    onCopied: () -> Unit,
+    onSelect: () -> Unit,
     onEditList: () -> Unit,
     onDelete: () -> Unit,
     onConvert: () -> Unit,
@@ -559,9 +649,10 @@ private fun ListDetailAppBar(
                             add(MenuAction("Share list", Icons.Filled.Share, onClick = { onShare(list.name, shareText) }))
                             // Beside Share rather than replacing it: the share sheet hands
                             // the list to a person, this hands it to a document.
-                            add(MenuAction("Copy as checklist", Icons.Filled.ContentCopy, onClick = { onCopy(shareMarkdown) }))
+                            add(MenuAction("Copy as Markdown", Icons.Filled.ContentCopy, onClick = { onCopy(shareMarkdown); onCopied() }))
                         }
                         if (!list.isGrocery) {
+                            add(MenuAction("Select items to edit", Icons.Filled.Checklist, onSelect))
                             add(MenuAction("Edit list", Icons.Filled.Edit, onEditList))
                             if (list.isTemplate) {
                                 add(MenuAction("Use template", Icons.Filled.Checklist, onUseTemplate))
@@ -590,9 +681,16 @@ private fun TemplateBanner() {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("📑", style = TextStyle(fontSize = 14.sp))
         Text(
-            "This is a template. Use it to spin off a fresh list — its items aren’t ticked off here.",
+            "TEMPLATE",
+            style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+            color = WF.colors.primary,
+            modifier = Modifier
+                .background(WF.colors.primary.copy(alpha = 0.14f), RoundedCornerShape(WF.radius.pill))
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+        Text(
+            "Edit its items — every list you make from it uses the latest.",
             style = WF.type.caption,
             color = WF.colors.ink2,
         )
@@ -650,46 +748,19 @@ private fun WeekStepButton(
     }
 }
 
-/**
- * By aisle / By store / By meal.
- *
- * Material3's `SingleChoiceSegmentedButtonRow` is the native twin of the iOS segmented
- * picker, so it is used as-is with only its colours mapped onto `WF` tokens.
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GroceryModeToggle(mode: GroceryViewMode, onMode: (GroceryViewMode) -> Unit) {
-    val options = listOf(
-        GroceryViewMode.Aisle to "By aisle",
-        GroceryViewMode.Store to "By store",
-        GroceryViewMode.Meal to "By meal",
+    val modes = listOf(GroceryViewMode.Aisle, GroceryViewMode.Store, GroceryViewMode.Meal)
+    SegmentedRow(
+        options = listOf("By aisle", "By store", "By meal"),
+        selectedIndex = modes.indexOf(mode),
+        onSelect = { onMode(modes[it]) },
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
     )
-    SingleChoiceSegmentedButtonRow(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-    ) {
-        options.forEachIndexed { index, (value, label) ->
-            SegmentedButton(
-                selected = mode == value,
-                onClick = { onMode(value) },
-                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = WF.colors.primary.copy(alpha = 0.12f),
-                    activeContentColor = WF.colors.ink,
-                    activeBorderColor = WF.colors.primary,
-                    inactiveContainerColor = WF.colors.card,
-                    inactiveContentColor = WF.colors.ink2,
-                    inactiveBorderColor = WF.colors.hair,
-                ),
-                label = { Text(label, style = WF.type.bodySmall) },
-            )
-        }
-    }
 }
 
 @Composable
-private fun SectionHeaderRow(title: String?, count: Int, isOpen: Boolean, onToggle: () -> Unit) {
+private fun SectionHeaderRow(title: String?, leading: String?, count: Int, isOpen: Boolean, onToggle: () -> Unit) {
     // The untitled group keeps its old look — no visible header — but still holds a slot,
     // so a list with no sections at all reads as one plain run of rows.
     if (title == null) {
@@ -706,6 +777,7 @@ private fun SectionHeaderRow(title: String?, count: Int, isOpen: Boolean, onTogg
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         DisclosureChevron(isOpen = isOpen, size = 10.dp)
+        if (leading != null) Text(leading, style = TextStyle(fontSize = 12.sp))
         Text(
             title.uppercase(),
             style = WF.type.sectionLabel,
@@ -719,37 +791,73 @@ private fun SectionHeaderRow(title: String?, count: Int, isOpen: Boolean, onTogg
 }
 
 /**
- * "By meal" header — the meal's own colour tints the tag, so it doubles as the legend for
- * the per-row dots.
+ * "By meal" header — the pill takes the meal's own colour, so it doubles as the legend for
+ * the per-row dots. Off-plan rows survive the weekly rebuild, so the long-press menu is how
+ * they come off the list.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MealHeaderRow(group: MealGroup, isOpen: Boolean, onToggle: () -> Unit) {
-    val title = group.meal?.title
-        ?: group.unscheduledMeal?.name
-        ?: group.unscheduled?.title
-        ?: "Staples & extras"
-    val hex = group.meal?.color ?: group.unscheduledMeal?.color ?: group.unscheduled?.color
-    val tint = app.waffled.core.design.colorFromHex(hex) ?: WF.colors.ink3
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(WF.colors.canvas)
-            .clickable(onClick = onToggle)
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        DisclosureChevron(isOpen = isOpen, size = 10.dp)
-        Box(Modifier.size(8.dp).background(tint, RoundedCornerShape(WF.radius.pill)))
-        Text(
-            title.uppercase(),
-            style = WF.type.sectionLabel,
-            color = WF.colors.ink3,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text("${group.items.size}", style = WF.type.micro, color = WF.colors.ink3)
+private fun MealHeaderRow(
+    group: MealGroup,
+    isOpen: Boolean,
+    onToggle: () -> Unit,
+    onRemoveRecipe: (String) -> Unit,
+    onRemoveMeal: (String) -> Unit,
+) {
+    val header = MealHeader.of(group)
+    val tint = colorFromHex(header.color) ?: WF.colors.ink3
+    var menu by remember { mutableStateOf(false) }
+    val remove = group.unscheduled?.let { r ->
+        MenuAction("Remove from list", Icons.Filled.Delete, { onRemoveRecipe(r.recipeId) }, destructive = true)
+    } ?: group.unscheduledMeal?.let { p ->
+        MenuAction("Remove plate from list", Icons.Filled.Delete, { onRemoveMeal(p.mealId) }, destructive = true)
+    }
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(WF.colors.canvas)
+                .combinedClickable(
+                    onClick = onToggle,
+                    onLongClickLabel = remove?.label,
+                    onLongClick = remove?.let { { menu = true } },
+                )
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            DisclosureChevron(isOpen = isOpen, size = 10.dp)
+            if (header.tag != null) {
+                Text(
+                    header.tag,
+                    style = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold),
+                    color = tint,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .background(tint.copy(alpha = 0.15f), RoundedCornerShape(WF.radius.pill))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                )
+            }
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    header.title.uppercase(),
+                    style = WF.type.sectionLabel,
+                    color = WF.colors.ink3,
+                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (header.dishes != null) {
+                    Text(header.dishes, style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold), color = WF.colors.ink3)
+                }
+            }
+            Text("${group.items.size}", style = WF.type.micro, color = WF.colors.ink3)
+        }
+        ListRowMenu(expanded = menu, onDismiss = { menu = false }, items = listOfNotNull(remove))
     }
 }
 
@@ -783,7 +891,8 @@ private fun CompletedHeaderRow(count: Int, isOpen: Boolean, onToggle: () -> Unit
 }
 
 /**
- * One item row.
+ * One item row. A non-null [selected] means rows are being picked for a bulk edit: the
+ * whole row toggles, and ticking, editing and the overflow are off.
  *
  * Tapping the circle ticks it off; tapping the body opens the inline editor (name plus a
  * quantity field on the right). A long-press opens the row's overflow — Details, Move to
@@ -802,6 +911,8 @@ private fun ListItemRow(
     showStoreTag: Boolean,
     dots: List<String>,
     editing: Boolean,
+    selected: Boolean?,
+    onSelect: () -> Unit,
     sections: List<String>,
     onStartEdit: () -> Unit,
     onCommitEdit: (String, String) -> Unit,
@@ -814,27 +925,40 @@ private fun ListItemRow(
     var sectionMenu by remember { mutableStateOf(false) }
     var editName by remember(item.id, editing) { mutableStateOf(item.name) }
     var editQty by remember(item.id, editing) { mutableStateOf(item.editableQuantity) }
+    val nameFocus = remember { FocusRequester() }
+    val qtyFocus = remember { FocusRequester() }
+    if (editing) LaunchedEffect(Unit) { nameFocus.requestFocus() }
+    val filled = selected ?: item.checked
 
     Row(
         Modifier
             .fillMaxWidth()
             .background(WF.colors.canvas)
+            .then(if (selected != null) Modifier.selectable(selected = selected, onClick = onSelect) else Modifier)
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // The tick target is its own hit area, separate from the row body.
         Icon(
-            imageVector = if (item.checked) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-            contentDescription = if (item.checked) "Mark as not done" else "Mark as done",
-            tint = if (item.checked) WF.colors.primary else WF.colors.ink3,
+            imageVector = if (filled) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+            contentDescription = when {
+                selected != null -> null
+                item.checked -> "Mark as not done"
+                else -> "Mark as done"
+            },
+            tint = if (filled) WF.colors.primary else WF.colors.ink3,
             modifier = Modifier
                 .size(26.dp)
                 // A template's items are its starting content, not a checklist to tick off.
-                .clickable(enabled = !isTemplate, onClick = onToggle),
+                .alpha(if (isTemplate && selected == null) 0.4f else 1f)
+                .then(
+                    if (selected == null) Modifier.clickable(enabled = !isTemplate, onClick = onToggle)
+                    else Modifier,
+                ),
         )
 
-        if (editing) {
+        if (editing && selected == null) {
             ListTextField(
                 value = editName,
                 onValueChange = { editName = it },
@@ -844,7 +968,8 @@ private fun ListItemRow(
                 imeAction = ImeAction.Next,
                 capitalization = KeyboardCapitalization.Sentences,
                 modifier = Modifier.weight(1f),
-                onSubmit = { onCommitEdit(editName, editQty) },
+                focusRequester = nameFocus,
+                onSubmit = { qtyFocus.requestFocus() },
             )
             ListTextField(
                 value = editQty,
@@ -854,6 +979,7 @@ private fun ListItemRow(
                 fontSize = 14.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 modifier = Modifier.width(64.dp),
+                focusRequester = qtyFocus,
                 onSubmit = { onCommitEdit(editName, editQty) },
             )
             Icon(
@@ -864,7 +990,12 @@ private fun ListItemRow(
             )
         } else {
             Column(
-                Modifier.weight(1f).clickable(enabled = !isTemplate, onClick = onStartEdit),
+                Modifier
+                    .weight(1f)
+                    .then(
+                        if (selected == null) Modifier.clickable(enabled = !isTemplate, onClick = onStartEdit)
+                        else Modifier,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -904,7 +1035,7 @@ private fun ListItemRow(
                 AvatarFromHex(colorHex = a.colorHex, emoji = a.avatarEmoji ?: "🙂", size = 24.dp)
             }
 
-            Box {
+            if (selected == null) Box {
                 Icon(
                     Icons.Filled.MoreVert,
                     contentDescription = "Item actions",
@@ -934,14 +1065,10 @@ private fun ListItemRow(
     }
 }
 
-/**
- * The add bar, pinned above the tab bar.
- *
- * `navigationBarsPadding()` plus the bar's own height is what keeps it above the system
- * navigation; the LIST above it, not this bar, is what scrolls under the tab bar.
- */
+/** The add bar: above the keyboard when it is up, otherwise above whatever bar the host draws. */
 @Composable
 private fun AddItemBar(
+    bottomBarHeight: Dp,
     name: String,
     onName: (String) -> Unit,
     quantity: String,
@@ -953,18 +1080,24 @@ private fun AddItemBar(
     onSubmit: () -> Unit,
     onDetails: () -> Unit,
 ) {
+    val nameFocus = remember { FocusRequester() }
+    var nameFocused by remember { mutableStateOf(false) }
+    var qtyFocused by remember { mutableStateOf(false) }
+    // The keyboard covers the tab bar, so the two heights compete rather than add up.
+    val bottomInset = WindowInsets.ime.union(WindowInsets.navigationBars.add(WindowInsets(bottom = bottomBarHeight)))
+    val submit: () -> Unit = {
+        onSubmit()
+        nameFocus.requestFocus()
+    }
     Column(
         Modifier
             .fillMaxWidth()
             .background(WF.colors.canvas)
-            .padding(horizontal = 16.dp)
-            .padding(top = 10.dp)
-            // Clears the floating tab bar the same way every other screen does.
-            .padding(bottom = WF.spacing.tabBarClearance - 60.dp)
-            .navigationBarsPadding(),
+            .windowInsetsPadding(bottomInset.only(WindowInsetsSides.Bottom))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AnimatedVisibility(visible = name.isNotEmpty() || section != null) {
+        AnimatedVisibility(visible = nameFocused || qtyFocused || name.isNotEmpty() || section != null) {
             ChipFlow {
                 ListChip("Auto", selected = section == null, onClick = { onSection(null) }, leading = "✨")
                 for (s in sections) {
@@ -974,19 +1107,23 @@ private fun AddItemBar(
             }
         }
         Row(
-            Modifier.wfField().padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier
+                .wfField()
+                .clickable(interactionSource = null, indication = null) { nameFocus.requestFocus() }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Filled.Add, contentDescription = null, tint = WF.colors.primary, modifier = Modifier.size(22.dp))
+            Icon(Icons.Filled.AddCircle, contentDescription = null, tint = WF.colors.primary, modifier = Modifier.size(24.dp))
             ListTextField(
                 value = name,
                 onValueChange = onName,
                 placeholder = "Add item",
                 boxed = false,
-                imeAction = ImeAction.Next,
                 modifier = Modifier.weight(1f),
-                onSubmit = onSubmit,
+                focusRequester = nameFocus,
+                onFocusChanged = { nameFocused = it },
+                onSubmit = submit,
             )
             ListTextField(
                 value = quantity,
@@ -996,7 +1133,8 @@ private fun AddItemBar(
                 fontSize = 15.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 modifier = Modifier.width(64.dp),
-                onSubmit = onSubmit,
+                onFocusChanged = { qtyFocused = it },
+                onSubmit = submit,
             )
             Icon(
                 Icons.Filled.Tune,
@@ -1009,7 +1147,7 @@ private fun AddItemBar(
 }
 
 @Composable
-private fun NewSectionDialog(onDismiss: () -> Unit, onUse: (String) -> Unit) {
+private fun NewSectionDialog(message: String, onDismiss: () -> Unit, onUse: (String) -> Unit) {
     var value by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1017,7 +1155,7 @@ private fun NewSectionDialog(onDismiss: () -> Unit, onUse: (String) -> Unit) {
         title = { Text("New section", style = WF.type.sectionTitle, color = WF.colors.ink) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("New items will be added to this section.", style = WF.type.bodySmall, color = WF.colors.ink2)
+                Text(message, style = WF.type.bodySmall, color = WF.colors.ink2)
                 ListTextField(value = value, onValueChange = { value = it }, placeholder = "Section name")
             }
         },
@@ -1035,98 +1173,19 @@ private fun NewSectionDialog(onDismiss: () -> Unit, onUse: (String) -> Unit) {
 /** A transient confirmation ("Added Butter to Dairy & Chilled"). */
 @Composable
 private fun ToastBanner(message: String, modifier: Modifier = Modifier) {
-    Text(
-        text = message,
-        modifier = modifier
+    val shape = RoundedCornerShape(WF.radius.pill)
+    Row(
+        modifier
             .padding(16.dp)
-            .background(WF.colors.ink, RoundedCornerShape(WF.radius.pill))
+            .wfShadow1(shape)
+            .background(WF.colors.card, shape)
+            .border(1.dp, WF.colors.hair, shape)
             .padding(horizontal = 16.dp, vertical = 10.dp),
-        style = WF.type.bodySmall,
-        // Text on a solid `ink` fill is `onInk`, never white — `ink` flips to a warm
-        // off-white in dark, where white would vanish.
-        color = WF.colors.onInk,
-    )
-}
-
-/**
- * This week's meals, with the two board-level actions.
- *
- * "Refresh from meals" rebuilds the derived rows and keeps everything hand-added and
- * ticked; "Start over" only un-ticks. Both are server operations — the client never
- * decides which rows are derived.
- */
-@Composable
-private fun MealsRecapPanel(
-    board: GroceryBoardDTO,
-    onRebuild: () -> Unit,
-    onStartOver: () -> Unit,
-    onRemoveRecipe: (String) -> Unit,
-    onRemoveMeal: (String) -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .background(WF.colors.panel, RoundedCornerShape(WF.radius.md))
-            .border(1.dp, WF.colors.hair, RoundedCornerShape(WF.radius.md))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("THIS WEEK’S MEALS", style = WF.type.sectionLabel, color = WF.colors.ink3, modifier = Modifier.weight(1f))
-            Icon(
-                Icons.Filled.Refresh,
-                contentDescription = "Refresh from meals",
-                tint = WF.colors.ai,
-                modifier = Modifier.size(18.dp).clickable(onClick = onRebuild),
-            )
-            Spacer(Modifier.width(14.dp))
-            Icon(
-                Icons.Filled.Restore,
-                contentDescription = "Start over",
-                tint = WF.colors.ink3,
-                modifier = Modifier.size(18.dp).clickable(onClick = onStartOver),
-            )
-        }
-        for (meal in board.meals) {
-            RecapRow(
-                color = meal.color,
-                title = meal.title ?: "Planned meal",
-                subtitle = meal.date,
-                onRemove = meal.mealId?.let { id -> { onRemoveMeal(id) } },
-            )
-        }
-        for (plate in board.unscheduledMeals) {
-            RecapRow(color = plate.color, title = plate.name, subtitle = "Off-plan plate") { onRemoveMeal(plate.mealId) }
-        }
-        for (recipe in board.unscheduled) {
-            RecapRow(color = recipe.color, title = recipe.title, subtitle = "Off-plan recipe") {
-                onRemoveRecipe(recipe.recipeId)
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecapRow(color: String, title: String, subtitle: String, onRemove: (() -> Unit)?) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            Modifier
-                .size(8.dp)
-                .background(app.waffled.core.design.colorFromHex(color) ?: WF.colors.ink3, RoundedCornerShape(WF.radius.pill)),
-        )
-        Column(Modifier.weight(1f)) {
-            Text(title, style = WF.type.label, color = WF.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = WF.type.caption, color = WF.colors.ink3)
-        }
-        if (onRemove != null) {
-            Icon(
-                Icons.Filled.Delete,
-                contentDescription = "Take $title off the list",
-                tint = WF.colors.ink3,
-                modifier = Modifier.size(16.dp).clickable(onClick = onRemove),
-            )
-        }
+        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = WF.colors.primary, modifier = Modifier.size(16.dp))
+        Text(message, style = WF.type.bodySmall, color = WF.colors.ink)
     }
 }
 

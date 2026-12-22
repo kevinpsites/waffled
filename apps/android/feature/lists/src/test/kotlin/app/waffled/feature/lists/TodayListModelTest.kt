@@ -1,9 +1,18 @@
 package app.waffled.feature.lists
 
+import app.waffled.core.network.RefreshBus
+import app.waffled.core.network.RefreshDomain
 import app.waffled.core.network.WaffledHttp
 import app.waffled.core.testing.ApiTestHarness
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -183,5 +192,94 @@ class TodayListModelTest {
         assertEquals("l3", pin.pinnedListId())
         assertEquals("l3", m.active?.id)
         assertEquals(listOf("i9"), m.open.map { it.id })
+    }
+
+    /**
+     * The card restarts its load whenever its refresh key moves. The abandoned load must
+     * leave no verdict behind: an empty list marked as loaded reads as "All done here".
+     */
+    @Test
+    fun `a load cancelled halfway claims nothing`() = runBlocking {
+        val asked = CompletableDeferred<Unit>()
+        harness.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/api/lists") {
+                    return MockResponse().setHeader("Content-Type", "application/json").setBody(index)
+                }
+                asked.complete(Unit)
+                return MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE)
+            }
+        }
+        val m = TodayListModel(api, FakePin())
+        val job = launch { m.load() }
+        asked.await()
+        job.cancelAndJoin()
+
+        assertFalse(m.loadedState.value)
+        assertFalse(m.failedState.value)
+    }
+
+    @Test
+    fun `items that could not be read are a failure, not a finished list`() = runTest {
+        harness.enqueueJson(index)
+        harness.enqueueError(500, "ServerError")
+
+        val m = TodayListModel(api, FakePin())
+        m.load()
+
+        assertTrue(m.failedState.value)
+    }
+
+    @Test
+    fun `a failed refresh keeps the rows already on the card`() = runTest {
+        harness.enqueueJson(index)
+        harness.enqueueJson(items)
+        val m = TodayListModel(api, FakePin())
+        m.load()
+
+        harness.enqueueJson(index)
+        harness.enqueueError(500, "ServerError")
+        m.load()
+
+        assertEquals(listOf("i1"), m.open.map { it.id })
+    }
+
+    @Test
+    fun `a tick tells the other list screens`() = runTest {
+        harness.enqueueJson(index)
+        harness.enqueueJson(items)
+        val bus = RefreshBus()
+        val m = TodayListModel(api, FakePin(), bus)
+        m.load()
+
+        harness.enqueueJson("", status = 204)
+        m.check(m.open.first())
+
+        assertEquals(1, bus.state.value[RefreshDomain.Lists] ?: 0)
+    }
+
+    /** The bump above reloads this card too; the ticked row must not flash back meanwhile. */
+    @Test
+    fun `a ticked row stays gone while the card reloads`() = runTest {
+        harness.enqueueJson(index)
+        harness.enqueueJson(items)
+        val m = TodayListModel(api, FakePin())
+        m.load()
+        harness.enqueueJson("", status = 204)
+        m.check(m.open.first())
+
+        var whileLoading: List<String>? = null
+        harness.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val isIndex = request.path == "/api/lists"
+                if (!isIndex) whileLoading = m.open.map { it.id }
+                return MockResponse().setHeader("Content-Type", "application/json")
+                    .setBody(if (isIndex) index else """{"items":[{"id":"i1","name":"Tent pegs","checked":true}]}""")
+            }
+        }
+        m.load()
+
+        assertEquals(emptyList(), whileLoading)
+        assertTrue(m.open.isEmpty())
     }
 }

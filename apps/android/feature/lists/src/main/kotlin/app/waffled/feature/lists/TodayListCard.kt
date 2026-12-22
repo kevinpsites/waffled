@@ -54,20 +54,19 @@ fun TodayListCard(
     val loaded by model.loadedState.collectAsStateWithLifecycle()
     val failed by model.failedState.collectAsStateWithLifecycle()
 
-    // `open` is derived from three flows; reading them here is what makes the card
-    // recompose when any of them moves.
-    model.listsState.collectAsStateWithLifecycle()
-    model.itemsState.collectAsStateWithLifecycle()
-    model.doneState.collectAsStateWithLifecycle()
-    model.pickState.collectAsStateWithLifecycle()
+    // The derived lists read plain `.value`s, which Compose can't observe, so each is keyed
+    // on the collected states it depends on.
+    val lists by model.listsState.collectAsStateWithLifecycle()
+    val pinned by model.pickState.collectAsStateWithLifecycle()
+    val items by model.itemsState.collectAsStateWithLifecycle()
+    val done by model.doneState.collectAsStateWithLifecycle()
+    val pickable = remember(lists) { model.pickable }
+    val active = remember(lists, pinned) { model.active }
+    val open = remember(items, done) { model.open }
 
     var switcherOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(refreshKey) { model.load() }
-
-    val active = model.active
-    val pickable = model.pickable
-    val open = model.open
 
     WaffledCard(modifier = modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -131,7 +130,11 @@ fun TodayListCard(
                 )
 
                 open.isEmpty() -> Text(
-                    text = if (loaded) "All done here. 🎉" else "Loading…",
+                    text = when {
+                        !loaded -> "Loading…"
+                        failed -> "Couldn’t load your lists — pull to refresh or sign in again."
+                        else -> "All done here. 🎉"
+                    },
                     style = WF.type.bodySmall,
                     color = WF.colors.ink3,
                 )

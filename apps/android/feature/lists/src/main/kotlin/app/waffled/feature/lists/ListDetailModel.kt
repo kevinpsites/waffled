@@ -49,6 +49,9 @@ class ListDetailModel(
     private val _board = MutableStateFlow(GroceryBoardDTO())
     val boardState: StateFlow<GroceryBoardDTO> = _board.asStateFlow()
 
+    private val _rebuilding = MutableStateFlow(false)
+    val rebuildingState: StateFlow<Boolean> = _rebuilding.asStateFlow()
+
     private val _knownStores = MutableStateFlow<List<String>>(emptyList())
     val knownStoresState: StateFlow<List<String>> = _knownStores.asStateFlow()
 
@@ -436,12 +439,15 @@ class ListDetailModel(
      */
     suspend fun rebuild() {
         val week = _board.value.weekStart
-        if (week.isEmpty()) return
+        if (week.isEmpty() || _rebuilding.value) return
+        _rebuilding.value = true
         try {
             applyBoard(api.rebuildGrocery(week))
             invalidate()
         } catch (_: Exception) {
             _error.value = true
+        } finally {
+            _rebuilding.value = false
         }
     }
 

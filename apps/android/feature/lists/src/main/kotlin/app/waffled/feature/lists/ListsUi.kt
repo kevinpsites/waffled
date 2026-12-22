@@ -18,6 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -25,6 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -72,6 +78,8 @@ fun ListTextField(
     textAlign: TextAlign = TextAlign.Start,
     imeAction: ImeAction = ImeAction.Done,
     capitalization: KeyboardCapitalization = KeyboardCapitalization.Sentences,
+    focusRequester: FocusRequester? = null,
+    onFocusChanged: (Boolean) -> Unit = {},
     onSubmit: () -> Unit = {},
 ) {
     Box(
@@ -89,7 +97,10 @@ fun ListTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+                .onFocusChanged { onFocusChanged(it.isFocused) },
             textStyle = style,
             cursorBrush = SolidColor(WF.colors.primary),
             keyboardOptions = KeyboardOptions(capitalization = capitalization, imeAction = imeAction),
@@ -112,6 +123,37 @@ fun ListTextField(
                 inner()
             },
         )
+    }
+}
+
+/** The magnifier-and-clear search field above a long list. */
+@Composable
+internal fun ListSearchField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(WF.colors.panel, RoundedCornerShape(WF.radius.pill))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Filled.Search, contentDescription = null, tint = WF.colors.ink3, modifier = Modifier.size(18.dp))
+        ListTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = "Search this list…",
+            boxed = false,
+            fontSize = 15.sp,
+            modifier = Modifier.weight(1f),
+        )
+        if (value.isNotEmpty()) {
+            Icon(
+                Icons.Filled.Cancel,
+                contentDescription = "Clear search",
+                tint = WF.colors.ink3,
+                modifier = Modifier.size(18.dp).clickable { onValueChange("") },
+            )
+        }
     }
 }
 

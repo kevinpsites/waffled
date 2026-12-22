@@ -568,4 +568,26 @@ class ListDetailModelTest {
         assertEquals("Produce", m.items[0].section)
         assertEquals(before + 1, harness.requestCount, "the rebuild reply IS the board — no second round-trip")
     }
+
+    @Test
+    fun `rebuilding is flagged for as long as the rebuild takes`() = runTest {
+        val board = """{"weekStart":"2026-08-16","meals":[],"items":[],"staples":[]}"""
+        harness.enqueueJson(board)
+        harness.enqueueJson("""{"stores":[]}""")
+        val m = model(grocery())
+        m.load()
+        assertFalse(m.rebuildingState.value)
+
+        var during = false
+        harness.server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                during = m.rebuildingState.value
+                return MockResponse().setHeader("Content-Type", "application/json").setBody(board)
+            }
+        }
+        m.rebuild()
+
+        assertTrue(during)
+        assertFalse(m.rebuildingState.value)
+    }
 }

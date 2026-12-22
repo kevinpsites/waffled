@@ -1,5 +1,8 @@
 package app.waffled.feature.lists
 
+import app.waffled.core.network.RefreshBus
+import app.waffled.core.network.RefreshDomain
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +21,7 @@ class TodayListModel(
     private val api: ListsApi,
     /** Reads/writes the pinned list id; per device, so a SharedPreferences seam. */
     private val pinStore: PinStore,
+    private val refreshBus: RefreshBus? = null,
 ) {
     /** The per-device pinned-list id. Trivial by design — one string. */
     interface PinStore {
@@ -70,22 +74,33 @@ class TodayListModel(
     val open: List<ListItemDTO>
         get() = _items.value.filter { !it.checked && it.id !in _done.value }
 
-    suspend fun load() {
-        val fetched = runCatching { api.lists() }.getOrNull()
-        if (fetched != null) {
-            _lists.value = fetched
-            _failed.value = false
-        } else {
-            _failed.value = true
-        }
+    /**
+     * A cancelled load must leave no verdict: the card restarts its load whenever the
+     * refresh key moves, and an empty list marked loaded reads as "All done here".
+     */
+    suspend fun load() = attempt {
+        _lists.value = api.lists()
         loadItems()
-        _loaded.value = true
     }
 
     suspend fun pick(listId: String) {
         pinStore.setPinnedListId(listId)
         _pick.value = listId
-        loadItems()
+        _items.value = emptyList()
+        _loaded.value = false
+        attempt { loadItems() }
+    }
+
+    private suspend fun attempt(fetch: suspend () -> Unit) {
+        try {
+            fetch()
+            _failed.value = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _failed.value = true
+        }
+        _loaded.value = true
     }
 
     /** Tick a row off. Returns false and puts the row back if the write didn't take. */
@@ -93,20 +108,20 @@ class TodayListModel(
         _done.value = _done.value + item.id
         return try {
             api.patchItem(item.id, checked = true)
+            refreshBus?.bump(RefreshDomain.Lists)
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             _done.value = _done.value - item.id // put it back — the tick didn't take
             false
         }
     }
 
+    /** Ticks clear only once fresh rows land, or a ticked row would flash back meanwhile. */
     private suspend fun loadItems() {
-        val list = active
-        _done.value = emptySet()
-        if (list == null) {
-            _items.value = emptyList()
-            return
-        }
-        _items.value = runCatching { api.items(list.id) }.getOrDefault(emptyList())
+        val ticked = _done.value
+        _items.value = active?.let { api.items(it.id) }.orEmpty()
+        _done.value = _done.value - ticked
     }
 }
