@@ -1,5 +1,8 @@
 package app.waffled.feature.lists
 
+import androidx.compose.material.icons.filled.MoreHoriz
+import app.waffled.core.design.WaffledBarIcon
+import app.waffled.core.design.WaffledPageBar
 import kotlinx.coroutines.CoroutineStart
 import app.waffled.core.design.reorderItem
 import app.waffled.core.design.reorderHandle
@@ -43,7 +46,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -63,8 +65,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -705,7 +705,6 @@ internal fun groceryWeekLabel(offset: Int, serverWeekStart: String): String = wh
     }.getOrDefault("Another week")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ListDetailAppBar(
     showTitle: Boolean,
@@ -749,29 +748,7 @@ private fun ListDetailAppBar(
         }
         return
     }
-    TopAppBar(
-        title = {
-            Text(
-                list.name,
-                style = WF.type.sectionTitle,
-                color = WF.colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        navigationIcon = {
-            if (onBack != null) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = WF.colors.ink,
-                    modifier = Modifier.padding(horizontal = 12.dp).clickable(onClick = onBack),
-                )
-            }
-        },
-        actions = { menuButton() },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = WF.colors.canvas),
-    )
+    WaffledPageBar(list.name, onBack) { menuButton() }
 }
 
 @Composable
@@ -791,15 +768,12 @@ private fun ListActionsMenu(
 ) {
     var menu by remember { mutableStateOf(false) }
     Box {
-        Icon(
-            // Grocery is auto-built, so it has no rename/template/delete actions —
-            // but it still shares, and it is the list people actually share, so it
-            // gets the share glyph rather than an overflow with one item in it.
-            imageVector = if (list.isGrocery) Icons.Filled.Share else Icons.Filled.MoreVert,
-            contentDescription = if (list.isGrocery) "Share list" else "List actions",
-            tint = WF.colors.ink,
-            modifier = Modifier.padding(end = 12.dp).clickable { menu = true },
-        )
+        // Grocery is auto-built, so sharing is all its menu offers and the glyph says so.
+        WaffledBarIcon(
+            if (list.isGrocery) Icons.Filled.Share else Icons.Filled.MoreHoriz,
+            if (list.isGrocery) "Share list" else "List actions",
+            WF.colors.ink,
+        ) { menu = true }
         ListRowMenu(
             expanded = menu,
             onDismiss = { menu = false },
@@ -1067,10 +1041,7 @@ private fun CompletedHeaderRow(count: Int, isOpen: Boolean, onToggle: () -> Unit
  * quantity field on the right). A long-press drags it, across section headers too; the ⋮
  * overflow has Details, Move to section and Delete.
  *
- * The overflow is a native `DropdownMenu` rather than a swipe. Material3's
- * `SwipeToDismissBox` offers one action per direction and dismisses the row wholesale,
- * which fits Delete but not Details or a section move; a bespoke multi-action swipe is
- * exactly the hand-rolled gesture the iOS port had to rework.
+ * The overflow is a menu because moving to a section needs a second choice.
  */
 @Composable
 private fun ListItemRow(

@@ -1,8 +1,12 @@
 package app.waffled.feature.lists
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import app.waffled.core.design.SwipeAction
+import app.waffled.core.design.SwipeActionsRow
 import app.waffled.core.design.WaffledBarIcon
 import app.waffled.core.design.WaffledPageBar
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -180,14 +183,8 @@ fun ListsIndexScreen(
     }
 }
 
-/**
- * One row of the index.
- *
- * The overflow actions are a native `DropdownMenu` rather than a swipe: Compose's
- * `SwipeToDismissBox` gives one action per direction, and the row's primary gesture is
- * already a tap-to-open — a long-press menu keeps Edit and Delete equally reachable and
- * equally undoable-by-not-tapping.
- */
+/** One row of the index. Edit and Delete are behind a swipe, and in the long-press menu. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ListIndexRow(
     list: ListSummary,
@@ -196,8 +193,24 @@ private fun ListIndexRow(
     onDelete: (() -> Unit)?,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    Box(Modifier.padding(horizontal = 18.dp)) {
-        WaffledCard(padding = 15.dp, modifier = Modifier.clickable(onClick = onOpen)) {
+    val hasActions = onEdit != null || onDelete != null
+    SwipeActionsRow(
+        modifier = Modifier.padding(horizontal = 18.dp),
+        trailing = buildList {
+            onEdit?.let { add(SwipeAction("Edit", Icons.Filled.Edit, WF.colors.ai, it)) }
+            onDelete?.let { add(SwipeAction("Delete", Icons.Filled.Delete, WF.colors.danger, it)) }
+        },
+        shape = RoundedCornerShape(WF.radius.lg),
+        gap = WF.spacing.sm,
+    ) {
+        WaffledCard(
+            padding = 15.dp,
+            modifier = Modifier.combinedClickable(
+                onClick = onOpen,
+                onLongClick = if (hasActions) ({ menuOpen = true }) else null,
+                onLongClickLabel = if (hasActions) "List actions" else null,
+            ),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 WaffledEmojiTile(emoji = list.emoji ?: if (list.isTemplate) "📑" else "📝")
                 Spacer(Modifier.width(13.dp))
@@ -214,35 +227,24 @@ private fun ListIndexRow(
                     style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                     color = WF.colors.ink3,
                 )
-                if (onEdit != null || onDelete != null) {
-                    Box {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = "List actions",
-                            tint = WF.colors.ink3,
-                            modifier = Modifier
-                                .padding(start = 10.dp)
-                                .size(20.dp)
-                                .clickable { menuOpen = true },
-                        )
-                        ListRowMenu(
-                            expanded = menuOpen,
-                            onDismiss = { menuOpen = false },
-                            items = buildList {
-                                onEdit?.let { add(MenuAction("Edit", Icons.Filled.Edit, it)) }
-                                onDelete?.let {
-                                    add(MenuAction(if (list.isTemplate) "Delete template" else "Delete", Icons.Filled.Delete, it, destructive = true))
-                                }
-                            },
-                        )
-                    }
+                Box {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = WF.colors.ink3,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                    ListRowMenu(
+                        expanded = menuOpen,
+                        onDismiss = { menuOpen = false },
+                        items = buildList {
+                            onEdit?.let { add(MenuAction("Edit", Icons.Filled.Edit, it)) }
+                            onDelete?.let {
+                                add(MenuAction(if (list.isTemplate) "Delete template" else "Delete", Icons.Filled.Delete, it, destructive = true))
+                            }
+                        },
+                    )
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = WF.colors.ink3,
-                    modifier = Modifier.padding(start = 6.dp),
-                )
             }
         }
     }
