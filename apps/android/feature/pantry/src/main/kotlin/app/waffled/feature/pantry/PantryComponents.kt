@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
+import java.time.LocalDate
 
 /**
  * A wrapping row of chips.
@@ -227,4 +228,20 @@ fun StepperGlyph(
             modifier = Modifier.size(size * 0.45f),
         )
     }
+}
+
+/** A chosen day as a compact chip that opens the date picker. */
+@Composable
+internal fun DateChip(date: LocalDate, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Text(
+        PantryExpiry.shortLabelFull(date),
+        modifier
+            .clip(RoundedCornerShape(WF.radius.sm))
+            .background(WF.colors.panel)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+        color = WF.colors.ink,
+        maxLines = 1,
+    )
 }

@@ -1,10 +1,8 @@
 package app.waffled.feature.pantry
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -109,7 +107,7 @@ fun PantryItemEditorSheet(
             Modifier
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = WF.spacing.tabBarClearance),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text(
@@ -118,29 +116,11 @@ fun PantryItemEditorSheet(
                 color = WF.colors.ink,
             )
 
-            WaffledTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = "Name",
-                placeholder = "e.g. Greek yogurt",
-            )
+            LabelledField("Name", name, { name = it }, "e.g. Greek yogurt")
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                WaffledTextField(
-                    value = amount,
-                    onValueChange = { amount = it },
-                    modifier = Modifier.weight(1f),
-                    label = "Amount",
-                    placeholder = "1",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-                WaffledTextField(
-                    value = unit,
-                    onValueChange = { unit = it },
-                    modifier = Modifier.weight(1f),
-                    label = "Unit",
-                    placeholder = "bags, lb…",
-                )
+                LabelledField("Amount", amount, { amount = it }, "1", Modifier.weight(1f), KeyboardType.Decimal)
+                LabelledField("Unit", unit, { unit = it }, "bags, lb…", Modifier.weight(1f))
             }
 
             PantryLocationPicker(
@@ -153,51 +133,33 @@ fun PantryItemEditorSheet(
 
             // Best by — a switch, because "no best-by date" is the common case and a
             // picker that always shows a date invites one being set by accident.
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel("Best by", Modifier.weight(1f))
-                    WaffledSwitch(
-                        checked = expiry != null,
-                        onCheckedChange = { on -> expiry = if (on) (expiry ?: today) else null },
-                    )
-                }
-                expiry?.let { date ->
-                    DateField(
-                        label = PantryExpiry.shortLabelFull(date),
-                        onClick = { pickingExpiry = true },
-                    )
-                }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DateLabel("Best by", Modifier.weight(1f))
+                expiry?.let { DateChip(it, onClick = { pickingExpiry = true }) }
+                WaffledSwitch(
+                    checked = expiry != null,
+                    onCheckedChange = { on -> expiry = if (on) (expiry ?: today) else null },
+                )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SectionLabel("Added / bought")
-                Text(
-                    "how long it's been on hand",
-                    style = TextStyle(fontSize = 11.sp),
-                    color = WF.colors.ink3,
-                )
-                DateField(
-                    label = PantryExpiry.shortLabelFull(addedOn),
-                    onClick = { pickingAdded = true },
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    DateLabel("Added / bought")
+                    Text(
+                        "how long it’s been on hand",
+                        style = TextStyle(fontSize = 11.sp),
+                        color = WF.colors.ink3,
+                    )
+                }
+                DateChip(addedOn, onClick = { pickingAdded = true })
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                WaffledTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    modifier = Modifier.weight(1f),
-                    label = "Note",
-                    placeholder = "leftovers from Tuesday",
-                )
-                WaffledTextField(
-                    value = lowAt,
-                    onValueChange = { lowAt = it },
-                    modifier = Modifier.weight(1f),
-                    label = "Warn below",
-                    placeholder = "default",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
+                LabelledField("Note", note, { note = it }, "leftovers from Tuesday", Modifier.weight(1f))
+                LabelledField("Warn below", lowAt, { lowAt = it }, "default", Modifier.weight(1f), KeyboardType.Decimal)
             }
 
             Row(
@@ -213,8 +175,8 @@ fun PantryItemEditorSheet(
                     modifier = Modifier.size(20.dp),
                 )
                 Text(
-                    "It's a meal — ready to eat (leftovers, pre-made, or a protein to use " +
-                        "up). Shows in \"Cook from your pantry\".",
+                    "It’s a meal — ready to eat (leftovers, pre-made, or a protein to use " +
+                        "up). Shows in “Cook from your pantry”.",
                     style = WF.type.bodySmall,
                     color = WF.colors.ink2,
                 )
@@ -330,21 +292,32 @@ fun PantryItemEditorSheet(
     }
 }
 
-/** A read-only boxed field that opens a date picker — the tap target for a chosen day. */
 @Composable
-private fun DateField(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(WF.colors.card, RoundedCornerShape(WF.radius.md))
-            .border(1.dp, WF.colors.hair, RoundedCornerShape(WF.radius.md))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-    ) {
-        Text(
-            text = label,
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-            color = WF.colors.ink,
+private fun LabelledField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        SectionLabel(label)
+        WaffledTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         )
     }
+}
+
+@Composable
+private fun DateLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier,
+        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+        color = WF.colors.ink3,
+    )
 }

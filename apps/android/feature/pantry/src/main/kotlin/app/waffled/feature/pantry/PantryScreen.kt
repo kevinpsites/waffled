@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -59,13 +58,23 @@ import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledEmptyState
 import app.waffled.core.design.WaffledImages
 import app.waffled.core.design.WaffledLoading
-import app.waffled.core.design.WaffledMenuPill
-import app.waffled.core.design.WaffledTextField
 import app.waffled.core.design.wfChip
 import app.waffled.core.model.WaffledModule
 import app.waffled.core.sync.ModuleGate
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import app.waffled.core.design.SegmentedRow
 
 /**
  * The Pantry — on-hand inventory, phone layout.
@@ -99,6 +108,11 @@ fun PantryScreen(
      * than showing a dead control.
      */
     hooks: CookHooks = CookHooks(),
+    /**
+     * True while an item or the scanner covers this screen. Both draw their own way back,
+     * so the host should drop its back row, and the tab bar with it.
+     */
+    onFullScreen: (Boolean) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val snapshot by model.state.collectAsStateWithLifecycle()
@@ -114,6 +128,13 @@ fun PantryScreen(
     var scanning by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { model.load() }
+
+    val covered = scanning || openItemId != null
+    val currentOnFullScreen by rememberUpdatedState(onFullScreen)
+    DisposableEffect(covered) {
+        currentOnFullScreen(covered)
+        onDispose { if (covered) currentOnFullScreen(false) }
+    }
 
     val rows = snapshot.value.orEmpty()
     // Recomputed only when the inputs change — never per row, and never per frame. Every
@@ -343,14 +364,9 @@ private fun HeadBar(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WaffledTextField(
-                value = query,
-                onValueChange = onQuery,
-                modifier = Modifier.weight(1f),
-                placeholder = "Search all $itemCount items…",
-            )
+            SearchField(query, onQuery, "Search all $itemCount items…", Modifier.weight(1f))
             PillButton(
-                icon = Icons.Filled.QrCodeScanner,
+                icon = BarcodeIcon,
                 label = "Scan",
                 onClick = onScan,
                 filled = false,
@@ -363,6 +379,54 @@ private fun HeadBar(
             )
         }
     }
+}
+
+/** Hand-rolled: the shared field has no slot for the magnifier or the clear button. */
+@Composable
+private fun SearchField(query: String, onQuery: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+    BasicTextField(
+        value = query,
+        onValueChange = onQuery,
+        singleLine = true,
+        textStyle = WF.type.body.copy(color = WF.colors.ink),
+        cursorBrush = SolidColor(WF.colors.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = modifier,
+        decorationBox = { inner ->
+            Row(
+                Modifier
+                    .clip(CircleShape)
+                    .background(WF.colors.card)
+                    .border(1.dp, WF.colors.hair, CircleShape)
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Search, null, tint = WF.colors.ink3, modifier = Modifier.size(17.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            placeholder,
+                            style = WF.type.body,
+                            color = WF.colors.ink3,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
+                }
+                if (query.isNotEmpty()) {
+                    Icon(
+                        Icons.Filled.Cancel,
+                        contentDescription = "Clear search",
+                        tint = WF.colors.ink3,
+                        modifier = Modifier.size(24.dp).clip(CircleShape).clickable { onQuery("") }.padding(3.dp),
+                    )
+                }
+            }
+        },
+    )
 }
 
 /**
@@ -488,35 +552,21 @@ private fun ListHead(
     sort: PantrySort,
     onSort: (PantrySort) -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, style = WF.type.sectionTitle, color = WF.colors.ink)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            "· $count item" + if (count == 1) "" else "s",
-            style = WF.type.bodySmall,
-            color = WF.colors.ink3,
-        )
-        Spacer(Modifier.weight(1f))
-        Box {
-            // The app-wide compact menu family (see `Components.kt`) rather than a third
-            // control: iOS uses a segmented picker, which has no Material twin that fits.
-            WaffledMenuPill(sort.label, Modifier.clickable { menu = true })
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                PantrySort.entries.forEach { option ->
-                    DropdownMenuItem(
-                        text = { Text(option.label) },
-                        onClick = {
-                            onSort(option)
-                            menu = false
-                        },
-                    )
-                }
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = WF.type.sectionTitle, color = WF.colors.ink)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "· $count item" + if (count == 1) "" else "s",
+                style = WF.type.bodySmall,
+                color = WF.colors.ink3,
+            )
         }
+        SegmentedRow(
+            options = PantrySort.entries.map { it.label },
+            selectedIndex = sort.ordinal,
+            onSelect = { onSort(PantrySort.entries[it]) },
+        )
     }
 }
 
@@ -590,6 +640,7 @@ private fun PantryItemCard(
                     AllergenBadges(it, avoid, traces = row.item.traces.orEmpty())
                 }
                 row.expiryLabel?.let {
+                    Text("·", style = TextStyle(fontSize = 12.sp), color = WF.colors.ink3)
                     Text(
                         it,
                         style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
@@ -659,7 +710,7 @@ private fun Stepper(row: PantryRow, onStep: (Double) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StepperGlyph(Icons.Filled.Remove, "One fewer ${row.name}", { onStep(-1.0) })
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(min = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 row.item.amount.ifBlank { "—" },
                 style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
@@ -714,7 +765,8 @@ private fun UsedUpCard(row: PantryRow, onRestock: (() -> Unit)?, onRemove: () ->
                         .clip(RoundedCornerShape(WF.radius.pill))
                         .clickable(onClick = onRestock)
                         .padding(horizontal = 12.dp, vertical = 7.dp),
-                    style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
+                    style = TextStyle(fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1,
                     color = Color.White,
                 )
             }
@@ -725,7 +777,8 @@ private fun UsedUpCard(row: PantryRow, onRestock: (() -> Unit)?, onRemove: () ->
                     .clip(RoundedCornerShape(WF.radius.pill))
                     .clickable(onClick = onRemove)
                     .padding(horizontal = 12.dp, vertical = 7.dp),
-                style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
+                style = TextStyle(fontSize = 12.5.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
                 color = WF.colors.ink2,
             )
         }

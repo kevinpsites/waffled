@@ -270,9 +270,9 @@ fun CookFromPantrySheet(
                                     style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
                                     color = WF.colors.ink2,
                                 )
-                                row.expiryLabel?.let {
+                                row.daysToExpiry?.let {
                                     Text(
-                                        it,
+                                        PantryExpiry.cookLabel(it),
                                         style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold),
                                         color = row.expiryTone.color(),
                                     )
@@ -395,7 +395,7 @@ private fun LeftoverCard(row: PantryRow, onAteIt: () -> Unit, onPlan: (() -> Uni
                         if (fromFreezer) "Heat & serve" else "Ready to eat",
                         WF.colors.primary,
                     )
-                    row.expiryLabel?.let { WaffledStatusBadge(it, WF.colors.warn) }
+                    row.daysToExpiry?.let { WaffledStatusBadge(PantryExpiry.cookLabel(it), WF.colors.warn) }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

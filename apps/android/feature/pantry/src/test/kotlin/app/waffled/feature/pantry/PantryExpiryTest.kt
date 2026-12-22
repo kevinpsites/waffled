@@ -98,4 +98,12 @@ class PantryExpiryTest {
         assertEquals("2 yr", PantryExpiry.ageLabel(730))
         assertEquals("3 yr", PantryExpiry.ageLabel(1096))
     }
+
+    /** The cook-from-pantry chips count down, where the list names the day. */
+    @Test
+    fun cookChipsCountDown() {
+        assertEquals("expired", PantryExpiry.cookLabel(-1))
+        assertEquals("today", PantryExpiry.cookLabel(0))
+        assertEquals("2d left", PantryExpiry.cookLabel(2))
+    }
 }

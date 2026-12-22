@@ -51,13 +51,13 @@ import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledImages
 import app.waffled.core.design.WaffledPrimaryCTA
-import app.waffled.core.design.WaffledSecondaryCTA
 import app.waffled.core.network.MediaImageEncoder
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.put
+import androidx.compose.ui.text.style.TextAlign
 
 /**
  * The item detail — the Open Food Facts product card.
@@ -179,10 +179,20 @@ fun PantryItemDetailScreen(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WaffledSecondaryCTA(
-                    label = if (row.usedUp) "Back on hand" else "Mark used up",
-                    onClick = { scope.launch { model.setUsedUp(row, !row.usedUp) } },
-                    modifier = Modifier.weight(1f),
+                // A bordered card: the shared secondary's grey panel reads as disabled here.
+                val shape = RoundedCornerShape(WF.radius.md)
+                Text(
+                    if (row.usedUp) "Back on hand" else "Mark used up",
+                    Modifier
+                        .weight(1f)
+                        .clip(shape)
+                        .background(WF.colors.card)
+                        .border(1.dp, WF.colors.hair, shape)
+                        .clickable { scope.launch { model.setUsedUp(row, !row.usedUp) } }
+                        .padding(vertical = 14.dp),
+                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                    color = WF.colors.ink,
+                    textAlign = TextAlign.Center,
                 )
                 WaffledPrimaryCTA(
                     label = "Edit",
@@ -270,6 +280,7 @@ private fun PhotoPanel(
             Spacer(Modifier.weight(1f))
             Row(
                 Modifier
+                    .align(Alignment.CenterHorizontally)
                     .background(WF.colors.ink, RoundedCornerShape(WF.radius.pill))
                     .clip(RoundedCornerShape(WF.radius.pill))
                     .clickable(enabled = !uploading, onClick = onReplace)

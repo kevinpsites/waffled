@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -21,8 +20,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -46,12 +43,29 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.waffled.core.design.DismissibleErrorBanner
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledPrimaryCTA
 import app.waffled.core.design.WaffledTextField
 import kotlinx.coroutines.launch
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.filled.VideocamOff
 
 /**
  * A resolved (or unresolved) barcode, driving the confirm sheet.
@@ -75,24 +89,14 @@ sealed interface ScanResult {
     }
 }
 
+private enum class CameraState { Checking, Ready, Denied, Unavailable }
+
 /**
- * The scan-into-pantry flow.
+ * The scan-into-pantry flow: point at a barcode, look it up, confirm, and loop straight
+ * back to the viewfinder. Without a camera, or without permission to use it, typing the
+ * number does the same lookup.
  *
- * ⚠️ **Live camera scanning is not available in this build.** iOS reads retail barcodes
- * with an `AVCaptureSession` metadata output (EAN-13/8, UPC-A/E, Code 128/39/93,
- * ITF-14); the Android equivalent is CameraX plus an ML Kit (or ZXing) barcode analyser,
- * and **neither library is in the version catalog, which is frozen after Phase 0**. A
- * feature module may not add catalog entries, so the camera path is deliberately left as
- * a clearly-labelled unavailable state rather than half-built or faked.
- *
- * Everything downstream of the barcode is complete and exercised: typed entry does the
- * same server lookup, the same confirm sheet, the same allergen warnings and the same
- * scan upsert. Typing the number is a genuine fallback, not a placeholder — plenty of
- * people do it by choice — so it is the primary action here rather than a footnote.
- *
- * **To finish this:** add CameraX + a barcode analyser to the catalog, then replace
- * [ScannerUnavailable] with a `PreviewView` + `ImageAnalysis` that calls `lookUp(code)`.
- * Nothing else in this file has to change.
+ * Drawn on black in both themes, so its text is `onMedia` rather than `ink`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,131 +106,100 @@ fun PantryScanScreen(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val config = model.config
+    val gate = remember { BarcodeGate() }
 
     var typing by remember { mutableStateOf(false) }
     var looking by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<ScanResult?>(null) }
-    var lookupError by remember { mutableStateOf<String?>(null) }
-    var addedCount by remember { mutableStateOf(0) }
+    var lookupError by remember { mutableStateOf<ScanError?>(null) }
+    var addedCount by remember { mutableIntStateOf(0) }
     var addedEmojis by remember { mutableStateOf(emptyList<String>()) }
 
-    /** Resolve a typed (or, once the camera lands, a scanned) code. */
-    fun lookUp(raw: String) {
+    fun granted() =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    var camera by remember {
+        mutableStateOf(
+            when {
+                !context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) -> CameraState.Unavailable
+                granted() -> CameraState.Ready
+                else -> CameraState.Checking
+            },
+        )
+    }
+    val askForCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        camera = if (ok) CameraState.Ready else CameraState.Denied
+    }
+    LaunchedEffect(Unit) {
+        if (camera == CameraState.Checking) askForCamera.launch(Manifest.permission.CAMERA)
+    }
+    // The way back from a refusal is Settings, so look again when the app returns.
+    LifecycleResumeEffect(Unit) {
+        if (camera == CameraState.Denied && granted()) camera = CameraState.Ready
+        onPauseOrDispose { }
+    }
+
+    fun lookUp(code: String) {
         if (result != null || looking) return
-        val code = raw.filter { it.isDigit() }
-        if (code.isEmpty()) return
         looking = true
         lookupError = null
         scope.launch {
+            // A throw means the product database is unreachable: "try again", not "not found".
             runCatching { model.api.lookup(code) }
                 .onSuccess { product ->
-                    result = if (product != null) {
-                        ScanResult.Found(product, code)
-                    } else {
-                        ScanResult.NotFound(code)
-                    }
+                    result = if (product != null) ScanResult.Found(product, code) else ScanResult.NotFound(code)
                 }
-                // A throw here means the lookup itself failed — the product database is
-                // unreachable — which is "try again", not "we don't have it".
-                .onFailure {
-                    lookupError = it.message
-                        ?: "Couldn't look that up — add it by hand, or try again."
-                }
+                .onFailure { lookupError = ScanError.Lookup }
             looking = false
         }
     }
 
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(WF.colors.canvas),
-    ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(horizontal = 18.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(36.dp)
-                        .background(WF.colors.panel, CircleShape)
-                        .clip(CircleShape)
-                        .clickable {
-                            if (addedCount > 0) scope.launch { model.load() }
-                            onClose()
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = "Close",
-                        tint = WF.colors.ink,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("Scan into pantry", style = WF.type.sectionTitle, color = WF.colors.ink)
-                    Text(
-                        "Type the barcode below",
-                        style = WF.type.bodySmall,
-                        color = WF.colors.ink3,
-                    )
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            lookupError?.let {
-                DismissibleErrorBanner(it, { lookupError = null }, Modifier.padding(bottom = 16.dp))
-            }
-
-            ScannerUnavailable(onType = { typing = true })
-
-            Spacer(Modifier.weight(1f))
-
-            if (addedCount > 0) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    addedEmojis.takeLast(3).forEach { emoji ->
-                        Box(
-                            Modifier
-                                .size(30.dp)
-                                .background(WF.colors.panel, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(emoji, style = TextStyle(fontSize = 15.sp))
-                        }
-                    }
-                    Text(
-                        "$addedCount added",
-                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.ink2,
-                    )
-                }
-            }
-
-            Box(Modifier.navigationBarsPadding().padding(bottom = 24.dp))
+    Box(modifier.fillMaxSize().background(Color.Black)) {
+        if (camera == CameraState.Ready) {
+            BarcodeCamera(
+                onRead = { raw, isUpcA ->
+                    val busy = looking || typing || result != null || lookupError != null
+                    gate.accept(raw, isUpcA, busy, SystemClock.elapsedRealtime())?.let(::lookUp)
+                },
+                onUnavailable = { camera = CameraState.Unavailable },
+                modifier = Modifier.fillMaxSize(),
+            )
+            ScanFrame(Modifier.align(Alignment.Center))
+        } else {
+            CameraFallback(camera, onType = { typing = true }, Modifier.align(Alignment.Center))
         }
+
+        ScanHeader(
+            ready = camera == CameraState.Ready,
+            onClose = {
+                if (addedCount > 0) scope.launch { model.load() }
+                onClose()
+            },
+        )
+
+        ScanTray(
+            ready = camera == CameraState.Ready,
+            addedCount = addedCount,
+            addedEmojis = addedEmojis,
+            onType = { typing = true },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
 
         if (looking) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(WF.colors.scrim),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(color = WF.colors.onMedia)
-            }
+            CircularProgressIndicator(Modifier.align(Alignment.Center), color = WF.colors.onMedia)
         }
+    }
+
+    lookupError?.let { error ->
+        AlertDialog(
+            onDismissRequest = { lookupError = null },
+            title = { Text(error.title) },
+            text = { Text(error.message) },
+            confirmButton = { TextButton(onClick = { lookupError = null }) { Text("OK") } },
+            containerColor = WF.colors.card,
+        )
     }
 
     if (typing) {
@@ -249,91 +222,166 @@ fun PantryScanScreen(
             onDismiss = { result = null },
             onLocationsChanged = { model.load() },
             onAdd = { body, emoji ->
-                val outcome = runCatching { model.api.scan(body) }
-                outcome
+                runCatching { model.api.scan(body) }
                     .onSuccess {
                         addedCount += 1
                         addedEmojis = addedEmojis + emoji
                     }
-                    .onFailure { lookupError = "Couldn't save that item." }
-                // Clearing the result re-arms the flow for the next barcode.
+                    .onFailure { lookupError = ScanError.Save }
+                // Clearing the result re-arms the scanner for the next barcode.
                 result = null
             },
         )
     }
 }
 
-/**
- * The placeholder where the live camera preview belongs.
- *
- * Deliberately explicit about *why* there is no viewfinder — a silent absence reads as a
- * broken screen, and a fake one reads as a broken camera. The typed path underneath is
- * fully wired, so this screen still does its job today.
- */
+private enum class ScanError(val title: String, val message: String) {
+    Lookup(
+        "Couldn’t reach the product database",
+        "Couldn’t look that up — add it by hand, or try again.",
+    ),
+    Save("Couldn’t save that item", "Check your connection and scan it again."),
+}
+
 @Composable
-private fun ScannerUnavailable(onType: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+private fun ScanHeader(ready: Boolean, onClose: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
             Modifier
-                .fillMaxWidth()
-                .border(
-                    2.dp,
-                    WF.colors.hair,
-                    RoundedCornerShape(WF.radius.lg),
-                )
-                .padding(vertical = 34.dp),
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(WF.colors.onMedia.copy(alpha = 0.18f))
+                .clickable(onClick = onClose),
             contentAlignment = Alignment.Center,
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    Icons.Filled.QrCodeScanner,
-                    contentDescription = null,
-                    tint = WF.colors.ink3,
-                    modifier = Modifier.size(44.dp),
-                )
-                Text(
-                    "Camera scanning isn't available yet",
-                    style = WF.type.label,
-                    color = WF.colors.ink2,
-                )
-                Text(
-                    "Type the barcode number instead — it does exactly the same lookup.",
-                    style = WF.type.bodySmall,
-                    color = WF.colors.ink3,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                )
-            }
+            Icon(Icons.Filled.Close, "Close", tint = WF.colors.onMedia, modifier = Modifier.size(16.dp))
         }
-        Row(
-            Modifier
-                .background(WF.colors.primary, RoundedCornerShape(WF.radius.pill))
-                .clip(RoundedCornerShape(WF.radius.pill))
-                .clickable(onClick = onType)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                Icons.Filled.Keyboard,
-                contentDescription = null,
-                // White is correct on a saturated coloured fill.
-                tint = Color.White,
-                modifier = Modifier.size(16.dp),
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                "Scan into pantry",
+                style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                color = WF.colors.onMedia,
             )
             Text(
-                "Type a barcode",
-                style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold),
-                color = Color.White,
+                if (ready) "Point at the barcode" else "Type the barcode below",
+                style = TextStyle(fontSize = 13.sp),
+                color = WF.colors.onMedia.copy(alpha = 0.7f),
             )
         }
+    }
+}
+
+@Composable
+private fun ScanFrame(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(width = 250.dp, height = 160.dp)
+            .border(3.dp, WF.colors.onMedia.copy(alpha = 0.85f), RoundedCornerShape(18.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.fillMaxWidth().height(2.dp).background(WF.colors.primary.copy(alpha = 0.9f)))
+    }
+}
+
+/** What has been added this session, and the way over to typing. */
+@Composable
+private fun ScanTray(
+    ready: Boolean,
+    addedCount: Int,
+    addedEmojis: List<String>,
+    onType: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+            .navigationBarsPadding()
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (addedCount > 0) {
+            Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+                addedEmojis.takeLast(3).forEach { emoji ->
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .background(WF.colors.onMedia, CircleShape)
+                            .border(1.dp, Color.Black.copy(alpha = 0.15f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(emoji, style = TextStyle(fontSize = 16.sp)) }
+                }
+            }
+            Text(
+                "$addedCount added",
+                Modifier.weight(1f),
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                color = WF.colors.onMedia,
+            )
+        } else {
+            Text(
+                if (ready) "Hold steady — it catches each barcode" else "",
+                Modifier.weight(1f),
+                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                color = WF.colors.onMedia.copy(alpha = 0.7f),
+            )
+        }
+        LightPill("Type instead", onType)
+    }
+}
+
+@Composable
+private fun LightPill(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        Modifier
+            .clip(CircleShape)
+            .background(WF.colors.onMedia)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+        color = Color.Black,
+    )
+}
+
+@Composable
+private fun CameraFallback(state: CameraState, onType: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier.padding(40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(
+            if (state == CameraState.Denied) Icons.Filled.VideocamOff else BarcodeIcon,
+            contentDescription = null,
+            tint = WF.colors.onMedia.copy(alpha = 0.85f),
+            modifier = Modifier.size(48.dp),
+        )
+        Text(
+            when (state) {
+                CameraState.Checking, CameraState.Ready -> "Starting camera…"
+                CameraState.Denied -> "Camera access is off"
+                CameraState.Unavailable -> "No camera on this device"
+            },
+            style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+            color = WF.colors.onMedia,
+        )
+        if (state == CameraState.Denied) {
+            Text(
+                "Enable camera for Waffled in Settings, or type the barcode.",
+                style = TextStyle(fontSize = 13.sp),
+                color = WF.colors.onMedia.copy(alpha = 0.7f),
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (state != CameraState.Checking) LightPill("Type a barcode", onType)
     }
 }
 
@@ -351,6 +399,12 @@ fun ManualBarcodeSheet(
 ) {
     var text by remember { mutableStateOf("") }
     val digits = text.filter { it.isDigit() }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        // The sheet attaches its field a frame after it opens; focusing sooner throws.
+        withFrameNanos { }
+        runCatching { focus.requestFocus() }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -360,7 +414,7 @@ fun ManualBarcodeSheet(
         Column(
             Modifier
                 .padding(horizontal = 20.dp)
-                .padding(bottom = WF.spacing.tabBarClearance),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Type a barcode", style = WF.type.title, color = WF.colors.ink)
@@ -369,6 +423,7 @@ fun ManualBarcodeSheet(
                 value = text,
                 onValueChange = { text = it },
                 placeholder = "e.g. 0049000028200",
+                modifier = Modifier.focusRequester(focus),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number,
                     imeAction = ImeAction.Search,
@@ -378,7 +433,7 @@ fun ManualBarcodeSheet(
                 ),
             )
             Text(
-                "We'll look it up in the product databases.",
+                "We’ll look it up in the product databases.",
                 style = WF.type.caption,
                 color = WF.colors.ink3,
             )

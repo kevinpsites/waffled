@@ -38,6 +38,7 @@ import app.waffled.core.design.WaffledPrimaryCTA
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
 import kotlinx.coroutines.launch
+import app.waffled.core.design.DismissibleErrorBanner
 
 /**
  * "Used from your pantry" — shown after a recipe is marked cooked, when the server finds
@@ -71,6 +72,7 @@ fun CookConfirmSheet(
         mutableStateOf(matches.associate { it.id to it.suggested })
     }
     var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -81,7 +83,7 @@ fun CookConfirmSheet(
             Modifier
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = WF.spacing.tabBarClearance),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("Used from your pantry", style = WF.type.title, color = WF.colors.ink)
@@ -99,10 +101,15 @@ fun CookConfirmSheet(
                 )
             }
 
+            if (failed) {
+                DismissibleErrorBanner("Couldn’t update your pantry — try again.", { failed = false })
+            }
+
             WaffledPrimaryCTA(
                 label = "Update pantry",
                 onClick = {
                     busy = true
+                    failed = false
                     scope.launch {
                         val picked = matches.map { it.id to (choice[it.id] ?: it.suggested) }
                         // `consume` drops the skips itself, so the count has to be taken
@@ -110,8 +117,12 @@ fun CookConfirmSheet(
                         // caller would then show to the user.
                         val applied = picked.count { it.second != PantryApi.MODE_SKIP }
                         if (applied > 0) {
-                            runCatching { api.consume(picked) }
-                                .onSuccess { refreshBus?.bump(RefreshDomain.Pantry) }
+                            if (runCatching { api.consume(picked) }.isFailure) {
+                                failed = true
+                                busy = false
+                                return@launch
+                            }
+                            refreshBus?.bump(RefreshDomain.Pantry)
                         }
                         busy = false
                         onApplied(applied)

@@ -43,11 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.waffled.core.design.WaffledSwitch
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledImages
-import app.waffled.core.design.WaffledPrimaryCTA
 import app.waffled.core.design.WaffledTextField
 import app.waffled.core.design.wfChip
 import app.waffled.core.network.MediaUrl
@@ -55,6 +53,11 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import java.time.LocalDate
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 
 /**
  * The confirm-and-add sheet shown once a barcode resolves.
@@ -96,7 +99,7 @@ fun PantryFoundSheet(
             Modifier
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = WF.spacing.tabBarClearance),
+                .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             StatusBadge(result)
@@ -108,10 +111,25 @@ fun PantryFoundSheet(
             ) {
                 Hero(product, name)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WaffledTextField(
+                    // Editable in place: the name is the title here, not a form field.
+                    BasicTextField(
                         value = name,
                         onValueChange = { name = it },
-                        placeholder = "Item name",
+                        textStyle = WF.type.serif(20.sp, FontWeight.Bold).copy(color = WF.colors.ink),
+                        cursorBrush = SolidColor(WF.colors.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                        decorationBox = { inner ->
+                            Box {
+                                if (name.isEmpty()) {
+                                    Text(
+                                        "Item name",
+                                        style = WF.type.serif(20.sp, FontWeight.Bold),
+                                        color = WF.colors.ink3,
+                                    )
+                                }
+                                inner()
+                            }
+                        },
                     )
                     subtitle(product)?.let {
                         Text(it, style = WF.type.bodySmall, color = WF.colors.ink3, maxLines = 1)
@@ -138,32 +156,39 @@ fun PantryFoundSheet(
                 onUnit = { unit = it },
             )
 
-            // Best by, as a switch + a tappable date — same shape as the editor.
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionLabel("Best by", Modifier.weight(1f))
-                    WaffledSwitch(
-                        checked = expiry != null,
-                        onCheckedChange = { on -> expiry = if (on) (expiry ?: today) else null },
-                    )
-                }
-                expiry?.let { date ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionLabel("Best by", Modifier.weight(1f))
+                val date = expiry
+                if (date == null) {
                     Text(
-                        PantryExpiry.shortLabelFull(date),
+                        "Add date",
                         Modifier
-                            .fillMaxWidth()
-                            .background(WF.colors.card, RoundedCornerShape(WF.radius.md))
-                            .clip(RoundedCornerShape(WF.radius.md))
-                            .clickable { pickingExpiry = true }
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
-                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-                        color = WF.colors.ink,
+                            .clip(RoundedCornerShape(WF.radius.pill))
+                            .background(WF.colors.panel)
+                            .clickable { expiry = today }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                        color = WF.colors.primary,
+                    )
+                } else {
+                    DateChip(date, onClick = { pickingExpiry = true })
+                    Icon(
+                        Icons.Filled.Cancel,
+                        contentDescription = "Clear date",
+                        tint = WF.colors.ink3,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable { expiry = null }
+                            .padding(5.dp),
                     )
                 }
             }
 
-            WaffledPrimaryCTA(
-                label = "Add & scan next",
+            AddButton(
                 onClick = {
                     saving = true
                     scope.launch {
@@ -182,8 +207,8 @@ fun PantryFoundSheet(
                         saving = false
                     }
                 },
-                isBusy = saving,
-                isDisabled = name.isBlank(),
+                saving = saving,
+                enabled = name.isNotBlank(),
             )
         }
     }
@@ -196,6 +221,30 @@ fun PantryFoundSheet(
                 expiry = it
                 pickingExpiry = false
             },
+        )
+    }
+}
+
+/** The shared CTA has no room for an icon, and the barcode is what says this loops. */
+@Composable
+private fun AddButton(saving: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(WF.radius.md)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (enabled) WF.colors.primary else WF.colors.ink3)
+            .clickable(enabled = enabled && !saving, onClick = onClick)
+            .padding(vertical = 15.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // White is right on the saturated coral fill.
+        Icon(BarcodeIcon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Text(
+            if (saving) "Adding…" else "Add & scan next",
+            style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold),
+            color = Color.White,
         )
     }
 }
@@ -370,11 +419,11 @@ private fun AmountRow(
     onUnit: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        SectionLabel("Amount")
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            SectionLabel("Amount", Modifier.weight(1f))
             StepperGlyph(
                 Icons.Filled.Remove,
                 "One fewer",
@@ -398,7 +447,7 @@ private fun AmountRow(
             WaffledTextField(
                 value = unit,
                 onValueChange = onUnit,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.width(76.dp),
                 placeholder = "unit",
             )
         }

@@ -70,6 +70,13 @@ object PantryExpiry {
     /** Days since a `yyyy-MM-dd` date (positive for past dates), or null. */
     fun daysSince(value: String?, today: LocalDate): Int? = daysUntil(value, today)?.let { -it }
 
+    /** The countdown on the "Cook from your pantry" chips. */
+    fun cookLabel(daysUntil: Int): String = when {
+        daysUntil < 0 -> "expired"
+        daysUntil == 0 -> "today"
+        else -> "${daysUntil}d left"
+    }
+
     /**
      * A compact "on hand for" label, mirroring the web `ageLabel`:
      * under a fortnight → `Nd`, under ~1.5 months → `Nw`, under a year → `N mo`,

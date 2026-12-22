@@ -31,6 +31,9 @@ serialization = "1.11.0"
 ktor = "3.5.2"
 powersync = "1.14.1"
 coil = "3.5.0"
+camerax = "1.7.0"
+# Not ML Kit: that brings Google's usage-metrics transport into a self-hosted app.
+zxingcpp = "3.2.2"
 # NOTE: no Hilt / KSP on purpose. KSP's newest release (2.3.11) lags Kotlin
 # 2.4.10, and annotation processors are exactly what breaks on a bleeding-edge
 # Kotlin. DI is a hand-rolled AppContainer instead — see core/di. It also keeps
@@ -79,6 +82,10 @@ powersync-core = { group = "com.powersync", name = "core", version.ref = "powers
 
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
+
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+zxingcpp-android = { group = "io.github.zxing-cpp", name = "android", version.ref = "zxingcpp" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlin-test = { group = "org.jetbrains.kotlin", name = "kotlin-test-junit", version.ref = "kotlin" }
