@@ -690,7 +690,6 @@ class CookSessionStoreTest {
         store.tick()
         store.tick()
         assertEquals(listOf(id), alarm.cancelled)
-        assertFalse(store.state.value.handedOff)
     }
 
     @Test
@@ -698,14 +697,12 @@ class CookSessionStoreTest {
         val store = ringingStore()
         store.tick()
         val id = store.timers.single().id
-        store.onHidden()
+        assertTrue(store.onHidden())
         assertEquals(listOf(id), alarm.rung)
-        assertTrue(store.state.value.handedOff)
 
         alarm.cancelled.clear()
         store.tick()
         assertEquals(listOf(id), alarm.cancelled)
-        assertFalse(store.state.value.handedOff)
         assertTrue(store.timers.single().firing)
     }
 
@@ -715,8 +712,7 @@ class CookSessionStoreTest {
         val store = ringingStore()
         store.tick()
         alarm.canRing = false
-        store.onHidden()
-        assertFalse(store.state.value.handedOff)
+        assertFalse(store.onHidden())
     }
 
     @Test

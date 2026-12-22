@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import app.waffled.core.food.RecipeCookDTO
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -305,6 +306,13 @@ data class CookSession(
             ing.sub?.let { return it }
             if (ing.amount == null && !ing.display.isNullOrEmpty()) return ing.display
             return ing.name
+        }
+
+        /** Steps to move for a drag: left is on, right is back, and neither when it isn't clearly sideways. */
+        fun swipe(dx: Float, dy: Float, reach: Float): Int = when {
+            abs(dx) <= abs(dy) * 1.5f || abs(dx) <= reach -> 0
+            dx < 0 -> 1
+            else -> -1
         }
 
         /** null when there's nothing to cook — a session always has at least one dish. */

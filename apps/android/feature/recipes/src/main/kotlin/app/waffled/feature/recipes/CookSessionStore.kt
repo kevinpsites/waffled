@@ -184,8 +184,6 @@ class CookSessionStore(
         val timers: List<CookTimer> = emptyList(),
         /** "Note from last time", by dish. */
         val lastNotes: Map<String, LastCookNote> = emptyMap(),
-        /** The notification is ringing for the app, so the in-app chime stays quiet. */
-        val handedOff: Boolean = false,
     )
 
     /** Set between a successful log and the rate sheet closing; see [completeAfterLog]. */
@@ -475,17 +473,17 @@ class CookSessionStore(
             persist()
         }
         for (ringing in timers) if (ringing.firing && silenced.add(ringing.id)) alarm.cancel(ringing.id)
-        if (_state.value.handedOff) _state.value = _state.value.copy(handedOff = false)
         return due
     }
 
-    /** Cook Mode left the screen: a ringing timer goes on ringing from its notification. */
-    fun onHidden() {
-        val ringing = timers.filter { it.firing }
-        if (ringing.isEmpty()) return
-        val rung = ringing.map { alarm.ring(it, linkTo(it)) }
+    /**
+     * Cook Mode left the screen: a ringing timer goes on ringing from its notification.
+     * False when that couldn't happen, so the in-app chime is still the only sound.
+     */
+    fun onHidden(): Boolean {
+        val rung = timers.filter { it.firing }.map { alarm.ring(it, linkTo(it)) }
         silenced.clear()
-        _state.value = _state.value.copy(handedOff = rung.all { it })
+        return rung.all { it }
     }
 
     /** Drop a timer and its pending alert (dock ✕ / alarm Dismiss). */

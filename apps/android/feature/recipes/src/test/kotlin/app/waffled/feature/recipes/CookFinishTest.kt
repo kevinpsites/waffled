@@ -60,6 +60,16 @@ class CookFinishTest {
         assertEquals(CookSession.PrimaryAction.MarkCooked, s.withIndex(2).primaryAction)
     }
 
+    // ---- swiping between steps -------------------------------------------------
+
+    @Test
+    fun onlyAClearlySidewaysSwipeTurnsTheStep() {
+        assertEquals(1, CookSession.swipe(dx = -60f, dy = 10f, reach = 44f))
+        assertEquals(-1, CookSession.swipe(dx = 60f, dy = 10f, reach = 44f))
+        assertEquals(0, CookSession.swipe(dx = -40f, dy = 0f, reach = 44f))
+        assertEquals(0, CookSession.swipe(dx = -60f, dy = 50f, reach = 44f))
+    }
+
     // ---- the tabs' progress ----------------------------------------------------
 
     @Test
