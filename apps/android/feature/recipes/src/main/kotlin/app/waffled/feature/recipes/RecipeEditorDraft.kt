@@ -1,17 +1,41 @@
 package app.waffled.feature.recipes
 
 import androidx.compose.runtime.Immutable
+import app.waffled.core.network.WaffledJson
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.math.floor
 
+/** The four courses, and how an older meal type maps to one. */
+object RecipeCourses {
+    val ALL = listOf("main" to "Main", "side" to "Side", "dessert" to "Dessert", "snack" to "Snack")
+
+    fun label(key: String): String =
+        ALL.firstOrNull { it.first == key }?.second ?: key.replaceFirstChar(Char::uppercase)
+
+    /**
+     * AI answers and imports still speak meal type. Null when it names no course: "dinner"
+     * says nothing about main or side.
+     */
+    fun fromMealType(mealType: String?): String? {
+        val type = mealType.orEmpty().trim().lowercase()
+        return if (type == "full-meal") "main" else type.takeIf { t -> ALL.any { it.first == t } }
+    }
+
+    fun initial(course: String?, mealType: String?): String =
+        course?.takeIf { c -> ALL.any { it.first == c } } ?: fromMealType(mealType) ?: "main"
+}
+
 /** One editable ingredient row. */
 @Immutable
+@Serializable
 data class EditIngredient(
     val uid: String,
     val amount: String = "",
@@ -55,10 +79,12 @@ data class EditIngredient(
  * the rest later".
  */
 @Immutable
+@Serializable
 data class StepPick(val ingredientUid: String, val amount: String = "")
 
 /** One editable method step. */
 @Immutable
+@Serializable
 data class EditStep(
     val uid: String,
     val instruction: String = "",
@@ -119,6 +145,7 @@ data class EditStep(
  *     silently leave the old value in place.
  */
 @Immutable
+@Serializable
 data class RecipeEditorDraft(
     /** null ⇒ creating; otherwise the recipe being edited. */
     val editingId: String? = null,
@@ -127,6 +154,18 @@ data class RecipeEditorDraft(
     val servings: String = "4",
     val prep: String = "",
     val cook: String = "",
+    val course: String = "main",
+    /** Once the cook picks a course, an AI guess no longer offers to change it. */
+    val courseTouched: Boolean = false,
+    /** Null when the recipe came without them, which is not the same as being in none. */
+    val collectionIds: List<String>? = null,
+    val loadedCollectionIds: List<String>? = null,
+    val source: String = "",
+    val loadedSource: String? = null,
+    val saveToTry: Boolean = true,
+    val loadedToTry: Boolean? = null,
+    /** "Edit, then keep" from To try: saving also takes the recipe off the shelf. */
+    val keepOnSave: Boolean = false,
     /** The scalar Details fields, keyed by their wire name. */
     val meta: Map<String, String> = emptyMap(),
     val dietary: List<String> = emptyList(),
@@ -142,14 +181,16 @@ data class RecipeEditorDraft(
     val steps: List<EditStep> = emptyList(),
 ) {
 
+    val creating: Boolean get() = editingId == null
     val canSave: Boolean get() = title.isNotBlank()
 
+    /** The course the cook chose, which an AI guess then leaves alone. */
+    fun withCourse(key: String): RecipeEditorDraft = copy(course = key, courseTouched = true)
+
     /**
-     * The create / save body.
-     *
-     * Every key is always present. An omitted key means "leave it alone", and this
-     * endpoint replaces — so a field the user emptied must go out as an explicit null or
-     * the old value survives with nothing on screen to explain it.
+     * The create / save body. A field the editor shows always goes out, as null once it is
+     * emptied; a missing key would leave the old value. Collections, source and To try change
+     * on other screens too, so an edit sends those only when they moved here.
      */
     fun body(): JsonObject = buildJsonObject {
         put("title", title.trim())
@@ -157,11 +198,15 @@ data class RecipeEditorDraft(
         put("servings", servings.trim().toIntOrNull() ?: 4)
         put("prepTimeMinutes", intOrNull(prep))
         put("cookTimeMinutes", intOrNull(cook))
+        put("course", course)
         for (field in SCALAR_FIELDS) put(field.key, strOrNull(meta[field.key].orEmpty()))
         put("dietary", strings(dietary))
         put("vegetables", strings(vegetables))
         put("tags", strings(tags))
         put("notes", strOrNull(notes))
+        sourceBody()
+        collectionsBody()
+        if (creating || keepOnSave || saveToTry != (loadedToTry ?: false)) put("toTry", saveToTry)
         put("ingredients", ingredientsBody())
         put("steps", stepsBody())
 
@@ -184,6 +229,23 @@ data class RecipeEditorDraft(
             else -> put("imageUrl", link)
         }
     }
+
+    private fun JsonObjectBuilder.sourceBody() {
+        val typed = source.trim()
+        val changed = if (creating) typed.isNotEmpty() else typed != loadedSource.orEmpty()
+        if (changed) put("sourceName", strOrNull(typed))
+    }
+
+    private fun JsonObjectBuilder.collectionsBody() {
+        if (creating) {
+            put("collectionIds", strings(collectionIds.orEmpty()))
+        } else if (collectionIds != null && collectionIds.toSet() != loadedCollectionIds.orEmpty().toSet()) {
+            put("collectionIds", strings(collectionIds))
+        }
+    }
+
+    /** As one string, for a saved-state bundle. */
+    fun saved(): String = WaffledJson.encodeToString(serializer(), this)
 
     private fun ingredientsBody(): JsonArray = JsonArray(
         ingredients.filterNot { it.isBlank }.mapIndexed { i, g ->
@@ -220,16 +282,18 @@ data class RecipeEditorDraft(
     }
 
     companion object {
-        /** The scalar Details fields, in the order the editor lays them out. */
+        /**
+         * The scalar Details fields, in the order the editor lays them out. Meal type and the
+         * free-text collection stay out: they record what an import said, and sending them
+         * would clear them.
+         */
         val SCALAR_FIELDS = listOf(
             ScalarField("cuisine", "CUISINE", "Italian, Thai…"),
             ScalarField("protein", "PROTEIN", "chicken, beef…"),
-            ScalarField("mealType", "MEAL TYPE", "dinner, breakfast…"),
             ScalarField("base", "BASE", "rice, pasta…"),
             ScalarField("effort", "EFFORT", "weeknight…"),
             ScalarField("cookMethod", "COOK METHOD", "sheet-pan, skillet…"),
             ScalarField("flavorProfile", "FLAVOR", "savory, spicy…"),
-            ScalarField("collection", "COLLECTION", "Weeknight favorites…"),
         )
 
         /**
@@ -245,12 +309,15 @@ data class RecipeEditorDraft(
 
         /** A blank draft with one empty row of each, so the form is never an empty page. */
         fun create(uid: () -> String) = RecipeEditorDraft(
+            collectionIds = emptyList(),
             ingredients = listOf(EditIngredient(uid())),
             steps = listOf(EditStep(uid())),
         )
 
+        fun restore(saved: String): RecipeEditorDraft = WaffledJson.decodeFromString(serializer(), saved)
+
         /** Seed from an existing recipe for editing. */
-        fun edit(detail: RecipeDetailDTO, uid: () -> String): RecipeEditorDraft {
+        fun edit(detail: RecipeDetailDTO, uid: () -> String, keepOnSave: Boolean = false): RecipeEditorDraft {
             val r = detail.recipe
             val ings = detail.ingredients.map { EditIngredient.of(it, uid()) }
                 .ifEmpty { listOf(EditIngredient(uid())) }
@@ -264,15 +331,22 @@ data class RecipeEditorDraft(
                 servings = (r.servings ?: 4).toString(),
                 prep = r.prepTimeMinutes?.toString().orEmpty(),
                 cook = r.cookTimeMinutes?.toString().orEmpty(),
+                course = RecipeCourses.initial(r.course, r.mealType),
+                courseTouched = true,
+                collectionIds = r.collectionIds,
+                loadedCollectionIds = r.collectionIds,
+                source = r.sourceName.orEmpty(),
+                loadedSource = r.sourceName,
+                saveToTry = !keepOnSave && r.toTry == true,
+                loadedToTry = r.toTry,
+                keepOnSave = keepOnSave,
                 meta = buildMap {
                     r.cuisine?.let { put("cuisine", it) }
                     r.protein?.let { put("protein", it) }
-                    r.mealType?.let { put("mealType", it) }
                     r.base?.let { put("base", it) }
                     r.effort?.let { put("effort", it) }
                     r.cookMethod?.let { put("cookMethod", it) }
                     r.flavorProfile?.let { put("flavorProfile", it) }
-                    r.collection?.let { put("collection", it) }
                 },
                 dietary = r.dietary.orEmpty(),
                 vegetables = r.vegetables.orEmpty(),
@@ -302,10 +376,11 @@ data class RecipeEditorDraft(
                 emoji = m.emoji ?: base.emoji,
                 servings = m.servings?.toString() ?: base.servings,
                 notes = m.notes ?: base.notes,
+                course = RecipeCourses.fromMealType(m.mealType) ?: base.course,
+                source = m.sourceName?.takeIf { it.isNotBlank() } ?: base.source,
                 meta = base.meta + buildMap {
                     m.cuisine?.let { put("cuisine", it) }
                     m.protein?.let { put("protein", it) }
-                    m.mealType?.let { put("mealType", it) }
                     m.base?.let { put("base", it) }
                     m.effort?.let { put("effort", it) }
                     m.cookMethod?.let { put("cookMethod", it) }

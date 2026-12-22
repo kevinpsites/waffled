@@ -59,7 +59,6 @@ class RecipeEditorDraftTest {
         val body = draft().copy(meta = mapOf("cuisine" to "mexican")).body()
         assertEquals("mexican", body["cuisine"]!!.jsonPrimitive.content)
         assertEquals(JsonNull, body["protein"])
-        assertEquals(JsonNull, body["collection"])
         for (f in RecipeEditorDraft.SCALAR_FIELDS) assertTrue(f.key in body.keys, f.key)
     }
 
