@@ -254,19 +254,7 @@ fun RewardShopScreen(
         )
     }
 
-    redeemError?.let { message ->
-        AlertDialog(
-            onDismissRequest = { redeemError = null },
-            containerColor = WF.colors.card,
-            title = { Text("Couldn't redeem", style = WF.type.sectionTitle, color = WF.colors.ink) },
-            text = { Text(message, style = WF.type.bodySmall, color = WF.colors.ink2) },
-            confirmButton = {
-                TextButton(onClick = { redeemError = null }) {
-                    Text("OK", color = WF.colors.primary, style = WF.type.label)
-                }
-            },
-        )
-    }
+    redeemError?.let { RedeemFailedDialog(it) { redeemError = null } }
 
     celebration?.let { c ->
         ShopCelebrationView(
@@ -301,6 +289,22 @@ fun RewardShopScreen(
             onDismiss = { showSavingPicker = false },
         )
     }
+}
+
+/** Says why a redeem was refused. Shared by the shop and the person page's Redeem. */
+@Composable
+fun RedeemFailedDialog(message: String, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = WF.colors.card,
+        title = { Text("Couldn't redeem", style = WF.type.sectionTitle, color = WF.colors.ink) },
+        text = { Text(message, style = WF.type.bodySmall, color = WF.colors.ink2) },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("OK", color = WF.colors.primary, style = WF.type.label)
+            }
+        },
+    )
 }
 
 /** What the celebration needs after the write has already changed the balance. */

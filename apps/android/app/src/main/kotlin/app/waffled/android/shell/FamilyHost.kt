@@ -39,6 +39,7 @@ import app.waffled.feature.family.SyncStatusSheet
 import app.waffled.feature.goals.goalCategoryColor
 import app.waffled.feature.rewards.AwardStarsPickerSheet
 import app.waffled.feature.rewards.KeepRewardsFresh
+import app.waffled.feature.rewards.RedeemFailedDialog
 import app.waffled.feature.rewards.RewardsAccess
 import app.waffled.feature.rewards.RewardsApi
 import app.waffled.feature.rewards.SavingTowardCard
@@ -211,10 +212,8 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
         onTrade = if (conversions.isNotEmpty() && RewardsAccess.maySpend(viewer, personId)) ({ trading = true }) else null,
         onAward = if (RewardsAccess.canGrant(viewer)) ({ awarding = true }) else null,
         slots = PersonSpotlightSlots(
-            savingToward = { raw, canRedeem, onChanged ->
-                SavingTowardSlot(container, personId, raw, canRedeem, onChanged) {
-                    actions.push(AppRoute.RewardShop(personId))
-                }
+            savingToward = { raw, canRedeem, _ ->
+                SavingTowardSlot(container, personId, raw, canRedeem, reload = { model.load() })
             },
             goalTint = { goalCategoryColor(it) },
             planningFocus = { PlanningFocusCard(label = it.label, emoji = it.emoji, detail = it.detail) },
@@ -268,14 +267,15 @@ private fun SavingTowardSlot(
     personId: String,
     raw: JsonObject,
     canRedeem: Boolean,
-    onChanged: () -> Unit,
-    onOpenShop: () -> Unit,
+    reload: suspend () -> Unit,
 ) {
     val overview = remember(raw) {
         runCatching { WaffledJson.decodeFromJsonElement(RewardsApi.PersonRewardOverview.serializer(), raw) }.getOrNull()
     } ?: return
     val coroutines = rememberCoroutineScope()
     var picking by remember { mutableStateOf(false) }
+    var redeeming by remember { mutableStateOf(false) }
+    var redeemError by remember { mutableStateOf<String?>(null) }
     val saving = overview.savingToward
     val currency = overview.currencies.firstOrNull { it.key == saving?.currency }
         ?: overview.currencies.firstOrNull { it.isDefault }
@@ -287,12 +287,24 @@ private fun SavingTowardSlot(
         saving = saving,
         colorHex = currency?.color,
         symbol = currency?.symbol?.takeIf { it.isNotBlank() } ?: "⭐",
-        canPick = canRedeem,
+        // The pin is a personal nudge, not spending, so anyone may set it.
+        canPick = overview.rewardShop.isNotEmpty(),
         canRedeem = canRedeem,
         onChange = { picking = true },
-        // Redeem goes through the shop's confirm sheet rather than spending on one tap.
-        onRedeem = onOpenShop,
+        onRedeem = {
+            // Held until the reload lands: the button still looks affordable until then.
+            if (saving != null && !redeeming) {
+                redeeming = true
+                coroutines.launch {
+                    redeemError = container.rewardsModel.redeem(rewardId = saving.id, personId = personId)
+                    reload()
+                    redeeming = false
+                }
+            }
+        },
     )
+
+    redeemError?.let { RedeemFailedDialog(it) { redeemError = null } }
 
     if (picking) {
         SavingTowardPickerSheet(
@@ -304,7 +316,7 @@ private fun SavingTowardSlot(
                 picking = false
                 coroutines.launch {
                     container.rewardsModel.setSavingToward(personId, id)
-                    onChanged()
+                    reload()
                 }
             },
             onDismiss = { picking = false },
