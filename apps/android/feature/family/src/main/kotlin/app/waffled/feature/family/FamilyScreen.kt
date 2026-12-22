@@ -48,6 +48,7 @@ import app.waffled.core.design.AvatarFromHex
 import app.waffled.core.design.FamilyColor
 import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
+import app.waffled.core.design.wfDashedBorder
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.design.colorFromHex
 import app.waffled.core.model.Capability
@@ -233,9 +234,10 @@ private fun approvalLine(n: Int) = if (n == 1) "1 to approve" else "$n to approv
 
 @Composable
 private fun SyncButton(state: SyncState, onClick: () -> Unit) {
-    Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onClick)) {
+    // Only the disc clips: the status dot overhangs its edge.
+    Box(Modifier.size(36.dp)) {
         Box(
-            Modifier.size(36.dp).background(WF.colors.panel, CircleShape),
+            Modifier.size(36.dp).clip(CircleShape).background(WF.colors.panel).clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Filled.Sync, contentDescription = "Sync status", tint = WF.colors.ink2, modifier = Modifier.size(18.dp))
@@ -275,7 +277,7 @@ private fun PeopleRow(members: List<Person>, onPerson: (String) -> Unit, modifie
                 Modifier
                     .size(46.dp)
                     .background(WF.colors.panel, CircleShape)
-                    .border(2.dp, WF.colors.hair, CircleShape),
+                    .wfDashedBorder(WF.colors.hair, 23.dp, 2.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null, tint = WF.colors.ink3, modifier = Modifier.size(20.dp))

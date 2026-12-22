@@ -1,6 +1,7 @@
 package app.waffled.feature.family
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.outlined.ArrowCircleUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -40,9 +42,9 @@ import app.waffled.core.sync.SyncState
  * `SyncStatusView`: PowerSync connection state, what's mirrored locally, and the
  * connection editor.
  *
- * The Android `SyncManager` exposes no pending-upload count, last-synced time or test
- * write yet, so those rows are absent. [connection] is the server-address editor, which
- * belongs to `app` (it owns the session and the server store).
+ * [connection] is the server-address editor, which belongs to `app` (it owns the session
+ * and the server store). A null [pendingUploads] or [lastSyncedLabel] (see [SyncRecency])
+ * means the caller doesn't know, so its row is left out rather than guessed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,6 +55,8 @@ fun SyncStatusSheet(
     onDismiss: () -> Unit,
     lastError: String? = null,
     connection: (@Composable () -> Unit)? = null,
+    pendingUploads: Int? = null,
+    lastSyncedLabel: String? = null,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -67,20 +71,46 @@ fun SyncStatusSheet(
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Sync", style = WF.type.title, color = WF.colors.ink)
+            Box(Modifier.fillMaxWidth()) {
+                Text(
+                    "Sync",
+                    Modifier.align(Alignment.Center),
+                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                    color = WF.colors.ink,
+                )
+                Text(
+                    "Done",
+                    Modifier.align(Alignment.CenterEnd).clickable(onClick = onDismiss).padding(vertical = 8.dp),
+                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                    color = WF.colors.primary,
+                )
+            }
             WaffledCard {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.size(12.dp).background(syncDotColor(state), CircleShape))
-                    Text(
-                        state.name,
-                        style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.ink,
-                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            state.name,
+                            style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold),
+                            color = WF.colors.ink,
+                        )
+                        lastSyncedLabel?.let {
+                            Text(it, style = TextStyle(fontSize = 12.5.sp), color = WF.colors.ink3)
+                        }
+                    }
+                    if (pendingUploads != null && pendingUploads > 0) {
+                        Text(
+                            "↑ $pendingUploads",
+                            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                            color = WF.colors.gold,
+                        )
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Stat("Persons", members.size, Icons.Filled.Group, Modifier.weight(1f))
                 Stat("Events", eventCount, Icons.Filled.CalendarToday, Modifier.weight(1f))
+                pendingUploads?.let { Stat("Pending", it, Icons.Outlined.ArrowCircleUp, Modifier.weight(1f)) }
             }
             WaffledCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

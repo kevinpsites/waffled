@@ -65,6 +65,18 @@ class PersonOverviewTest {
         assertEquals("⭐", PersonSpotlight.symbol(null, "sticks"))
     }
 
+    @Test fun aRewardWithNoCurrencyOrAnUnknownOneUsesTheHouseholdDefault() {
+        val ov = overview().copy(
+            currencies = listOf(
+                FamilyApi.PersonOverview.Currency(key = "sticks", symbol = "🥢"),
+                FamilyApi.PersonOverview.Currency(key = "gems", symbol = "💎", isDefault = true),
+            ),
+        )
+        assertEquals("💎", PersonSpotlight.symbol(ov, null))
+        assertEquals("💎", PersonSpotlight.symbol(ov, "gone"))
+        assertEquals("🥢", PersonSpotlight.symbol(ov, "sticks"))
+    }
+
     // ---- who may spend this person's balance ----
 
     @Test fun youMaySpendYourOwnBalance() {
@@ -123,6 +135,18 @@ class PersonOverviewTest {
         assertTrue(PersonSpotlight.needsPhotoToFinish(chore("pending", requiresPhoto = true)))
         assertFalse(PersonSpotlight.needsPhotoToFinish(chore("done", requiresPhoto = true)))
         assertFalse(PersonSpotlight.needsPhotoToFinish(chore("pending")))
+    }
+
+    @Test fun theTickShowsWhatTheChoreIsWaitingFor() {
+        assertEquals(ChoreTick.Done, PersonSpotlight.tick(chore("done", requiresPhoto = true)))
+        assertEquals(ChoreTick.Awaiting, PersonSpotlight.tick(chore("awaiting", requiresPhoto = true)))
+        assertEquals(ChoreTick.NeedsPhoto, PersonSpotlight.tick(chore("pending", requiresPhoto = true)))
+        assertEquals(ChoreTick.Open, PersonSpotlight.tick(chore("pending")))
+    }
+
+    @Test fun aChoreRowLeadsWithItsEmojiOnlyWhenItHasOne() {
+        assertEquals("🧽 Dishes", PersonSpotlight.choreLabel(chore("pending").copy(emoji = "🧽")))
+        assertEquals("Dishes", PersonSpotlight.choreLabel(chore("pending")))
     }
 
     // ---- the person's day ----

@@ -24,9 +24,9 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -149,6 +150,7 @@ fun PersonScreen(
                 zone = zone,
                 choreRow = slots.choreRow,
                 onOpenEvent = onOpenEvent,
+                symbolFor = { PersonSpotlight.symbol(ov, it) },
                 onToggle = { c ->
                     if (PersonSpotlight.needsPhotoToFinish(c)) onOpen(HubRoute.Chores)
                     else coroutines.launch { model.toggleChore(c.id) }
@@ -268,6 +270,7 @@ private fun DayList(
     choreRow: (@Composable (FamilyApi.ChoreInstance, onToggle: () -> Unit) -> Unit)?,
     onOpenEvent: (SyncedEvent) -> Unit,
     onToggle: (FamilyApi.ChoreInstance) -> Unit,
+    symbolFor: (currency: String?) -> String,
 ) {
     if (events.isEmpty() && chores.isEmpty()) {
         Text(
@@ -294,7 +297,7 @@ private fun DayList(
             if (i < events.size - 1 || chores.isNotEmpty()) RowDivider()
         }
         chores.forEachIndexed { i, c ->
-            if (choreRow != null) choreRow(c) { onToggle(c) } else FallbackChoreRow(c) { onToggle(c) }
+            if (choreRow != null) choreRow(c) { onToggle(c) } else FallbackChoreRow(c, symbolFor(c.rewardCurrency)) { onToggle(c) }
             if (i < chores.size - 1) RowDivider()
         }
     }
@@ -330,30 +333,54 @@ private fun EventRow(ev: SyncedEvent, zone: ZoneId, onOpen: (SyncedEvent) -> Uni
 
 /** Drawn only when `app` passes no Chores check row; same tap rules either way. */
 @Composable
-private fun FallbackChoreRow(c: FamilyApi.ChoreInstance, onToggle: () -> Unit) {
-    val (icon, tint) = when (c.status) {
-        "done" -> Icons.Filled.CheckCircle to FamilyColor.Person3.solid
-        "awaiting" -> Icons.Filled.Schedule to WF.colors.gold
-        else -> Icons.Filled.RadioButtonUnchecked to WF.colors.ink3
-    }
+private fun FallbackChoreRow(c: FamilyApi.ChoreInstance, symbol: String, onToggle: () -> Unit) {
+    val done = c.status == "done"
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onToggle)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(icon, contentDescription = c.status, tint = tint, modifier = Modifier.size(22.dp))
-        Text(c.emoji ?: "🧹", style = TextStyle(fontSize = 16.sp))
+        ChoreTickMark(PersonSpotlight.tick(c))
         Text(
-            c.choreTitle,
+            PersonSpotlight.choreLabel(c),
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold),
-            color = if (c.status == "done") WF.colors.ink3 else WF.colors.ink,
+            style = TextStyle(
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                textDecoration = if (done) TextDecoration.LineThrough else null,
+            ),
+            color = if (done) WF.colors.ink3 else WF.colors.ink,
         )
+        if (c.rewardAmount > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(symbol, style = TextStyle(fontSize = 11.sp))
+                Text(
+                    "${c.rewardAmount}",
+                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    color = WF.colors.ink3,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoreTickMark(tick: ChoreTick) {
+    Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+        when (tick) {
+            ChoreTick.Awaiting -> Text("⏳", style = TextStyle(fontSize = 16.sp))
+            ChoreTick.Done ->
+                Icon(Icons.Filled.CheckCircle, contentDescription = "Done", tint = FamilyColor.Person3.solid, modifier = Modifier.size(22.dp))
+            ChoreTick.NeedsPhoto ->
+                Icon(Icons.Outlined.PhotoCamera, contentDescription = "Needs a photo", tint = WF.colors.primary, modifier = Modifier.size(22.dp))
+            ChoreTick.Open ->
+                Icon(Icons.Filled.RadioButtonUnchecked, contentDescription = "Not done", tint = WF.colors.ink3, modifier = Modifier.size(22.dp))
+        }
     }
 }
 
@@ -424,25 +451,31 @@ private fun GoalsCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text(g.emoji ?: "🎯", style = TextStyle(fontSize = 17.sp))
-                    Text(
-                        g.title,
-                        modifier = Modifier.weight(1f, fill = false),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                        color = WF.colors.ink,
-                    )
-                    g.category?.let { cat ->
+                    Row(
+                        Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
                         Text(
-                            cat.replaceFirstChar { it.uppercase() },
-                            modifier = Modifier
-                                .background(c.copy(alpha = 0.14f), RoundedCornerShape(WF.radius.pill))
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
-                            style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Black),
-                            color = c,
+                            g.title,
+                            modifier = Modifier.weight(1f, fill = false),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                            color = WF.colors.ink,
                         )
+                        g.category?.let { cat ->
+                            Text(
+                                cat.replaceFirstChar { it.uppercase() },
+                                modifier = Modifier
+                                    .background(c.copy(alpha = 0.14f), RoundedCornerShape(WF.radius.pill))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                maxLines = 1,
+                                style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Black),
+                                color = c,
+                            )
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
                     Text(
                         "${PersonSpotlight.fmt(g.progress)}/${PersonSpotlight.fmt(g.target)}${g.unit?.let { " $it" }.orEmpty()}",
                         maxLines = 1,

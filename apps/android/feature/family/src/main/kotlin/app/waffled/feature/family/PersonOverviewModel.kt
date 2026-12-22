@@ -114,6 +114,9 @@ data class SpotlightBalance(
     val amount: Int,
 )
 
+/** What a chore's tick shows: finished, waiting on a parent, needing a photo, or open. */
+enum class ChoreTick { Done, Awaiting, NeedsPhoto, Open }
+
 /** The spotlight's pure rules, kept out of the composable so they are testable. */
 object PersonSpotlight {
 
@@ -141,8 +144,22 @@ object PersonSpotlight {
             .map { (d, amount) -> SpotlightBalance(d.key, d.symbol, d.label, d.color, amount) }
     }
 
-    fun symbol(overview: FamilyApi.PersonOverview?, currency: String): String =
-        overview?.currencies?.firstOrNull { it.key == currency }?.symbol?.takeIf { it.isNotEmpty() } ?: "⭐"
+    /** A null or retired [currency] means the household's default one. */
+    fun symbol(overview: FamilyApi.PersonOverview?, currency: String?): String {
+        val all = overview?.currencies.orEmpty()
+        val match = all.firstOrNull { it.key == currency } ?: all.firstOrNull { it.isDefault }
+        return match?.symbol?.takeIf { it.isNotEmpty() } ?: "⭐"
+    }
+
+    fun tick(inst: FamilyApi.ChoreInstance): ChoreTick = when {
+        inst.status == "done" -> ChoreTick.Done
+        inst.status == "awaiting" -> ChoreTick.Awaiting
+        needsPhotoToFinish(inst) -> ChoreTick.NeedsPhoto
+        else -> ChoreTick.Open
+    }
+
+    fun choreLabel(inst: FamilyApi.ChoreInstance): String =
+        inst.emoji?.takeIf { it.isNotBlank() }?.let { "$it ${inst.choreTitle}" } ?: inst.choreTitle
 
     /**
      * Spending your own balance is yours to decide; spending someone else's needs
@@ -174,10 +191,7 @@ object PersonSpotlight {
         return WaffledDates.format(start, "h:mm a", zone, locale)
     }
 
-    /**
-     * Today's events that are this person's own. iOS also matches joined participants;
-     * the Android event row has no participant ids yet, so a joined event is missed.
-     */
+    /** Today's events that are this person's own or that they joined. */
     fun eventsFor(
         personId: String,
         eventsByDay: Map<LocalDate, List<SyncedEvent>>,
