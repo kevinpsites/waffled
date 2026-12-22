@@ -68,15 +68,15 @@ class AuthApiTest {
     @Test
     fun statusHandlesAStackOfferingBoth() = runTest {
         // The real local stack: {"initialized":true,"methods":["password","oidc"],
-        //                        "oidc":{"buttonLabel":"Sign in with SSO"}}
+        //                        "oidc":{"buttonLabel":"Sign in with Acme"}}
         harness.enqueueJson(
-            """{"initialized":true,"methods":["password","oidc"],"oidc":{"buttonLabel":"Sign in with SSO"}}""",
+            """{"initialized":true,"methods":["password","oidc"],"oidc":{"buttonLabel":"Sign in with Acme"}}""",
         )
         val status = api.status()!!
         assertTrue(status.supportsPassword)
         assertTrue(status.supportsOidc)
         // The server names its own identity provider — relay it, don't invent wording.
-        assertEquals("Sign in with SSO", status.oidcButtonLabel)
+        assertEquals("Sign in with Acme", status.oidcButtonLabel)
     }
 
     @Test
