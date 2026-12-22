@@ -1,9 +1,11 @@
 package app.waffled.feature.recipes
 
+import app.waffled.core.food.MealPool
 import app.waffled.core.network.WaffledApiException
 import app.waffled.core.network.WaffledHttp
 import app.waffled.core.testing.ApiTestHarness
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -428,5 +430,52 @@ class RecipesApiTest {
         val e = assertFailsWith<WaffledApiException> { api.addDish("m1", "r1") }
         assertEquals(409, e.status)
         assertEquals("That recipe is already on the plate.", e.userMessage)
+    }
+
+    // ---- meal slots ------------------------------------------------------------
+
+    private val mealJson = """{"meal":{"id":"m1","name":"Taco night"}}"""
+
+    private fun assertSent(method: String, path: String, body: String?) {
+        val req = harness.takeRequest()
+        assertEquals(method, req.method)
+        assertEquals(path, req.path)
+        val sent = req.body.readUtf8()
+        if (body == null) assertEquals("", sent)
+        else assertEquals(Json.parseToJsonElement(body), Json.parseToJsonElement(sent))
+    }
+
+    @Test
+    fun turnsADishIntoAPoolSlotAndBack() = runTest {
+        harness.enqueueJson(mealJson)
+        assertEquals("m1", api.dishToPool("m1", "r2", MealPool.Tag("Rice")).id)
+        assertSent("POST", "/api/meals/m1/recipes/r2/to-pool", """{"pool":{"kind":"tag","tag":"Rice"}}""")
+
+        harness.enqueueJson(mealJson)
+        assertEquals("m1", api.poolToFixed("m1", "s3", "v1").id)
+        assertSent("POST", "/api/meals/m1/pool-slots/s3/to-fixed", """{"recipeId":"v1"}""")
+    }
+
+    @Test
+    fun ordersFixedAndPoolSlotsTogether() = runTest {
+        harness.enqueueJson(mealJson)
+        api.reorderSlots("m1", listOf("s3", "r1"))
+        assertSent("PUT", "/api/meals/m1/slots/order", """{"slotIds":["s3","r1"]}""")
+    }
+
+    /** These three answer with only the slot, so they return nothing to repaint from. */
+    @Test
+    fun addsEditsAndDeletesAPoolSlot() = runTest {
+        harness.enqueueJson("""{"slot":{"id":"s9"}}""", 201)
+        api.addPoolSlot("m1", MealTemplateRequest.poolSlot(SlotRole.Side, MealPool.Recipes(listOf("a"))))
+        assertSent("POST", "/api/meals/m1/pool-slots", """{"role":"side","pool":{"kind":"recipes","recipeIds":["a"]}}""")
+
+        harness.enqueueJson("""{"slot":{"id":"s9"}}""")
+        api.patchPoolSlot("m1", "s9", MealTemplateRequest.poolPatch(PoolSlotPatch(pickCount = 2)))
+        assertSent("PATCH", "/api/meals/m1/pool-slots/s9", """{"pickCount":2}""")
+
+        harness.enqueueNoContent()
+        api.deletePoolSlot("m1", "s9")
+        assertSent("DELETE", "/api/meals/m1/pool-slots/s9", null)
     }
 }
