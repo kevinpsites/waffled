@@ -13,6 +13,7 @@ import { Client } from 'pg'
 import { randomUUID } from 'node:crypto'
 import jwt from 'jsonwebtoken'
 import { runMigrations } from '../src/migrate'
+import { localYmd } from '../src/modules/capture/tz'
 
 const SECRET = 'waffled-local-dev-secret-change-me'
 
@@ -240,8 +241,13 @@ describe('a rhythm-linked event, written through the PowerSync sink', () => {
 // The satisfaction rule is derived, so these paths only matter through their effect on
 // /rhythms/attention. This is the assertion the UI actually depends on.
 describe('the effect on what needs attention', () => {
+  // The household's current month: the server tiles periods to its own now, so a
+  // month already past is answered with this one.
   it('a linked event books the month, and losing the link un-books it', async () => {
-    const window = '/api/rhythms/attention?from=2026-11-01&to=2026-11-30'
+    const month = localYmd(new Date(), 'America/Chicago').slice(0, 7)
+    const [y, m] = month.split('-').map(Number)
+    const last = new Date(Date.UTC(y!, m!, 0)).getUTCDate()
+    const window = `/api/rhythms/attention?from=${month}-01&to=${month}-${last}`
     const idsNow = async () => {
       const res = await call('GET', window, kevin)
       return JSON.parse(res.body).items.map((i: { rhythm: { id: string } }) => i.rhythm.id)
@@ -249,9 +255,9 @@ describe('the effect on what needs attention', () => {
     expect(await idsNow()).toContain(outingId)
 
     const made = await call('POST', '/api/events', kevin, {
-      title: 'November outing',
-      startsAt: '2026-11-21T15:00:00Z',
-      endsAt: '2026-11-21T18:00:00Z',
+      title: 'This month’s outing',
+      startsAt: `${month}-21T15:00:00Z`,
+      endsAt: `${month}-21T18:00:00Z`,
       rhythmId: outingId,
     })
     const id = JSON.parse(made.body).event.id

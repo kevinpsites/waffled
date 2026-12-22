@@ -82,50 +82,7 @@ func (s *Supervisor) Doctor(ctx context.Context) []Check {
 			s.plan.Layout.Postgres)
 	}
 
-	// Backups: the one check whose answer someone only ever wants once it is too late.
-	scheduleInstalled, scheduleAt, _ := s.scheduleFacts()
-	b := backup.Describe(s.plan.Layout.Backups, scheduleInstalled, scheduleAt)
-	switch {
-	case b.LastError != "":
-		add("backups", CheckFail, "the last backup failed (%s): %s", b.LastErrorAt, b.LastError)
-	case b.LastBackupAt == "":
-		add("backups", CheckWarn, "no backup has been taken yet — run `waffled-runtime backup`, "+
-			"or `waffled-runtime backup --install-schedule` for a nightly one")
-	default:
-		age := ""
-		if at, err := time.Parse(time.RFC3339, b.LastBackupAt); err == nil {
-			age = fmt.Sprintf(" (%s ago)", time.Since(at).Round(time.Hour))
-		}
-		// The api's own health check calls a backup stale after 48 hours; matching it
-		// means `doctor` and System Health never disagree about the same fact.
-		if at, err := time.Parse(time.RFC3339, b.LastBackupAt); err == nil && time.Since(at) > 48*time.Hour {
-			add("backups", CheckWarn, "the last backup was %s%s — %d kept in %s",
-				b.LastBackupAt, age, b.Count, s.plan.Layout.Backups)
-		} else {
-			add("backups", CheckOK, "last backup %s%s, %.1f MB — %d kept in %s",
-				b.LastBackupAt, age, float64(b.LastSizeBytes)/(1<<20), b.Count, s.plan.Layout.Backups)
-		}
-	}
-	// The plist on disk is only half the answer, and `status` stops at that half because
-	// it polls. Here — once, when a human asks — launchd is asked whether it actually
-	// holds the job: a bootstrap that failed on an older build, or a label booted out by
-	// hand, leaves a file that every other reporter reads as "installed" while no backup
-	// will ever run.
-	switch {
-	case !b.ScheduleInstalled:
-		add("backup schedule", CheckWarn,
-			"no nightly backup is scheduled — install one with `waffled-runtime backup --install-schedule`")
-	default:
-		if loaded, err := s.scheduleLoaded(); loaded {
-			// The time comes from the plist launchd is holding, so "it is scheduled" and
-			// "it runs then" are one answer rather than two that can drift.
-			add("backup schedule", CheckOK, "%s", scheduleOKDetail(b.ScheduleAt))
-		} else {
-			add("backup schedule", CheckWarn,
-				"%s is installed but launchd does not have the job loaded, so no backup will run — "+
-					"re-run `waffled-runtime backup --install-schedule`: %v", schedule.Label, err)
-		}
-	}
+	checks = append(checks, s.backupChecks()...)
 
 	if free, err := freeDiskBytes(s.plan.Layout.Root); err != nil {
 		add("disk space", CheckWarn, "could not measure free space: %v", err)
@@ -224,6 +181,62 @@ func (s *Supervisor) Doctor(ctx context.Context) []Check {
 		add("collation", CheckOK, "%s (matches the Docker postgres:16 image)", collate)
 	}
 
+	return checks
+}
+
+// backupChecks reports the last backup and whether the nightly schedule will run.
+func (s *Supervisor) backupChecks() []Check {
+	var checks []Check
+	add := func(name, status, format string, args ...any) {
+		checks = append(checks, Check{Name: name, Status: status, Detail: fmt.Sprintf(format, args...)})
+	}
+
+	// Backups: the one check whose answer someone only ever wants once it is too late.
+	scheduleInstalled, scheduleAt, _, scheduleErr := s.scheduleFacts()
+	b := backup.Describe(s.plan.Layout.Backups, scheduleInstalled, scheduleAt)
+	switch {
+	case b.LastError != "":
+		add("backups", CheckFail, "the last backup failed (%s): %s", b.LastErrorAt, b.LastError)
+	case b.LastBackupAt == "":
+		add("backups", CheckWarn, "no backup has been taken yet — run `waffled-runtime backup`, "+
+			"or `waffled-runtime backup --install-schedule` for a nightly one")
+	default:
+		age := ""
+		if at, err := time.Parse(time.RFC3339, b.LastBackupAt); err == nil {
+			age = fmt.Sprintf(" (%s ago)", time.Since(at).Round(time.Hour))
+		}
+		// The api's own health check calls a backup stale after 48 hours; matching it
+		// means `doctor` and System Health never disagree about the same fact.
+		if at, err := time.Parse(time.RFC3339, b.LastBackupAt); err == nil && time.Since(at) > 48*time.Hour {
+			add("backups", CheckWarn, "the last backup was %s%s — %d kept in %s",
+				b.LastBackupAt, age, b.Count, s.plan.Layout.Backups)
+		} else {
+			add("backups", CheckOK, "last backup %s%s, %.1f MB — %d kept in %s",
+				b.LastBackupAt, age, float64(b.LastSizeBytes)/(1<<20), b.Count, s.plan.Layout.Backups)
+		}
+	}
+	// The plist on disk is only half the answer, and `status` stops at that half because
+	// it polls. Here — once, when a human asks — launchd is asked whether it actually
+	// holds the job: a bootstrap that failed on an older build, or a label booted out by
+	// hand, leaves a file that every other reporter reads as "installed" while no backup
+	// will ever run.
+	switch {
+	case scheduleErr != nil:
+		add("backup schedule", CheckWarn, "could not check the nightly backup schedule: %v", scheduleErr)
+	case !b.ScheduleInstalled:
+		add("backup schedule", CheckWarn,
+			"no nightly backup is scheduled — install one with `waffled-runtime backup --install-schedule`")
+	default:
+		if loaded, err := s.scheduleLoaded(); loaded {
+			// The time comes from the plist launchd is holding, so "it is scheduled" and
+			// "it runs then" are one answer rather than two that can drift.
+			add("backup schedule", CheckOK, "%s", scheduleOKDetail(b.ScheduleAt))
+		} else {
+			add("backup schedule", CheckWarn,
+				"%s is installed but launchd does not have the job loaded, so no backup will run — "+
+					"re-run `waffled-runtime backup --install-schedule`: %v", schedule.Label, err)
+		}
+	}
 	return checks
 }
 

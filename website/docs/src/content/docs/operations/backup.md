@@ -66,12 +66,17 @@ BACKUP_ENABLED=true             # set false only if you REMOVE the backup servic
 # Offsite copy (leave BACKUP_S3_BUCKET empty for local-only):
 BACKUP_S3_BUCKET=s3://my-bucket/waffled
 BACKUP_S3_ENDPOINT=             # set for B2/R2/MinIO; empty = real AWS
+BACKUP_S3_SSE=                  # server-side encryption; empty = AES256 on AWS, off elsewhere; or aws:kms / none
 BACKUP_S3_REGION=us-east-1
 BACKUP_S3_ACCESS_KEY_ID=
 BACKUP_S3_SECRET_ACCESS_KEY=
 ```
 
 After changing any of these: `./waffled up` (recreates the `backup` service with the new env).
+
+Dumps are written readable by their owner only, and `./waffled` keeps `infra/compose/.env`
+(which holds the database password and signing keys) at mode `600`. The dumps themselves
+are not encrypted, so keep the backup folder and any offsite bucket private.
 
 ## Commands
 

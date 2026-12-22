@@ -4,7 +4,7 @@
 // (CLOTHES / GEAR / FOR THE KIDS via `category`), a freeform quantity ("×4"),
 // an assignee (avatar) and a checked state. The grocery list keeps its existing
 // get-or-create endpoints (the Today dashboard's Grocery card depends on them).
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction, rollback } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { getRecipe, listIngredients, getOverrides } from '../meals/meals.service'
 import { aisleFor, isStaple } from './aisles'
@@ -12,6 +12,11 @@ import { aisleFor, isStaple } from './aisles'
 import { pantryHitsForNames } from '../pantry/presence'
 import { formatAmount, normalizeQuantity, parseQuantity, plainQuantity } from './quantity'
 import type { ListRow, ListItemRow, CreateListInput, PatchItemInput } from './lists.types'
+import { badRequest, httpError } from '../../platform/http-error'
+import { moduleEnabled } from '../../platform/modules'
+import { assertPersonInHousehold } from '../../platform/household-refs'
+import { isIsoDate, isUuid } from '../../platform/validate'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 export async function getOrCreateGroceryList(tenant: Tenant): Promise<ListRow> {
   const found = await query<ListRow>(
@@ -65,6 +70,12 @@ export async function createList(tenant: Tenant, input: CreateListInput): Promis
   return rows[0]
 }
 
+// POST /api/lists and the MCP create_list tool.
+export async function createListFromInput(tenant: Tenant, body: Partial<CreateListInput>): Promise<ListRow> {
+  if (typeof body.name !== 'string' || !body.name.trim()) throw badRequest('name is required')
+  return createList(tenant, { ...body, name: body.name.trim() })
+}
+
 export async function updateList(
   householdId: string,
   id: string,
@@ -92,13 +103,28 @@ export async function updateList(
   return rows[0] ?? null
 }
 
+// PATCH /api/lists/:id and the MCP update_list tool: rename and/or change the emoji.
+export async function updateListFromInput(
+  householdId: string,
+  id: string,
+  body: { name?: unknown; emoji?: string | null }
+): Promise<ListRow> {
+  const notFound = () => httpError(404, 'list not found', 'NotFound')
+  if (!isUuid(id)) throw notFound()
+  if (typeof body.name === 'string' && !body.name.trim()) throw badRequest('name cannot be empty')
+  const patch: { name?: string; emoji?: string | null } = {}
+  if (typeof body.name === 'string') patch.name = body.name.trim()
+  if ('emoji' in body) patch.emoji = body.emoji ?? null
+  const list = await updateList(householdId, id, patch)
+  if (!list) throw notFound()
+  return list
+}
+
 // Deleting a list takes its items with it — a shopping/packing list is throwaway,
 // so any items not yet checked off go too (cascade, in one transaction) rather
 // than lingering as orphaned rows.
 export async function softDeleteList(householdId: string, id: string): Promise<boolean> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const r = await client.query(
       `update lists set deleted_at = now()
          where household_id = $1 and id = $2 and deleted_at is null`,
@@ -112,14 +138,8 @@ export async function softDeleteList(householdId: string, id: string): Promise<b
         [householdId, id]
       )
     }
-    await client.query('commit')
     return found
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // ---- list templates (mark-as-template / apply) ------------------------------
@@ -151,9 +171,7 @@ export async function listTemplates(householdId: string) {
 // limits, and templates/grocery return null). One transaction. Returns the
 // updated row, or null if there's no eligible list.
 export async function convertToTemplate(householdId: string, id: string): Promise<ListRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const upd = await client.query<ListRow>(
       `update lists set list_type = 'template'
          where household_id = $1 and id = $2 and deleted_at is null and list_type = 'custom'
@@ -162,22 +180,15 @@ export async function convertToTemplate(householdId: string, id: string): Promis
     )
     const row = upd.rows[0]
     if (!row) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     await client.query(
       `update list_items set checked = false, checked_at = null, checked_by = null
          where household_id = $1 and list_id = $2 and deleted_at is null`,
       [householdId, id]
     )
-    await client.query('commit')
     return row
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Move a template back into the active Lists rail (list_type -> 'custom'), e.g.
@@ -201,17 +212,14 @@ export async function applyTemplate(
   templateId: string,
   name?: string
 ): Promise<ListRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const tpl = await client.query<ListRow>(
       `select * from lists where household_id = $1 and id = $2 and deleted_at is null and list_type = 'template'`,
       [tenant.householdId, templateId]
     )
     const template = tpl.rows[0]
     if (!template) {
-      await client.query('rollback')
-      return null
+      return rollback(null)
     }
     const created = await client.query<ListRow>(
       `insert into lists (household_id, name, emoji, list_type, is_auto_built, source_template_id, created_by)
@@ -228,14 +236,8 @@ export async function applyTemplate(
         where household_id = $1 and list_id = $4 and deleted_at is null`,
       [tenant.householdId, list.id, tenant.personId, templateId]
     )
-    await client.query('commit')
     return list
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export async function listItems(householdId: string, listId: string): Promise<ListItemRow[]> {
@@ -301,6 +303,41 @@ export async function addItem(
     ]
   )
   return rows[0]
+}
+
+export interface AddItemBody {
+  name?: string
+  quantity?: string
+  category?: string
+  store?: string
+  assignedTo?: string
+  priority?: number
+}
+
+// Priority is a 1–5 urgency scale: 1 = not urgent, 3 = normal, 5 = urgent.
+export function isValidPriority(v: unknown): v is 1 | 2 | 3 | 4 | 5 {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 5
+}
+
+// POST /api/lists/:id/items and the MCP add_list_item tool: validate, then add.
+export async function addItemFromInput(tenant: Tenant, listId: string, body: AddItemBody): Promise<ListItemRow> {
+  const notFound = () => httpError(404, 'list not found', 'NotFound')
+  if (!isUuid(listId)) throw notFound()
+  const list = await getList(tenant.householdId, listId)
+  if (!list) throw notFound()
+  if (!body.name || !body.name.trim()) throw badRequest('name is required')
+  if ('priority' in body && !isValidPriority(body.priority)) {
+    throw badRequest('priority must be an integer from 1 (not urgent) to 5 (urgent)')
+  }
+  if (body.assignedTo != null) await assertPersonInHousehold(tenant.householdId, body.assignedTo)
+  return addItem(tenant, listId, {
+    name: body.name.trim(),
+    quantity: body.quantity ?? null,
+    category: body.category ?? null,
+    store: body.store ?? null,
+    assignedTo: body.assignedTo ?? null,
+    priority: body.priority,
+  })
 }
 
 // Toggle an item's checked state (records who/when). Household-scoped; null if
@@ -389,6 +426,23 @@ export async function patchItem(
   return rows[0] ?? null
 }
 
+const PATCHABLE_ITEM_FIELDS = ['checked', 'assignedTo', 'quantity', 'category', 'store', 'priority', 'name']
+
+// PATCH /api/list-items/:id and the MCP update_list_item tool: validate, then patch.
+export async function patchItemFromInput(tenant: Tenant, id: string, body: PatchItemInput): Promise<ListItemRow> {
+  const notFound = () => httpError(404, 'item not found', 'NotFound')
+  if (!isUuid(id)) throw notFound()
+  if (!PATCHABLE_ITEM_FIELDS.some((k) => k in body)) throw badRequest('no patchable fields provided')
+  if ('checked' in body && typeof body.checked !== 'boolean') throw badRequest('checked must be a boolean')
+  if ('priority' in body && !isValidPriority(body.priority)) {
+    throw badRequest('priority must be an integer from 1 (not urgent) to 5 (urgent)')
+  }
+  if (body.assignedTo != null) await assertPersonInHousehold(tenant.householdId, body.assignedTo)
+  const item = await patchItem(tenant, id, body)
+  if (!item) throw notFound()
+  return item
+}
+
 async function listItemById(householdId: string, id: string): Promise<ListItemRow | null> {
   const { rows } = await query<ListItemRow>(
     `select i.*, p.name as assignee_name, p.avatar_emoji as assignee_avatar, p.color_hex as assignee_color,
@@ -456,8 +510,9 @@ export async function bulkPatchItems(
 // backfilled onto existing custom lists in migration 0089); a NULL value means
 // "never" (the documented sentinel), so those lists are skipped. Deliberately scoped
 // to list_type='custom': on the grocery list a "checked" row means it's in the cart
-// and the weekly rebuild relies on that state, so grocery (and templates) are never
-// touched. Returns how many rows were cleared.
+// and the weekly rebuild relies on that state, so grocery has its own week-based sweep
+// (autoClearCheckedGroceryItems) and templates are never touched. Returns how many rows
+// were cleared.
 export async function autoClearCheckedItems(householdId: string, listId: string): Promise<number> {
   const { rowCount } = await query(
     `update list_items i set deleted_at = now()
@@ -468,6 +523,25 @@ export async function autoClearCheckedItems(householdId: string, listId: string)
         and i.deleted_at is null and i.checked and i.checked_at is not null
         and i.checked_at < now() - l.auto_clear_checked`,
     [householdId, listId]
+  )
+  return rowCount ?? 0
+}
+
+// The grocery list's own sweep: a hand-added row (week_start null, so it shows on every
+// week's board) is soft-deleted once it was checked before the current household week
+// began. Meal-plan rows are left alone, including legacy ones with no week: they belong
+// to their week's board, and the rebuild relies on their checks. Lazy like
+// autoClearCheckedItems; a no-op on any other list.
+export async function autoClearCheckedGroceryItems(householdId: string, listId: string): Promise<number> {
+  const prefs = await householdWeekPrefs(householdId)
+  const { rowCount } = await query(
+    `update list_items i set deleted_at = now()
+       from lists l
+      where l.id = i.list_id
+        and l.id = $2 and l.household_id = $1 and l.list_type = 'grocery'
+        and i.deleted_at is null and i.week_start is null and i.source <> 'auto' and i.checked
+        and coalesce(i.checked_at, i.updated_at) < ($3::date::timestamp at time zone $4)`,
+    [householdId, listId, currentWeekStart(prefs), prefs.tz]
   )
   return rowCount ?? 0
 }
@@ -701,14 +775,8 @@ export async function removeMealFromGrocery(
     // scheduled plate. Same union the rebuild uses.
     const weekEnd = isoAddDays(weekStart, 6)
     const { rows: planned } = await query<{ recipe_id: string }>(
-      `select e.recipe_id from meal_plan_entries e
-        where e.household_id=$1 and e.recipe_id is not null
-          and e.deleted_at is null and e.date >= $2 and e.date <= $3
-        union
-       select mr.recipe_id from meal_plan_entries e
-         join meal_recipes mr on mr.meal_id = e.meal_id
-        where e.household_id=$1 and e.meal_id is not null
-          and e.deleted_at is null and e.date >= $2 and e.date <= $3`,
+      `select distinct d.recipe_id from meal_plan_entry_dishes d
+        where d.household_id=$1 and d.date >= $2 and d.date <= $3`,
       [tenant.householdId, weekStart, weekEnd]
     )
     const plannedIds = planned.map((p) => p.recipe_id)
@@ -835,9 +903,7 @@ export function snapToWeekStart(iso: string, firstDay: FirstDayOfWeek): string {
 //      cast 500s. A floor costs nothing real; grocery weeks are not historical data.
 export function parseWeekStartParam(raw: unknown): string | null {
   const ws = typeof raw === 'string' ? raw : ''
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ws)) return null
-  const d = new Date(`${ws}T00:00:00Z`)
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== ws) return null
+  if (!isIsoDate(ws)) return null
   if (ws < '1970-01-01') return null
   return ws
 }
@@ -860,10 +926,13 @@ async function householdWeekPrefs(householdId: string): Promise<{ firstDay: Firs
 // week the board shows. Mirrors the iOS `Cal.weekStart(Date(), householdTz)`.
 // `offsetWeeks` shifts by whole weeks.
 export async function householdWeekStart(householdId: string, offsetWeeks = 0): Promise<string> {
-  const { firstDay, tz } = await householdWeekPrefs(householdId)
-  // "today" as seen in the household's timezone, then snapped by plain day arithmetic.
+  return isoAddDays(currentWeekStart(await householdWeekPrefs(householdId)), offsetWeeks * 7)
+}
+
+// "today" as seen in the household's timezone, then snapped by plain day arithmetic.
+function currentWeekStart({ firstDay, tz }: { firstDay: FirstDayOfWeek; tz: string }): string {
   const todayLocal = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
-  return isoAddDays(snapToWeekStart(todayLocal, firstDay), offsetWeeks * 7)
+  return snapToWeekStart(todayLocal, firstDay)
 }
 
 // The household week containing an ARBITRARY date. Grocery rows are keyed by week start
@@ -873,6 +942,23 @@ export async function householdWeekStart(householdId: string, offsetWeeks = 0): 
 export async function householdWeekStartFor(householdId: string, iso: string): Promise<string> {
   const { firstDay } = await householdWeekPrefs(householdId)
   return snapToWeekStart(iso, firstDay)
+}
+
+// What the board for the household week containing `iso` still has to buy: its unchecked
+// items (the same rows groceryBoard lists, counted without building it or creating a list).
+// Null with the Lists module off, so callers hide their grocery button.
+export async function groceryToBuy(tenant: Tenant, iso: string): Promise<{ weekStart: string; toBuy: number } | null> {
+  if (!moduleEnabled(await readHouseholdSettings(tenant.householdId), 'lists')) return null
+  const weekStart = await householdWeekStartFor(tenant.householdId, iso)
+  const { rows: count } = await query<{ n: number }>(
+    `select count(*)::int as n from list_items li
+      where li.household_id = $1 and li.deleted_at is null and not li.checked
+        and (li.week_start = $2 or li.week_start is null)
+        and li.list_id = (select id from lists where household_id = $1 and list_type = 'grocery'
+                           and deleted_at is null order by created_at limit 1)`,
+    [tenant.householdId, weekStart]
+  )
+  return { weekStart, toBuy: count[0]?.n ?? 0 }
 }
 
 // Rebuild the auto portion of the grocery list from a week's planned meals
@@ -887,22 +973,14 @@ export async function rebuildGroceryFromWeek(tenant: Tenant, weekStart: string):
   // Matches this week's rows, plus legacy NULL rows when rebuilding the current week.
   const weekClause = absorbLegacy ? '(week_start = $3 or week_start is null)' : 'week_start = $3'
   const weekEnd = isoAddDays(weekStart, 6)
-  // A slot holds EITHER a recipe or a Meal Builder plate, so the week's shopping is
-  // the union of both: the planned recipes plus every dish on the planned plates.
-  // (Miss the plate half and a meal-backed slot contributes nothing to the list.)
+  // The week's shopping is every recipe its nights expand to: planned recipes, plus each
+  // planned meal's fixed dishes and that night's picks (meal_plan_entry_dishes).
   const dinners = await query<{ recipe_id: string; overrides: unknown }>(
     `select r.id as recipe_id, r.overrides from recipes r
       where r.household_id = $1 and r.deleted_at is null
         and r.id in (
-          select e.recipe_id from meal_plan_entries e
-           where e.household_id=$1 and e.recipe_id is not null
-             and e.deleted_at is null and e.date >= $2 and e.date <= $3
-          union
-          select mr.recipe_id from meal_plan_entries e
-            join meals m on m.id = e.meal_id and m.deleted_at is null
-            join meal_recipes mr on mr.meal_id = e.meal_id
-           where e.household_id=$1 and e.meal_id is not null
-             and e.deleted_at is null and e.date >= $2 and e.date <= $3
+          select d.recipe_id from meal_plan_entry_dishes d
+           where d.household_id=$1 and d.date >= $2 and d.date <= $3
         )`,
     [tenant.householdId, weekStart, weekEnd]
   )
@@ -1037,6 +1115,7 @@ const MEAL_ORDER: Record<string, number> = { breakfast: 0, lunch: 1, dinner: 2, 
 // when it's planned in more than one slot.
 export async function groceryBoard(tenant: Tenant, weekStart: string) {
   const list = await getOrCreateGroceryList(tenant)
+  await autoClearCheckedGroceryItems(tenant.householdId, list.id)
   const weekEnd = isoAddDays(weekStart, 6)
   // the two board queries are independent — fetch them in one round-trip
   const [mealRows, itemRows] = await Promise.all([
@@ -1113,8 +1192,34 @@ export async function groceryBoard(tenant: Tenant, weekStart: string) {
     tenant.householdId,
     itemRows.rows.map((i) => i.name)
   )
+  // Where each row comes from, by name: the recipe, and the planned meal it's on (a
+  // pick is flagged, so a client can say "shuffled side").
+  const plannedFrom = new Map<string, { mealTitle: string | null; pick: boolean }>()
+  for (const d of mealRows.rows) {
+    if (d.meal_id) {
+      for (const r of dishesByMeal.get(d.meal_id) ?? []) {
+        if (!plannedFrom.has(r.recipeId)) plannedFrom.set(r.recipeId, { mealTitle: d.title, pick: r.source === 'pick' })
+      }
+    } else if (d.recipe_id && !plannedFrom.has(d.recipe_id)) {
+      plannedFrom.set(d.recipe_id, { mealTitle: null, pick: false })
+    }
+  }
+  const sourceIds = [...new Set(itemRows.rows.flatMap((i) => i.source_recipe_ids ?? []))]
+  const titles = new Map(
+    sourceIds.length
+      ? (
+          await query<{ id: string; title: string }>(
+            `select id, title from recipes where household_id = $1 and id = any($2::uuid[]) and deleted_at is null`,
+            [tenant.householdId, sourceIds]
+          )
+        ).rows.map((r) => [r.id, r.title] as const)
+      : []
+  )
   const items = itemRows.rows.map((i) => ({
     ...presentListItem(i),
+    sources: (i.source_recipe_ids ?? [])
+      .filter((id) => titles.has(id))
+      .map((id) => ({ recipeId: id, title: titles.get(id)!, mealTitle: plannedFrom.get(id)?.mealTitle ?? null, pick: plannedFrom.get(id)?.pick ?? false })),
     // fall back to name-based classification when a row has no/Other aisle (older
     // items, hand-added items) so the board stays cleanly grouped like the mock.
     aisle: i.category && i.category !== 'Other' ? i.category : aisleFor(i.name, i.quantity),
@@ -1193,25 +1298,33 @@ export async function groceryBoard(tenant: Tenant, weekStart: string) {
 }
 
 // meal id → its dishes in plate order (title/emoji for the child rows).
+type MealDish = { recipeId: string; title: string | null; emoji: string | null; role: string; source: 'fixed' | 'pick' }
+
 async function mealDishes(
   householdId: string,
   mealIds: readonly string[]
-): Promise<Map<string, Array<{ recipeId: string; title: string | null; emoji: string | null; role: string }>>> {
+): Promise<Map<string, MealDish[]>> {
   const ids = [...new Set(mealIds)].filter(Boolean)
-  const out = new Map<string, Array<{ recipeId: string; title: string | null; emoji: string | null; role: string }>>()
+  const out = new Map<string, MealDish[]>()
   if (!ids.length) return out
-  const { rows } = await query<{ meal_id: string; recipe_id: string; title: string | null; emoji: string | null; role: string }>(
-    `select mr.meal_id, mr.recipe_id, r.title, r.emoji, mr.role
-       from meal_recipes mr
-       join meals m on m.id = mr.meal_id and m.household_id = $1 and m.deleted_at is null
-       left join recipes r on r.id = mr.recipe_id and r.deleted_at is null
-      where mr.meal_id = any($2::uuid[])
-      order by mr.sort_order`,
+  // A planned night's picks are dishes too ('pick'), in their slot's place.
+  const { rows } = await query<{ meal_id: string; recipe_id: string; title: string | null; emoji: string | null; role: string; source: 'fixed' | 'pick' }>(
+    `select d.meal_id, d.recipe_id, r.title, r.emoji, d.role, d.source
+       from (
+         select mr.meal_id, mr.recipe_id, mr.role, 'fixed' as source, mr.sort_order as o, 0 as pi
+           from meal_recipes mr where mr.meal_id = any($2::uuid[])
+         union all
+         select s.meal_id, p.recipe_id, s.role, 'pick', s.sort_order, p.pick_index
+           from meal_pool_picks p join meal_pool_slots s on s.id = p.slot_id where s.meal_id = any($2::uuid[])
+       ) d
+       join meals m on m.id = d.meal_id and m.household_id = $1 and m.deleted_at is null
+       left join recipes r on r.id = d.recipe_id and r.deleted_at is null
+      order by d.o, d.pi`,
     [householdId, ids]
   )
   for (const r of rows) {
     const list = out.get(r.meal_id) ?? out.set(r.meal_id, []).get(r.meal_id)!
-    list.push({ recipeId: r.recipe_id, title: r.title, emoji: r.emoji, role: r.role })
+    list.push({ recipeId: r.recipe_id, title: r.title, emoji: r.emoji, role: r.role, source: r.source })
   }
   return out
 }

@@ -199,4 +199,76 @@ describe('P2.5 OIDC match-by-account', () => {
     expect(cb.statusCode).toBe(403)
     expect(cb.body).toContain('Not invited')
   })
+
+  it('an account left with no household signs in through SSO by claiming its pending invite', async () => {
+    await query(`insert into accounts (email) values ('stranded@example.com')`)
+    expect((await call('POST', '/api/households/invites', { token: adminToken, body: { email: 'stranded@example.com' } })).statusCode).toBe(201)
+    stubUser = { sub: 'idp-stranded', email: 'stranded@example.com', email_verified: true }
+    const session = await ssoLogin()
+    expect(json(await call('GET', '/api/household', { token: session.accessToken })).household.name).toBe('A')
+  })
+
+  it('SSO for an account with no household accepts an admin invite, as it does for a new account', async () => {
+    await query(`insert into accounts (email) values ('stranded-admin@example.com')`)
+    expect((await call('POST', '/api/households/invites', { token: adminToken, body: { email: 'stranded-admin@example.com', isAdmin: true } })).statusCode).toBe(201)
+    stubUser = { sub: 'idp-stranded-admin', email: 'stranded-admin@example.com', email_verified: true }
+    const session = await ssoLogin()
+    expect(json(await call('GET', '/api/household', { token: session.accessToken })).person.isAdmin).toBe(true)
+  })
+
+  it('SSO for an account with no household takes the earliest invite', async () => {
+    await query(`insert into accounts (email) values ('two-invites@example.com')`)
+    // Newer invite written first, so table order and age order disagree.
+    await query(
+      `insert into household_invites (household_id, email, member_type, is_admin, created_at) values ($1, 'two-invites@example.com', 'adult', true, now())`,
+      [householdB]
+    )
+    await query(
+      `insert into household_invites (household_id, email, member_type, is_admin, created_at) values ($1, 'two-invites@example.com', 'adult', false, now() - interval '1 day')`,
+      [householdA]
+    )
+    stubUser = { sub: 'idp-two-invites', email: 'two-invites@example.com', email_verified: true }
+    const session = await ssoLogin()
+    const hh = json(await call('GET', '/api/household', { token: session.accessToken }))
+    expect(hh.household.id).toBe(householdA)
+    expect(hh.person.isAdmin).toBe(false)
+  })
+
+  it("an admin-given email-only login is verified by the person's first SSO sign-in (H-05)", async () => {
+    const pid = json(await call('POST', '/api/persons', { token: adminToken, body: { name: 'Mickey', memberType: 'adult' } })).person.id
+    expect((await call('PUT', `/api/persons/${pid}/login`, { token: adminToken, body: { email: 'mickey@example.com' } })).statusCode).toBe(200)
+    const before = (await query(`select email_verified, managed_by_household_id from accounts where email = 'mickey@example.com'`)).rows[0]
+    expect(before.email_verified).toBe(false)
+    expect(before.managed_by_household_id).toBe(householdA)
+
+    stubUser = { sub: 'idp-mickey', email: 'mickey@example.com', email_verified: true }
+    const session = await ssoLogin()
+    expect(json(await call('GET', '/api/household', { token: session.accessToken })).person.id).toBe(pid)
+    const after = (await query(`select email_verified, managed_by_household_id from accounts where email = 'mickey@example.com'`)).rows[0]
+    expect(after.email_verified).toBe(true)
+    expect(after.managed_by_household_id).toBeNull()
+  })
+
+  it('a login an admin set a password on is never linked by SSO (H-05)', async () => {
+    const pid = json(await call('POST', '/api/persons', { token: adminToken, body: { name: 'Bania', memberType: 'adult' } })).person.id
+    expect((await call('PUT', `/api/persons/${pid}/login`, { token: adminToken, body: { email: 'bania@example.com', password: 'baniapass1' } })).statusCode).toBe(200)
+    stubUser = { sub: 'idp-bania', email: 'bania@example.com', email_verified: true }
+    expect((await ssoCallback()).statusCode).toBe(403)
+    expect((await query(`select 1 from identities where provider = 'oidc' and email = 'bania@example.com'`)).rows).toHaveLength(0)
+  })
+
+  it("an account whose email was changed (unverified) is not linked to an SSO identity with that email (H-05)", async () => {
+    const { hashPassword } = await import('../src/modules/auth/auth')
+    await query(`insert into accounts (email, password_hash) values ('newman@usps.demo', $1)`, [hashPassword('newmanpass1')])
+    const acct = (await query(`select id from accounts where email = 'newman@usps.demo'`)).rows[0].id
+    await query(`insert into persons (household_id, name, member_type, account_id) values ($1,'Newman','adult',$2)`, [householdA, acct])
+    const s = json(await call('POST', '/api/auth/login', { body: { email: 'newman@usps.demo', password: 'newmanpass1' } }))
+    expect((await call('PUT', '/api/account/email', { token: s.accessToken, body: { email: 'boss@example.com', currentPassword: 'newmanpass1' } })).statusCode).toBe(200)
+
+    stubUser = { sub: 'idp-boss', email: 'boss@example.com', email_verified: true }
+    const cb = await ssoCallback()
+    expect(cb.statusCode).toBe(403)
+    const linked = await query(`select 1 from identities where provider = 'oidc' and lower(email) = 'boss@example.com'`)
+    expect(linked.rows).toHaveLength(0)
+  })
 })

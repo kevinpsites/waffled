@@ -16,6 +16,7 @@ import {
 } from '../../lib/api'
 import { PersonModal } from '../components/PersonModal'
 import { ChoreModal } from '../components/ChoreModal'
+import { reportFailure } from '../components/Toast'
 import '../../styles/onboarding.css'
 
 // Post-setup "Getting started" onboarding. Armed by the first-run wizard (the API
@@ -87,7 +88,7 @@ function FamilyStep({ onChanged }: { onChanged: () => void }) {
   const [adding, setAdding] = useState(false)
 
   const load = useCallback(() => {
-    personsApi.persons().then((d) => setPeople(d.persons)).catch(() => {})
+    personsApi.persons().then((d) => setPeople(d.persons)).catch(() => {}) // preview list; the step still works empty
   }, [])
   useEffect(() => { load() }, [load])
 
@@ -152,7 +153,7 @@ function ChoresStep({ onCreated }: { onCreated: () => void }) {
   const [chores, setChores] = useState<ChoreInstance[]>([])
 
   const load = useCallback(() => {
-    choresApi.choreInstancesForDate().then((d) => setChores(d.instances)).catch(() => {})
+    choresApi.choreInstancesForDate().then((d) => setChores(d.instances)).catch(() => {}) // preview list; the step still works empty
   }, [])
   useEffect(() => { load() }, [load])
 
@@ -210,7 +211,7 @@ function GoalStep({ onCreated, onNavigateAway }: { onCreated: () => void; onNavi
   const [err, setErr] = useState<string | null>(null)
 
   const load = useCallback(() => {
-    goalsApi.goals().then((d) => setGoals(d.goals)).catch(() => {})
+    goalsApi.goals().then((d) => setGoals(d.goals)).catch(() => {}) // preview list; the step still works empty
   }, [])
   useEffect(() => { load() }, [load])
 
@@ -479,13 +480,17 @@ export function GettingStartedBar() {
     if (!active || onboarding?.opened || openedRef.current) return
     openedRef.current = true
     setOverlayOpen(true)
+    // Bookkeeping only: if it fails the guide may simply open again next visit.
     personsApi.setOnboarding({ opened: true }).then(emitHouseholdChanged).catch(() => {})
   }, [active, onboarding?.opened])
 
   const dismiss = useCallback(() => {
     setDismissed(true)
     setOverlayOpen(false)
-    personsApi.setOnboarding({ status: 'dismissed' }).then(emitHouseholdChanged).catch(() => {})
+    personsApi
+      .setOnboarding({ status: 'dismissed' })
+      .then(emitHouseholdChanged)
+      .catch((err) => reportFailure(err, 'Couldn’t save that — the getting-started guide may come back next time.'))
   }, [])
 
   // All five complete → quietly retire the onboarding for good.

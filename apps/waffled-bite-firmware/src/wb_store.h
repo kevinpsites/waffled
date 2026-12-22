@@ -9,5 +9,6 @@
 
 // Returns "" if the key isn't set.
 std::string wb_store_get(const char *key);
-void wb_store_set(const char *key, const std::string &value);
-void wb_store_clear(const char *key);
+// false when the write did not persist: the value is gone after a reboot.
+bool wb_store_set(const char *key, const std::string &value);
+bool wb_store_clear(const char *key);

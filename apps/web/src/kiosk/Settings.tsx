@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { avTint } from './components/Avatar'
+import { avTint, NO_PERSON_COLOR, PersonAv } from './components/Avatar'
 import { useSearchParams } from 'react-router'
 import { useSyncHealth, type SyncHealthStatus } from '../lib/powersync/sync-health'
 import { restartPowerSyncHard } from '../lib/powersync/db'
@@ -12,7 +12,10 @@ import { PersonModal } from './components/PersonModal'
 import { ColorPicker, COLOR_SWATCHES } from './components/ColorPicker'
 import { SettingCard } from './components/SettingCard'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { Toggle } from './components/Toggle'
+import { ConnectedAppsPanel } from './components/ConnectedAppsPanel'
 import { Screensaver, screensaverPhotos } from './components/Screensaver'
+import { reportFailure } from './components/Toast'
 import '../styles/settings.css'
 
 // `admin` tabs are only shown to admins, so nobody is offered options they can't use.
@@ -23,6 +26,8 @@ const NAV = [
   { key: 'profile', icon: '🙂', label: 'My Profile', group: 'account' },
   { key: 'account', icon: '🔒', label: 'My Account', group: 'account' },
   { key: 'households', icon: '🏠', label: 'Households', group: 'account' },
+  // Personal, not admin: anyone allowed to connect an AI app must be able to revoke it.
+  { key: 'connected', icon: '🤖', label: 'Connected apps', group: 'account' },
   // Family — shared household configuration (admin)
   { key: 'family', icon: '👨‍👩‍👧‍👦', label: 'Family & People', admin: true, group: 'family' },
   { key: 'calendars', icon: '📅', label: 'Calendars', admin: true, group: 'family' },
@@ -84,13 +89,13 @@ function MemberRow({ m, onClick }: { m: SettingsMember; onClick: () => void }) {
   const bday = fmtBirthday(m.birthday)
   return (
     <div className="set-member" onClick={onClick}>
-      <div className="av md" style={{ background: avTint(m.colorHex) }}>{m.avatarEmoji ?? '🙂'}</div>
+      <PersonAv person={m} size="md" />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="set-member-n">{m.name}</div>
         <div className="tiny muted" style={{ fontWeight: 600 }}>{roleLine(m)}</div>
       </div>
       {bday && <div className="tiny muted set-bday" style={{ fontWeight: 600 }}>🎂 {bday}</div>}
-      <div className="set-swatch" style={{ background: m.colorHex ?? '#A6A29B' }} />
+      <div className="set-swatch" style={{ background: m.colorHex ?? NO_PERSON_COLOR }} />
       <div className="set-chev">›</div>
     </div>
   )
@@ -353,7 +358,7 @@ function ApiKeysPanel() {
                 <div className="tiny muted apikey-meta">
                   {k.lastUsedAt ? `Last used ${new Date(k.lastUsedAt).toLocaleDateString()}` : 'Never used'}
                   {' · '}Created {new Date(k.createdAt).toLocaleDateString()}
-                  {k.expiresAt ? ` · Expires ${new Date(k.expiresAt).toLocaleDateString()}` : ''}
+                  {k.expiresAt ? ` · Expires ${new Date(k.expiresAt).toLocaleDateString()}` : ' · Never expires'}
                 </div>
               </div>
               <button type="button" className="btn btn-ghost apikey-revoke" onClick={() => setRevoking(k)}>Revoke</button>
@@ -383,6 +388,13 @@ function ApiKeysPanel() {
   )
 }
 
+// A local YYYY-MM-DD `days` from now. The picked date is sent as UTC midnight, so the
+// picker stays a day inside the server's future-and-within-365-days check on both ends.
+function isoDay(days: number): string {
+  const d = new Date(Date.now() + days * 86_400_000)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 function NewApiKeyModal({ catalog, onClose, onCreated }: {
   catalog: ApiScopeDef[]
   onClose: () => void
@@ -391,6 +403,7 @@ function NewApiKeyModal({ catalog, onClose, onCreated }: {
   const [name, setName] = useState('')
   const [levels, setLevels] = useState<Record<string, ScopeLevel>>({})
   const [expiresAt, setExpiresAt] = useState('')
+  const [neverExpires, setNeverExpires] = useState(false)
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -409,7 +422,9 @@ function NewApiKeyModal({ catalog, onClose, onCreated }: {
     setSaving(true)
     setErr(null)
     try {
-      const res = await apiKeysApi.create({ name: name.trim(), scopes, expiresAt: expiresAt || null })
+      const res = await apiKeysApi.create(neverExpires
+        ? { name: name.trim(), scopes, neverExpires: true }
+        : { name: name.trim(), scopes, expiresAt: expiresAt || null })
       onCreated(res.apiKey.name, res.key)
     } catch {
       setErr('Could not create the key — please try again.')
@@ -444,9 +459,23 @@ function NewApiKeyModal({ catalog, onClose, onCreated }: {
             )
           })}
         </div>
-        <label className="pantry-field" style={{ marginTop: 12 }}><span>Expires (optional)</span>
-          <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
+        <label className="pantry-field" style={{ marginTop: 12 }}><span>Expires</span>
+          <input type="date" value={neverExpires ? '' : expiresAt} min={isoDay(2)} max={isoDay(364)} disabled={neverExpires} onChange={(e) => setExpiresAt(e.target.value)} />
         </label>
+        <div className="apikey-never">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={neverExpires}
+            aria-label="Never expires"
+            className={`toggle ${neverExpires ? 'on' : ''}`}
+            onClick={() => setNeverExpires((v) => !v)}
+          />
+          <span>Never expires</span>
+        </div>
+        {neverExpires
+          ? <div className="tiny apikey-never-warn">⚠ Anyone with this key keeps access until you revoke it.</div>
+          : <div className="tiny muted" style={{ fontWeight: 600, marginTop: 4 }}>Leave blank and the key expires in 90 days. Up to a year.</div>}
         {err && <div className="pantry-err">{err}</div>}
         <div className="pantry-modal-actions">
           <span style={{ flex: 1 }} />
@@ -529,7 +558,7 @@ function SystemHealthPanel() {
     load()
     const t = setInterval(load, 10000)
     // Update check is a slow outbound call (cached server-side) — fetch once, not on the loop.
-    updatesApi.get().then((d) => alive && setUpd(d)).catch(() => {})
+    updatesApi.get().then((d) => alive && setUpd(d)).catch(() => {}) // optional nudge: no update info is fine
     return () => { alive = false; clearInterval(t) }
   }, [])
 
@@ -707,7 +736,7 @@ function MyProfilePanel() {
 
       <SettingCard>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 18 }}>
-          <div className="av md" style={{ background: `${colorHex}22`, fontSize: 26 }}>{avatarEmoji || '🙂'}</div>
+          <PersonAv person={{ avatarEmoji: avatarEmoji || null, colorHex }} size="md" style={{ fontSize: 26 }} />
           <div className="field" style={{ flex: 1, marginBottom: 0 }}>
             <span>Name</span>
             <input value={name} onChange={(e) => { setName(e.target.value); setSaved(false) }} placeholder="Your name" />
@@ -1477,6 +1506,7 @@ export function CalendarFeedsCard({ feeds, onChanged }: { feeds: IcsFeed[]; onCh
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [syncingId, setSyncingId] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<IcsFeed | null>(null)
   const canAdd = /^(https?|webcal):\/\/.+\../i.test(url.trim())
 
   async function add() {
@@ -1523,9 +1553,13 @@ export function CalendarFeedsCard({ feeds, onChanged }: { feeds: IcsFeed[]; onCh
   }
 
   async function remove(f: IcsFeed) {
-    if (!window.confirm('Remove this calendar feed? Its imported events are removed too.')) return
-    await calendarsApi.removeFeed(f.id)
-    onChanged()
+    try {
+      await calendarsApi.removeFeed(f.id)
+      onChanged()
+    } catch (err) {
+      reportFailure(err, 'Couldn’t remove that feed — try again.')
+    }
+    setRemoving(null)
   }
 
   return (
@@ -1593,7 +1627,7 @@ export function CalendarFeedsCard({ feeds, onChanged }: { feeds: IcsFeed[]; onCh
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => remove(f)}
+            onClick={() => setRemoving(f)}
             title="Remove this feed"
             aria-label={`Remove feed ${f.name ?? feedHost(f.url)}`}
           >
@@ -1616,6 +1650,16 @@ export function CalendarFeedsCard({ feeds, onChanged }: { feeds: IcsFeed[]; onCh
         </button>
       </div>
       {err && <div className="tiny" style={{ fontWeight: 700, color: 'var(--primary)', marginTop: 8 }}>{err}</div>}
+      {removing && (
+        <ConfirmDialog
+          title="Remove this calendar feed?"
+          message="Its imported events are removed too."
+          confirmLabel="Remove"
+          danger
+          onConfirm={() => remove(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </SettingCard>
   )
 }
@@ -1632,6 +1676,7 @@ function CalendarsPanel() {
   const [syncedOnly, setSyncedOnly] = useState(false)
   const [hideReadOnly, setHideReadOnly] = useState(true)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [disconnecting, setDisconnecting] = useState<string | null>(null)
 
   function load() {
     calendarsApi
@@ -1699,9 +1744,13 @@ function CalendarsPanel() {
     load()
   }
   async function disconnect(accountId: string) {
-    if (!window.confirm('Disconnect this Google account? Its calendars stop syncing (already-imported events stay).')) return
-    await calendarsApi.disconnectAccount(accountId)
-    load()
+    try {
+      await calendarsApi.disconnectAccount(accountId)
+      load()
+    } catch (err) {
+      reportFailure(err, 'Couldn’t disconnect that account — try again.')
+    }
+    setDisconnecting(null)
   }
   async function setAll(cals: CalendarLink[], selected: boolean) {
     const toChange = cals.filter((c) => c.selected !== selected)
@@ -1887,7 +1936,7 @@ function CalendarsPanel() {
                       Reconnect
                     </button>
                   )}
-                  <button type="button" className="btn btn-ghost" onClick={(e) => { e.stopPropagation(); disconnect(acct.id) }}>
+                  <button type="button" className="btn btn-ghost" onClick={(e) => { e.stopPropagation(); setDisconnecting(acct.id) }}>
                     Disconnect
                   </button>
                   <span className={`cal-chev ${open ? 'open' : ''}`}>›</span>
@@ -1933,6 +1982,16 @@ function CalendarsPanel() {
 
       {/* ICS subscriptions sit below the OAuth accounts — a third calendar source. */}
       <CalendarFeedsCard feeds={status.feeds ?? []} onChanged={load} />
+      {disconnecting && (
+        <ConfirmDialog
+          title="Disconnect this Google account?"
+          message="Its calendars stop syncing (already-imported events stay)."
+          confirmLabel="Disconnect"
+          danger
+          onConfirm={() => disconnect(disconnecting)}
+          onClose={() => setDisconnecting(null)}
+        />
+      )}
     </div>
   )
 }
@@ -1968,11 +2027,8 @@ function CountdownsSettings() {
         Count down to trips, birthdays, and anything you flag on the calendar. Add one from the Today “Countdowns” card, or tick “Show a countdown” when editing an event.
       </div>
 
-      <label
-        style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', fontWeight: 600 }}
-        onClick={(e) => { e.preventDefault(); toggle(!on) }}
-      >
-        <span className={`toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label="Count in sleeps instead of days" />
+      <label style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', fontWeight: 600 }}>
+        <Toggle on={on} onChange={toggle} label="Count in sleeps instead of days" />
         <span>Count in “sleeps” instead of “days” (kid-friendly)</span>
       </label>
 
@@ -2005,7 +2061,12 @@ function CurrencyRow({ c, canDelete }: { c: Currency; canDelete: boolean }) {
   const [label, setLabel] = useState(c.label)
   const [symbol, setSymbol] = useState(c.symbol ?? '')
   const [confirmDel, setConfirmDel] = useState(false)
-  const save = (patch: Record<string, unknown>) => currenciesApi.update(c.id, patch).catch(() => {})
+  const save = (patch: Record<string, unknown>) =>
+    currenciesApi.update(c.id, patch).catch((err) => {
+      setLabel(c.label)
+      setSymbol(c.symbol ?? '')
+      reportFailure(err, 'Couldn’t save that currency change — try again.')
+    })
   return (
     <div className="cur-row">
       <input className="cur-sym" value={symbol} maxLength={2} aria-label="Symbol"
@@ -2018,7 +2079,7 @@ function CurrencyRow({ c, canDelete }: { c: Currency; canDelete: boolean }) {
         onClick={() => save({ spendable: !c.spendable })}>{c.spendable ? 'Spendable' : 'Earn-only'}</button>
       {canDelete && !c.isDefault ? (
         <button type="button" className="cur-del" aria-label={`Delete ${c.label}`}
-          onClick={() => (confirmDel ? currenciesApi.remove(c.id).catch(() => {}) : setConfirmDel(true))}>
+          onClick={() => (confirmDel ? currenciesApi.remove(c.id).catch((err) => reportFailure(err, 'Couldn’t delete that currency — try again.')) : setConfirmDel(true))}>
           {confirmDel ? 'Tap to confirm' : '×'}
         </button>
       ) : <span className="cur-del-sp" />}
@@ -2361,8 +2422,8 @@ function ModulesPanel() {
     try {
       await personsApi.setModules({ [key]: on })
       emitHouseholdChanged() // refresh household settings everywhere
-    } catch {
-      /* ignore — the switch reverts on the next household refetch */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t turn that module on or off — try again.')
     } finally {
       setSaving(null)
     }
@@ -2404,6 +2465,8 @@ function ModulesPanel() {
   )
 }
 
+const PANTRY_SAVE_FAILED = 'Couldn’t save that pantry setting — try again.'
+
 // Pantry's own settings: the Today-card toggle and the location list. Saves immediately.
 function PantrySettings() {
   const { locations, showOnToday, avoidAllergens, lowThreshold, locationIcons, staleMonths, loading } = usePantry()
@@ -2418,32 +2481,32 @@ function PantrySettings() {
 
   async function commitLocations(next: string[]) {
     setList(next)
-    try { await pantryApi.setConfig({ locations: next.filter((x) => x.trim()) }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ locations: next.filter((x) => x.trim()) }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
   async function toggleShow(v: boolean) {
     setShow(v)
-    try { await pantryApi.setConfig({ showOnToday: v }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ showOnToday: v }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
   async function toggleAvoid(key: string) {
     const next = avoid.includes(key) ? avoid.filter((a) => a !== key) : [...avoid, key]
     setAvoid(next)
-    try { await pantryApi.setConfig({ avoidAllergens: next }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ avoidAllergens: next }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
   async function commitLow(v: string) {
     const n = Number(v)
     if (!Number.isFinite(n) || n < 0) return
-    try { await pantryApi.setConfig({ lowThreshold: n }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ lowThreshold: n }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
   async function commitStale(v: string) {
     const n = Math.round(Number(v))
     if (!Number.isFinite(n) || n < 1 || n > 60) return
-    try { await pantryApi.setConfig({ staleMonths: n }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ staleMonths: n }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
   async function commitIcon(loc: string, emoji: string) {
     const next = { ...icons, [loc]: emoji.trim() }
     if (!emoji.trim()) delete next[loc]
     setIcons(next)
-    try { await pantryApi.setConfig({ locationIcons: next }); emitHouseholdChanged() } catch { /* ignore */ }
+    try { await pantryApi.setConfig({ locationIcons: next }); emitHouseholdChanged() } catch (err) { reportFailure(err, PANTRY_SAVE_FAILED) }
   }
 
   if (loading) return null
@@ -2530,7 +2593,13 @@ function ChoresModuleSettings() {
   useEffect(() => { choresApi.getSettings().then((s) => setRewards(s.rewards)).catch(() => setRewards(true)) }, [])
   async function toggle(v: boolean) {
     setRewards(v)
-    try { await choresApi.setRewardsEnabled(v); emitHouseholdChanged() } catch { /* reverts on next refetch */ }
+    try {
+      await choresApi.setRewardsEnabled(v)
+      emitHouseholdChanged()
+    } catch (err) {
+      setRewards(!v)
+      reportFailure(err, 'Couldn’t change the rewards setting — try again.')
+    }
   }
   if (rewards === null) return null
   return (
@@ -3015,7 +3084,13 @@ function KioskDevicesSection() {
 
   async function copyCode() {
     if (!code) return
-    try { await navigator.clipboard.writeText(code.code); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* clipboard blocked */ }
+    try {
+      await navigator.clipboard.writeText(code.code)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch (err) {
+      reportFailure(err, 'Couldn’t copy — type the code in by hand.')
+    }
   }
 
     // While a code is shown, poll for the pairing: the new device appearing means it was used.
@@ -3035,7 +3110,7 @@ function KioskDevicesSection() {
       } catch { /* keep polling */ }
     }, 5000)
     return () => clearInterval(id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restart the poll only for a new code
   }, [code])
 
   async function runDialog(value?: string) {
@@ -3406,14 +3481,7 @@ function AppearancePanel() {
 
       <SettingCard style={{ marginTop: 4 }}>
         <SettingRow icon="🌗" title="Match system" sub="Follow your device's light/dark setting automatically.">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={matchSystem}
-            aria-label="Match system appearance"
-            className={`toggle ${matchSystem ? 'on' : ''}`}
-            onClick={() => setPref(matchSystem ? resolved : 'system')}
-          />
+          <Toggle on={matchSystem} onChange={(v) => setPref(v ? 'system' : resolved)} label="Match system appearance" />
         </SettingRow>
       </SettingCard>
 
@@ -3448,7 +3516,7 @@ export function Settings() {
   const showHouseholds = memberships.length > 1 || pendingInvites.length > 0
     // The self-service Account items appear only for a real personal login.
   const showAccount = !isKioskMode() && !!account?.hasAccount
-  const nav = NAV.filter((n) => (!n.admin || isAdmin) && (n.key !== 'households' || showHouseholds) && ((n.key !== 'profile' && n.key !== 'account') || showAccount))
+  const nav = NAV.filter((n) => (!n.admin || isAdmin) && (n.key !== 'households' || showHouseholds) && ((n.key !== 'profile' && n.key !== 'account' && n.key !== 'connected') || showAccount))
     // Fall back to About (which holds sign-out) rather than whatever sorts first.
   const activeTab = nav.some((n) => n.key === tab) ? tab : (nav.some((n) => n.key === 'about') ? 'about' : nav[0]?.key ?? 'about')
 
@@ -3479,7 +3547,7 @@ export function Settings() {
         </div>
       </div>
       <div className="set-content">
-        {activeTab === 'appearance' ? <AppearancePanel /> : activeTab === 'profile' ? <MyProfilePanel /> : activeTab === 'account' ? <MyAccountPanel /> : activeTab === 'family' ? <FamilyPanel /> : activeTab === 'ai' ? <AiPanel /> : activeTab === 'calendars' ? <><CalendarsPanel /><CountdownsSettings /></> : activeTab === 'meals' ? <MealsPanel /> : activeTab === 'chores' ? <RewardsSettingsPanel /> : activeTab === 'security' ? <SecurityPanel /> : activeTab === 'display' ? <DisplayKioskPanel /> : activeTab === 'health' ? <SystemHealthPanel /> : activeTab === 'modules' ? <ModulesPanel /> : activeTab === 'apikeys' ? <ApiKeysPanel /> : activeTab === 'households' ? <HouseholdsPanel /> : <AboutPanel />}
+        {activeTab === 'appearance' ? <AppearancePanel /> : activeTab === 'profile' ? <MyProfilePanel /> : activeTab === 'account' ? <MyAccountPanel /> : activeTab === 'family' ? <FamilyPanel /> : activeTab === 'ai' ? <AiPanel /> : activeTab === 'calendars' ? <><CalendarsPanel /><CountdownsSettings /></> : activeTab === 'meals' ? <MealsPanel /> : activeTab === 'chores' ? <RewardsSettingsPanel /> : activeTab === 'security' ? <SecurityPanel /> : activeTab === 'display' ? <DisplayKioskPanel /> : activeTab === 'health' ? <SystemHealthPanel /> : activeTab === 'modules' ? <ModulesPanel /> : activeTab === 'apikeys' ? <ApiKeysPanel /> : activeTab === 'connected' ? <ConnectedAppsPanel /> : activeTab === 'households' ? <HouseholdsPanel /> : <AboutPanel />}
       </div>
     </div>
   )

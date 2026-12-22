@@ -3,6 +3,16 @@
 {$CADDY_SITE_ADDRESS} {
 	encode gzip
 
+	# Security headers on every response: the SPA, the api and uploaded media (M-12).
+	# The app is never framed; camera and microphone are for barcode scan and dictation.
+	# A Content-Security-Policy is still to come (the SPA needs an inline-script audit).
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
+	}
+
 	# health check
 	respond /healthz "ok" 200
 
@@ -25,6 +35,18 @@
 	# through the same public proxy instead of the loopback-only direct API port.
 	handle /auth/google/* {
 		reverse_proxy api:3000
+	}
+
+	# MCP endpoint for AI agents, plus its OAuth discovery documents. Exact paths so
+	# /mcpanything still falls to the SPA; the api checks a browser Origin against the
+	# forwarded host and builds every OAuth URL from it, so pin the same headers.
+	@mcp path /mcp /mcp/* /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server
+	handle @mcp {
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Host {hostport}
+			header_up X-Forwarded-Proto {scheme}
+		}
 	}
 
 	# Uploaded media blobs. The api writes to the waffled_media volume (/data/media);

@@ -1,7 +1,9 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import mealsStep from './MealsStep'
 import type { StepBodyProps } from '../registry'
-import type { PlanningMealsView, PlanningShoppingTrip } from '../../../lib/api'
+import type { PlanEntryKind, PlanningMealsView, PlanningShoppingTrip } from '../../../lib/api'
+import { home, mealCard, recipeCard, row } from '../../cookbook.fixtures'
 
 // Step 7 · Meals — seven columns, the footer fill and its undo. `Body` and `FooterExtra`
 // are two React trees over one piece of state, so every test mounts BOTH. Every date comes
@@ -25,6 +27,8 @@ const dinner = (over: Record<string, unknown> = {}) => ({
   cookAvatar: null,
   cookColor: null,
   minutes: 35,
+  kind: 'recipe' as PlanEntryKind,
+  detail: null,
   ...over,
 })
 
@@ -37,9 +41,9 @@ const baseView = (): PlanningMealsView => ({
       events: [{ id: 'ev-1', title: 'Soccer practice', startsAt: `${day(1)}T22:30:00.000Z`, allDay: false, personName: 'Ada', personColor: '#7c5cff' }],
       dinner: dinner({ entryId: 'e-1', title: 'Fish tacos', emoji: '🌮', recipeId: 'r-2' }),
     },
-    { date: day(2), events: [], dinner: dinner({ entryId: 'e-2', title: 'Leftovers', emoji: null, recipeId: null }) },
+    { date: day(2), events: [], dinner: dinner({ entryId: 'e-2', title: 'Leftovers', emoji: null, recipeId: null, kind: 'leftovers' }) },
     { date: day(3), events: [{ id: 'ev-2', title: 'Parent night', startsAt: `${day(3)}T00:00:00.000Z`, allDay: true, personName: null, personColor: null }], dinner: null },
-    { date: day(4), events: [], dinner: dinner({ entryId: 'e-4', title: 'Eating out', emoji: null, recipeId: null }) },
+    { date: day(4), events: [], dinner: dinner({ entryId: 'e-4', title: 'Eating out', emoji: null, recipeId: null, kind: 'eating_out', detail: 'Monk’s Café' }) },
     { date: day(5), events: [], dinner: null },
     { date: day(6), events: [], dinner: null },
   ],
@@ -79,6 +83,15 @@ const FILLED = [day(3), day(5), day(6)].map((d) => ({ date: d, entryId: `auto-${
 const plate = (id: string, name: string) => ({
   id, name, servings: 6, isSaved: true, createdBy: null, createdAt: '2026-07-01T00:00:00.000Z',
   recipeCount: 2, emojis: ['🍗', '🥔'], totalMinutes: 70, onHand: null, toBuy: 0, toBuyNames: [], recipes: [],
+})
+
+const shrimp = recipeCard({ id: 'r1', title: 'Honey walnut shrimp' })
+const shrimpNight = mealCard({ id: 'm1', title: 'Shrimp night' })
+const HOME = home({
+  rows: [
+    row({ key: 'recently_viewed', title: 'Recently viewed', items: [shrimp], count: 1 }),
+    row({ key: 'meals', kind: 'meals', title: 'Your meals', items: [shrimpNight], count: 1 }),
+  ],
 })
 
 const calls: { url: string; method: string; body: Record<string, unknown> | null }[] = []
@@ -122,6 +135,7 @@ function mockApi(opts: {
         }),
       }
     }
+    if (u.includes('/api/cookbook/home')) return { ok: true, json: async () => HOME }
     if (u.includes('/api/recipes')) {
       const r = typeof opts.recipes === 'function' ? opts.recipes() : opts.recipes
       return { ok: true, json: async () => ({ recipes: r ?? [titleOnly('r-9', 'Chili')] }) }
@@ -186,10 +200,10 @@ function props(over: Partial<StepBodyProps> = {}): StepBodyProps {
 function draw(p: StepBodyProps = props()) {
   const { Body, FooterExtra } = mealsStep
   return render(
-    <div>
+    <MemoryRouter>
       <div data-testid="body"><Body {...p} /></div>
       <div data-testid="foot">{FooterExtra ? <FooterExtra {...p} /> : null}</div>
-    </div>
+    </MemoryRouter>
   )
 }
 
@@ -534,197 +548,98 @@ describe('meals step · plan the rest for me', () => {
   })
 })
 
-// Tapping a night opens the app's OWN `RecipeBrowser` — the same one behind the Meals screen
-// — and every way out of it writes through the same meal-plan endpoint.
-describe('meals step · picking a dish for one night', () => {
-  const library = () => [titleOnly('r-9', 'Chili'), titleOnly('r-8', 'Fish tacos'), titleOnly('r-7', 'Soup')]
-
-  const openNight = (i: number): HTMLElement => {
-    fireEvent.click(nights()[i].querySelector('.wpm-dish')!)
-    return document.querySelector('.wpm-picker') as HTMLElement
-  }
-  const cards = (picker: HTMLElement) => Array.from(picker.querySelectorAll('.mp-card')) as HTMLElement[]
-  const titles = (picker: HTMLElement) => cards(picker).map((c) => c.querySelector('.rc-t')?.textContent ?? '')
-  const cardNamed = (picker: HTMLElement, title: string): HTMLElement => {
-    const found = cards(picker).find((c) => (c.querySelector('.rc-t')?.textContent ?? '').includes(title))
-    if (!found) throw new Error(`no card titled ${title} — saw ${JSON.stringify(titles(picker))}`)
-    return found
-  }
-  const selectCard = (picker: HTMLElement, title: string) =>
-    fireEvent.click(cardNamed(picker, title).querySelector('.mp-select')!)
-  const search = (picker: HTMLElement) => picker.querySelector('.picker-search input') as HTMLInputElement
+// A night is planned with the Plan's own day picker (the Cookbook in pick mode), so Weekly
+// Planning and the Plan are the same experience. Writes still go through this step's own
+// planNight / planPlate / clearNight, which keep the auto-fill marks and the reread honest.
+describe('meals step · planning a night with the Plan’s picker', () => {
   const planned = () => sent('POST', '/api/meals/plan').filter((c) => !c.url.includes('plan-week'))
+  const openNight = async (i: number) => {
+    fireEvent.click(nights()[i].querySelector('.wpm-dish')!)
+    return screen.findByRole('region', { name: 'Recently viewed' })
+  }
 
-  it("opens the app's recipe browser, not a list of chips", async () => {
-    mockApi({ recipes: library() })
+  it('opens the Cookbook for that night, with a way back to the week', async () => {
+    mockApi()
     draw()
     await screen.findByText('Pasta bake')
-    const picker = openNight(5)
-
-    expect(picker.querySelector('.meals-picker')).toBeTruthy()
-    expect(search(picker).placeholder).toMatch(/search recipes by name/i)
-    expect(picker.querySelectorAll('.picker-filters .mp-filter').length).toBeGreaterThan(1)
-    await waitFor(() => expect(cardNamed(picker, 'Chili')).toBeTruthy())
-    expect(document.querySelectorAll('.wpm-recipe')).toHaveLength(0)
-    expect(within(picker).getByText(/fri dinner/i)).toBeTruthy()
+    await openNight(5)
+    expect(screen.getByRole('heading', { name: 'Add a dinner · Fri Sep 11' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Other ways to fill this night' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Clear this night' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the week' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Add a dinner/ })).toBeNull())
   })
 
-  it('filters the grid as you type', async () => {
-    mockApi({ recipes: library() })
+  it('plans the night from a recipe card, then closes', async () => {
+    mockApi()
     draw()
     await screen.findByText('Pasta bake')
-    const picker = openNight(5)
-    await waitFor(() => expect(titles(picker)).toEqual(expect.arrayContaining(['Chili', 'Fish tacos', 'Soup'])))
-
-    fireEvent.change(search(picker), { target: { value: 'chi' } })
-    const shown = titles(picker)
-    expect(shown).toContain('Chili')
-    expect(shown).not.toContain('Soup')
-    expect(shown).not.toContain('Fish tacos')
-  })
-
-  it('plans the night from the recipe card', async () => {
-    mockApi({ recipes: library() })
-    draw()
-    await screen.findByText('Pasta bake')
-    const picker = openNight(5)
-    await waitFor(() => expect(cardNamed(picker, 'Chili')).toBeTruthy())
-
-    selectCard(picker, 'Chili')
-
+    fireEvent.click(within(await openNight(5)).getByRole('button', { name: /Honey walnut shrimp/ }))
     await waitFor(() => expect(planned()).toHaveLength(1))
-    expect(planned()[0].body).toMatchObject({ date: day(5), mealType: 'dinner', recipeId: 'r-9' })
-    expect(planned()[0].body!.title).toBeNull()
-    await waitFor(() => expect(document.querySelector('.wpm-picker')).toBeNull())
+    expect(planned()[0].body).toMatchObject({ date: day(5), mealType: 'dinner', recipeId: 'r1' })
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Add a dinner/ })).toBeNull())
   })
 
-  // The placeholder cards write the exact recipe-less rows `isEatingOut` / `isLeftovers` /
-  // `isTryNew` classify; free text approximating them makes two screens disagree.
-  it.each([
-    ['Eating out', 'Eating out'],
-    ['Leftovers', 'Leftovers'],
-    ['Try something new', 'Try something new'],
-  ])('plans %s as the same recipe-less row the Meals screen writes', async (card, title) => {
-    mockApi({ recipes: library() })
+  it('plans a meal card through the schedule endpoint, not a slot write', async () => {
+    mockApi()
     draw()
     await screen.findByText('Pasta bake')
-    const picker = openNight(5)
-
-    selectCard(picker, card)
-    await waitFor(() => expect(planned()).toHaveLength(1))
-    expect(planned()[0].body).toMatchObject({ date: day(5), mealType: 'dinner', title, recipeId: null })
-  })
-
-  it('still plans a one-off dish that is in neither the library nor the cards', async () => {
-    // The browser's own search box doubles as the way to say a dish nobody saved.
-    mockApi({ recipes: library() })
-    draw()
-    await screen.findByText('Pasta bake')
-    const picker = openNight(5)
-    await waitFor(() => expect(cardNamed(picker, 'Chili')).toBeTruthy())
-
-    expect(picker.querySelector('.picker-grid')!.textContent).not.toMatch(/plan it as typed/i)
-    fireEvent.change(search(picker), { target: { value: "Grandma's lasagne" } })
-    expect(within(picker).getByText(/plan it as typed/i)).toBeTruthy()
-
-    selectCard(picker, "Grandma's lasagne")
-    await waitFor(() => expect(planned()).toHaveLength(1))
-    expect(planned()[0].body).toMatchObject({ date: day(5), title: "Grandma's lasagne", recipeId: null })
-  })
-
-  it('picks up a recipe added since the step was first opened', async () => {
-    // An EMPTY library is a truthy `[]`, so caching the list behind `if (recipes) return`
-    // told a household with no recipes "no recipes yet" for good. `useRecipes` stays the source.
-    let lib: { id: string; title: string }[] = []
-    mockApi({ recipes: () => lib })
-    draw()
-    await screen.findByText('Pasta bake')
-
-    let picker = openNight(5)
-    await waitFor(() => expect(picker.querySelector('.picker-empty')).toBeTruthy())
-    fireEvent.click(within(picker).getByRole('button', { name: /back to the week/i }))
-
-    lib = [titleOnly('r-1', 'Dummy recipe')]
-    picker = openNight(6)
-    await waitFor(() => expect(cardNamed(picker, 'Dummy recipe')).toBeTruthy())
-  })
-
-  // PLATE PARITY: the browser lists plates only for a caller that can say WHERE one goes,
-  // since the date lives in the caller's closure. `onPickMeal` is all of it.
-  it('offers the household\'s saved plates beside its recipes', async () => {
-    mockApi({ recipes: library(), meals: [plate('m-1', 'BBQ Sunday')] })
-    draw()
-    await screen.findByText('Pasta bake')
-    const picker = openNight(5)
-
-    await waitFor(() => expect(cardNamed(picker, 'BBQ Sunday')).toBeTruthy())
-    expect(within(cardNamed(picker, 'BBQ Sunday')).getByText(/meal · 2/i)).toBeTruthy()
-    expect(cardNamed(picker, 'Chili')).toBeTruthy()
-  })
-
-  it('plans a night as a plate through the schedule endpoint, not a slot write', async () => {
-    mockApi({ recipes: library(), meals: [plate('m-1', 'BBQ Sunday')] })
-    draw()
-    await screen.findByText('Pasta bake')
-    const picker = openNight(5)
-    await waitFor(() => expect(cardNamed(picker, 'BBQ Sunday')).toBeTruthy())
-
-    selectCard(picker, 'BBQ Sunday')
-    // Its OWN endpoint: copy-on-schedule lives there, so editing the library plate later
-    // can't rewrite a night that already happened.
-    await waitFor(() => expect(sent('POST', '/api/meals/m-1/schedule')).toHaveLength(1))
-    expect(sent('POST', '/api/meals/m-1/schedule')[0].body).toMatchObject({ date: day(5), mealType: 'dinner' })
+    await openNight(5)
+    fireEvent.click(within(screen.getByRole('region', { name: 'Your meals' })).getByRole('button', { name: /Shrimp night/ }))
+    await waitFor(() => expect(sent('POST', '/api/meals/m1/schedule')).toHaveLength(1))
+    expect(sent('POST', '/api/meals/m1/schedule')[0].body).toMatchObject({ date: day(5), mealType: 'dinner' })
     expect(planned()).toHaveLength(0)
-    await waitFor(() => expect(document.querySelector('.wpm-picker')).toBeNull())
   })
 
-  it('says so plainly when there is nothing in the library yet', async () => {
-    mockApi({ recipes: [] })
-    draw()
-    await screen.findByText('Pasta bake')
-    const picker = openNight(5)
-
-    await waitFor(() => expect(picker.querySelector('.picker-empty')!.textContent).toMatch(/no dinner recipes yet/i))
-    expect(cardNamed(picker, 'Eating out')).toBeTruthy()
-    expect(within(picker).getByRole('button', { name: /new recipe/i })).toBeTruthy()
-  })
-})
-
-describe('meals step · overwriting a set night', () => {
-  const openNight = (i: number): HTMLElement => {
-    fireEvent.click(nights()[i].querySelector('.wpm-dish')!)
-    return document.querySelector('.wpm-picker') as HTMLElement
-  }
-  const planned = () => sent('POST', '/api/meals/plan').filter((c) => !c.url.includes('plan-week'))
-  const selectCard = (picker: HTMLElement, title: string) => {
-    const found = (Array.from(picker.querySelectorAll('.mp-card')) as HTMLElement[])
-      .find((c) => (c.querySelector('.rc-t')?.textContent ?? '').includes(title))!
-    fireEvent.click(found.querySelector('.mp-select')!)
-  }
-
-  it('is a tap on that night, and writes through the existing meal-plan endpoint', async () => {
+  it.each([
+    ['Eating out', 'eating_out', 'Where are you eating?', 'Monk’s Café'],
+    ['Leftovers', 'leftovers', 'What’s left over?', 'Sunday’s chili'],
+    ['Try something new', 'try_new', 'What do you want to try?', 'Shakshuka'],
+  ])('%s asks the same optional line the Plan does', async (button, kind, label, answer) => {
     mockApi()
     draw()
     await screen.findByText('Pasta bake')
-
-    const picker = openNight(5)
-    expect(picker).toBeTruthy()
-    await waitFor(() => expect(picker.textContent).toContain('Chili'))
-    selectCard(picker, 'Chili')
+    await openNight(5)
+    fireEvent.click(within(screen.getByRole('group', { name: 'Other ways to fill this night' })).getByRole('button', { name: new RegExp(`^${button}`) }))
+    const sheet = await screen.findByRole('dialog', { name: `${button} · Fri Sep 11` })
+    fireEvent.change(within(sheet).getByLabelText(label), { target: { value: answer } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add to plan' }))
     await waitFor(() => expect(planned()).toHaveLength(1))
-    expect(planned()[0].body).toMatchObject({ date: day(5), mealType: 'dinner', recipeId: 'r-9' })
+    expect(planned()[0].body).toMatchObject({ date: day(5), mealType: 'dinner', title: button, kind, detail: answer })
   })
 
-  it('clears a night through the existing endpoint too', async () => {
+  it('plans what was typed in the search, with no recipe', async () => {
     mockApi()
     draw()
     await screen.findByText('Pasta bake')
+    await openNight(5)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Grandma’s lasagne' } })
+    fireEvent.click(screen.getByRole('button', { name: /Plan “Grandma’s lasagne” without a recipe/ }))
+    await waitFor(() => expect(planned()).toHaveLength(1))
+    expect(planned()[0].body).toMatchObject({ date: day(5), title: 'Grandma’s lasagne', kind: 'note' })
+  })
 
-    const picker = openNight(0)
-    expect(within(picker).getByText(/currently pasta bake/i)).toBeTruthy()
-    fireEvent.click(within(picker).getByRole('button', { name: /clear this night/i }))
+  it('changing an Eating out night starts from where, and can clear it', async () => {
+    mockApi()
+    draw()
+    await screen.findByText('Pasta bake')
+    await openNight(4)
+    expect(screen.getByRole('heading', { name: 'Change dinner · Thu Sep 10' })).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('group', { name: 'Other ways to fill this night' })).getByRole('button', { name: /^Eating out/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Eating out · Thu Sep 10' })
+    expect((within(sheet).getByLabelText('Where are you eating?') as HTMLInputElement).value).toBe('Monk’s Café')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear this night' }))
     await waitFor(() => expect(sent('DELETE', '/api/meals/plan')).toHaveLength(1))
-    expect(sent('DELETE', '/api/meals/plan')[0].url).toContain(`date=${day(0)}`)
+    expect(sent('DELETE', '/api/meals/plan')[0].url).toContain(`date=${day(4)}`)
+  })
+
+  it('shows where on the night’s tile', async () => {
+    mockApi()
+    draw()
+    await screen.findByText('Pasta bake')
+    expect(within(nights()[4] as HTMLElement).getByText('Monk’s Café')).toBeTruthy()
   })
 
   it('stops calling a hand-decided night auto-filled', async () => {
@@ -735,10 +650,7 @@ describe('meals step · overwriting a set night', () => {
     await screen.findByText('Chili')
     expect(document.querySelectorAll('.wpm-dish.auto')).toHaveLength(3)
 
-    // Overwrite one of the three by hand — this proves the auto-fill mark is dropped too.
-    const picker = openNight(5)
-    await waitFor(() => expect(picker.textContent).toContain('Chili'))
-    selectCard(picker, 'Chili')
+    fireEvent.click(within(await openNight(5)).getByRole('button', { name: /Honey walnut shrimp/ }))
 
     await waitFor(() => expect(setDecisionData).toHaveBeenLastCalledWith({ autoFilled: [day(3), day(6)] }))
     expect(await within(screen.getByTestId('foot')).findByRole('button', { name: /undo the two/i })).toBeTruthy()
@@ -748,13 +660,10 @@ describe('meals step · overwriting a set night', () => {
     mockApi()
     draw()
     await screen.findByText('Pasta bake')
-    openNight(5)
-    expect(document.querySelector('.wpm-picker')).toBeTruthy()
+    await openNight(5)
 
-    // jsdom has no layout and the two flags live in different places (one in Body, one in
-    // the store), so the guard in Body is what makes "only one" structural.
     fireEvent.click(within(screen.getByTestId('foot')).getByRole('button', { name: /plan the rest for me/i }))
     await screen.findByRole('dialog', { name: /plan the rest of the week/i })
-    expect(document.querySelector('.wpm-picker')).toBeNull()
+    expect(screen.queryByRole('heading', { name: /Add a dinner/ })).toBeNull()
   })
 })

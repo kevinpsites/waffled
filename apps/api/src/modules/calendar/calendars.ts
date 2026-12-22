@@ -15,18 +15,20 @@
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { randomBytes } from 'node:crypto'
 import type { QueryResultRow } from 'pg'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { adminRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { encryptSecret, encryptionAvailable } from '../../platform/crypto'
+import { escapeHtml, secureHtmlPage } from '../../platform/html-page'
 import { googleConfigured, type GoogleTokens, type GoogleUserinfo, type GoogleCalendarListEntry } from '../../integrations/google'
 import { microsoftConfigured } from '../../integrations/microsoft'
 import { providerFor, type CalendarProviderAdapter, type CalendarProviderName } from './providers/provider'
 import { listIcsFeeds, presentIcsFeed } from './ics-feeds'
+import { isUuid } from '../../platform/validate'
+import { log } from '../../platform/logger'
 
 type Api = ReturnType<typeof createAPI>
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const STATE_TTL_MIN = 15
 
 interface AccountRow extends QueryResultRow {
@@ -73,12 +75,11 @@ async function storeConnection(opts: {
   calendars: GoogleCalendarListEntry[]
 }): Promise<void> {
   const { householdId, personId, provider, tokens, info, calendars } = opts
-  if (!tokens.refreshToken) {
+  const { refreshToken } = tokens
+  if (!refreshToken) {
     throw new Error(`${provider} did not return a refresh token (revoke access and reconnect)`)
   }
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const acc = await client.query<{ id: string }>(
       `insert into calendar_accounts
          (household_id, person_id, provider, google_sub, email, scope, refresh_token_encrypted)
@@ -92,7 +93,7 @@ async function storeConnection(opts: {
          last_sync_error_at = null,
          deleted_at = null
        returning id`,
-      [householdId, personId, provider, info.sub, info.email, tokens.scope, encryptSecret(tokens.refreshToken)]
+      [householdId, personId, provider, info.sub, info.email, tokens.scope, encryptSecret(refreshToken)]
     )
     const accountId = acc.rows[0].id
 
@@ -128,13 +129,7 @@ async function storeConnection(opts: {
         ]
       )
     }
-    await client.query('commit')
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 async function listAccounts(householdId: string): Promise<AccountRow[]> {
@@ -201,11 +196,17 @@ function presentCalendar(c: CalendarRow) {
 // Minimal self-contained page shown when the OAuth dance ends without a redirect
 // target (e.g. the kiosk popped a tab just for the grant).
 function resultPage(title: string, message: string): string {
+  const safeTitle = escapeHtml(title)
+  const safeMessage = escapeHtml(message)
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${title}</title><style>body{font-family:system-ui,sans-serif;background:#faf7f2;color:#2b2b2b;display:grid;place-items:center;height:100vh;margin:0}
+<title>${safeTitle}</title><style>body{font-family:system-ui,sans-serif;background:#faf7f2;color:#2b2b2b;display:grid;place-items:center;height:100vh;margin:0}
 .card{background:#fff;border-radius:16px;padding:2.5rem 3rem;box-shadow:0 10px 40px rgba(0,0,0,.08);text-align:center;max-width:28rem}
 h1{margin:0 0 .5rem;font-size:1.25rem}p{margin:0;color:#666}</style></head>
-<body><div class="card"><h1>${title}</h1><p>${message}</p></div></body></html>`
+<body><div class="card"><h1>${safeTitle}</h1><p>${safeMessage}</p></div></body></html>`
+}
+
+function htmlResult(res: Response, status: number, title: string, message: string) {
+  return secureHtmlPage(res).status(status).html(resultPage(title, message))
 }
 
 // ── Routes ───────────────────────────────────────────────────────────────────
@@ -256,12 +257,12 @@ function registerProviderConnect(api: Api, name: CalendarProviderName): void {
   api.get(`/auth/${name}/calendar/callback`, async (req: Request, res: Response) => {
     const q = (req.query ?? {}) as Record<string, string | undefined>
     if (q.error) {
-      return res.status(400).html(resultPage('Connection cancelled', `${label} returned: ${q.error}`))
+      return htmlResult(res, 400, 'Connection cancelled', `${label} returned: ${q.error}`)
     }
     const code = typeof q.code === 'string' ? q.code : ''
     const state = typeof q.state === 'string' ? q.state : ''
     if (!code || !state) {
-      return res.status(400).html(resultPage('Connection failed', 'Missing authorization code or state.'))
+      return htmlResult(res, 400, 'Connection failed', 'Missing authorization code or state.')
     }
 
     // Consume the state (one-time) and drop any other expired states while here.
@@ -274,9 +275,7 @@ function registerProviderConnect(api: Api, name: CalendarProviderName): void {
     await query(`delete from calendar_oauth_states where created_at <= now() - interval '${STATE_TTL_MIN} minutes'`)
     const st = rows[0]
     if (!st) {
-      return res
-        .status(400)
-        .html(resultPage('Link expired', 'This connection link has expired. Please try connecting again.'))
+      return htmlResult(res, 400, 'Link expired', 'This connection link has expired. Please try connecting again.')
     }
 
     try {
@@ -292,14 +291,12 @@ function registerProviderConnect(api: Api, name: CalendarProviderName): void {
         calendars,
       })
     } catch (err) {
-      console.error('calendar callback failed', err)
-      return res
-        .status(502)
-        .html(resultPage('Connection failed', `Could not complete the ${label} connection. Please try again.`))
+      log.error('calendar callback failed', { err })
+      return htmlResult(res, 502, 'Connection failed', `Could not complete the ${label} connection. Please try again.`)
     }
 
     if (st.redirect_to) return res.redirect(st.redirect_to)
-    return res.html(resultPage('Calendar connected', 'You can close this tab and return to Waffled.'))
+    return htmlResult(res, 200, 'Calendar connected', 'You can close this tab and return to Waffled.')
   })
 }
 
@@ -324,14 +321,14 @@ export function registerCalendarRoutes(api: Api): void {
       calendars: calendars.map(presentCalendar),
       // ICS feed subscriptions — the Calendars panel lists these below the
       // OAuth accounts. They need no provider config, so they always show.
-      feeds: feeds.map(presentIcsFeed),
+      feeds: feeds.map((f) => presentIcsFeed(f, true)),
     }
   }))
 
   // Map a calendar to a person / toggle whether Waffled syncs it (admins).
   api.patch('/api/calendar/google/calendars/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'calendar not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'calendar not found' })
     const body = (req.body ?? {}) as { personId?: string | null; selected?: boolean; isWriteTarget?: boolean; visibility?: string }
 
     if ('visibility' in body && body.visibility !== 'family' && body.visibility !== 'personal') {
@@ -407,7 +404,7 @@ export function registerCalendarRoutes(api: Api): void {
   // refresh_token_encrypted is NOT NULL, so it's blanked rather than nulled.
   api.delete('/api/calendar/google/accounts/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'account not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'account not found' })
     const { rowCount } = await query(
       `update calendar_accounts
           set deleted_at = now(),

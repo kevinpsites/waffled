@@ -20,6 +20,7 @@ struct MealDetailView: View {
     @State private var groups: [PlateGroup]
     @State private var scheduling = false
     @State private var editing = false
+    private static var didAutoEdit = false
     @State private var busyDish: String?
     @State private var message: String?
 
@@ -83,7 +84,11 @@ struct MealDetailView: View {
                 } label: { Image(systemName: "ellipsis.circle").foregroundStyle(WF.ink2) }
             }
         }
-        .task { await reload() }
+        .task {
+            await reload()
+            // Headless verification: WAFFLED_OPEN_BUILDER=1 opens the editor once.
+            if DemoHooks.openBuilder, !Self.didAutoEdit { Self.didAutoEdit = true; editing = true }
+        }
         .refreshable { await reload() }
         .overlay(alignment: .top) { toast }
         .fullScreenCover(isPresented: $editing) {

@@ -3,12 +3,11 @@
 // (not the JWT) is the authority for which household a caller belongs to.
 import type { QueryResultRow } from 'pg'
 import type { Request } from 'lambda-api'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { AuthError, type Principal, NoHouseholdError } from '../../platform/auth'
 import { config } from '../../platform/config'
 import { seedDefaultRecipe } from '../meals/seed-default-recipe'
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+import { isUuid } from '../../platform/validate'
 
 export interface Tenant {
   sub: string
@@ -63,7 +62,7 @@ export function inferProvider(sub: string): string {
 // sub → identity → person → household path (covers pre-P2 tokens, kiosk, device).
 export async function resolveTenant(principal: Principal): Promise<Tenant | null> {
   const claim = principal.claims?.[config.auth.householdClaim]
-  if (typeof claim === 'string' && claim && UUID_RE.test(principal.sub)) {
+  if (typeof claim === 'string' && claim && isUuid(principal.sub)) {
     const { rows } = await query<{ person_id: string; is_admin: boolean; member_type: string }>(
       `select p.id as person_id, p.is_admin, p.member_type
          from persons p
@@ -79,12 +78,13 @@ export async function resolveTenant(principal: Principal): Promise<Tenant | null
   return findTenantBySub(principal.sub)
 }
 
-// Resolve the caller's household, or 403 if they haven't onboarded yet. A key-
-// authenticated request already resolved its owner tenant in the auth gate, so we
-// return that directly (the key's owner person is the tenant).
+// Resolve the caller's household, or 403 if they haven't onboarded yet. A key- or
+// connector-grant-authenticated request already resolved its tenant in the auth gate, so
+// we return that directly.
 export async function requireTenant(req: Request): Promise<Tenant> {
-  const fromKey = (req as Request & { apiKeyTenant?: Tenant }).apiKeyTenant
-  if (fromKey) return fromKey
+  const r = req as Request & { apiKeyTenant?: Tenant; mcpGrant?: { tenant: Tenant } }
+  const resolved = r.apiKeyTenant ?? r.mcpGrant?.tenant
+  if (resolved) return resolved
   const tenant = await resolveTenant(req.principal!)
   if (!tenant) throw new NoHouseholdError()
   return tenant
@@ -93,6 +93,13 @@ export async function requireTenant(req: Request): Promise<Tenant> {
 // Gate mutations on admin rights (owner + other admins; teens/kids never).
 export function requireAdmin(tenant: Tenant): void {
   if (!tenant.isAdmin) throw new AuthError('Admin privileges required', 403)
+}
+
+// A kiosk profile session (sub kiosk:<personId>) acts as one person on one shared
+// device. It never gets the account-level powers: switching households, API keys.
+export const isKioskSession = (tenant: Tenant): boolean => tenant.sub.startsWith('kiosk:')
+export function requireAccountSession(tenant: Tenant): void {
+  if (isKioskSession(tenant)) throw new AuthError('Not available from a shared kiosk. Sign in on your own device.', 403)
 }
 
 // Installation-wide settings must not be writable by every household admin.
@@ -166,6 +173,10 @@ export async function linkIdentity(input: {
      values ($1, $2, $3, $4, $5, $6, false, $7)`,
     [input.householdId, input.personId, input.provider, input.subject, input.email, input.emailVerified, input.accountId]
   )
+  // A person signing in with their own SSO identity owns the login from here on.
+  if (input.accountId && input.provider !== 'password') {
+    await query(`update accounts set managed_by_household_id = null where id = $1`, [input.accountId])
+  }
 }
 
 export async function getContext(
@@ -195,10 +206,7 @@ export interface ProvisionInput {
 export async function provisionHousehold(
   input: ProvisionInput
 ): Promise<{ household: HouseholdRow; person: PersonRow }> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
-
+  return withTransaction(async (client) => {
     // Brand-new household from the first-run wizard → arm the post-setup "Getting
     // started" onboarding (server-authoritative, in settings.onboarding so it's
     // shared across the admin's devices, not stuck in one browser's localStorage).
@@ -265,14 +273,8 @@ export async function provisionHousehold(
       )
     }
 
-    await client.query('commit')
     return { household, person }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Admin-gated additional-household creation (design §5.8, decision 4). Unlike
@@ -289,10 +291,7 @@ export async function createHouseholdForAccount(
     person: { name: string; avatarEmoji: string | null; colorHex: string | null }
   }
 ): Promise<{ household: HouseholdRow; person: PersonRow }> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
-
+  return withTransaction(async (client) => {
     const h = await client.query<HouseholdRow>(
       `insert into households (name, timezone) values ($1, $2) returning *`,
       [input.householdName, input.timezone]
@@ -316,14 +315,8 @@ export async function createHouseholdForAccount(
     // example, incl. a timer step). Atomic with household creation — same tx.
     await seedDefaultRecipe(client, household.id, person.id)
 
-    await client.query('commit')
     return { household, person }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // snake_case rows → clean camelCase API shapes.

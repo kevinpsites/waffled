@@ -503,24 +503,49 @@ describe('pantry Open Food Facts integration', () => {
       expect(item.usedUp).toBe(false)
     })
 
-    it('marking a recipe cooked flips today\'s planned slot to cooked', async () => {
+    it('marking a recipe cooked flips the household\'s planned slot for today to cooked', async () => {
       const { query } = await import('../src/platform/db')
+      const { householdToday } = await import('../src/modules/cookbook/cookbook.service')
+      const today = await householdToday(householdId)
       const planId = (await query<{ id: string }>(
         `insert into meal_plans (household_id, start_date, end_date, status)
-           values ($1, current_date, current_date, 'active') returning id`,
-        [householdId]
+           values ($1, $2::date, $2::date, 'active') returning id`,
+        [householdId, today]
       )).rows[0].id
       await query(
         `insert into meal_plan_entries (household_id, meal_plan_id, date, meal_type, recipe_id, status)
-           values ($1, $2, current_date, 'dinner', $3, 'planned')`,
-        [householdId, planId, recipeId]
+           values ($1, $2, $4::date, 'dinner', $3, 'planned')`,
+        [householdId, planId, recipeId, today]
       )
       await call('POST', `/api/recipes/${recipeId}/cooked`, kevin)
       const { rows } = await query<{ status: string }>(
-        `select status from meal_plan_entries where household_id = $1 and recipe_id = $2 and date = current_date`,
-        [householdId, recipeId]
+        `select status from meal_plan_entries where household_id = $1 and recipe_id = $2 and date = $3::date`,
+        [householdId, recipeId, today]
       )
       expect(rows[0]?.status).toBe('cooked')
+    })
+
+    it('a back-dated cook leaves today\'s planned slot alone', async () => {
+      const { query } = await import('../src/platform/db')
+      const { householdToday } = await import('../src/modules/cookbook/cookbook.service')
+      const rid = JSON.parse((await call('POST', '/api/recipes', kevin, { title: 'Back-dated stew' })).body).recipe.id
+      const planId = (await query<{ id: string }>(
+        `insert into meal_plans (household_id, start_date, end_date, status)
+           values ($1, $2::date, $2::date, 'active') returning id`,
+        [householdId, await householdToday(householdId)]
+      )).rows[0].id
+      await query(
+        `insert into meal_plan_entries (household_id, meal_plan_id, date, meal_type, recipe_id, status)
+           values ($1, $2, $4::date, 'dinner', $3, 'planned')`,
+        [householdId, planId, rid, await householdToday(householdId)]
+      )
+      const res = await call('POST', `/api/recipes/${rid}/cooked`, kevin, { date: '2020-01-15', note: 'last time' })
+      expect(res.statusCode).toBe(200)
+      const { rows } = await query<{ status: string }>(
+        `select status from meal_plan_entries where household_id = $1 and recipe_id = $2`,
+        [householdId, rid]
+      )
+      expect(rows[0]?.status).toBe('planned')
     })
   })
 })

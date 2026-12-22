@@ -3,23 +3,24 @@
 // matrix only governs non-admin members. The defaults are conservative: only adults
 // manage/approve out of the box.
 import { AuthError } from './auth'
-import { query } from './db'
 import type { Tenant } from '../modules/households/households'
+import { getHouseholdSettings } from './household-settings'
 
 // `planning.manage` is the odd one out: it does not gate RUNNING a weekly planning session —
 // anybody in the household can — only the household-wide choices the session offers, currently
-// which of your lists its first step asks about.
-export type Capability = 'chore.manage' | 'chore.approve' | 'reward.manage' | 'reward.approve' | 'reward.grant' | 'goal.manage' | 'planning.manage'
-export const CAPABILITIES: Capability[] = ['chore.manage', 'chore.approve', 'reward.manage', 'reward.approve', 'reward.grant', 'goal.manage', 'planning.manage']
+// which of your lists its first step asks about. `ai.connect` gates approving an MCP connector
+// (OAuth grant); it is re-checked on every refresh and every /mcp call, not only at consent.
+export type Capability = 'chore.manage' | 'chore.approve' | 'reward.manage' | 'reward.approve' | 'reward.grant' | 'goal.manage' | 'planning.manage' | 'ai.connect'
+export const CAPABILITIES: Capability[] = ['chore.manage', 'chore.approve', 'reward.manage', 'reward.approve', 'reward.grant', 'goal.manage', 'planning.manage', 'ai.connect']
 
 export type MemberRole = 'adult' | 'teen' | 'kid'
 export const ROLES: MemberRole[] = ['adult', 'teen', 'kid']
 
 // adult = full rights; teen/kid = nothing until an admin grants it.
 export const DEFAULT_PERMISSIONS: Record<MemberRole, Record<Capability, boolean>> = {
-  adult: { 'chore.manage': true, 'chore.approve': true, 'reward.manage': true, 'reward.approve': true, 'reward.grant': true, 'goal.manage': true, 'planning.manage': true },
-  teen: { 'chore.manage': false, 'chore.approve': false, 'reward.manage': false, 'reward.approve': false, 'reward.grant': false, 'goal.manage': false, 'planning.manage': false },
-  kid: { 'chore.manage': false, 'chore.approve': false, 'reward.manage': false, 'reward.approve': false, 'reward.grant': false, 'goal.manage': false, 'planning.manage': false },
+  adult: { 'chore.manage': true, 'chore.approve': true, 'reward.manage': true, 'reward.approve': true, 'reward.grant': true, 'goal.manage': true, 'planning.manage': true, 'ai.connect': true },
+  teen: { 'chore.manage': false, 'chore.approve': false, 'reward.manage': false, 'reward.approve': false, 'reward.grant': false, 'goal.manage': false, 'planning.manage': false, 'ai.connect': false },
+  kid: { 'chore.manage': false, 'chore.approve': false, 'reward.manage': false, 'reward.approve': false, 'reward.grant': false, 'goal.manage': false, 'planning.manage': false, 'ai.connect': false },
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -85,15 +86,30 @@ export async function assertSelfOrCapability(
   await requireCapability(tenant, cap)
 }
 
+// The role model's "adult": an adult member. Teens and kids are both "kids" for the rules below.
+export function isAdultMember(tenant: Tenant): boolean {
+  return tenant.memberType === 'adult'
+}
+
+// Acting for yourself, or as an adult, is allowed; a kid or teen acting for someone else
+// needs `cap` (e.g. setting a sibling's "saving toward" needs reward.manage).
+export async function assertSelfAdultOrCapability(tenant: Tenant, targetPersonId: string, cap: Capability): Promise<void> {
+  if (targetPersonId === tenant.personId || isAdultMember(tenant)) return
+  await requireCapability(tenant, cap)
+}
+
+// A kid or teen never approves or awards to themselves, even when granted the capability.
+export function assertNotSelfDealing(tenant: Tenant, targetPersonId: string, what: string): void {
+  if (targetPersonId === tenant.personId && !isAdultMember(tenant)) {
+    throw new AuthError(`You do not have permission to ${what} yourself`, 403)
+  }
+}
+
 // Route guard: admins pass immediately; everyone else is checked against the household's stored
 // matrix for their member_type. Throws 403 on a miss.
 export async function requireCapability(tenant: Tenant, cap: Capability): Promise<void> {
   if (tenant.isAdmin) return
-  const { rows } = await query<{ settings: unknown }>(
-    `select settings from households where id = $1`,
-    [tenant.householdId]
-  )
-  if (!can(tenant.memberType, tenant.isAdmin, cap, rows[0]?.settings)) {
+  if (!can(tenant.memberType, tenant.isAdmin, cap, await getHouseholdSettings(tenant))) {
     throw new AuthError('You do not have permission to do this', 403)
   }
 }

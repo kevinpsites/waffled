@@ -44,6 +44,7 @@ describe('0056 household_invites', () => {
         'accepted_at',
         'created_at',
         'email',
+        'expires_at',
         'household_id',
         'id',
         'invited_by',

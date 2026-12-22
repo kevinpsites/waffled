@@ -203,10 +203,22 @@ struct MealBuilderAPI: Sendable {
     var reorder: @Sendable (_ id: String, _ recipeIds: [String]) async throws -> WaffledAPI.MealDTO
     var addToList: @Sendable (_ id: String) async throws -> Int
     var schedule: @Sendable (_ id: String, _ date: String, _ mealType: String, _ cookPersonId: String?) async throws -> Void
+    // The template editor's writes. Defaulted so a fake only wires what its test uses.
+    var toPool: @Sendable (_ id: String, _ recipeId: String, _ pool: MealPool) async throws -> WaffledAPI.MealDTO = { _, _, _ in throw Unwired() }
+    var toFixed: @Sendable (_ id: String, _ slotId: String, _ recipeId: String) async throws -> WaffledAPI.MealDTO = { _, _, _ in throw Unwired() }
+    var reorderSlots: @Sendable (_ id: String, _ slotIds: [String]) async throws -> WaffledAPI.MealDTO = { _, _ in throw Unwired() }
+    /// Pool-slot writes answer with the slot only, so the model re-reads the meal after.
+    var addPoolSlot: @Sendable (_ id: String, _ body: [String: JSONValue]) async throws -> Void = { _, _ in throw Unwired() }
+    var patchPoolSlot: @Sendable (_ id: String, _ slotId: String, _ body: [String: JSONValue]) async throws -> Void = { _, _, _ in throw Unwired() }
+    var deletePoolSlot: @Sendable (_ id: String, _ slotId: String) async throws -> Void = { _, _ in throw Unwired() }
+    var instances: @Sendable (_ id: String) async throws -> [MealInstanceDTO] = { _ in [] }
+    var pairings: @Sendable (_ recipeId: String) async throws -> [WaffledAPI.RecipePairingDTO] = { _ in [] }
+
+    struct Unwired: Error {}
 
     static var live: MealBuilderAPI {
         let api = WaffledAPI()
-        return MealBuilderAPI(
+        var live = MealBuilderAPI(
             fetch: { try await api.meal(id: $0) },
             create: { try await api.createMeal(name: $0, servings: $1) },
             update: { try await api.updateMeal(id: $0, name: $1, servings: $2, isSaved: $3) },
@@ -220,6 +232,15 @@ struct MealBuilderAPI: Sendable {
             // server scheduled — not this one — so it is deliberately dropped rather
             // than repainted over the builder.
             schedule: { _ = try await api.scheduleMeal(id: $0, date: $1, mealType: $2, cookPersonId: $3) })
+        live.toPool = { try await api.dishToPool(mealId: $0, recipeId: $1, pool: $2) }
+        live.toFixed = { try await api.poolToFixed(mealId: $0, slotId: $1, recipeId: $2) }
+        live.reorderSlots = { try await api.reorderSlots(mealId: $0, slotIds: $1) }
+        live.addPoolSlot = { try await api.addPoolSlot(mealId: $0, body: $1) }
+        live.patchPoolSlot = { try await api.patchPoolSlot(mealId: $0, slotId: $1, body: $2) }
+        live.deletePoolSlot = { try await api.deletePoolSlot(mealId: $0, slotId: $1) }
+        live.instances = { try await api.mealInstances(mealId: $0) }
+        live.pairings = { try await api.recipePairings(recipeId: $0).pairings }
+        return live
     }
 }
 
@@ -240,6 +261,14 @@ final class MealBuilderModel {
     private(set) var busy = false
     /// Precomputed on every repaint so the view doesn't regroup per render.
     private(set) var groups: [PlateGroup] = PlateRoles.groups(of: [])
+    /// The template's slots in its one order, precomputed on every repaint.
+    private(set) var slots: [TemplateSlot] = []
+    /// Nights planned from this template, newest first (empty on a night's own copy).
+    private(set) var instances: [MealInstanceDTO] = []
+    /// The main's pairings not already on the meal.
+    private(set) var suggestions: [TemplateSuggestion] = []
+    private var pairings: [WaffledAPI.RecipePairingDTO] = []
+    private var pairingsFor: String?
     /// A transient message for the toast.
     var message: String?
 
@@ -261,7 +290,9 @@ final class MealBuilderModel {
         if let existing { adopt(existing) }
     }
 
-    var isEmpty: Bool { (meal?.recipes.isEmpty ?? true) }
+    /// A meal of only shuffle slots is still a meal.
+    var isEmpty: Bool { (meal?.recipes.isEmpty ?? true) && !slots.contains(where: \.isPool) }
+    var mainRecipeId: String? { MealTemplate.mainRecipeId(slots) }
     var toBuy: Int { meal?.toBuy ?? 0 }
     var totalMinutes: Int? { meal?.totalMinutes }
     var displayName: String {
@@ -283,6 +314,7 @@ final class MealBuilderModel {
         mealId = m.id
         meal = m
         groups = PlateRoles.groups(of: m.recipes)
+        repaintSlots(m)
         name = m.name
         committedName = m.name
         servings = m.servings
@@ -295,6 +327,98 @@ final class MealBuilderModel {
         mealId = updated.id
         meal = updated
         groups = PlateRoles.groups(of: updated.recipes)
+        repaintSlots(updated)
+    }
+
+    private func repaintSlots(_ m: WaffledAPI.MealDTO) {
+        slots = MealTemplate.slots(of: m)
+        suggestions = MealTemplate.suggestions(pairings, slots: slots)
+    }
+
+    /// Past instances and the main's pairings. Re-run when the main changes.
+    func loadExtras() async {
+        guard let mealId else { return }
+        if let list = try? await api.instances(mealId) { instances = list }
+        let main = mainRecipeId
+        guard main != pairingsFor else { return }
+        pairingsFor = main
+        pairings = main == nil ? [] : ((try? await api.pairings(main!)) ?? [])
+        suggestions = MealTemplate.suggestions(pairings, slots: slots)
+    }
+
+    // MARK: template slot writes
+
+    func addFixed(_ recipeId: String, role: SlotRole) async {
+        await run { api, id in try await api.addDish(id, recipeId, role.rawValue) }
+    }
+
+    func addPoolSlot(role: SlotRole, pool: MealPool) async {
+        let body = MealTemplateRequest.poolSlot(role: role, pool: pool, pickCount: nil, avoidLastPick: nil)
+        await run { api, id in
+            try await api.addPoolSlot(id, body)
+            return try await api.fetch(id)
+        }
+    }
+
+    func updatePool(_ slot: TemplateSlot, _ patch: PoolSlotPatch) async {
+        let body = MealTemplateRequest.poolPatch(patch)
+        guard slot.isPool, !body.isEmpty else { return }
+        await run { api, id in
+            try await api.patchPoolSlot(id, slot.id, body)
+            return try await api.fetch(id)
+        }
+    }
+
+    /// Fixed → Shuffle, drawing from the recipe's first tag (else a pool of just it).
+    func toShuffle(_ slot: TemplateSlot, tags: [String]) async {
+        guard !slot.isPool, let rid = slot.recipeId else { return }
+        let pool = MealTemplate.defaultPool(recipeId: rid, tags: tags)
+        await run { api, id in try await api.toPool(id, rid, pool) }
+    }
+
+    func toFixed(_ slot: TemplateSlot, recipeId: String) async {
+        guard slot.isPool else { return }
+        await run { api, id in try await api.toFixed(id, slot.id, recipeId) }
+    }
+
+    func setRole(_ slot: TemplateSlot, _ role: SlotRole) async {
+        guard role != slot.role else { return }
+        if slot.isPool { await updatePool(slot, PoolSlotPatch(role: role)); return }
+        await run { api, id in try await api.patchDish(id, slot.id, role.rawValue, .unchanged) }
+    }
+
+    func removeSlot(_ slot: TemplateSlot) async {
+        if !slot.isPool { await removeDish(slot.id); return }
+        await run { api, id in
+            try await api.deletePoolSlot(id, slot.id)
+            return try await api.fetch(id)
+        }
+    }
+
+    /// Put another recipe in a fixed slot, keeping its role and place.
+    func changeRecipe(_ slot: TemplateSlot, to recipeId: String) async {
+        guard !slot.isPool, !slots.contains(where: { $0.recipeId == recipeId }) else { return }
+        let order = slots.map { $0.id == slot.id ? recipeId : $0.id }
+        let hasPool = slots.contains(where: \.isPool)
+        await run { api, id in
+            _ = try await api.addDish(id, recipeId, slot.role.rawValue)
+            _ = try await api.removeDish(id, slot.id)
+            return hasPool ? try await api.reorderSlots(id, order) : try await api.reorder(id, order)
+        }
+    }
+
+    func moveSlots(from: IndexSet, to: Int) async {
+        guard let write = MealTemplate.reorder(slots, from: from, to: to) else { return }
+        let previous = slots
+        var moved = slots
+        moved.move(fromOffsets: from, toOffset: to)
+        slots = moved
+        await run(rollback: { [weak self] in self?.slots = previous }) { api, id in
+            switch write {
+            case .dishes(let ids): return try await api.reorder(id, ids)
+            case .slots(let ids): return try await api.reorderSlots(id, ids)
+            }
+        }
     }
 
     func reload() async {
@@ -499,6 +623,7 @@ final class MealBuilderModel {
             mealId = created.id
             meal = created
             groups = PlateRoles.groups(of: created.recipes)
+            repaintSlots(created)
             committedName = created.name
             return created.id
         } catch {

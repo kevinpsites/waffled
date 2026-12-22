@@ -3,7 +3,7 @@
 # OpenTelemetry packages (kept external on purpose — see esbuild.config.mjs).
 
 # ---- builder ----
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci || npm install
@@ -20,7 +20,7 @@ RUN mkdir -p /app/otel-deps && cd /app/otel-deps && \
     npm install --omit=dev --no-audit --no-fund
 
 # ---- runtime ----
-FROM node:20-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000

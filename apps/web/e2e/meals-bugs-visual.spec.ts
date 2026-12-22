@@ -109,12 +109,11 @@ test('the meal-slot picker opens a full recipe editor over itself', async ({ pag
   await signIn(page)
   await page.goto('/meals')
 
-  // Open a slot's picker, then write a recipe without leaving it.
-  // Wait for the grid itself — the Today capture bar also has an "Add anything…"
-  // button, and it is on screen first.
+  // Open a night's picker, then write a recipe without leaving it. A day's header ＋
+  // ("Add a meal on …") opens a menu of meals instead, so take the dinner cell itself.
   const grid = page.locator('.meals-grid')
   await expect(grid).toBeVisible()
-  await grid.getByRole('button', { name: /^Add / }).first().click()
+  await grid.getByRole('button', { name: /^Add dinner for / }).first().click()
 
   const newBtn = page.getByRole('button', { name: /New recipe/i })
   await expect(newBtn).toBeVisible()
@@ -183,7 +182,8 @@ test('a monday household gets a Monday-led planner grid', async ({ page }) => {
   expect(await dows.allTextContents()).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
   await page.screenshot({ path: 'test-results/meals-week-monday.png', fullPage: false })
 
-  await page.getByRole('button', { name: 'Month' }).click()
+  await page.getByRole('button', { name: 'View: Week' }).click()
+  await page.getByRole('menuitemradio', { name: 'Month' }).click()
   const mdows = page.locator('.mm-dow')
   await expect(mdows.first()).toHaveText('Mon')
   expect(await mdows.allTextContents()).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])

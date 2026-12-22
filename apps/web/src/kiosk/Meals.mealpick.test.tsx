@@ -1,12 +1,12 @@
-// Picking a saved plate for a slot. RecipeBrowser only lists plates when a caller
-// supplies `onPickMeal` — the target date lives in the caller's closure, so the
-// browser can't schedule one itself. Without this wiring the feature ships dark:
-// the library knows about plates, but the planner's picker never shows them.
+// Picking a saved plate for a slot from the Cookbook picker's Your meals shelf. The target
+// date lives in Meals' closure, so a meal card has to schedule through it, not the recipe
+// plan endpoint.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { Meals } from './Meals'
 import { TopbarSlotProvider } from './topbar-slot'
+import { home, mealCard, row } from './cookbook.fixtures'
 
 function thisSunday(): Date {
   const s = new Date()
@@ -48,6 +48,10 @@ beforeEach(() => {
       return { ok: true, json: async () => ({ entry: {}, meal: bbqSunday }) }
     }
     if (u.includes('/api/meals/week')) return { ok: true, json: async () => ({ start: '', entries: [] }) }
+    if (u.includes('/api/cookbook/home')) {
+      const card = mealCard({ id: 'm1', title: 'BBQ Sunday', dishes: bbqSunday.recipes.map((r) => ({ recipeId: r.recipeId, title: r.title, emoji: r.emoji, imageUrl: null, role: r.role })) })
+      return { ok: true, json: async () => home({ rows: [row({ key: 'meals', kind: 'meals', title: 'Your meals', items: [card] })] }) }
+    }
     // The saved-meal library. Must be distinguished from /api/meals/week above.
     if (/\/api\/meals(\?|$)/.test(u)) return { ok: true, json: async () => ({ meals: [bbqSunday] }) }
     if (u.includes('/api/recipes')) return { ok: true, json: async () => ({ recipes: [] }) }
@@ -70,13 +74,11 @@ describe('scheduling a saved plate from the planner picker', () => {
     renderMeals()
 
     // Open the picker for Sunday dinner via that cell's empty "+".
-    const addButtons = await screen.findAllByRole('button', { name: /add/i })
+    const addButtons = await screen.findAllByRole('button', { name: /^Add dinner for /i })
     fireEvent.click(addButtons[0])
 
-    // The plate shows up alongside recipes.
-    const plate = await screen.findByText('BBQ Sunday')
-    expect(plate).toBeInTheDocument()
-
+    // The plate shows up on the Your meals shelf.
+    const plate = await screen.findByRole('button', { name: /BBQ Sunday/ })
     fireEvent.click(plate)
 
     await waitFor(() => expect(scheduled.length).toBe(1))

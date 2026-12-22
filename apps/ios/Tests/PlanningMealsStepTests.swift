@@ -174,6 +174,7 @@ private final class MealsFeed {
     var undoBodies: [[String: JSONValue]] = []
     var shopperCalls: [(weekStart: String, dueOn: String?, personId: String?, dueTime: String?, choreId: String?)] = []
     var plannedSlots: [(date: String, recipeId: String?, title: String?)] = []
+    var plannedKinds: [(kind: String, detail: String?)?] = []
     var clearedSlots: [String] = []
     var addedGroceries: [String] = []
     var addGroceryFails = false
@@ -221,8 +222,9 @@ private func model(_ feed: MealsFeed) -> PlanningMealsModel {
             feed.view = feed.shopperResult.view
             return feed.shopperResult
         },
-        planSlot: { date, recipeId, title in
+        planSlot: { date, recipeId, title, placeholder in
             feed.plannedSlots.append((date, recipeId, title))
+            feed.plannedKinds.append(placeholder)
         },
         planPlate: { date, _ in
             feed.plannedSlots.append((date, nil, "plate"))
@@ -469,6 +471,41 @@ private func groceryItems() throws -> [WaffledAPI.ListItemDTO] {
             """.utf8))
         #expect(PlanningMealsText.isEatingOut(dinner))
         #expect(PlanningMealsText.attribution(dinner, auto: false, eatingOut: true) == "no cooking")
+    }
+}
+
+// MARK: - The night's kind and line
+
+@Suite struct PlanningMealsKindTests {
+
+    private func dinner(_ json: String) throws -> WaffledAPI.PlanningNightDinner {
+        try WaffledAPI.decoder.decode(WaffledAPI.PlanningNightDinner.self, from: Data(json.utf8))
+    }
+
+    /// The night shows its line, and reads Eating out from its kind, not its title.
+    @Test func anEatingOutNightShowsWhere() throws {
+        let d = try dinner("""
+        { "entryId": "e-thu", "title": "Eating out", "recipeId": null, "mealId": null,
+          "kind": "eating_out", "detail": "Monk’s Café" }
+        """)
+        #expect(PlanningMealsText.isEatingOut(d))
+        #expect(PlanningMealsText.attribution(d, auto: false, eatingOut: true) == "Monk’s Café")
+        #expect(PlanningMealsText.fallbackEmoji(d) == "🍴")
+    }
+
+    @Test func aNoteNightIsNotTakeoutWhateverItSays() throws {
+        let d = try dinner("""
+        { "entryId": "e-thu", "title": "Takeout", "recipeId": null, "mealId": null, "kind": "note", "detail": null }
+        """)
+        #expect(!PlanningMealsText.isEatingOut(d))
+    }
+
+    @Test func aLeftoversNightWearsItsOwnEmoji() throws {
+        let d = try dinner("""
+        { "entryId": "e-tue", "title": "Leftovers", "recipeId": null, "mealId": null, "kind": "leftovers", "detail": "Sunday’s chili" }
+        """)
+        #expect(PlanningMealsText.fallbackEmoji(d) == "🥡")
+        #expect(PlanningMealsText.attribution(d, auto: false, eatingOut: false) == "Sunday’s chili")
     }
 }
 
@@ -791,6 +828,38 @@ private func groceryItems() throws -> [WaffledAPI.ListItemDTO] {
         #expect(model.crumb == ["autoFilled": .array([
             .string("2026-09-09"), .string("2026-09-12"),
         ])])
+    }
+
+    /// The Plan's picker hands back a choice; the step writes it through its own night calls.
+    @Test func aPickedPlaceholderPlansItsKindAndLine() async throws {
+        let feed = try MealsFeed()
+        let model = model(feed)
+        await model.load(weekStart: "2026-09-06", seed: [])
+
+        let landed = await model.planNight(
+            weekStart: "2026-09-06", date: "2026-09-11", choice: .placeholder(.eatingOut, detail: "Monk’s Café"))
+
+        #expect(landed)
+        #expect(feed.plannedSlots.map(\.title) == ["Eating out"])
+        #expect(feed.plannedSlots[0].recipeId == nil)
+        #expect(feed.plannedKinds[0]?.kind == "eating_out")
+        #expect(feed.plannedKinds[0]?.detail == "Monk’s Café")
+    }
+
+    @Test func aPickedRecipeMealOrNameUsesTheRightWrite() async throws {
+        let feed = try MealsFeed()
+        let model = model(feed)
+        await model.load(weekStart: "2026-09-06", seed: [])
+
+        _ = await model.planNight(weekStart: "2026-09-06", date: "2026-09-09", choice: .recipe("r-curry"))
+        _ = await model.planNight(weekStart: "2026-09-06", date: "2026-09-11", choice: .meal("m-1"))
+        _ = await model.planNight(weekStart: "2026-09-06", date: "2026-09-12", choice: .typed("Tacos at Mom’s"))
+
+        #expect(feed.plannedSlots.map(\.recipeId) == ["r-curry", nil, nil])
+        #expect(feed.plannedSlots.map(\.title) == [nil, "plate", "Tacos at Mom’s"])
+        #expect(feed.plannedKinds[0] == nil)
+        #expect(feed.plannedKinds.count == 2)
+        #expect(feed.plannedKinds[1]?.kind == "note")
     }
 
     @Test func clearingANightGoesThroughTheMealsScreensOwnDelete() async throws {

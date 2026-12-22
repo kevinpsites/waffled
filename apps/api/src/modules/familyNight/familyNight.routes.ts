@@ -16,13 +16,12 @@ import {
   type FamilyNightPart,
   type UpsertOccurrenceInput,
 } from './familyNight'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
 // Every route here is gated by the optional `familyNight` module (403 when off).
 const { tenantRoute, adminRoute } = moduleRoutes('familyNight')
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function registerFamilyNightRoutes(api: Api): void {
   api.get('/api/family-night', tenantRoute(async (tenant) => {
@@ -85,7 +84,7 @@ export function registerFamilyNightRoutes(api: Api): void {
     let eventId: string | null | undefined
     if ('eventId' in body) {
       if (body.eventId === null) eventId = null
-      else if (typeof body.eventId !== 'string' || !UUID_RE.test(body.eventId)) {
+      else if (typeof body.eventId !== 'string' || !isUuid(body.eventId)) {
         return res.status(400).json({ error: 'BadRequest', message: 'eventId must be an event id or null' })
       } else {
         const { rows } = await query<{ id: string }>(

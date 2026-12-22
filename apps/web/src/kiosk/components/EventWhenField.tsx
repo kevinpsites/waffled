@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useHousehold } from '../../lib/api'
 import { DayPicker } from './DayPicker'
 import { dayLabel, endOf, keepSpan, minutesUntil, timeLabel, timeSlots } from './event-when'
+import { firstDayOf } from './cal-utils'
 
 export interface WhenValue {
   day: string
@@ -19,7 +20,7 @@ type Pill = 'startDate' | 'startTime' | 'endDate' | 'endTime'
 // so moving the start keeps it; rules and labels live in event-when.ts.
 export function EventWhenField({ value, onChange }: { value: WhenValue; onChange: (next: WhenValue) => void }) {
   const { household } = useHousehold()
-  const firstDay = household?.weekStart === 'monday' ? 1 : 0
+  const firstDay = firstDayOf(household)
   const [open, setOpen] = useState<Pill | null>(null)
   const end = endOf(value.day, value.time, value.durationMin)
 

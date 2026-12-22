@@ -94,8 +94,7 @@ export async function requireAuth(req: Request): Promise<void> {
     claims = await verifyToken(bearerToken(req))
   } catch (err) {
     if (err instanceof AuthError) throw err
-    const message = err instanceof Error ? err.message : String(err)
-    throw new AuthError(`Invalid token: ${message}`)
+    throw new AuthError('Invalid token')
   }
   if (!claims.sub) throw new AuthError('Token missing sub')
   req.principal = { sub: claims.sub, claims }

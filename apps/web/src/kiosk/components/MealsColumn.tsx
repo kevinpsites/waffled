@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router'
-import { useMealsWeek, localToday, type WeekEntry } from '../../lib/api'
+import { useMealsWeek, localToday, dishTitle, type WeekEntry } from '../../lib/api'
 
 function dayAbbrev(dateStr: string): string {
   return new Date(`${dateStr}T00:00:00`).toLocaleDateString('en-US', { weekday: 'short' })
@@ -26,7 +26,7 @@ function TonightCard({ entry }: { entry: WeekEntry }) {
   const navigate = useNavigate()
   const recipe = entry.recipe
   const recipeId = entry.recipeId
-  const title = recipe?.title ?? entry.title ?? 'Dinner'
+  const title = dishTitle(entry) ?? 'Dinner'
   const eatingOut = isEatingOut(entry)
   const tryNew = isTryNew(entry)
   const emoji = recipe?.emoji ?? (eatingOut ? '🍴' : tryNew ? '✨' : '🍽️')
@@ -54,10 +54,10 @@ function TonightCard({ entry }: { entry: WeekEntry }) {
               {entry.meal?.servings != null && <span>Serves {entry.meal.servings}</span>}
             </div>
             <div style={{ display: 'flex', gap: 9, paddingTop: 13 }}>
-              <button className="btn btn-ghost" onClick={() => navigate(`/meals/build/${entry.mealId}`)} style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
+              <button className="btn btn-ghost" onClick={() => navigate(`/meals/build/${entry.mealId}?entry=${entry.id}`)} style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
                 View meal
               </button>
-              <button className="btn btn-primary" onClick={() => navigate(`/meals/meal/${entry.mealId}/cook`)} title="Cook the whole meal, dish by dish" style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
+              <button className="btn btn-primary" onClick={() => navigate(`/meals/meal/${entry.mealId}/cook?entry=${entry.id}`)} title="Cook the whole meal, dish by dish" style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
                 👨‍🍳 Cook Mode
               </button>
             </div>
@@ -72,7 +72,7 @@ function TonightCard({ entry }: { entry: WeekEntry }) {
               <button className="btn btn-ghost" onClick={() => navigate(`/meals/recipe/${recipeId}`)} style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
                 View recipe
               </button>
-              <button className="btn btn-primary" onClick={() => navigate(`/meals/recipe/${recipeId}/cook`)} title="Start step-by-step cook mode" style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
+              <button className="btn btn-primary" onClick={() => navigate(`/meals/recipe/${recipeId}/cook?entry=${entry.id}`)} title="Start step-by-step cook mode" style={{ flex: 1, justifyContent: 'center', fontSize: 14, padding: 10, cursor: 'pointer' }}>
                 👨‍🍳 Cook Mode
               </button>
             </div>
@@ -141,7 +141,7 @@ export function WeekDinnersCard() {
               {dayAbbrev(e.date)}
             </div>
             <div style={{ fontSize: 16, width: 22, textAlign: 'center' }}>{e.recipe?.emoji ?? (out ? '🍴' : tryNew ? '✨' : '🍽️')}</div>
-            <div style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{out ? 'Eating out' : tryNew ? 'Try something new' : e.recipe?.title ?? e.title ?? 'Planned'}</div>
+            <div style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{out ? 'Eating out' : tryNew ? 'Try something new' : dishTitle(e) ?? 'Planned'}</div>
             {clickable && <div className="tiny muted" style={{ fontSize: 16 }}>›</div>}
           </div>
         )

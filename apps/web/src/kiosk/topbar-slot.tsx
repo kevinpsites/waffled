@@ -30,7 +30,7 @@ export function useTopbarRight(render: () => ReactNode, deps: unknown[]): void {
   useEffect(() => {
     setRight(render())
     return () => setRight(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller owns the dependency list
   }, deps)
 }
 
@@ -40,6 +40,6 @@ export function useTopbarFull(render: () => ReactNode, deps: unknown[]): void {
   useEffect(() => {
     setFull(render())
     return () => setFull(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller owns the dependency list
   }, deps)
 }

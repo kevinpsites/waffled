@@ -4,7 +4,7 @@
 // because @opentelemetry/api is kept external (a single node_modules instance) in
 // esbuild. When OTEL isn't installed/active, the API hands back no-op meter/tracer
 // and these helpers cost almost nothing, so call sites use them unconditionally.
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-var-requires */
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports -- optional OTEL api, loaded lazily and untyped */
 import type { JobRecord } from './jobs'
 
 let api: any

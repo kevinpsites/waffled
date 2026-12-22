@@ -25,9 +25,10 @@ export interface Person {
 
 export interface SettingsMember extends Person {
   hasLogin: boolean
-  loginEmail: string | null
-  hasPassword: boolean
-  hasPin: boolean
+  // Admin-or-self only: absent for other members when the viewer isn't an admin.
+  loginEmail?: string | null
+  hasPassword?: boolean
+  hasPin?: boolean
   isOwner: boolean
 }
 
@@ -38,11 +39,13 @@ export interface OnboardingState {
   opened?: boolean
 }
 
+export type WeekStart = 'sunday' | 'monday'
+
 export interface Household {
   id: string
   name: string
   timezone: string
-  weekStart: string
+  weekStart: WeekStart
   location: string | null
   ownerPersonId: string | null
   settings?: {
@@ -139,6 +142,7 @@ export function useHousehold(): {
           setMemberships(d.memberships ?? [])
           setPendingInvites(d.pendingInvites ?? [])
         })
+        // Background read: keep the last household; reachability owns the offline story.
         .catch(() => {})
     load()
     window.addEventListener(HOUSEHOLD_CHANGED, load)

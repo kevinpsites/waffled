@@ -13,21 +13,19 @@ const SEGMENTS = [
 ] as const
 type Segment = (typeof SEGMENTS)[number]['key']
 
-// What the segments filter on. Recipes carry no "role" of their own — a role
-// belongs to a dish ON a plate, not to the recipe — so these read the metadata
-// the recipe does have: `category` and `mealType`.
-//
-// Sides used to be "not a dessert", which is exactly what Mains was, so the two
-// tabs listed the same thing however the library was tagged. Now each recipe
-// falls in exactly one segment, and anything untagged is a main — most libraries
-// are half-tagged, and a recipe with nothing to go on still has to be findable.
+// What the segments filter on: the recipe's course, the one field the recipe editor
+// sets. A role still belongs to a dish ON a plate, so this only picks the segment. A
+// recipe without a course (older payloads) falls back to `category` / `mealType`, and
+// anything untagged is a main so it stays findable. Snacks list under Mains.
 const SIDE_TYPES = new Set(['side', 'salad', 'appetizer', 'bread', 'soup'])
 
 function isDessert(r: Recipe): boolean {
+  if (r.course) return r.course === 'dessert'
   return (r.category ?? '').toLowerCase() === 'dessert' || (r.mealType ?? '').toLowerCase() === 'dessert'
 }
 
 function isSide(r: Recipe): boolean {
+  if (r.course) return r.course === 'side'
   if (isDessert(r)) return false
   return SIDE_TYPES.has((r.category ?? '').toLowerCase()) || SIDE_TYPES.has((r.mealType ?? '').toLowerCase())
 }

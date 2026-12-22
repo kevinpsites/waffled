@@ -13,6 +13,14 @@ INCLUDE_MEDIA="${BACKUP_INCLUDE_MEDIA:-false}"
 MEDIA_DIR="${MEDIA_DIR:-/data/media}"
 S3_BUCKET="${BACKUP_S3_BUCKET:-}"      # e.g. s3://my-bucket/waffled  (empty → local only)
 S3_ENDPOINT="${BACKUP_S3_ENDPOINT:-}"  # set for B2 / R2 / MinIO; empty → real AWS
+# Server-side encryption for the upload. AWS gets AES256 by default; other S3 services
+# differ in what they accept, so there it is off unless set (e.g. AES256, aws:kms).
+# "none" turns it off everywhere.
+if [ -n "$S3_ENDPOINT" ]; then S3_SSE="${BACKUP_S3_SSE:-}"; else S3_SSE="${BACKUP_S3_SSE:-AES256}"; fi
+[ "$S3_SSE" = "none" ] && S3_SSE=""
+
+# Dumps hold every household's data and credential hashes: owner-only (security M-27).
+umask 077
 
 log() { echo "[waffled-backup] $(date -u +%FT%TZ) $*"; }
 now_ms() { echo $(( $(date +%s%N) / 1000000 )); }
@@ -77,6 +85,7 @@ fi
 # --- Optional S3 upload ----------------------------------------------------------
 if [ -n "$S3_BUCKET" ]; then
   aws_args=(s3 cp); [ -n "$S3_ENDPOINT" ] && aws_args+=(--endpoint-url "$S3_ENDPOINT")
+  [ -n "$S3_SSE" ] && aws_args+=(--sse "$S3_SSE")
   log "uploading to $S3_BUCKET"
   aws "${aws_args[@]}" "$DUMP_FILE" "$S3_BUCKET/" || fail "S3 upload failed (check BACKUP_S3_* creds/endpoint)"
   [ -n "$MEDIA_FILE" ] && { aws "${aws_args[@]}" "$MEDIA_FILE" "$S3_BUCKET/" || log "media S3 upload failed (DB dump uploaded OK)"; }

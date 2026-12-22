@@ -3,7 +3,7 @@
 // login (keyed by email); a `person` is that account's membership in one household.
 // Password login authenticates the account, then these helpers enumerate its
 // memberships and pick which household to land on.
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 
 export interface Membership {
   householdId: string
@@ -61,14 +61,67 @@ export async function setLastHousehold(accountId: string, householdId: string): 
 // Active account for an email (case-insensitive). Null when none exists.
 export async function findAccountByEmail(
   email: string
-): Promise<{ id: string; email: string; lastHouseholdId: string | null } | null> {
-  const { rows } = await query<{ id: string; email: string; last_household_id: string | null }>(
-    `select id, email, last_household_id from accounts
+): Promise<{
+  id: string
+  email: string
+  lastHouseholdId: string | null
+  emailVerified: boolean
+  hasPassword: boolean
+  managedByHouseholdId: string | null
+} | null> {
+  const { rows } = await query<{
+    id: string
+    email: string
+    last_household_id: string | null
+    email_verified: boolean
+    has_password: boolean
+    managed_by_household_id: string | null
+  }>(
+    `select id, email, last_household_id, email_verified, password_hash is not null as has_password, managed_by_household_id
+       from accounts
       where lower(email) = lower($1) and deleted_at is null limit 1`,
     [email]
   )
   const r = rows[0]
-  return r ? { id: r.id, email: r.email, lastHouseholdId: r.last_household_id } : null
+  return r
+    ? {
+        id: r.id,
+        email: r.email,
+        lastHouseholdId: r.last_household_id,
+        emailVerified: r.email_verified,
+        hasPassword: r.has_password,
+        managedByHouseholdId: r.managed_by_household_id,
+      }
+    : null
+}
+
+// An unverified login is verified by the person's first SSO sign-in only when it is an
+// email-only login a household gave out and still manages alone: nobody else can hold a
+// password to it, so the IdP-verified email proves it is theirs.
+export function ssoCanVerify(
+  account: { emailVerified: boolean; hasPassword: boolean; managedByHouseholdId: string | null },
+  memberships: Membership[]
+): boolean {
+  if (account.emailVerified) return true
+  return (
+    !account.hasPassword &&
+    account.managedByHouseholdId !== null &&
+    memberships.length === 1 &&
+    memberships[0].householdId === account.managedByHouseholdId
+  )
+}
+
+// SQL predicate (alias hi) for an invite that can still be accepted.
+export const INVITE_PENDING = 'hi.accepted_at is null and hi.revoked_at is null and hi.expires_at > now()'
+
+// Whether any household holds a live invite for this email. Email changes to such an
+// address are refused, so a changed email can never be used to claim the invite.
+export async function hasPendingInvite(email: string, client: { query: typeof query } = { query }): Promise<boolean> {
+  const { rows } = await client.query(
+    `select 1 from household_invites hi where lower(hi.email) = lower($1) and ${INVITE_PENDING} limit 1`,
+    [email]
+  )
+  return rows.length > 0
 }
 
 // Return the id of an active SSO-only account for this email, creating one
@@ -76,9 +129,7 @@ export async function findAccountByEmail(
 // ensureAccountForLogin to avoid racing the partial unique index. Does NOT set
 // last_household_id — the membership creation / login picks it.
 export async function ensureSsoAccount(email: string): Promise<string> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const existing = await client.query<{ id: string }>(
       `select id from accounts where lower(email) = lower($1) and deleted_at is null for update`,
       [email]
@@ -93,14 +144,8 @@ export async function ensureSsoAccount(email: string): Promise<string> {
       )
       accountId = ins.rows[0].id
     }
-    await client.query('commit')
     return accountId
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Backfill a legacy email-only person onto an account (only if not already linked).
@@ -108,13 +153,43 @@ export async function linkPersonAccount(personId: string, accountId: string): Pr
   await query(`update persons set account_id = $1 where id = $2 and account_id is null`, [accountId, personId])
 }
 
+// An account with no household (its last login was removed) gets back in only by an
+// invite to its verified email. SSO has just proven the email, so it takes the earliest
+// invite, as a brand-new SSO account does. A password sign-in accepts one only when the
+// choice is obvious and harmless: exactly one live invite, and not an admin one.
+export async function membershipsOrClaimInvite(
+  account: { id: string; email: string; emailVerified: boolean },
+  via: 'password' | 'sso'
+): Promise<{ memberships: Membership[]; waiting: Array<{ isAdmin: boolean }> }> {
+  const memberships = await listMemberships(account.id)
+  if (memberships.length || !account.emailVerified) return { memberships, waiting: [] }
+  const invites = await pendingInvitesForEmail(account.email)
+  const pick = via === 'sso' ? invites[0] : invites.length === 1 && !invites[0].isAdmin ? invites[0] : undefined
+  if (!pick) return { memberships, waiting: invites }
+  await createMembershipFromInvite(account.id, account.email, pick)
+  return { memberships: await listMemberships(account.id), waiting: [] }
+}
+
+export function noHouseholdMessage(emailVerified: boolean, waiting: Array<{ isAdmin: boolean }>): string {
+  if (!emailVerified) {
+    return "This login isn't part of any household, and its email has not been confirmed, so it can't join one by invite. Ask your server operator to add it with ./waffled admin add-member."
+  }
+  if (waiting.length > 1) {
+    return `This login isn't part of any household and has ${waiting.length} invites waiting. Signing in can accept only one: ask the households to cancel all but one.`
+  }
+  if (waiting.length === 1) {
+    return "This login isn't part of any household. Signing in can't accept an admin invite: ask the household to send a member invite instead, then make you an admin."
+  }
+  return "This login isn't part of any household. Ask a household admin to invite you as a member."
+}
+
 // Earliest pending (un-accepted, un-revoked) invite for an email, or null.
 export async function firstPendingInviteForEmail(
   email: string
 ): Promise<{ id: string; householdId: string; memberType: string; isAdmin: boolean } | null> {
   const { rows } = await query<{ id: string; household_id: string; member_type: string; is_admin: boolean }>(
-    `select id, household_id, member_type, is_admin from household_invites
-      where lower(email) = lower($1) and accepted_at is null and revoked_at is null
+    `select id, household_id, member_type, is_admin from household_invites hi
+      where lower(email) = lower($1) and ${INVITE_PENDING}
       order by created_at limit 1`,
     [email]
   )
@@ -132,9 +207,7 @@ export async function createMembershipFromInvite(
   accountEmail: string,
   invite: { id: string; householdId: string; memberType: string; isAdmin: boolean }
 ): Promise<{ personId: string; householdId: string; memberType: string; isAdmin: boolean; created: boolean }> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const existing = await client.query<{ id: string; member_type: string; is_admin: boolean }>(
       `select id, member_type, is_admin from persons
         where household_id = $1 and account_id = $2 and deleted_at is null
@@ -143,10 +216,11 @@ export async function createMembershipFromInvite(
     )
     if (existing.rows[0]) {
       await client.query(`update household_invites set accepted_at = now() where id = $1`, [invite.id])
-      await client.query('commit')
       const m = existing.rows[0]
       return { personId: m.id, householdId: invite.householdId, memberType: m.member_type, isAdmin: m.is_admin, created: false }
     }
+    // A second household means the human now owns this login, not the household that made it.
+    await client.query(`update accounts set managed_by_household_id = null where id = $1`, [accountId])
     const nameRow = await client.query<{ name: string }>(
       `select name from persons where account_id = $1 and deleted_at is null order by created_at limit 1`,
       [accountId]
@@ -158,14 +232,8 @@ export async function createMembershipFromInvite(
       [invite.householdId, name, invite.memberType, invite.isAdmin, accountId]
     )
     await client.query(`update household_invites set accepted_at = now() where id = $1`, [invite.id])
-    await client.query('commit')
     return { personId: personRow.rows[0].id, householdId: invite.householdId, memberType: invite.memberType, isAdmin: invite.isAdmin, created: true }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Pending (un-accepted, un-revoked) invites for an email, enriched with the
@@ -182,7 +250,11 @@ export async function pendingInvitesForEmail(
   }>(
     `select hi.id, hi.household_id, h.name as household_name, hi.member_type, hi.is_admin
        from household_invites hi join households h on h.id = hi.household_id
-      where lower(hi.email) = lower($1) and hi.accepted_at is null and hi.revoked_at is null`,
+      where lower(hi.email) = lower($1) and ${INVITE_PENDING}
+        and not exists (
+          select 1 from accounts a where lower(a.email) = lower($1) and a.deleted_at is null and not a.email_verified
+        )
+      order by hi.created_at`,
     [email]
   )
   return rows.map((r) => ({

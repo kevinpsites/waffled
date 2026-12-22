@@ -90,13 +90,13 @@ function useFamilyNightStep(p: StepBodyProps, primary = false): StepState {
   useEffect(() => {
     if (state.key !== key) void load(key, p.weekStart)
     else if (primary && !state.loading) void reread(p.weekStart).catch(() => { /* the card simply stays as it was */ })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per session+week key
   }, [key])
   const s = useSyncExternalStore(subscribe, snapshot)
   // The crumb, kept in step with every read and write so the affirmative writes back.
   useEffect(() => {
     if (primary && s.board) p.setDecisionData(planningFamilyNightDecision(s.board))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setDecisionData is a fresh closure each render
   }, [primary, s.board])
   return s
 }

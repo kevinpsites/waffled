@@ -328,6 +328,12 @@ call. It is a facilitated interactive ritual; a reasonable answer is "no, and th
 Either way, the decision should be recorded as a decision rather than inherited from a
 limitation.
 
+**Decided for MCP (2026-12):** an agent may run the session. The MCP tools use their own
+`planning:read|write` scope with no path prefix, and each step tool that writes into another
+module also declares that module's scope (`alsoNeeds` in the MCP registry), which is the
+per-route answer above applied per tool. `rhythms:read|write` was added the same way. The
+REST prefixes stay in `UNSCOPED_YET` (`mcp-plan.md` §3).
+
 ---
 
 ## 5. Work item: move the deny list into production code — DONE

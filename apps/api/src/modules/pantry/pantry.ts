@@ -7,14 +7,15 @@ import { query } from '../../platform/db'
 import { tenantRoute } from '../../platform/route-guards'
 import { moduleEnabled } from '../../platform/modules'
 import { AuthError } from '../../platform/auth'
+import { badRequest } from '../../platform/http-error'
 import type { Tenant } from '../households/households'
 import { lookupBarcode } from './off'
 import { cookableRecipes, recipesUsingItem, pantryMatchesForRecipe, type ConsumeMode } from './cook'
 import { ALLERGEN_KEYS } from '../../platform/allergens'
+import { isIsoDate, isUuid } from '../../platform/validate'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 type Api = ReturnType<typeof createAPI>
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const DEFAULT_LOCATIONS = ['Freezer', 'Fridge', 'Pantry']
 // A household that has never configured sections has nothing stored, and readLocations
 // hands back DEFAULT_LOCATIONS for it — so an append has to start from those too, or
@@ -127,7 +128,7 @@ async function insertItem(householdId: string, b: Record<string, unknown>): Prom
   ]
   if (b.lowAt != null && b.lowAt !== '' && Number.isFinite(Number(b.lowAt))) { cols.push('low_at'); vals.push(Number(b.lowAt)) }
   if (typeof b.isMeal === 'boolean') { cols.push('is_meal'); vals.push(b.isMeal) }
-  if (b.addedOn && DATE_RE.test(String(b.addedOn))) { cols.push('added_on'); vals.push(String(b.addedOn)) }
+  if (b.addedOn && isIsoDate(String(b.addedOn))) { cols.push('added_on'); vals.push(String(b.addedOn)) }
   for (const p of offPatches(b)) { cols.push(p.col); vals.push(p.val) }
   const placeholders = vals.map((_, idx) => `$${idx + 1}${cols[idx] === 'nutrition' ? '::jsonb' : ''}`)
   const { rows } = await query<PantryRow>(
@@ -139,8 +140,7 @@ async function insertItem(householdId: string, b: Record<string, unknown>): Prom
 
 // Module gate: 403 unless the household has the pantry module enabled.
 async function requirePantry(tenant: Tenant): Promise<unknown> {
-  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [tenant.householdId])
-  const settings = rows[0]?.settings
+  const settings = await readHouseholdSettings(tenant.householdId)
   if (!moduleEnabled(settings, 'pantry')) throw new AuthError('Pantry module is not enabled', 403)
   return settings
 }
@@ -183,17 +183,115 @@ function readStaleMonths(settings: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 1 ? v : 6
 }
 
+// ---- the item service, shared by the routes below and the MCP pantry tools ----
+
+export type PantryItem = ReturnType<typeof present>
+
+export async function listPantryItems(householdId: string): Promise<PantryItem[]> {
+  const { rows } = await query<PantryRow>(
+    `select ${RETURNING}
+       from pantry_items
+      where household_id = $1 and deleted_at is null
+      order by location, (used_up_at is not null), name`,
+    [householdId]
+  )
+  return rows.map(present)
+}
+
+export async function createPantryItem(householdId: string, b: Record<string, unknown>): Promise<PantryItem> {
+  const name = typeof b.name === 'string' ? b.name.trim() : ''
+  if (!name) throw badRequest('name is required')
+  if (b.expiresOn != null && b.expiresOn !== '' && !isIsoDate(String(b.expiresOn))) throw badRequest('expiresOn must be YYYY-MM-DD')
+  return present(await insertItem(householdId, { ...b, name }))
+}
+
+// null when the item isn't this household's.
+export async function updatePantryItem(householdId: string, id: string, b: Record<string, unknown>): Promise<PantryItem | null> {
+  if (b.expiresOn != null && b.expiresOn !== '' && !isIsoDate(String(b.expiresOn))) {
+    throw badRequest('expiresOn must be YYYY-MM-DD')
+  }
+  const cols: string[] = []
+  const vals: unknown[] = []
+  let i = 1
+  const set = (col: string, v: unknown) => { cols.push(`${col} = $${i++}`); vals.push(v) }
+  if (typeof b.name === 'string') { if (!b.name.trim()) throw badRequest('name cannot be empty'); set('name', b.name.trim()) }
+  if ('amount' in b) set('amount', b.amount != null ? String(b.amount).trim() : null)
+  if ('unit' in b) set('unit', b.unit != null ? String(b.unit).trim() : null)
+  if (typeof b.location === 'string' && b.location.trim()) set('location', b.location.trim())
+  if ('expiresOn' in b) set('expires_on', b.expiresOn ? String(b.expiresOn) : null)
+  if ('note' in b) set('note', b.note != null ? String(b.note).trim() : null)
+  if ('lowAt' in b) set('low_at', b.lowAt != null && b.lowAt !== '' && Number.isFinite(Number(b.lowAt)) ? Number(b.lowAt) : null)
+  if (typeof b.isMeal === 'boolean') set('is_meal', b.isMeal)
+  if (b.addedOn && isIsoDate(String(b.addedOn))) set('added_on', String(b.addedOn))
+  // OFF snapshot edits (relink a barcode, replace the photo, refresh nutrition).
+  for (const p of offPatches(b)) {
+    if (p.col === 'nutrition') { cols.push(`nutrition = $${i++}::jsonb`); vals.push(p.val) }
+    else set(p.col, p.val)
+  }
+  // "Used up" is a soft, recoverable state (distinct from delete). The timestamp
+  // is set/cleared server-side, so it takes no bind param.
+  if (typeof b.usedUp === 'boolean') cols.push(b.usedUp ? 'used_up_at = now()' : 'used_up_at = null')
+  if (cols.length === 0) throw badRequest('no updatable fields provided')
+  vals.push(householdId, id)
+  const { rows } = await query<PantryRow>(
+    `update pantry_items set ${cols.join(', ')}
+      where household_id = $${i++} and id = $${i} and deleted_at is null
+      returning ${RETURNING}`,
+    vals
+  )
+  return rows[0] ? present(rows[0]) : null
+}
+
+export async function deletePantryItem(householdId: string, id: string): Promise<boolean> {
+  const { rowCount } = await query(
+    `update pantry_items set deleted_at = now() where household_id = $1 and id = $2 and deleted_at is null`,
+    [householdId, id]
+  )
+  return !!rowCount
+}
+
+// For each item, either mark it used-up (recoverable) or knock one off a countable amount
+// (a decrement that reaches 0 becomes used-up). Ids not on hand in this household are skipped.
+export async function consumePantryItems(householdId: string, list: unknown[]): Promise<PantryItem[]> {
+  const updated: PantryItem[] = []
+  for (const entry of list) {
+    const e = (entry ?? {}) as { id?: unknown; mode?: unknown }
+    const id = typeof e.id === 'string' ? e.id : ''
+    const mode = e.mode as ConsumeMode
+    if (!isUuid(id) || (mode !== 'used_up' && mode !== 'decrement')) continue
+    const { rows: cur } = await query<{ amount: string | null }>(
+      `select amount from pantry_items where household_id = $1 and id = $2 and deleted_at is null and used_up_at is null`,
+      [householdId, id]
+    )
+    if (!cur[0]) continue
+    let sql: string
+    const params: unknown[] = [householdId, id]
+    if (mode === 'decrement') {
+      const n = Number((cur[0].amount ?? '').trim())
+      const next = Number.isFinite(n) ? n - 1 : 0
+      // Any positive remainder is kept (so "1.5 lb" → "0.5 lb", not gone); a result of
+      // 0 or less (or a non-numeric amount) means it's used up.
+      const keep = next > 0
+      sql = keep
+        ? `update pantry_items set amount = $3 where household_id = $1 and id = $2 returning ${RETURNING}`
+        : `update pantry_items set used_up_at = now() where household_id = $1 and id = $2 returning ${RETURNING}`
+      if (keep) params.push(amountString(next))
+    } else {
+      sql = `update pantry_items set used_up_at = now() where household_id = $1 and id = $2 returning ${RETURNING}`
+    }
+    const { rows } = await query<PantryRow>(sql, params)
+    if (rows[0]) updated.push(present(rows[0]))
+  }
+  return updated
+}
+
+export { readLocations as pantryLocations }
+
 export function registerPantryRoutes(api: Api): void {
   // List all pantry items + the household's configured locations.
   api.get('/api/pantry', tenantRoute(async (tenant) => {
     const settings = await requirePantry(tenant)
-    const { rows } = await query<PantryRow>(
-      `select ${RETURNING}
-         from pantry_items
-        where household_id = $1 and deleted_at is null
-        order by location, (used_up_at is not null), name`,
-      [tenant.householdId]
-    )
+    const items = await listPantryItems(tenant.householdId)
     // Per-person allergens roll up into the warning set: allergen → who it affects.
     const people = await query<{ name: string; allergens: string[] }>(
       `select name, allergens from persons
@@ -205,7 +303,7 @@ export function registerPantryRoutes(api: Api): void {
       for (const a of p.allergens ?? []) (allergenPeople[a] ??= []).push(p.name)
     }
     return {
-      items: rows.map(present),
+      items,
       locations: readLocations(settings),
       showOnToday: readShowOnToday(settings),
       avoidAllergens: readAvoidAllergens(settings),
@@ -269,7 +367,7 @@ export function registerPantryRoutes(api: Api): void {
   api.get('/api/pantry/:id/recipes', tenantRoute(async (tenant, req: Request, res: Response) => {
     await requirePantry(tenant)
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
     const { rows } = await query<{ name: string }>(
       `select name from pantry_items where household_id = $1 and id = $2 and deleted_at is null`,
       [tenant.householdId, id]
@@ -283,7 +381,7 @@ export function registerPantryRoutes(api: Api): void {
   api.get('/api/pantry/for-recipe/:recipeId', tenantRoute(async (tenant, req: Request, res: Response) => {
     await requirePantry(tenant)
     const id = req.params.recipeId ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'recipe not found' })
     return { matches: await pantryMatchesForRecipe(tenant.householdId, id) }
   }))
 
@@ -292,50 +390,13 @@ export function registerPantryRoutes(api: Api): void {
   api.post('/api/pantry/consume', tenantRoute(async (tenant, req: Request, res: Response) => {
     await requirePantry(tenant)
     const raw = (req.body ?? {}) as { items?: unknown }
-    const list = Array.isArray(raw.items) ? raw.items : []
-    const updated: ReturnType<typeof present>[] = []
-    for (const entry of list) {
-      const e = (entry ?? {}) as { id?: unknown; mode?: unknown }
-      const id = typeof e.id === 'string' ? e.id : ''
-      const mode = e.mode as ConsumeMode
-      if (!UUID_RE.test(id) || (mode !== 'used_up' && mode !== 'decrement')) continue
-      const { rows: cur } = await query<{ amount: string | null }>(
-        `select amount from pantry_items where household_id = $1 and id = $2 and deleted_at is null and used_up_at is null`,
-        [tenant.householdId, id]
-      )
-      if (!cur[0]) continue
-      let sql: string
-      const params: unknown[] = [tenant.householdId, id]
-      if (mode === 'decrement') {
-        const n = Number((cur[0].amount ?? '').trim())
-        const next = Number.isFinite(n) ? n - 1 : 0
-        // Any positive remainder is kept (so "1.5 lb" → "0.5 lb", not gone); a result of
-        // 0 or less (or a non-numeric amount) means it's used up.
-        const keep = next > 0
-        sql = keep
-          ? `update pantry_items set amount = $3 where household_id = $1 and id = $2 returning ${RETURNING}`
-          : `update pantry_items set used_up_at = now() where household_id = $1 and id = $2 returning ${RETURNING}`
-        if (keep) params.push(amountString(next))
-      } else {
-        sql = `update pantry_items set used_up_at = now() where household_id = $1 and id = $2 returning ${RETURNING}`
-      }
-      const { rows } = await query<PantryRow>(sql, params)
-      if (rows[0]) updated.push(present(rows[0]))
-    }
-    return { items: updated }
+    return { items: await consumePantryItems(tenant.householdId, Array.isArray(raw.items) ? raw.items : []) }
   }))
 
   // Add an item (any member — collaborative, like lists).
   api.post('/api/pantry', tenantRoute(async (tenant, req: Request, res: Response) => {
     await requirePantry(tenant)
-    const b = (req.body ?? {}) as Record<string, unknown>
-    const name = typeof b.name === 'string' ? b.name.trim() : ''
-    if (!name) return res.status(400).json({ error: 'BadRequest', message: 'name is required' })
-    if (b.expiresOn != null && b.expiresOn !== '' && !DATE_RE.test(String(b.expiresOn))) {
-      return res.status(400).json({ error: 'BadRequest', message: 'expiresOn must be YYYY-MM-DD' })
-    }
-    const row = await insertItem(tenant.householdId, { ...b, name })
-    return res.status(201).json({ item: present(row) })
+    return res.status(201).json({ item: await createPantryItem(tenant.householdId, (req.body ?? {}) as Record<string, unknown>) })
   }))
 
   // Scan upsert: add an item, but if a matching on-hand item already exists (same
@@ -346,7 +407,7 @@ export function registerPantryRoutes(api: Api): void {
     const b = (req.body ?? {}) as Record<string, unknown>
     const name = typeof b.name === 'string' ? b.name.trim() : ''
     if (!name) return res.status(400).json({ error: 'BadRequest', message: 'name is required' })
-    if (b.expiresOn != null && b.expiresOn !== '' && !DATE_RE.test(String(b.expiresOn))) {
+    if (b.expiresOn != null && b.expiresOn !== '' && !isIsoDate(String(b.expiresOn))) {
       return res.status(400).json({ error: 'BadRequest', message: 'expiresOn must be YYYY-MM-DD' })
     }
     // The scan sheet's amount is a free-text field you can clear. Blank parses as 0,
@@ -385,54 +446,18 @@ export function registerPantryRoutes(api: Api): void {
   api.patch('/api/pantry/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     await requirePantry(tenant)
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
-    const b = (req.body ?? {}) as Record<string, unknown>
-    if (b.expiresOn != null && b.expiresOn !== '' && !DATE_RE.test(String(b.expiresOn))) {
-      return res.status(400).json({ error: 'BadRequest', message: 'expiresOn must be YYYY-MM-DD' })
-    }
-    const cols: string[] = []
-    const vals: unknown[] = []
-    let i = 1
-    const set = (col: string, v: unknown) => { cols.push(`${col} = $${i++}`); vals.push(v) }
-    if (typeof b.name === 'string') { if (!b.name.trim()) return res.status(400).json({ error: 'BadRequest', message: 'name cannot be empty' }); set('name', b.name.trim()) }
-    if ('amount' in b) set('amount', b.amount != null ? String(b.amount).trim() : null)
-    if ('unit' in b) set('unit', b.unit != null ? String(b.unit).trim() : null)
-    if (typeof b.location === 'string' && b.location.trim()) set('location', b.location.trim())
-    if ('expiresOn' in b) set('expires_on', b.expiresOn ? String(b.expiresOn) : null)
-    if ('note' in b) set('note', b.note != null ? String(b.note).trim() : null)
-    if ('lowAt' in b) set('low_at', b.lowAt != null && b.lowAt !== '' && Number.isFinite(Number(b.lowAt)) ? Number(b.lowAt) : null)
-    if (typeof b.isMeal === 'boolean') set('is_meal', b.isMeal)
-    if (b.addedOn && DATE_RE.test(String(b.addedOn))) set('added_on', String(b.addedOn))
-    // OFF snapshot edits (relink a barcode, replace the photo, refresh nutrition).
-    for (const p of offPatches(b)) {
-      if (p.col === 'nutrition') { cols.push(`nutrition = $${i++}::jsonb`); vals.push(p.val) }
-      else set(p.col, p.val)
-    }
-    // "Used up" is a soft, recoverable state (distinct from delete). The timestamp
-    // is set/cleared server-side, so it takes no bind param.
-    if (typeof b.usedUp === 'boolean') cols.push(b.usedUp ? 'used_up_at = now()' : 'used_up_at = null')
-    if (cols.length === 0) return res.status(400).json({ error: 'BadRequest', message: 'no updatable fields provided' })
-    vals.push(tenant.householdId, id)
-    const { rows } = await query<PantryRow>(
-      `update pantry_items set ${cols.join(', ')}
-        where household_id = $${i++} and id = $${i} and deleted_at is null
-        returning ${RETURNING}`,
-      vals
-    )
-    if (!rows[0]) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
-    return { item: present(rows[0]) }
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
+    const item = await updatePantryItem(tenant.householdId, id, (req.body ?? {}) as Record<string, unknown>)
+    if (!item) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
+    return { item }
   }))
 
   // Soft-delete an item.
   api.delete('/api/pantry/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     await requirePantry(tenant)
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
-    const { rowCount } = await query(
-      `update pantry_items set deleted_at = now() where household_id = $1 and id = $2 and deleted_at is null`,
-      [tenant.householdId, id]
-    )
-    if (!rowCount) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
+    if (!(await deletePantryItem(tenant.householdId, id))) return res.status(404).json({ error: 'NotFound', message: 'item not found' })
     return res.status(204).send('')
   }))
 
@@ -476,8 +501,8 @@ export function registerPantryRoutes(api: Api): void {
     // No row updated → someone else added the same name in the moment between the
     // check above and this write. Their list is the answer.
     if (!rows[0]) {
-      const latest = await query<{ settings: unknown }>(`select settings from households where id = $1`, [tenant.householdId])
-      return res.status(200).json({ locations: readLocations(latest.rows[0]?.settings), added: false })
+      const latest = await readHouseholdSettings(tenant.householdId)
+      return res.status(200).json({ locations: readLocations(latest), added: false })
     }
     return res.status(201).json({ locations: readLocations(rows[0].settings), added: true })
   }))

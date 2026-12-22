@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kevinpsites/waffled/apps/runtime/internal/backup"
+	"github.com/kevinpsites/waffled/apps/runtime/internal/fsutil"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/services"
 )
 
@@ -124,7 +125,7 @@ func (s *Supervisor) Backup(ctx context.Context, opts BackupOptions) (path strin
 		return "", err
 	}
 
-	size := fileSize(out)
+	size := fsutil.FileSize(out)
 	if generated {
 		s.writeSidecar(ctx, out, db, size, takenAt, crossing{})
 	}
@@ -329,7 +330,7 @@ func (s *Supervisor) closeBackupRun(ctx context.Context, db, id, file string, si
 	if failure != nil {
 		sql = fmt.Sprintf(
 			"update backup_runs set status='failed', finished_at=now(), error=%s, duration_ms=%d where id=%s",
-			quoteLiteral(truncate(failure.Error(), 2000)), ms, quoteLiteral(id))
+			quoteLiteral(fsutil.Ellipsize(failure.Error(), 2000)), ms, quoteLiteral(id))
 	} else {
 		sql = fmt.Sprintf(
 			"update backup_runs set status='success', finished_at=now(), file_name=%s, "+
@@ -532,7 +533,7 @@ func (s *Supervisor) snapshotBeforeMigrate(ctx context.Context) (string, error) 
 		return "", fmt.Errorf("could not take a pre-migration snapshot, so the schema change "+
 			"has been stopped rather than run without a way back: %w", err)
 	}
-	s.writeSidecar(ctx, out, db, fileSize(out), time.Now(), cross)
+	s.writeSidecar(ctx, out, db, fsutil.FileSize(out), time.Now(), cross)
 
 	removed, perr := backup.Prune(s.plan.Layout.Backups, backup.KindSnapshot, backup.DefaultKeepSnapshots)
 	if perr != nil {
@@ -869,19 +870,4 @@ func (s *Supervisor) dropDatabase(ctx context.Context, name string) error {
 		}
 	}
 	return fmt.Errorf("drop the %s database: %w\n%s", name, lastErr, tail(lastOut, 10))
-}
-
-func fileSize(path string) int64 {
-	st, err := os.Stat(path)
-	if err != nil {
-		return 0
-	}
-	return st.Size()
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
 }

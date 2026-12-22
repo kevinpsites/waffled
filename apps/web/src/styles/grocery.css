@@ -535,6 +535,9 @@
 .grocery-count {
   font-size: 14px;
 }
+.grocery-from {
+  font-weight: 600;
+}
 .grocery-refresh {
   cursor: pointer;
   font-size: 12.5px;
@@ -605,6 +608,10 @@
   font-size: 13.5px;
   font-weight: 600;
   color: var(--ink-2);
+}
+.gdish-pick {
+  flex: none;
+  font-weight: 600;
 }
 .gdish.link:hover .gdinner-t {
   color: var(--ink);

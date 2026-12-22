@@ -727,3 +727,19 @@ describe('GroceryBoard share-list handoff', () => {
     )
   })
 })
+
+// The Plan's Grocery list button opens the list for the week it is showing.
+describe('GroceryBoard opened for a given week', () => {
+  it('loads that week’s board instead of the current one', async () => {
+    mockBoard()
+    render(
+      <MemoryRouter>
+        <TopbarSlotProvider>
+          <GroceryBoard onBack={() => {}} initialWeek="2026-12-13" />
+        </TopbarSlotProvider>
+      </MemoryRouter>
+    )
+    const asked = () => (globalThis.fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0]))
+    await waitFor(() => expect(asked().some((u) => u.includes('/api/lists/grocery/board?weekStart=2026-12-13'))).toBe(true))
+  })
+})

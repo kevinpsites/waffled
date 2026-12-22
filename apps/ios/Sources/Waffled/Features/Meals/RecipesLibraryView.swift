@@ -522,6 +522,19 @@ enum RecipeGradient {
         return LinearGradient(colors: [Color(hex: pair.0), Color(hex: pair.1)],
                               startPoint: .topLeading, endPoint: .bottomTrailing)
     }
+    /// The redesign's `course` (main/side/dessert/snack) onto the same palette: mains warm,
+    /// sides green, sweets gold.
+    private static func category(forCourse course: String?) -> String? {
+        switch course?.lowercased() {
+        case "main": return "dinner"
+        case "side": return "lunch"
+        case "dessert", "snack": return "dessert"
+        default: return course
+        }
+    }
+    static func forCourse(_ course: String?) -> LinearGradient { forCategory(category(forCourse: course)) }
+    static func emoji(forCourse course: String?) -> String { emoji(category(forCourse: course)) }
+
     static func emoji(_ category: String?) -> String {
         switch category?.lowercased() {
         case "breakfast": return "🥞"

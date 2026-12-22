@@ -27,7 +27,7 @@ function mint(sub: string): string {
   return jwt.sign({}, SECRET, { algorithm: 'HS256', subject: sub, issuer: 'waffled-local', audience: 'waffled-api', expiresIn: '1h' })
 }
 
-interface RunResult { statusCode: number; body: string }
+interface RunResult { statusCode: number; body: string; headers: Record<string, string> }
 function call(method: string, path: string, token?: string, body?: unknown) {
   const headers: Record<string, string> = {}
   if (token) headers.authorization = `Bearer ${token}`
@@ -159,6 +159,17 @@ describe('connect flow', () => {
     expect(url).toContain('access_type=offline')
     expect(url).toContain('prompt=consent')
     expect(stateFrom(url)).toBeTruthy()
+  })
+
+  it.each(['google', 'microsoft'])('escapes a provider ?error= on the public %s callback page', async (provider) => {
+    const payload = '<script>alert(1)</script>'
+    const res = await call('GET', `/auth/${provider}/calendar/callback?error=${encodeURIComponent(payload)}`)
+    expect(res.statusCode).toBe(400)
+    expect(res.body).not.toContain('<script>')
+    expect(res.body).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+    const header = (name: string) => res.headers[name] ?? res.headers[name.toLowerCase()]
+    expect(header('Content-Security-Policy')).toContain("default-src 'none'")
+    expect(header('Cache-Control')).toBe('no-store')
   })
 
   it('rejects a callback with an unknown/expired state', async () => {

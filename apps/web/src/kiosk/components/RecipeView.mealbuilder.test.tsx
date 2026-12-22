@@ -14,7 +14,7 @@ const onHandRef: { current: OnHandCount | null } = { current: null }
 const toBuyRef: { current: number } = { current: 0 }
 const toBuyNamesRef: { current: string[] } = { current: [] }
 
-const createMock = vi.fn(async (input: { name: string; servings?: number }): Promise<Meal> => ({
+const createMock = vi.fn(async (input: { name: string; servings?: number; recipes?: Array<{ recipeId: string; role?: string }> }): Promise<Meal> => ({
   id: 'm-new',
   name: input.name,
   servings: input.servings ?? 4,
@@ -64,7 +64,7 @@ vi.mock('../../lib/api', async (importOriginal) => {
     },
     mealBuilderApi: {
       ...actual.mealBuilderApi,
-      create: (input: { name: string; servings?: number }) => createMock(input),
+      create: (input: { name: string; servings?: number; recipes?: Array<{ recipeId: string; role?: string }> }) => createMock(input),
       addDish: (mid: string, input: { recipeId: string; role?: string }) => addDishMock(mid, input),
     },
   }
@@ -232,22 +232,29 @@ describe('RecipeView — which ingredients are still to buy', () => {
 })
 
 describe('RecipeView — Build a meal around this', () => {
-  it('seeds a new plate from the recipe and opens the builder', async () => {
+  it('seeds a new plate from the recipe in one request and opens the builder', async () => {
     renderView()
     fireEvent.click(await screen.findByRole('button', { name: /Build a meal around this/i }))
     await waitFor(() => expect(createMock).toHaveBeenCalled())
-    // named after the recipe, carrying its servings
-    expect(createMock.mock.calls[0][0]).toMatchObject({ name: 'Chicken Parmesan', servings: 6 })
-    await waitFor(() => expect(addDishMock).toHaveBeenCalled())
-    expect(addDishMock.mock.calls[0]).toEqual(['m-new', { recipeId: 'r1', role: 'main' }])
+    // named after the recipe, carrying its servings and the dish itself
+    expect(createMock.mock.calls[0][0]).toEqual({ name: 'Chicken Parmesan', servings: 6, recipes: [{ recipeId: 'r1', role: 'main' }] })
+    expect(addDishMock).not.toHaveBeenCalled()
     expect(await screen.findByText('BUILDER:m-new')).toBeInTheDocument()
   })
 
   it('adds a dessert recipe in its natural role', async () => {
-    recipeRef.current = makeDetail({ id: 'r1', title: 'Peach Cobbler', servings: 8, category: 'dessert' })
+    recipeRef.current = makeDetail({ id: 'r1', title: 'Peach Cobbler', servings: 8, course: 'dessert' })
     renderView()
     fireEvent.click(await screen.findByRole('button', { name: /Build a meal around this/i }))
-    await waitFor(() => expect(addDishMock).toHaveBeenCalled())
-    expect(addDishMock.mock.calls[0][1]).toMatchObject({ role: 'dessert' })
+    await waitFor(() => expect(createMock).toHaveBeenCalled())
+    expect(createMock.mock.calls[0][0].recipes).toEqual([{ recipeId: 'r1', role: 'dessert' }])
+  })
+
+  it('goes by course alone, as iOS does, not by the old category', async () => {
+    recipeRef.current = makeDetail({ id: 'r1', title: 'Cake-ish main', servings: 4, course: 'main', category: 'dessert' })
+    renderView()
+    fireEvent.click(await screen.findByRole('button', { name: /Build a meal around this/i }))
+    await waitFor(() => expect(createMock).toHaveBeenCalled())
+    expect(createMock.mock.calls[0][0].recipes).toEqual([{ recipeId: 'r1', role: 'main' }])
   })
 })

@@ -14,6 +14,7 @@ let app: any
 let closePool: () => Promise<void>
 let householdId = ''
 let kidId = ''
+let ownerPersonId = ''
 
 function mint(sub: string): string {
   return jwt.sign({}, SECRET, { algorithm: 'HS256', subject: sub, issuer: 'waffled-local', audience: 'waffled-api', expiresIn: '1h' })
@@ -37,6 +38,7 @@ const admin = mint('dev|admin')
 const kid = mint('dev|kid')
 
 beforeAll(async () => {
+  process.env.RATE_LIMIT_ACCOUNT_CREDENTIAL_MAX = '1000' // this file changes credentials far more than a person would
   pg = await new PostgreSqlContainer('postgres:16').start()
   const url = pg.getConnectionUri()
   await runMigrations(url)
@@ -56,6 +58,7 @@ beforeAll(async () => {
   const setupBody = JSON.parse(setup.body)
   householdId = setupBody.household.id
   const adminPersonId = setupBody.person.id
+  ownerPersonId = adminPersonId
   const accountRow = await query<{ id: string }>(
     `select id from accounts where lower(email) = lower('kevin@example.com') and deleted_at is null`
   )
@@ -190,5 +193,65 @@ describe('account API', () => {
 
     const after = JSON.parse((await call('GET', '/api/account', admin)).body)
     expect(after.email).toBe('kevin2@example.com')
+  })
+})
+
+// Security M-09: a credential change ends every other session. The caller keeps theirs
+// through the fresh pair the response carries. Runs after the tests above, so the
+// login is kevin2@example.com / brandnew1.
+describe('credential changes from a shared kiosk', () => {
+  it('are refused, so a tablet is never handed a full account session', async () => {
+    const { query } = await import('../src/platform/db')
+    await query(
+      `insert into identities (household_id, person_id, provider, auth0_user_id, email_verified, is_primary)
+       values ($1, $2, 'kiosk', $3, false, false) on conflict (auth0_user_id) do nothing`,
+      [householdId, ownerPersonId, `kiosk:${ownerPersonId}`]
+    )
+    const kiosk = mint(`kiosk:${ownerPersonId}`)
+    expect((await call('GET', '/api/account', kiosk)).statusCode).toBe(200)
+    const pw = await call('PUT', '/api/account/password', kiosk, { currentPassword: 'secret123', newPassword: 'kiosk-took-it' })
+    expect(pw.statusCode).toBe(403)
+    expect(pw.body).not.toContain('refreshToken')
+    const em = await call('PUT', '/api/account/email', kiosk, { email: 'kiosk@example.com', currentPassword: 'secret123' })
+    expect(em.statusCode).toBe(403)
+  })
+})
+
+describe('credential changes revoke sessions', () => {
+  const login = async (email: string, password: string) => {
+    const r = await call('POST', '/api/auth/login', undefined, { email, password })
+    expect(r.statusCode).toBe(200)
+    return JSON.parse(r.body) as { accessToken: string; refreshToken: string }
+  }
+  const refresh = (refreshToken: string) => call('POST', '/api/auth/refresh', undefined, { refreshToken })
+
+  it('a password change revokes every refresh token and hands the caller a new pair', async () => {
+    const here = await login('kevin2@example.com', 'brandnew1')
+    const elsewhere = await login('kevin2@example.com', 'brandnew1')
+    const res = await call('PUT', '/api/account/password', here.accessToken, { currentPassword: 'brandnew1', newPassword: 'rotated-pass-1' })
+    expect(res.statusCode).toBe(200)
+    const body = JSON.parse(res.body)
+    expect(body.ok).toBe(true)
+    expect(typeof body.accessToken).toBe('string')
+    expect((await refresh(elsewhere.refreshToken)).statusCode).toBe(401)
+    expect((await refresh(here.refreshToken)).statusCode).toBe(401)
+    expect((await refresh(body.refreshToken)).statusCode).toBe(200)
+    expect((await call('GET', '/api/account', body.accessToken)).statusCode).toBe(200)
+  })
+
+  it('an email change does the same', async () => {
+    const here = await login('kevin2@example.com', 'rotated-pass-1')
+    const elsewhere = await login('kevin2@example.com', 'rotated-pass-1')
+    const res = await call('PUT', '/api/account/email', here.accessToken, { email: 'kevin3@example.com', currentPassword: 'rotated-pass-1' })
+    expect(res.statusCode).toBe(200)
+    const body = JSON.parse(res.body)
+    expect((await refresh(elsewhere.refreshToken)).statusCode).toBe(401)
+    expect((await refresh(body.refreshToken)).statusCode).toBe(200)
+  })
+
+  it('a refresh token is spent exactly once, even when two refreshes race', async () => {
+    const s = await login('kevin3@example.com', 'rotated-pass-1')
+    const results = await Promise.all([refresh(s.refreshToken), refresh(s.refreshToken), refresh(s.refreshToken)])
+    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 401, 401])
   })
 })

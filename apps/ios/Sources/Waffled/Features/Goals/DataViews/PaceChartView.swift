@@ -52,9 +52,9 @@ struct PaceChartView: View {
             Chart {
                 ForEach(points, id: \.date) { p in
                     AreaMark(x: .value("Date", p.date), y: .value("Total", p.cumulative))
-                        .foregroundStyle(LinearGradient(colors: [Color(hex: 0x25A368).opacity(0.28), Color(hex: 0x25A368).opacity(0)], startPoint: .top, endPoint: .bottom))
+                        .foregroundStyle(LinearGradient(colors: [WF.success.opacity(0.28), WF.success.opacity(0)], startPoint: .top, endPoint: .bottom))
                     LineMark(x: .value("Date", p.date), y: .value("Total", p.cumulative))
-                        .foregroundStyle(Color(hex: 0x1c9160))
+                        .foregroundStyle(WF.successD)
                         .lineStyle(StrokeStyle(lineWidth: 3, lineJoin: .round))
                 }
                 if pace != nil {
@@ -70,11 +70,11 @@ struct PaceChartView: View {
                     .foregroundStyle(WF.primary.opacity(0.6))
                     .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                 PointMark(x: .value("Today", GoalDateKey.parse(ctx.stats.today)), y: .value("Total", total))
-                    .foregroundStyle(Color(hex: 0x1c9160))
+                    .foregroundStyle(WF.successD)
                     .symbolSize(80)
                     .annotation(position: .top) {
                         Text("\(GoalViewFmt.num(total)) \(ctx.goal.unit ?? "")")
-                            .font(WF.serif(13, .bold)).foregroundStyle(Color(hex: 0x1c7a4e))
+                            .font(WF.serif(13, .bold)).foregroundStyle(WF.successInk)
                     }
             }
             .chartYScale(domain: 0...yUpper)
@@ -109,7 +109,7 @@ struct PaceChartView: View {
     }
 
     @ViewBuilder private var legendKeys: some View {
-        legendDot(Color(hex: 0x1c9160), "Logged so far")
+        legendDot(WF.successD, "Logged so far")
         if let pace {
             legendDot(WF.ink3, "Pace to hit \(GoalViewFmt.num(target)) by \(GoalViewFmt.monthDay(pace.endLabel))")
         } else {

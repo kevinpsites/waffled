@@ -8,19 +8,20 @@
 // household toggles separately, so gating on either would delete the step for a family
 // that runs the other.
 import type { PoolClient } from 'pg'
-import { query, getPool } from '../../../platform/db'
+import { query, withTransaction } from '../../../platform/db'
 import { moduleEnabled, rewardsEnabled, type ModuleKey } from '../../../platform/modules'
 import type { Tenant } from '../../households/households'
-import { listGoalLists, listGoals } from '../../goals/goals.service'
+import { goalDisplay, listVisibleGoals } from '../../goals/goals.service'
 import { rangeEvents, presentEvent } from '../../events/events'
 import { balancesSummary } from '../../rewards/rewards'
 import { getTasksBoard, type TasksBoardChore } from './tasks'
 import { getSessionById } from '../weeklyPlanning'
 import { listRoutes } from './looseEnds'
+import { isUuid } from '../../../platform/validate'
 
 const STEP_KEY = 'kids'
 
-type Goal = Awaited<ReturnType<typeof listGoals>>[number]
+type Goal = Awaited<ReturnType<typeof listVisibleGoals>>[number]
 
 export type KidsFocusSource = 'goal' | 'chore' | 'routine' | 'custom'
 
@@ -107,7 +108,6 @@ export interface KidsStepView {
   canRepeat: boolean
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_TEXT = 120
 // Four leaves room for step 1's triage to promote something without pushing a real option
 // off the card; beyond that the picker stops being readable to a six-year-old.
@@ -272,26 +272,15 @@ function goalDetail(g: Goal): string {
 }
 
 function goalFraction(g: Goal): number {
-  const p = g.goalType === 'habit' ? g.periodDone : g.goalType === 'checklist' ? g.stepDone : g.totalProgress
-  const t = g.goalType === 'habit'
-    ? (g.habitTargetPerPeriod ?? g.target)
-    : g.goalType === 'checklist'
-      ? (g.stepTotal || null)
-      : g.target
-  return t != null && t > 0 ? Math.min(p / t, 1) : 0
+  const { done, target } = goalDisplay(g)
+  return target != null && target > 0 ? Math.min(done / target, 1) : 0
 }
 
-// `listGoals` does not enforce `goal_lists.is_private`, so without the visibility filter a
-// kid's goal in a list private to the other parent leaks onto this card.
 async function goalsPerKid(tenant: Tenant, kids: KidPerson[]): Promise<Map<string, Goal[]>> {
-  const [lists, goals] = await Promise.all([listGoalLists(tenant.householdId), listGoals(tenant.householdId)])
-  const visible = new Set(
-    lists.filter((l) => !l.isPrivate || l.members.some((m) => m.personId === tenant.personId)).map((l) => l.id)
-  )
+  const goals = await listVisibleGoals(tenant)
   const out = new Map<string, Goal[]>()
   for (const k of kids) {
     const mine = goals
-      .filter((g) => g.goalListId == null || visible.has(g.goalListId))
       .filter((g) => g.participants.some((p: { personId: string }) => p.personId === k.id))
       .sort((a, b) => goalFraction(a) - goalFraction(b) || a.title.localeCompare(b.title))
     out.set(k.id, mine)
@@ -320,7 +309,7 @@ function parseAnswers(data: unknown): AnswerMap {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const out: AnswerMap = {}
   for (const [personId, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (!UUID_RE.test(personId) || !v || typeof v !== 'object') continue
+    if (!isUuid(personId) || !v || typeof v !== 'object') continue
     const r = v as Record<string, unknown>
     out[personId] = {
       focus: isFocusAnswer(r.focus) ? r.focus : null,
@@ -519,7 +508,7 @@ async function resolveRoutedKeys(
   const out = new Set<string>()
   const instanceIds: string[] = []
   for (const r of mine) {
-    if (r.kind === 'chore' && UUID_RE.test(r.id)) instanceIds.push(r.id)
+    if (r.kind === 'chore' && isUuid(r.id)) instanceIds.push(r.id)
   }
   if (instanceIds.length) {
     const { rows } = await query<{ chore_id: string }>(
@@ -563,8 +552,8 @@ function readPick(v: unknown): Pick_ | { kind: 'bad'; message: string } {
 
 export async function answerKid(tenant: Tenant, input: KidsAnswerInput): Promise<KidsAnswerResult> {
   const bad = (message: string): KidsAnswerResult => ({ ok: false, status: 400, message })
-  if (typeof input.sessionId !== 'string' || !UUID_RE.test(input.sessionId)) return bad('sessionId must be a session id')
-  if (typeof input.personId !== 'string' || !UUID_RE.test(input.personId)) return bad('personId must be a person id')
+  if (typeof input.sessionId !== 'string' || !isUuid(input.sessionId)) return bad('sessionId must be a session id')
+  if (typeof input.personId !== 'string' || !isUuid(input.personId)) return bad('personId must be a person id')
   const sessionId = input.sessionId
   const personId = input.personId
 
@@ -604,10 +593,7 @@ export async function answerKid(tenant: Tenant, input: KidsAnswerInput): Promise
     forward = { eventId: o.eventId, emoji: o.emoji, label: o.label, when: o.when }
   }
 
-  const pool = getPool()
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
+  await withTransaction(async (client) => {
     const answers = await readAnswers(sessionId, client)
     const current = answers[personId] ?? { focus: null, forward: null }
     answers[personId] = {
@@ -615,13 +601,7 @@ export async function answerKid(tenant: Tenant, input: KidsAnswerInput): Promise
       forward: forward === undefined ? current.forward : forward,
     }
     await writeAnswers(client, sessionId, answers)
-    await client.query('commit')
-  } catch (e) {
-    await client.query('rollback')
-    throw e
-  } finally {
-    client.release()
-  }
+  })
   return { ok: true, view: await getKidsStepView(tenant, weekStart, sessionId) }
 }
 
@@ -695,7 +675,7 @@ export type KidsRepeatResult = { ok: true; view: KidsStepView } | { ok: false; s
 // a finished goal or a departed event would tell a kid to do something that is over. Free
 // text refers to nothing, so it copies verbatim.
 export async function repeatLastWeek(tenant: Tenant, sessionId: unknown): Promise<KidsRepeatResult> {
-  if (typeof sessionId !== 'string' || !UUID_RE.test(sessionId)) {
+  if (typeof sessionId !== 'string' || !isUuid(sessionId)) {
     return { ok: false, status: 404, message: 'session not found' }
   }
   const session = await getSessionById(tenant.householdId, sessionId)
@@ -708,10 +688,7 @@ export async function repeatLastWeek(tenant: Tenant, sessionId: unknown): Promis
   ])
   const { view, allKeys } = built
 
-  const pool = getPool()
-  const client = await pool.connect()
-  try {
-    await client.query('begin')
+  await withTransaction(async (client) => {
     const answers = await readAnswers(sessionId, client)
     for (const card of view.kids) {
       const was = prior[card.personId]
@@ -724,13 +701,7 @@ export async function repeatLastWeek(tenant: Tenant, sessionId: unknown): Promis
       answers[card.personId] = { focus: current.focus ?? focus, forward: current.forward ?? forward }
     }
     await writeAnswers(client, sessionId, answers)
-    await client.query('commit')
-  } catch (e) {
-    await client.query('rollback')
-    throw e
-  } finally {
-    client.release()
-  }
+  })
   return { ok: true, view: await getKidsStepView(tenant, weekStart, sessionId) }
 }
 

@@ -26,6 +26,24 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
   home-network addresses. `./waffled release` bumps its version. Health Connect auto-fill is
   still planned (below). See [`android-port-plan.md`](./android-port-plan.md) and the
   [install guide](../../website/docs/src/content/docs/guides/android-app.md).
+- **MCP server — connect an AI agent (preview)** — a `/mcp` endpoint inside the api
+  (stateless JSON-RPC, no new service) so Claude (claude.ai connectors, Desktop, mobile,
+  Code) or any MCP client can query a household and act on it: read tools, `find_*` + action
+  tools over the capture verbs, and create/update tools (lists, list items, events, chores,
+  recipes, meals) that share their route's service function.
+  Connectors sign in through the normal Waffled login plus a consent screen (OAuth 2.1 with
+  PKCE, DCR and Client ID Metadata Documents), bounded by the granted scopes, the module
+  toggles and the person's capabilities; **Settings → Connected apps** revokes, and the new
+  `ai.connect` permission decides who may connect. Every write is in `mcp_audit`, tool calls
+  and the token endpoint are rate limited, a guard test keeps secrets out of tool output,
+  and `whats_new(since)` gives polling agents (Claude Duet) a "what changed" feed filtered
+  by each module's read rules. **Still open:** Connected apps on iOS, change-log tier B
+  (`changes_since` with actor attribution) and push tier C, and pointing the OAuth metadata
+  at Auth0 in Auth0 mode; the remaining UI parity gaps (photos, Waffled-Bite; `mcp-plan.md` §8).
+  Rhythms, weekly planning, clearing a meal slot, the parent actions (goal and reward authoring,
+  redemption approval, awards, chore delete/reject/undo), list upkeep and templates, the pantry,
+  recipe / meal / collection edits and deletes, countdowns and family night are tools now. Plan: [`mcp-plan.md`](./mcp-plan.md).
+
 - **iPhone calendar: Month → Week → Day** — the phone Calendar tab rebuilt from the design
   handoff: a full-height month grid with ISO week numbers and up to four titles a day, a
   horizontal week card rail (tap an event to edit it), and a pushed Day timeline with overlap
@@ -160,7 +178,9 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
   dishes with one shared timer dock, each dish keeping its own step and every timer
   naming the pan that's beeping (on mobile, a jump leaves a "back to step N" pill).
   Shipped on web, iPhone and iPad — add a dish by tapping the role's ＋, and drag a dish
-  between roles once it's on the plate.
+  between roles once it's on the plate. A saved meal can be picked anywhere a recipe can:
+  the week and month planners, the manual pick in Plan my week / month, and Weekly
+  Planning's Meals step.
 - **Meals & recipes** — week/month planners, recipe library, in-app editor (with
   **ingredient sections** + dividers and cross-section drag-drop), paste-markdown
   import **and share-as-markdown export** (a Share action compiles a recipe to the
@@ -340,6 +360,20 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
 
 ## Partial / in progress 🟡
 
+- **Cookbook + Plan redesign** — a streaming-style **Cookbook** beside the **Plan**, on web,
+  iPad and iPhone (plan: `docs/product/cookbook-redesign-plan.md`). Shipped as one stack of
+  PRs: the data model + API (cook log with ratings, collections, pairings, To try, meals with
+  pick-one-from-a-pool slots, typed plan entries) and the **Cookbook home + Browse grid**
+  (shelf rows, filters, Edit rows, collections), and the **recipe page redesign** (title band,
+  Mark cooked with ratings, cook log, US / Metric, Pairs well with + Edit pairings, Meals that
+  include this), and the **Plan week/month redesign** (dinner cards with picks to reroll or
+  lock, Start cooking / Mark cooked, a one-row header, the Cookbook as the day picker, a ⋯
+  menu per card, a Grocery list button with its count), a hero carousel of the week's dinners,
+  a recipe editor that covers every field, and the lo-fi screens: the **meal template editor** (Fixed /
+  Shuffle slots, pool editor, suggestions, past nights, Swap once), **Cook mode** ending in
+  Mark cooked with a note and ratings, the **To try** page, and grocery items that say where
+  they come from. Still open from the stack: URL import for To try and a hi-fi recipe edit
+  form (deferred lists in the plan doc).
 - **Waffled-Bites (kid companion device)** — the pairing system and the parent-facing
   control panel (Family → tap a kid → Waffled-Bite: quiet time, night light, wake-up
   light schedule, alarm, sound machine, screen brightness) are done on **web and iOS**
@@ -375,6 +409,13 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
 
 - **Android: Health Connect → goals** — the counterpart of Apple Health auto-fill. Paused
   for the first Android release (§7.2 of [`android-port-plan.md`](./android-port-plan.md)).
+- **"Sign out everything" on the password form** (potential). Changing your password or
+  email already ends every other session on your login, but API keys and connected apps
+  (Claude, via OAuth) deliberately keep working, so a routine password change doesn't break
+  someone's Home Assistant key. For the "my password leaked" case, offer an opt-in choice
+  on the My Account password form that also revokes the account's refresh tokens, API keys
+  and OAuth grants in one step, the way an admin resetting a member's login already does.
+  Decided 2026-12-10 while landing the security easy lifts (PR #256).
 - **The rest of the Mac Settings design** — each its own piece of runtime work before a
   control can appear: photos in a folder of their own (media relocation), backups in a
   folder of their own, backups that include photos, keeping every backup ("Forever"), an

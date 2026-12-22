@@ -5,10 +5,9 @@ import { tenantRoute } from '../../platform/route-guards'
 import { encryptionAvailable } from '../../platform/crypto'
 import { anyProviderConfigured } from './providers/provider'
 import { pushPending, syncHousehold } from './calendar-sync.service'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function registerCalendarSyncRoutes(api: Api): void {
   // Pull connected calendars now. Any household member can refresh; the work is
@@ -24,7 +23,7 @@ export function registerCalendarSyncRoutes(api: Api): void {
       typeof (req.body as { calendarId?: unknown })?.calendarId === 'string'
         ? (req.body as { calendarId: string }).calendarId
         : undefined
-    if (calendarId && !UUID_RE.test(calendarId)) {
+    if (calendarId && !isUuid(calendarId)) {
       return res.status(400).json({ error: 'BadRequest', message: 'calendarId must be a uuid' })
     }
     // Push local edits out before pulling, so a Waffled change isn't clobbered by an

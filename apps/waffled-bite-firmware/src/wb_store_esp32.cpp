@@ -23,18 +23,25 @@ std::string wb_store_get(const char *key)
   return value;
 }
 
-void wb_store_set(const char *key, const std::string &value)
+// putString returns the bytes written and 0 on failure, so an empty value can't be
+// told apart from a failed write; it is reported as success.
+bool wb_store_set(const char *key, const std::string &value)
 {
   Preferences prefs;
-  prefs.begin(WB_STORE_NAMESPACE, false /* read-write */);
-  prefs.putString(key, value.c_str());
+  if (!prefs.begin(WB_STORE_NAMESPACE, false /* read-write */))
+    return false;
+  const bool ok = prefs.putString(key, value.c_str()) == value.size();
   prefs.end();
+  return ok;
 }
 
-void wb_store_clear(const char *key)
+// remove() is also false for a key that was never set, which is not a failure.
+bool wb_store_clear(const char *key)
 {
   Preferences prefs;
-  prefs.begin(WB_STORE_NAMESPACE, false /* read-write */);
-  prefs.remove(key);
+  if (!prefs.begin(WB_STORE_NAMESPACE, false /* read-write */))
+    return false;
+  const bool ok = prefs.remove(key) || !prefs.isKey(key);
   prefs.end();
+  return ok;
 }

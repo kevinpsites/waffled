@@ -759,7 +759,7 @@ Shipped:
   no unused auth table ships GA.
 - **Switcher + join.** `GET /api/household` returns the account's other `memberships`
   (+ pending invites); `POST /api/auth/switch` re-mints the token onto another household.
-  Admin-gated additional-household creation (`POST /api/households` → owner person linked
+  Installation-owner-gated additional-household creation (`POST /api/households` → owner person linked
   to the existing account). **Settings → Households** lists every membership with a Switch
   action; login lands on the account's `last_household_id`.
 - **Operator CLI.** `./waffled admin add-member` / `list-accounts` / `list-households` /

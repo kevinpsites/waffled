@@ -86,3 +86,34 @@ describe('a session whose household is gone', () => {
     expect(localStorage.getItem('waffled.kiosk.deviceSecret')).toBe('device-secret')
   })
 })
+
+// Refresh tokens are single-use (security M-09), so two tabs refreshing at once means one
+// of them loses. The loser must pick up the pair the winner stored, not sign both out.
+describe('a refresh another tab already won', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setSession('stale-access', 'stale-refresh')
+  })
+
+  it('adopts the newer session from storage and retries', async () => {
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const auth = (init?.headers as Record<string, string> | undefined)?.authorization
+      if (url === '/api/auth/refresh') {
+        localStorage.setItem('waffled.access', 'fresh-access')
+        localStorage.setItem('waffled.refresh', 'fresh-refresh')
+        return json(401, { error: 'AuthError', message: 'Invalid refresh token' })
+      }
+      return auth === 'Bearer fresh-access' ? json(200, { ok: true }) : json(401, { error: 'AuthError', message: 'Invalid token' })
+    }) as unknown as typeof fetch
+
+    await expect(apiGet('/api/persons')).resolves.toEqual({ ok: true })
+    expect(getAccessToken()).toBe('fresh-access')
+  })
+
+  it('still signs out when nobody refreshed', async () => {
+    globalThis.fetch = vi.fn(async () => json(401, { error: 'AuthError', message: 'Invalid token' })) as unknown as typeof fetch
+
+    await expect(apiGet('/api/persons')).rejects.toThrow()
+    expect(getAccessToken()).toBeUndefined()
+  })
+})

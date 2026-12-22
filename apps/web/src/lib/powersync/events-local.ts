@@ -43,7 +43,7 @@ function saveTombstones(): void {
   try {
     localStorage.setItem(TOMBSTONE_KEY, JSON.stringify(Object.fromEntries(tombstones)))
   } catch {
-    /* ignore */
+    /* storage unavailable (private mode) — safe to skip */
   }
 }
 function pruneTombstones(): void {

@@ -1,0 +1,53 @@
+# Static checks for the OCI Terraform module: fmt + validate (no backend, no cloud
+# credentials), then config-check.sh, which renders the compose stack the cloud-init
+# bootstrap would write and runs `docker compose config` on it. infra/compose is
+# watched too because the check materialises that tree from the checked-out ref.
+name: Terraform
+
+on:
+  pull_request:
+    paths:
+      - 'infra/terraform/**'
+      - 'infra/compose/**'
+      - '.github/workflows/terraform.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'infra/terraform/**'
+      - 'infra/compose/**'
+      - '.github/workflows/terraform.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  oci:
+    name: OCI module checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform/oci
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: terraform fmt -check
+        run: terraform fmt -check -recursive -diff
+
+      - name: terraform validate
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+      - name: config-check.sh
+        # HEAD = the code under review (the script defaults to origin/main).
+        run: ./test/config-check.sh HEAD

@@ -51,6 +51,23 @@ enum WF {
     static let warn    = Color(light: 0xC77A1A, dark: 0xE8A13E)
     static let info    = Color(light: 0x2F7FED, dark: 0x4C9BFF)
 
+    /// Deeper success green for chart strokes/points; lifted in dark so it reads on a card.
+    static let successD   = Color(light: 0x1C9160, dark: 0x34B87A)
+    /// Success-green text on a card or panel (e.g. a chart's value label).
+    static let successInk = Color(light: 0x1C7A4E, dark: 0x5CCB95)
+
+    // MARK: Goal heroes — white text sits on these, so they deepen in dark (rule 4). The
+    // "Log" pill on them has a fixed `.white` fill, so its ink must stay fixed too: a
+    // flipping `success`/`warn` label goes pale-on-white in dark.
+    static let heroGreen = LinearGradient(colors: [Color(light: 0x2BA86B, dark: 0x1F8A57),
+                                                   Color(light: 0x1C8A56, dark: 0x146B42)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let heroOrange = LinearGradient(colors: [Color(light: 0xF3A93B, dark: 0xC9862A),
+                                                    Color(light: 0xE08A1C, dark: 0xA9650F)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let heroGreenInk  = Color(hex: 0x1C8A56)
+    static let heroOrangeInk = Color(hex: 0xC77A1A)
+
     // MARK: Tints — a pale solid pastel in light; a low-opacity wash of the hue in dark.
     static let primaryT = Color.wash(light: 0xF3E2D8, darkBase: 0xEC6049, darkAlpha: 0.18)
     static let aiT      = Color.wash(light: 0xEFEAFC, darkBase: 0x8C74E8, darkAlpha: 0.20)
@@ -127,6 +144,16 @@ enum FamilyColor: String, CaseIterable {
         case .person2: return .wash(light: 0xFCE9F1, darkBase: 0xE0548B, darkAlpha: 0.22)
         case .person3: return .wash(light: 0xE4F5EC, darkBase: 0x25A368, darkAlpha: 0.20)
         case .person4: return .wash(light: 0xF0E9FD, darkBase: 0x8A5CF0, darkAlpha: 0.22)
+        }
+    }
+
+    /// Text on the soft `tint` (`--person-N-tx`): deeper in light, lifted in dark.
+    var text: Color {
+        switch self {
+        case .person1: return Color(light: 0x1559B8, dark: 0x6BA6FF)
+        case .person2: return Color(light: 0xB22F66, dark: 0xEC7FAE)
+        case .person3: return Color(light: 0x167A4A, dark: 0x34B87A)
+        case .person4: return Color(light: 0x6A3FC4, dark: 0xB9A3F5)
         }
     }
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { mealsApi, useHousehold, type RecipeDetail } from '../../lib/api'
+import { addDays, firstDayOf, startOfWeek } from './cal-utils'
 
 const MEALS = [
   { key: 'breakfast', label: 'Breakfast' },
@@ -13,23 +14,16 @@ function ymd(d: Date): string {
 }
 
 // Schedule a recipe onto a day + meal slot (this week / next week).
-export function ScheduleModal({ recipe, onClose, onScheduled }: { recipe: RecipeDetail; onClose: () => void; onScheduled: (label: string) => void }) {
+export function ScheduleModal({ recipe, onClose, onScheduled }: { recipe: Pick<RecipeDetail, 'id' | 'title'>; onClose: () => void; onScheduled: (label: string) => void }) {
   const [weekOffset, setWeekOffset] = useState(0)
   const [meal, setMeal] = useState('dinner')
   const [saving, setSaving] = useState('')
 
-  // "This week" has to mean the same seven days the planner is showing, so the week
-  // is cut on the household's own first day. Sunday until the setting arrives, which
-  // is what this picker always assumed.
+  // "This week" has to mean the same seven days the planner is showing.
   const { household } = useHousehold()
-  const firstDay = household?.weekStart === 'monday' ? 1 : 0
+  const firstDay = firstDayOf(household)
 
-  const weekStart = (() => {
-    const d = new Date()
-    d.setHours(0, 0, 0, 0)
-    d.setDate(d.getDate() - ((d.getDay() - firstDay + 7) % 7) + weekOffset * 7)
-    return d
-  })()
+  const weekStart = addDays(startOfWeek(new Date(), firstDay), weekOffset * 7)
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(weekStart)
     d.setDate(d.getDate() + i)

@@ -1,5 +1,5 @@
 // Calendar (Waffled-native events) — migration + api. Shares one PG container + app.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from './helpers/pg'
 import { Client } from 'pg'
 import jwt from 'jsonwebtoken'
@@ -230,6 +230,16 @@ describe('events api', () => {
     expect((await call('POST', '/api/events', kevin, { title: 'X', startsAt: 'not-a-date' })).statusCode).toBe(400)
   })
 
+  // Pins the route's error bodies before its body moved into createEventFromInput.
+  it('keeps its create error bodies, including a bad rrule', async () => {
+    const body = async (b: unknown) => JSON.parse((await call('POST', '/api/events', kevin, b)).body)
+    expect(await body({ startsAt: '2026-06-08T13:30:00Z' })).toEqual({ error: 'BadRequest', message: 'title is required' })
+    expect(await body({ title: 'X', startsAt: 'nope' })).toEqual({ error: 'BadRequest', message: 'startsAt must be a valid timestamp' })
+    expect(await body({ title: 'X', startsAt: '2026-06-08T13:30:00Z', rrule: 'NOT A RULE' })).toEqual({
+      error: 'BadRequest', message: 'rrule is not a valid RFC5545 recurrence rule',
+    })
+  })
+
   it('rejects foreign people, goals, steps, and calendars on create and update', async () => {
     const base = { title: 'Boundary event', startsAt: '2026-06-08T18:00:00Z' }
     for (const foreignRef of [
@@ -360,6 +370,17 @@ describe('events api', () => {
 })
 
 describe('recurring events api', () => {
+  // The fixtures below are fixed Sep–Dec 2026 dates, and occurrences are only kept
+  // PAST_MONTHS back from the JS clock (expansion.service.ts). Pin that clock (Date
+  // only; timers stay real) so the series never age out of the window.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-09-15T12:00:00Z'))
+  })
+  afterAll(() => {
+    vi.useRealTimers()
+  })
+
   // Sep 1 2026 is a Tuesday. Weekly, bounded so the count is deterministic.
   const WEEKLY = 'FREQ=WEEKLY;BYDAY=TU'
   let seriesId = ''
@@ -371,6 +392,34 @@ describe('recurring events api', () => {
       rrule: 'this-is-not-a-rule',
     })
     expect(bad.statusCode).toBe(400)
+  })
+
+  // Security M-01: this exact request once held the API for 33s and restarted the container.
+  it('refuses FREQ=SECONDLY quickly, and MINUTELY or an oversized COUNT on update', async () => {
+    const t0 = Date.now()
+    const bad = await call('POST', '/api/events', kevin, { title: 'Flood', startsAt: '2026-09-01T14:00:00Z', rrule: 'FREQ=SECONDLY' })
+    expect(bad.statusCode).toBe(400)
+    expect(JSON.parse(bad.body).message).toMatch(/too often/)
+    expect(Date.now() - t0).toBeLessThan(2000)
+    const ok = await call('POST', '/api/events', kevin, { title: 'Calm', startsAt: '2026-09-01T15:00:00Z' })
+    const id = JSON.parse(ok.body).event.id
+    expect((await call('PATCH', `/api/events/${id}`, kevin, { rrule: 'FREQ=MINUTELY' })).statusCode).toBe(400)
+    expect((await call('PATCH', `/api/events/${id}`, kevin, { rrule: 'FREQ=DAILY;COUNT=50000' })).statusCode).toBe(400)
+  })
+
+  // Lore review of M-01: an hourly rule starting in year 100 blocked each expansion ~30s.
+  it('expands a series that started in year 100 without walking every slot since', async () => {
+    const t0 = performance.now() // Date is faked in this suite
+    const add = await call('POST', '/api/events', kevin, {
+      title: 'Ancient', startsAt: '0100-06-01T12:00:00Z', rrule: 'FREQ=HOURLY;BYMINUTE=0,15,30,45',
+    })
+    expect(add.statusCode).toBe(201)
+    const id = JSON.parse(add.body).event.id
+    expect((await call('PATCH', `/api/events/${id}`, kevin, { title: 'Still ancient' })).statusCode).toBe(200)
+    const list = await call('GET', '/api/events?from=2026-06-08&to=2026-06-09', kevin)
+    expect(list.statusCode).toBe(200)
+    await call('DELETE', `/api/events/${id}`, kevin)
+    expect(performance.now() - t0).toBeLessThan(3000)
   })
 
   it('creates a weekly series and materializes its occurrences (no duplicate master row)', async () => {

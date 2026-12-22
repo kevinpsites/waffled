@@ -14,7 +14,7 @@ import {
 import { ApiSendError } from '../../../lib/api/client'
 import { EventModal } from '../../components/EventModal'
 import { MonthView } from '../../components/MonthView'
-import { MONTHS_SHORT, addDays, ymd } from '../../components/cal-utils'
+import { MONTHS_SHORT, addDays, ymd, firstDayOf } from '../../components/cal-utils'
 import type { PlanningStepModule, StepBodyProps } from '../registry'
 import { ParkedNoteEditor } from '../ParkedNoteEditor'
 import '../../../styles/planning-horizon.css'
@@ -67,7 +67,7 @@ export function windowLabel(start: Date, end: Date): string {
 function Body({ weekStart, sessionId, setDecisionData, refresh, busy }: StepBodyProps) {
   const { household } = useHousehold()
   // Which day starts the week, so the grid is cut the way this household cuts one. Never Monday.
-  const firstDay = household?.weekStart === 'monday' ? 1 : 0
+  const firstDay = firstDayOf(household)
   const tz = household?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 
   // The planned week is the floor for scanning: a horizon is what is AHEAD. Read off the

@@ -1,0 +1,99 @@
+/* SearchPicker (components/SearchPicker.tsx): field label + current choice, a search pill,
+   then a bounded, always-open list. Matches the .field label and the .cb-search pill. */
+.sp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  min-width: 0;
+}
+.sp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sp-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.sp-current {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: var(--card-2);
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+}
+.sp-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+.sp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(320px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-md);
+  background: var(--card-2);
+}
+.sp-opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  font-size: 15px;
+  color: var(--ink);
+}
+.sp-opt.hi {
+  background: var(--panel);
+}
+.sp-opt.on .sp-opt-t {
+  font-weight: 700;
+}
+.sp-opt-t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-check {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 999px;
+  border: 2px solid var(--line);
+  display: grid;
+  place-items: center;
+}
+.sp-opt.on .sp-check {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.sp-empty {
+  margin: 0;
+  padding: 12px 10px;
+  font-size: 14px;
+  color: var(--ink-3);
+}

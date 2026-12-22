@@ -14,7 +14,7 @@ that your contributions will be licensed under the same
 
 Waffled runs as a Docker Compose stack driven by the root `./waffled` bash CLI.
 Requires **Docker** and **Node 24** for source development. The production API
-container remains on Node 20.
+container runs Node 24 too.
 
 ```bash
 git clone <repo-url> waffled
@@ -54,11 +54,18 @@ Run the checks for the relevant app before opening a PR — CI runs all of it.
 # API — vitest + Testcontainers integration (needs Docker running)
 cd apps/api && npm test
 cd apps/api && npm run typecheck
+cd apps/api && npm run lint
 
 # Web — vitest / jsdom
 cd apps/web && npm test
 cd apps/web && npm run typecheck
+cd apps/web && npm run lint
 ```
+
+Lint is a ratchet: errors that already existed when a rule was switched on are
+recorded in each app's `eslint-suppressions.json`, so `npm run lint` fails only on
+new ones. When you fix a recorded one, run `npm run lint:prune` to shrink the file.
+Cognitive-complexity findings are warnings and never fail the build.
 
 For iOS, run the Swift Testing suite:
 
@@ -89,7 +96,7 @@ ci: cache node_modules
 ## Pull requests
 
 - **Keep PRs focused** — one logical change per PR is much easier to review.
-- **CI must pass** (tests + typecheck for both apps).
+- **CI must pass** (tests, typecheck and lint for both apps).
 - **Add tests** for behavior changes — API changes get integration tests, web
   changes get component / unit tests.
 - **Update `CHANGELOG.md`** — add an entry under the `[Unreleased]` section.
@@ -104,10 +111,12 @@ are expected to follow the `CODE_OF_CONDUCT.md`.
 
 ## CI/CD
 
-- **`.github/workflows/ci.yml`** runs on PRs and on push to `main`. API tests
-  run on Node 20 to match production; web checks run on Node 24 to match the
-  browser toolchain. Separate jobs cover migration hygiene, CLI tests,
-  typechecking, web tests, API integration tests, and API Docker E2E.
+- **`.github/workflows/ci.yml`** runs on PRs and on push to `main`. Every Node job
+  reads `.nvmrc` (Node 24), the same major as the production API image.
+  Separate jobs cover migration hygiene, CLI tests, typechecking, lint, web
+  tests, API integration tests, and API Docker E2E. `firmware.yml` runs the
+  firmware's native unit tests and `terraform.yml` checks the OCI module
+  (fmt, validate, `config-check.sh`), each only when its paths change.
 - **`.github/workflows/publish-images.yml`** runs **only on `v*` tags** (or
   manual dispatch). It builds three multi-arch (amd64 + arm64) GHCR images —
   `waffled-api`, `waffled-caddy` (which bakes the web SPA), and `waffled-backup`

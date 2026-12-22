@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { api, useHousehold, usePersons, useRecipes, type PlanCard, type Recipe } from '../../lib/api'
+import { api, useHousehold, usePersons, useRecipes, type PlanCard } from '../../lib/api'
 import { useTopbarFull } from '../topbar-slot'
 import { Icon } from '../icons'
 import { RecipeModal } from './RecipeModal'
-import { RecipeBrowser, type MealType } from './RecipeBrowser'
+import { CookbookPicker } from '../Cookbook'
+import { applyPlanCard, pickCurrent, pickedCard, type PlannerPick } from './planCard'
+import { startOfWeek, weekStartOf, ymd, type WeekStart } from './cal-utils'
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const DOW1 = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
@@ -34,14 +36,12 @@ function friendlyAiError(msg: string): string {
   return 'Couldn’t draft the month — please try again.'
 }
 
-function isoWeekKey(date: string, firstDay: 'sunday' | 'monday' | null): string {
+function isoWeekKey(date: string, firstDay: WeekStart | null): string {
   // Group nights by the day that starts their week, for the review headers. Only a
   // heading — the rebuild boundaries come from weekStartsToRebuild below, which treats
   // an unknown household very differently. Here an unknown one just reads as Sunday,
   // the planner grid's own fallback, so the headers match the grid the user came from.
-  const d = new Date(`${date}T00:00:00`)
-  d.setDate(d.getDate() - ((d.getDay() - (firstDay === 'monday' ? 1 : 0) + 7) % 7))
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return ymd(startOfWeek(new Date(`${date}T00:00:00`), firstDay === 'monday' ? 1 : 0))
 }
 
 // The distinct household weeks a set of planned dates lands in, in date order.
@@ -59,17 +59,14 @@ function isoWeekKey(date: string, firstDay: 'sunday' | 'monday' | null): string 
 // into a single key, the server snaps that key to its own boundary, and the other week is
 // never built at all. So when we don't know, we cover both. The extra rebuild is idempotent
 // — far cheaper than a week of shopping that quietly never appears.
-export function weekStartsToRebuild(dates: string[], firstDay: 'sunday' | 'monday' | null): string[] {
+export function weekStartsToRebuild(dates: string[], firstDay: WeekStart | null): string[] {
   const weeks = new Set<string>()
-  const cuts: Array<'sunday' | 'monday'> = firstDay === null ? ['sunday', 'monday'] : [firstDay]
+  const cuts: WeekStart[] = firstDay === null ? ['sunday', 'monday'] : [firstDay]
   for (const date of dates) {
     for (const cut of cuts) {
       const d = new Date(`${date}T00:00:00`)
       if (Number.isNaN(d.getTime())) continue
-      const dow = d.getDay() // 0=Sun..6=Sat
-      // A monday household's Sunday closes the week that began six days earlier.
-      d.setDate(d.getDate() - (cut === 'monday' ? (dow === 0 ? 6 : dow - 1) : dow))
-      weeks.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)
+      weeks.add(ymd(startOfWeek(d, cut === 'monday' ? 1 : 0)))
     }
   }
   return [...weeks].sort()
@@ -89,9 +86,7 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
   const { household } = useHousehold()
   // null while the household is genuinely unknown — see weekStartsToRebuild. Guessing here
   // is what leaves a monday household with an unbuilt week.
-  const firstDayOfWeek: 'sunday' | 'monday' | null = household
-    ? household.weekStart === 'monday' ? 'monday' : 'sunday'
-    : null
+  const firstDayOfWeek = weekStartOf(household)
   const { recipes } = useRecipes()
 
   const [weekdays, setWeekdays] = useState<Set<number>>(() => new Set([1, 2, 3, 4, 5]))
@@ -218,31 +213,16 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
     const others = cards.filter((c) => c.date !== card.date).map((c) => c.title)
     void draft([card.date], [...rejected.current, ...others])
   }
-  function pickRecipe(date: string, r: Recipe) {
+  function choose(date: string, p: PlannerPick) {
     const old = cards.find((c) => c.date === date)
     if (old) rejected.current.add(old.title)
-    setCards((prev) =>
-      prev.map((c) =>
-        c.date === date
-          ? { ...c, title: r.title, recipeId: r.id, emoji: r.emoji, minutes: r.cookTimeMinutes, note: 'Your pick' }
-          : c
-      )
-    )
+    setCards((prev) => prev.map((c) => (c.date === date ? pickedCard(c, p) : c)))
     markDirty(date)
     setPickForDate(null)
   }
   // Exchange the dishes on two nights (dates stay put) — the drag-to-swap drop.
   function swapNights(a: string, b: string) {
-    setCards((prev) => {
-      const ca = prev.find((c) => c.date === a)
-      const cb = prev.find((c) => c.date === b)
-      if (!ca || !cb) return prev
-      return prev.map((c) => {
-        if (c.date === a) return { ...c, title: cb.title, recipeId: cb.recipeId, emoji: cb.emoji, minutes: cb.minutes, note: cb.note }
-        if (c.date === b) return { ...c, title: ca.title, recipeId: ca.recipeId, emoji: ca.emoji, minutes: ca.minutes, note: ca.note }
-        return c
-      })
-    })
+    setCards((prev) => swapDishes(prev, a, b))
     markDirty(a, b)
   }
   function toggleLock(date: string) {
@@ -325,16 +305,13 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
       // button without a word — the user sees a no-op and tries again.
       const unsaved: string[] = []
       for (const c of toApply) {
-        await api
-          .planSlot(c.recipeId ? { date: c.date, mealType: 'dinner', recipeId: c.recipeId } : { date: c.date, mealType: 'dinner', title: c.title })
-          .catch(() => unsaved.push(c.date))
+        await applyPlanCard({ ...c, mealType: 'dinner' }).catch(() => unsaved.push(c.date))
       }
       // Clear nights that were planned before but the user skipped.
       const cleared: string[] = []
       for (const d of removed) {
         if (plannedDates.has(d)) {
-          await api.clearSlot(d, 'dinner').catch(() => {})
-          cleared.push(d)
+          await api.clearSlot(d, 'dinner').then(() => cleared.push(d), () => unsaved.push(d))
         }
       }
       // Rebuild every week this apply touched — one call per week, derived from the
@@ -585,7 +562,7 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
                       className="pd-main clickable"
                       onClick={() => (c.recipeId ? setViewRecipeId(c.recipeId) : setPickForDate(c.date))}
                       role="button"
-                      title={c.recipeId ? 'View recipe' : 'Choose a recipe'}
+                      title={c.recipeId ? 'View recipe' : 'Choose a recipe or meal'}
                     >
                       <div className="pd-img">{c.emoji ?? '🍽️'}</div>
                       <div className="pd-b">
@@ -595,14 +572,14 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
                         </div>
                         <div className="pd-m">
                           {[c.minutes ? `${c.minutes} min` : null, `Serves ${c.servings}`].filter(Boolean).join(' · ')}
-                          {c.recipeId ? ' · from your recipes' : ''}
+                          {c.mealId ? ' · your saved meal' : c.recipeId ? ' · from your recipes' : ''}
                         </div>
                         {c.note && <div className="reason"><Icon name="spark" />{c.note}</div>}
                       </div>
                     </div>
                     <div className="pd-act">
                       <button type="button" className="pd-icon" title="Swap — let AI pick another" onClick={() => swap(c)} disabled={loading}>⟳</button>
-                      <button type="button" className="pd-icon" title="Choose a recipe yourself" onClick={() => setPickForDate(c.date)}>
+                      <button type="button" className="pd-icon" title="Choose a recipe or meal yourself" onClick={() => setPickForDate(c.date)}>
                         <Icon name="recipes" />
                       </button>
                       <button type="button" className={`pd-icon ${isLocked ? 'on' : ''}`} title={isLocked ? 'Locked — won’t reshuffle' : 'Lock this night'} onClick={() => toggleLock(c.date)}>
@@ -639,19 +616,35 @@ export function PlanMonth({ monthStart, onClose, onApplied }: { monthStart: stri
 
       {viewRecipeId && <RecipeModal recipeId={viewRecipeId} onClose={() => setViewRecipeId(null)} />}
 
+      {/* The Plan's own day picker over the draft, so plan state stays intact. */}
       {pickForDate && (
-        <div className="plan-pick-overlay">
-          <div className="plan-pick-head">
-            <button type="button" className="pill" onClick={() => setPickForDate(null)} style={{ cursor: 'pointer' }}>
-              <Icon name="cl" /> Back
-            </button>
-            <div className="wf-serif" style={{ fontSize: 20, fontWeight: 600, marginLeft: 14 }}>
-              Choose a recipe · {labelFor(pickForDate).dow} {labelFor(pickForDate).dt}
-            </div>
-          </div>
-          <RecipeBrowser recipes={recipes} loading={false} slot={'dinner' as MealType} onPick={(r) => pickRecipe(pickForDate, r)} selectLabel="Use this" />
+        <div className="plan-pick-overlay plan-pick-cookbook">
+          <CookbookPicker
+            title={`Change dinner · ${labelFor(pickForDate).dow} ${labelFor(pickForDate).dt}`}
+            night={`${labelFor(pickForDate).dow} ${labelFor(pickForDate).dt}`}
+            current={pickCurrent(cards.find((c) => c.date === pickForDate))}
+            backLabel="the plan"
+            onPickRecipe={(id, dish) => choose(pickForDate, { type: 'recipe', id, dish })}
+            onPickMeal={(id, dish) => choose(pickForDate, { type: 'meal', id, dish })}
+            onPlaceholder={(kind, detail) => choose(pickForDate, { type: 'placeholder', kind, detail })}
+            onFreeText={(title) => choose(pickForDate, { type: 'typed', title })}
+            onClose={() => setPickForDate(null)}
+          />
         </div>
       )}
     </div>
   )
+}
+
+// Exchange the dishes on two nights; the dates stay put. Every field naming the dish moves
+// together, or a plate's id stays behind on the old night under the new night's title.
+export function swapDishes<T extends PlanCard>(cards: T[], a: string, b: string): T[] {
+  const ca = cards.find((c) => c.date === a)
+  const cb = cards.find((c) => c.date === b)
+  if (!ca || !cb) return cards
+  const dish = (c: T) => ({
+    title: c.title, recipeId: c.recipeId, mealId: c.mealId ?? null, emoji: c.emoji, minutes: c.minutes, note: c.note,
+    kind: c.kind ?? null, detail: c.detail ?? null,
+  })
+  return cards.map((c) => (c.date === a ? { ...c, ...dish(cb) } : c.date === b ? { ...c, ...dish(ca) } : c))
 }

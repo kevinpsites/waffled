@@ -69,6 +69,7 @@ struct WaffledAPI: Sendable {
     /// One shared decoder (default config) — JSONDecoder is reusable and decoding is
     /// thread-safe, so there's no reason to allocate one per request.
     static let decoder = JSONDecoder()
+    static let encoder = JSONEncoder()
 
     // MARK: built-in auth (login / refresh / logout)
     // Public (no bearer) and they bypass `perform`'s refresh-retry so a failed login can't
@@ -105,21 +106,13 @@ struct WaffledAPI: Sendable {
 
     /// Has this instance been set up, and which sign-in methods are offered.
     func authStatus() async throws -> AuthStatus {
-        let req = URLRequest(url: try url("/api/auth/status"))
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        try check(resp, data)
-        return try Self.decoder.decode(AuthStatus.self, from: data)
+        try await request("/api/auth/status", auth: .anonymous, as: AuthStatus.self)
     }
 
     /// Exchange email + password for an access + refresh pair.
     func login(email: String, password: String) async throws -> Session {
-        var req = URLRequest(url: try url("/api/auth/login"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["email": email, "password": password])
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        try check(resp, data)
-        return try Self.decoder.decode(Session.self, from: data)
+        try await request("/api/auth/login", method: "POST", body: ["email": email, "password": password],
+                          auth: .anonymous, as: Session.self)
     }
 
     /// The deep link the OIDC flow returns to (intercepted by ASWebAuthenticationSession).
@@ -133,23 +126,12 @@ struct WaffledAPI: Sendable {
 
     /// Exchange the one-time handoff `code` (from the deep-link callback) for a session.
     func oidcExchange(code: String) async throws -> Session {
-        var req = URLRequest(url: try url("/api/auth/oidc/exchange"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["code": code])
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        try check(resp, data)
-        return try Self.decoder.decode(Session.self, from: data)
+        try await request("/api/auth/oidc/exchange", method: "POST", body: ["code": code], auth: .anonymous, as: Session.self)
     }
 
     /// Best-effort server-side revocation of a refresh token (logout).
     func revoke(refreshToken: String) async {
-        guard let endpoint = try? url("/api/auth/logout") else { return }
-        var req = URLRequest(url: endpoint)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONEncoder().encode(["refreshToken": refreshToken])
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await rawResponse("/api/auth/logout", method: "POST", body: ["refreshToken": refreshToken], auth: .anonymous)
     }
 
     // MARK: multi-household identity (memberships, switch, invites)
@@ -197,11 +179,7 @@ struct WaffledAPI: Sendable {
     /// Fetch the account's household memberships + pending invites (and which household is
     /// active) for the switcher UI.
     func householdOverview() async throws -> HouseholdOverview {
-        var req = URLRequest(url: try url("/api/household"))
-        authorize(&req)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(HouseholdOverview.self, from: data)
+        try await request("/api/household", as: HouseholdOverview.self)
     }
 
     /// The fresh session `POST /api/auth/switch` mints for the target household.
@@ -215,35 +193,18 @@ struct WaffledAPI: Sendable {
     /// Switch the active household. Returns a pair whose token carries the *target*
     /// household claim — persist both and re-scope PowerSync. 403 if not a member.
     func switchHousehold(householdId: String) async throws -> SwitchResult {
-        var req = URLRequest(url: try url("/api/auth/switch"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["householdId": householdId])
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(SwitchResult.self, from: data)
+        try await request("/api/auth/switch", method: "POST", body: ["householdId": householdId], as: SwitchResult.self)
     }
 
     /// Accept a pending invite (creates the membership; 200 if it already existed). Does
     /// NOT switch you into it — re-fetch the overview, then switch separately.
     func acceptInvite(id: String) async throws {
-        var req = URLRequest(url: try url("/api/auth/invites/\(id)/accept"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = "{}".data(using: .utf8)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
+        try await request("/api/auth/invites/\(id)/accept", method: "POST", body: [String: String]())
     }
 
     /// Exchange the session token for a short-lived PowerSync token + endpoint.
     func fetchPowerSyncToken() async throws -> TokenResponse {
-        var req = URLRequest(url: try url("/api/powersync/token"))
-        authorize(&req)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(TokenResponse.self, from: data)
+        try await request("/api/powersync/token", as: TokenResponse.self)
     }
 
     struct CaptureResponse: Decodable {
@@ -254,25 +215,12 @@ struct WaffledAPI: Sendable {
 
     /// Parse free text into an intent via the server's pluggable-LLM endpoint.
     func capture(text: String) async throws -> CaptureResponse {
-        var req = URLRequest(url: try url("/api/capture"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["text": text])
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(CaptureResponse.self, from: data)
+        try await request("/api/capture", method: "POST", body: ["text": text], as: CaptureResponse.self)
     }
 
     /// Preload the model (fire-and-forget) so the first parse isn't a cold start.
     func warmCapture() async {
-        guard let endpoint = try? url("/api/capture/warm") else { return }
-        var req = URLRequest(url: endpoint)
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = "{}".data(using: .utf8)
-        _ = try? await URLSession.shared.data(for: req)
+        _ = try? await rawResponse("/api/capture/warm", method: "POST", body: [String: String](), auth: .bearerNoRefresh)
     }
 
     // MARK: capture Tier 2 (mutate — resolve → commit)
@@ -307,30 +255,19 @@ struct WaffledAPI: Sendable {
     /// call: `{ verb, targetKind, target: { description }, args }`.
     func resolveMutate(verb: String, targetKind: String?, description: String,
                        args: [String: JSONValue]) async throws -> ResolveResponse {
-        var req = URLRequest(url: try url("/api/capture/resolve"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String: JSONValue] = [
             "verb": .string(verb),
             "targetKind": targetKind.map(JSONValue.string) ?? .null,
             "target": .object(["description": .string(description)]),
             "args": .object(args),
         ]
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(ResolveResponse.self, from: data)
+        return try await request("/api/capture/resolve", method: "POST", body: body, as: ResolveResponse.self)
     }
 
     /// Apply a chosen mutate (body = the web `MutateCommand`). On 4xx/5xx throws a
     /// `CaptureCommitError` carrying the server's friendly `message`.
     func commitMutate(verb: String, targetKind: String?, targetId: String,
                       args: [String: JSONValue], meta: [String: JSONValue]?) async throws -> String {
-        var req = URLRequest(url: try url("/api/capture/commit"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var body: [String: JSONValue] = [
             "verb": .string(verb),
             "targetKind": targetKind.map(JSONValue.string) ?? .null,
@@ -338,8 +275,7 @@ struct WaffledAPI: Sendable {
             "args": .object(args),
         ]
         if let meta { body["meta"] = .object(meta) }
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
+        let (data, resp) = try await rawResponse("/api/capture/commit", method: "POST", body: body)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if (200..<300).contains(code) {
             return try Self.decoder.decode(CommitResult.self, from: data).message
@@ -380,13 +316,19 @@ struct WaffledAPI: Sendable {
     /// puts a Meal Builder plate in the slot instead of a recipe, and is how a planner
     /// drag relocates a plate (`scheduleMeal` deliberately *copies* a saved plate
     /// instead). A slot holds one or the other, never both.
+    /// `placeholder` types a no-recipe night and always sends its detail, so nil clears the line.
     func planMeal(date: String, mealType: String, recipeId: String?, title: String?,
-                  cookPersonId: String? = nil, mealId: String? = nil) async throws {
+                  cookPersonId: String? = nil, mealId: String? = nil,
+                  placeholder: (kind: String, detail: String?)? = nil) async throws {
         var body: [String: JSONValue] = ["date": .string(date), "mealType": .string(mealType)]
         if let recipeId { body["recipeId"] = .string(recipeId) }
         if let mealId { body["mealId"] = .string(mealId) }
         if let title { body["title"] = .string(title) }
         if let cookPersonId { body["cookPersonId"] = .string(cookPersonId) }
+        if let placeholder {
+            body["kind"] = .string(placeholder.kind)
+            body["detail"] = placeholder.detail.map(JSONValue.string) ?? .null
+        }
         try await send("POST", "/api/meals/plan", body: body)
     }
 
@@ -406,6 +348,13 @@ struct WaffledAPI: Sendable {
         let minutes: Int?
         let servings: Int?
         let note: String?
+        /// A saved plate the family picked for this night instead of a recipe (never AI-drafted).
+        /// Written through `MealPlanApply.Op.schedulePlate`. Last, so the memberwise init keeps
+        /// its existing call sites.
+        var mealId: String? = nil
+        /// A night picked by hand with no recipe (eating out, a typed dish) and its one line.
+        var kind: String? = nil
+        var detail: String? = nil
         var id: String { "\(date)|\(mealType)|\(title)" }
     }
 
@@ -434,15 +383,7 @@ struct WaffledAPI: Sendable {
         // "Try New Recipe" steering: specific dishes to feature + a novelty nudge.
         if let wantToTry, !wantToTry.isEmpty { body["wantToTry"] = .array(wantToTry.map { .string($0) }) }
         if let trySomethingNew, trySomethingNew { body["trySomethingNew"] = .bool(true) }
-        var req = URLRequest(url: try url("/api/meals/plan-week"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 120
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(PlanWeekResult.self, from: data)
+        return try await request("/api/meals/plan-week", method: "POST", body: body, timeout: 120, as: PlanWeekResult.self)
     }
 
     /// The result of an AI "plan my month" run: drafted nights (`suggestions`) plus the
@@ -456,34 +397,45 @@ struct WaffledAPI: Sendable {
         let error: String?
     }
 
+    /// The `/api/meals/plan-month` options. Empty collections and blank text are left out
+    /// of the body, so the server applies its own defaults.
+    struct PlanMonthRequest: Sendable {
+        var start: String
+        var weekdays: [Int]? = nil
+        var skipDates: [String]? = nil
+        var dates: [String]? = nil
+        var cookingFor: Int? = nil
+        var keepInMind: String? = nil
+        var useUp: [String]? = nil
+        var avoidTitles: [String]? = nil
+        var allowRepeats: Bool
+        var repeatGapDays: Int
+        var weekdayThemes: [String: String]? = nil
+        var weeknightMaxMin: Int? = nil
+        var leftovers: Bool
+
+        var body: [String: JSONValue] {
+            var body: [String: JSONValue] = ["start": .string(start)]
+            if let weekdays, !weekdays.isEmpty { body["weekdays"] = .array(weekdays.map { .int($0) }) }
+            if let skipDates, !skipDates.isEmpty { body["skipDates"] = .array(skipDates.map { .string($0) }) }
+            if let dates, !dates.isEmpty { body["dates"] = .array(dates.map { .string($0) }) }
+            if let cookingFor { body["cookingFor"] = .int(cookingFor) }
+            if let keepInMind, !keepInMind.isEmpty { body["keepInMind"] = .string(keepInMind) }
+            if let useUp, !useUp.isEmpty { body["useUp"] = .array(useUp.map { .string($0) }) }
+            if let avoidTitles, !avoidTitles.isEmpty { body["avoidTitles"] = .array(avoidTitles.map { .string($0) }) }
+            body["allowRepeats"] = .bool(allowRepeats)
+            body["repeatGapDays"] = .int(repeatGapDays)
+            if let weekdayThemes, !weekdayThemes.isEmpty { body["weekdayThemes"] = .object(weekdayThemes.mapValues { .string($0) }) }
+            if let weeknightMaxMin { body["weeknightMaxMin"] = .int(weeknightMaxMin) }
+            body["leftovers"] = .bool(leftovers)
+            return body
+        }
+    }
+
     /// Ask the LLM to draft a month of dinners as a rotation with guardrails (themes,
     /// repeat gap, weeknight time cap, leftovers). `dates` re-drafts specific nights.
-    func planMonth(start: String, weekdays: [Int]?, skipDates: [String]?, dates: [String]?,
-                   cookingFor: Int?, keepInMind: String?, useUp: [String]?, avoidTitles: [String]?,
-                   allowRepeats: Bool, repeatGapDays: Int, weekdayThemes: [String: String]?,
-                   weeknightMaxMin: Int?, leftovers: Bool) async throws -> PlanMonthResult {
-        var body: [String: JSONValue] = ["start": .string(start)]
-        if let weekdays, !weekdays.isEmpty { body["weekdays"] = .array(weekdays.map { .int($0) }) }
-        if let skipDates, !skipDates.isEmpty { body["skipDates"] = .array(skipDates.map { .string($0) }) }
-        if let dates, !dates.isEmpty { body["dates"] = .array(dates.map { .string($0) }) }
-        if let cookingFor { body["cookingFor"] = .int(cookingFor) }
-        if let keepInMind, !keepInMind.isEmpty { body["keepInMind"] = .string(keepInMind) }
-        if let useUp, !useUp.isEmpty { body["useUp"] = .array(useUp.map { .string($0) }) }
-        if let avoidTitles, !avoidTitles.isEmpty { body["avoidTitles"] = .array(avoidTitles.map { .string($0) }) }
-        body["allowRepeats"] = .bool(allowRepeats)
-        body["repeatGapDays"] = .int(repeatGapDays)
-        if let weekdayThemes, !weekdayThemes.isEmpty { body["weekdayThemes"] = .object(weekdayThemes.mapValues { .string($0) }) }
-        if let weeknightMaxMin { body["weeknightMaxMin"] = .int(weeknightMaxMin) }
-        body["leftovers"] = .bool(leftovers)
-        var req = URLRequest(url: try url("/api/meals/plan-month"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 120
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(PlanMonthResult.self, from: data)
+    func planMonth(_ plan: PlanMonthRequest) async throws -> PlanMonthResult {
+        try await request("/api/meals/plan-month", method: "POST", body: plan.body, timeout: 120, as: PlanMonthResult.self)
     }
 
     struct RecipeRef: Decodable { let id: String; let title: String? }
@@ -509,7 +461,7 @@ struct WaffledAPI: Sendable {
         let servings: Int?
         let imageUrl: String?
         let sourceName: String?
-        let isFavorite: Bool
+        var isFavorite: Bool
         let cookedCount: Int
         let lastCookedAt: String?
         let mealType: String?
@@ -527,6 +479,14 @@ struct WaffledAPI: Sendable {
         let notes: String?            // markdown source notes (read-only)
         let userNotes: String?        // user's own notes (top-level column)
         let overrides: RecipeOverrides?
+        // Cookbook fields. `var` with a default so they still decode (a `let` with a value
+        // is skipped) and the memberwise init keeps compiling. The last three arrive from
+        // GET, POST and PATCH /api/recipes[/:id] and Mark cooked; see `keepingExtras(from:)`.
+        var course: String? = nil
+        var toTry: Bool? = nil
+        var ratings: CookbookRatings? = nil
+        var collectionIds: [String]? = nil
+        var meals: LossyList<CookbookMealCard>? = nil
     }
 
     /// The user-owned override blob layered over the markdown source. `PATCH
@@ -833,6 +793,15 @@ struct WaffledAPI: Sendable {
         let toBuy: Int
         let toBuyNames: [String]
         let recipes: [MealDishDTO]
+        /// Fixed and pool slots in one order; a planned night's pool slots carry its picks.
+        /// Nil from a server that predates slots.
+        var slots: [MealSlotDTO]? = nil
+        /// Set on a planned night's copy: the template it was scheduled from.
+        var templateId: String? = nil
+        /// Inherited from the fixed recipes.
+        var tags: [String]? = nil
+        var cookedCount: Int? = nil
+        var lastCookedOn: String? = nil
 
         func dishes(role: String) -> [MealDishDTO] { recipes.filter { $0.role == role } }
 
@@ -854,6 +823,41 @@ struct WaffledAPI: Sendable {
                                 toBuy: 0, toBuyNames: [])
                 })
         }
+    }
+
+    /// One `slots[]` item of a meal: a fixed dish (`id` = its recipe id) or a pool slot.
+    struct MealSlotDTO: Decodable, Hashable, Sendable {
+        struct Pick: Decodable, Hashable, Sendable {
+            let index: Int?
+            let recipeId: String
+            let title: String?
+            let emoji: String?
+            let locked: Bool?
+        }
+        struct PoolRecipe: Decodable, Hashable, Sendable {
+            let id: String
+            let title: String?
+            let emoji: String?
+        }
+        /// `fixed` | `pool`
+        let kind: String
+        let role: String?
+        let sortOrder: Int?
+        let recipeId: String?
+        let picks: [Pick]?
+        var id: String? = nil
+        var title: String? = nil
+        var emoji: String? = nil
+        var pickCount: Int? = nil
+        var pool: MealPool? = nil
+        var avoidLastPick: Bool? = nil
+        var poolRecipes: [PoolRecipe]? = nil
+    }
+
+    /// One slot this build can't read is dropped, not the whole meal.
+    fileprivate struct LossySlot: Decodable {
+        let slot: MealSlotDTO?
+        init(from decoder: Decoder) throws { slot = try? MealSlotDTO(from: decoder) }
     }
 
     /// What `POST /api/meals/:id/schedule` answers with.
@@ -1009,6 +1013,27 @@ struct WaffledAPI: Sendable {
         let meal: MealSlot?
         let recipe: RecipeInfo?
         let cook: Cook?
+        /// `recipe|meal|leftovers|eating_out|try_new|note`, the subtitle, `planned|cooked`,
+        /// and the night expanded into recipes (fixed dishes + pool picks). `var` with a
+        /// nil default so a pre-redesign server and the memberwise callers both still work.
+        var kind: String? = nil
+        var detail: String? = nil
+        var status: String? = nil
+        var dishes: [NightDish]? = nil
+
+        /// One recipe on a planned night. `source` is `recipe|fixed|pick`.
+        struct NightDish: Decodable, Hashable, Sendable {
+            let recipeId: String
+            let title: String?
+            let emoji: String?
+            let imageUrl: String?
+            let course: String?
+            let role: String?
+            let source: String
+            let slotId: String?
+            let pickIndex: Int?
+            let locked: Bool?
+        }
 
         /// The plate behind a meal-backed slot, carrying its dishes so the week grid and
         /// the kiosk card can render "BBQ Sunday · 4 dishes" instead of an empty slot.
@@ -1101,10 +1126,24 @@ struct WaffledAPI: Sendable {
     /// window past one week — the month grid fetches 42. Omitted → the server's default of
     /// 7.
     func mealsWeek(start: String, days: Int? = nil) async throws -> [WeekEntryDTO] {
-        struct Resp: Decodable { let entries: [WeekEntryDTO] }
-        var path = "/api/meals/week?start=\(start)"
-        if let days { path += "&days=\(days)" }
-        return try await getJSON(path, as: Resp.self).entries
+        try await mealsWeekPlan(start: start, days: days, grocery: false).entries
+    }
+
+    /// What the week still has to buy. Nil with the Lists module off.
+    struct GroceryCountDTO: Decodable, Equatable, Sendable {
+        let weekStart: String
+        let toBuy: Int
+    }
+
+    struct MealsWeekDTO: Decodable, Sendable {
+        let start: String?
+        let entries: [WeekEntryDTO]
+        let grocery: GroceryCountDTO?
+    }
+
+    /// The Plan's read: `grocery` asks for the week's to-buy count alongside the entries.
+    func mealsWeekPlan(start: String, days: Int? = nil, grocery: Bool) async throws -> MealsWeekDTO {
+        try await getJSON(MealsWeekRequest.path(start: start, days: days, grocery: grocery), as: MealsWeekDTO.self)
     }
 
     func choresToday() async throws -> [PersonChoresDTO] {
@@ -1633,9 +1672,10 @@ struct WaffledAPI: Sendable {
             let avatarEmoji, colorHex, birthday, dietaryNotes: String?
             let showOnKiosk: Bool
             let hasLogin: Bool
+            /// Admin-or-self only: absent for other members when the caller isn't an admin.
             let loginEmail: String?
-            let hasPassword: Bool
-            let hasPin: Bool
+            let hasPassword: Bool?
+            let hasPin: Bool?
             let isOwner: Bool
         }
     }
@@ -2175,7 +2215,7 @@ struct WaffledAPI: Sendable {
 
     /// The household's kiosk-visible profiles (device-authed).
     func kioskProfiles() async throws -> KioskProfiles {
-        try await deviceGet("/api/kiosk/profiles", as: KioskProfiles.self)
+        try await request("/api/kiosk/profiles", auth: .device(), as: KioskProfiles.self)
     }
 
     /// Claim a profile (device-authed), optionally with a PIN. On success returns that
@@ -2187,7 +2227,8 @@ struct WaffledAPI: Sendable {
         // device token, so retrying re-submits the PIN and burns an attempt against the
         // lockout. A genuinely stale device token is refreshed by the profiles poll long
         // before a claim.
-        let (data, resp) = try await deviceSend("POST", "/api/kiosk/profile/\(personId)", body: body, retryOn401: false)
+        let (data, resp) = try await rawResponse("/api/kiosk/profile/\(personId)", method: "POST", body: body,
+                                                 auth: .device(retryOn401: false))
         let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
         switch code {
         case 200..<300: return try Self.decoder.decode(KioskClaim.self, from: data)
@@ -2200,12 +2241,12 @@ struct WaffledAPI: Sendable {
 
     /// Name this device from the kiosk itself (device-authed) — e.g. right after pairing.
     func setKioskDeviceLabel(_ label: String) async throws {
-        _ = try await deviceSend("PUT", "/api/kiosk/device/label", body: ["label": .string(label)])
+        _ = try await rawResponse("/api/kiosk/device/label", method: "PUT", body: ["label": JSONValue.string(label)], auth: .device())
     }
 
     /// Liveness ping so the admin device list shows this kiosk as active (device-authed).
     func kioskHeartbeat() async {
-        _ = try? await deviceSend("POST", "/api/kiosk/heartbeat", body: [:])
+        _ = try? await rawResponse("/api/kiosk/heartbeat", method: "POST", body: [String: JSONValue](), auth: .device())
     }
 
     /// The server's error CODE off a failure body (`{ "error": "NoHousehold", … }`).
@@ -2218,18 +2259,6 @@ struct WaffledAPI: Sendable {
     // device-token request helpers
     private static func intField(_ data: Data, _ key: String) -> Int? {
         ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?[key] as? Int
-    }
-    private func deviceGet<T: Decodable>(_ path: String, as: T.Type) async throws -> T {
-        let (data, resp) = try await deviceFetch(URLRequest(url: try url(path)))
-        try check(resp, data)
-        return try Self.decoder.decode(T.self, from: data)
-    }
-    private func deviceSend(_ method: String, _ path: String, body: [String: JSONValue], retryOn401: Bool = true) async throws -> (Data, URLResponse) {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = method
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(body)
-        return try await deviceFetch(req, retryOn401: retryOn401)
     }
     /// Run a device-authed request, refreshing the device token once on a 401. Callers
     /// where a 401 is a *business* outcome (a wrong PIN on claim) pass `retryOn401:
@@ -2796,6 +2825,12 @@ struct WaffledAPI: Sendable {
             self.listType = listType; self.itemCount = itemCount
         }
 
+        /// The grocery list by type, so a shortcut opens the board directly
+        /// (ListDetailView loads the grocery board by type, not by id).
+        static func grocery(itemCount: Int) -> ListSummary {
+            ListSummary(id: "grocery", name: "Grocery", emoji: "🛒", listType: "grocery", itemCount: itemCount)
+        }
+
         private enum CodingKeys: String, CodingKey { case id, name, emoji, listType, itemCount }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -2839,6 +2874,8 @@ struct WaffledAPI: Sendable {
         /// presence-only, so the row stays on the list and stays checkable: this FLAGS, it
         /// never filters.
         var pantry: PantryHit?
+        /// The recipes this row comes from (grocery board only); empty for a hand-added row.
+        var sources: [GrocerySourceDTO]? = nil
         struct PantryHit: Decodable, Sendable, Equatable {
             /// The pantry item's own name — matching is fuzzy, so this can differ from the
             /// row's ("Peas" matched by "Frozen peas").
@@ -2859,6 +2896,15 @@ struct WaffledAPI: Sendable {
         /// must compare against THIS, not `quantity`: "1 1/2 lb" vs "1½ lb" makes every
         /// tap-away look like an edit.
         var editableQuantity: String { quantityInput ?? quantity ?? "" }
+    }
+
+    /// Where a grocery row comes from: the recipe, the planned meal it's on, and whether it
+    /// was that night's shuffled pick.
+    struct GrocerySourceDTO: Decodable, Sendable, Hashable {
+        let recipeId: String
+        let title: String
+        var mealTitle: String? = nil
+        var pick: Bool? = nil
     }
 
     /// The grocery board: items tagged with aisle + the meals that need them, this week's
@@ -2917,6 +2963,8 @@ struct WaffledAPI: Sendable {
                 let title: String?
                 let emoji: String?
                 let role: String
+                /// `fixed` | `pick` (a night's shuffled pick).
+                var source: String? = nil
                 var id: String { recipeId }
             }
         }
@@ -3951,13 +3999,7 @@ struct WaffledAPI: Sendable {
 
     /// Forward a batch of queued local writes to the server's CRUD sink.
     func uploadCrud(_ ops: [CrudOpDTO]) async throws {
-        var req = URLRequest(url: try url("/api/powersync/crud"))
-        req.httpMethod = "POST"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(["ops": ops])
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
+        try await request("/api/powersync/crud", method: "POST", body: ["ops": ops])
     }
 
     // MARK: - Rhythms (the things that should keep happening)
@@ -4203,75 +4245,83 @@ struct WaffledAPI: Sendable {
 
     // MARK: helpers
 
-    // THE SIX HELPERS BELOW ARE INTERNAL, NOT PRIVATE, and it is load-bearing. Weekly
+    // THE TRANSPORT BELOW IS INTERNAL, NOT PRIVATE, and it is load-bearing. Weekly
     // Planning's reads live in their own files under `Features/Planning/API/` and extend
     // `WaffledAPI` to reach exactly this plumbing: one `url(path:)`, one auth header, one
     // 401-refresh, one decoder. Private would mean each of those hand-rolling its own
     // request building, which is how two clients of the same API start disagreeing about
     // what a 401 means.
-    /// POST/PATCH a JSON body to `path`, throwing on non-2xx. The response body is ignored
-    /// — capture commits only care that the write succeeded.
+
+    enum Auth {
+        /// The signed-in user's bearer, refreshed once on a 401 (`perform`).
+        case user
+        /// The user's bearer with no refresh — fire-and-forget calls that must not rotate tokens.
+        case bearerNoRefresh
+        /// The kiosk device token; a 401 refreshes it unless it's a business outcome.
+        case device(retryOn401: Bool = true)
+        /// Public endpoints (login, status) — no header, no refresh.
+        case anonymous
+    }
+
+    /// Send one request and decode the 2xx JSON body; throws `APIError.http` otherwise.
+    func request<T: Decodable>(_ path: String, method: String = "GET", body: (any Encodable)? = nil,
+                               timeout: TimeInterval? = nil, auth: Auth = .user, as: T.Type) async throws -> T {
+        let data = try await request(path, method: method, body: body, timeout: timeout, auth: auth)
+        return try Self.decoder.decode(T.self, from: data)
+    }
+
+    /// Send one request, throwing on non-2xx; the body is returned for callers that want it.
+    @discardableResult
+    func request(_ path: String, method: String = "GET", body: (any Encodable)? = nil,
+                 timeout: TimeInterval? = nil, auth: Auth = .user) async throws -> Data {
+        let (data, resp) = try await rawResponse(path, method: method, body: body, timeout: timeout, auth: auth)
+        try check(resp, data)
+        return data
+    }
+
+    /// Send one request without checking the status — for callers that map error bodies.
+    func rawResponse(_ path: String, method: String = "GET", body: (any Encodable)? = nil,
+                     timeout: TimeInterval? = nil, auth: Auth = .user) async throws -> (Data, URLResponse) {
+        var req = URLRequest(url: try url(path))
+        req.httpMethod = method
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try Self.encoder.encode(body)
+        }
+        if let timeout { req.timeoutInterval = timeout }
+        switch auth {
+        case .user:
+            authorize(&req)
+            return try await perform(req)
+        case .bearerNoRefresh:
+            authorize(&req)
+            return try await URLSession.shared.data(for: req)
+        case .device(let retryOn401):
+            return try await deviceFetch(req, retryOn401: retryOn401)
+        case .anonymous:
+            return try await URLSession.shared.data(for: req)
+        }
+    }
+
+    // Verb-shaped shorthands over `request`, kept for their ~300 call sites.
     func send(_ method: String, _ path: String, body: [String: JSONValue]) async throws {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = method
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
+        try await request(path, method: method, body: body)
     }
-
-    /// POST/PATCH a JSON body and decode the JSON response, throwing on non-2xx.
     func sendReturning<T: Decodable>(_ method: String, _ path: String, body: [String: JSONValue], as: T.Type) async throws -> T {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = method
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(T.self, from: data)
+        try await request(path, method: method, body: body, as: T.self)
     }
-
-    /// PATCH an arbitrary Encodable body and decode the JSON response. Nil optionals are
-    /// omitted (`encodeIfPresent`), so only the fields you set are sent.
+    /// Nil optionals are omitted (`encodeIfPresent`), so only the fields you set are sent.
     func patchEncodable<B: Encodable, T: Decodable>(_ path: String, body: B, as: T.Type) async throws -> T {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = "PATCH"
-        authorize(&req)
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONEncoder().encode(body)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(T.self, from: data)
+        try await request(path, method: "PATCH", body: body, as: T.self)
     }
-
-    /// POST/PATCH (no body) and decode the JSON response, throwing on non-2xx.
     func sendJSON<T: Decodable>(_ method: String, _ path: String, as: T.Type) async throws -> T {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = method
-        authorize(&req)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(T.self, from: data)
+        try await request(path, method: method, as: T.self)
     }
-
-    /// GET `path` and decode the JSON body, throwing on non-2xx.
     func getJSON<T: Decodable>(_ path: String, as: T.Type) async throws -> T {
-        var req = URLRequest(url: try url(path))
-        authorize(&req)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
-        return try Self.decoder.decode(T.self, from: data)
+        try await request(path, as: T.self)
     }
-
-    /// DELETE `path`, throwing on non-2xx (204 is success).
     func delete(_ path: String) async throws {
-        var req = URLRequest(url: try url(path))
-        req.httpMethod = "DELETE"
-        authorize(&req)
-        let (data, resp) = try await perform(req)
-        try check(resp, data)
+        try await request(path, method: "DELETE")
     }
 
     private func url(_ path: String) throws -> URL {
@@ -4334,5 +4384,36 @@ struct WaffledAPI: Sendable {
 
     func updates() async throws -> UpdateInfo {
         try await getJSON("/api/updates", as: UpdateInfo.self)
+    }
+}
+
+// In an extension so `MealDTO` keeps its memberwise init.
+extension WaffledAPI.MealDTO {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, servings, isSaved, createdBy, createdAt, recipeCount, emojis, totalMinutes
+        case onHand, toBuy, toBuyNames, recipes, slots, templateId, tags, cookedCount, lastCookedOn
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try c.decode(String.self, forKey: .id),
+            name: try c.decode(String.self, forKey: .name),
+            servings: try c.decode(Int.self, forKey: .servings),
+            isSaved: try c.decode(Bool.self, forKey: .isSaved),
+            createdBy: try c.decodeIfPresent(String.self, forKey: .createdBy),
+            createdAt: try c.decode(String.self, forKey: .createdAt),
+            recipeCount: try c.decode(Int.self, forKey: .recipeCount),
+            emojis: try c.decode([String].self, forKey: .emojis),
+            totalMinutes: try c.decodeIfPresent(Int.self, forKey: .totalMinutes),
+            onHand: try c.decodeIfPresent(WaffledAPI.OnHandCount.self, forKey: .onHand),
+            toBuy: try c.decode(Int.self, forKey: .toBuy),
+            toBuyNames: try c.decode([String].self, forKey: .toBuyNames),
+            recipes: try c.decode([WaffledAPI.MealDishDTO].self, forKey: .recipes),
+            slots: (try? c.decodeIfPresent([WaffledAPI.LossySlot].self, forKey: .slots))?.map { $0.compactMap(\.slot) },
+            templateId: (try? c.decodeIfPresent(String.self, forKey: .templateId)) ?? nil,
+            tags: (try? c.decodeIfPresent([String].self, forKey: .tags)) ?? nil,
+            cookedCount: (try? c.decodeIfPresent(Int.self, forKey: .cookedCount)) ?? nil,
+            lastCookedOn: (try? c.decodeIfPresent(String.self, forKey: .lastCookedOn)) ?? nil)
     }
 }

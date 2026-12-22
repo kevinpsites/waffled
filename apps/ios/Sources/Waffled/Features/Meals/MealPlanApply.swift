@@ -17,8 +17,83 @@ enum MealPlanApply {
         /// Upsert one night. `recipeId` and `title` are mutually exclusive: a card backed
         /// by a recipe sends the id, a free-text card sends the words.
         case set(date: String, mealType: String, recipeId: String?, title: String?)
+        /// A night with no recipe (eating out, leftovers, try something new): its typed kind
+        /// and one-line detail. A nil detail clears the line the night had.
+        case placeholder(date: String, mealType: String, kind: String, title: String, detail: String?)
+        /// Put a plate on a night through `POST /api/meals/:id/schedule`, which copies a SAVED
+        /// plate so editing this night never rewrites the library one.
+        case schedulePlate(mealId: String, date: String, mealType: String)
         case clear(date: String, mealType: String)
         case rebuild(weekStart: String)
+    }
+
+    /// What a picker handed back for one slot.
+    enum Pick: Equatable, Sendable {
+        case recipe(String)
+        case plate(String)
+    }
+
+    /// The write for a calendar pick — the same plate rule the planners' apply uses.
+    static func pick(_ choice: Pick, date: String, mealType: String) -> Op {
+        switch choice {
+        case let .recipe(id): return .set(date: date, mealType: mealType, recipeId: id, title: nil)
+        case let .plate(id): return .schedulePlate(mealId: id, date: date, mealType: mealType)
+        }
+    }
+
+    /// A planner night picked as a whole plate in "choose it yourself".
+    static func plateCard(date: String, mealType: String, meal: WaffledAPI.MealDTO, servings: Int) -> WaffledAPI.PlanCardDTO {
+        WaffledAPI.PlanCardDTO(date: date, mealType: mealType, title: meal.name, recipeId: nil, emoji: "🍽️",
+                               minutes: meal.totalMinutes, servings: meal.servings > 0 ? meal.servings : servings,
+                               note: "Your pick", mealId: meal.id)
+    }
+
+    /// The drafted night, replaced by what the planner's picker (`PlanPickerSheet`) handed back.
+    /// Nil when it names a recipe or meal the planner hasn't loaded, rather than a wrong dish.
+    static func pickedCard(
+        _ choice: PlanSlotPick.Choice, onto c: WaffledAPI.PlanCardDTO,
+        recipes: [WaffledAPI.RecipeSummary], meals: [WaffledAPI.MealDTO]
+    ) -> WaffledAPI.PlanCardDTO? {
+        let servings = c.servings ?? 0
+        switch choice {
+        case .recipe(let id):
+            guard let r = recipes.first(where: { $0.id == id }) else { return nil }
+            return WaffledAPI.PlanCardDTO(date: c.date, mealType: c.mealType, title: r.title, recipeId: r.id, emoji: r.emoji,
+                                          minutes: r.cookTimeMinutes, servings: c.servings, note: "Your pick")
+        case .meal(let id):
+            guard let m = meals.first(where: { $0.id == id }) else { return nil }
+            return plateCard(date: c.date, mealType: c.mealType, meal: m, servings: servings)
+        case let .placeholder(kind, detail):
+            let line = detail?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let kept = line?.isEmpty == false ? line : nil
+            return WaffledAPI.PlanCardDTO(date: c.date, mealType: c.mealType, title: kind.label, recipeId: nil, emoji: kind.emoji,
+                                          minutes: nil, servings: c.servings, note: kept ?? "Your pick",
+                                          kind: kind.rawValue, detail: kept)
+        case .typed(let text):
+            return WaffledAPI.PlanCardDTO(date: c.date, mealType: c.mealType, title: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                                          recipeId: nil, emoji: PlanEntryKind.note.emoji, minutes: nil, servings: c.servings,
+                                          note: "Your pick", kind: PlanEntryKind.note.rawValue)
+        }
+    }
+
+    /// Where a drafted dish comes from. A night with no recipe on purpose has none: it isn't a
+    /// "✨ New dish" to go and find.
+    static func sourceTag(_ c: WaffledAPI.PlanCardDTO) -> String? {
+        if c.mealId != nil { return "🍽️ Saved meal" }
+        if c.recipeId != nil { return "📖 From library" }
+        return c.kind == nil ? "✨ New dish" : nil
+    }
+
+    /// Exchange the dishes on two nights; the dates stay put. Every field naming the dish moves
+    /// together, or a plate's id stays behind on the old night under the new night's title.
+    static func swapDishes(_ cards: [WaffledAPI.PlanCardDTO], _ a: String, _ b: String) -> [WaffledAPI.PlanCardDTO] {
+        guard let ca = cards.first(where: { $0.date == a }), let cb = cards.first(where: { $0.date == b }) else { return cards }
+        func move(_ dish: WaffledAPI.PlanCardDTO, onto night: WaffledAPI.PlanCardDTO) -> WaffledAPI.PlanCardDTO {
+            WaffledAPI.PlanCardDTO(date: night.date, mealType: night.mealType, title: dish.title, recipeId: dish.recipeId,
+                                   emoji: dish.emoji, minutes: dish.minutes, servings: dish.servings, note: dish.note,
+                                   mealId: dish.mealId, kind: dish.kind, detail: dish.detail)
+        }
+        return cards.map { $0.date == a ? move(cb, onto: $0) : $0.date == b ? move(ca, onto: $0) : $0 }
     }
 
     /// "Plan my week": every drafted night is written, then the grocery weeks those dates
@@ -55,7 +130,11 @@ enum MealPlanApply {
     }
 
     private static func setOp(_ card: WaffledAPI.PlanCardDTO) -> Op {
-        .set(date: card.date, mealType: card.mealType,
+        if let mealId = card.mealId { return .schedulePlate(mealId: mealId, date: card.date, mealType: card.mealType) }
+        if card.recipeId == nil, let kind = card.kind {
+            return .placeholder(date: card.date, mealType: card.mealType, kind: kind, title: card.title, detail: card.detail)
+        }
+        return .set(date: card.date, mealType: card.mealType,
              recipeId: card.recipeId,
              title: card.recipeId == nil ? card.title : nil)
     }

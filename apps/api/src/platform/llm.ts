@@ -7,6 +7,7 @@
 import config from './config'
 import { query } from './db'
 import { log } from './logger'
+import { readHouseholdSettings } from './household-settings'
 
 export type Provider = 'anthropic' | 'openai' | 'ollama' | 'heuristic'
 export const PROVIDERS: Provider[] = ['anthropic', 'openai', 'ollama', 'heuristic']
@@ -33,11 +34,7 @@ export function defaultModel(p: Provider): string | null {
 
 // ── Per-household selection (households.settings.ai) ─────────────────────────
 export async function getAiConfig(householdId: string): Promise<{ provider: Provider; model: string | null }> {
-  const { rows } = await query<{ settings: { ai?: { provider?: string; model?: string | null } } | null }>(
-    `select settings from households where id = $1`,
-    [householdId]
-  )
-  const ai = rows[0]?.settings?.ai
+  const ai = ((await readHouseholdSettings(householdId)).ai as { provider?: string; model?: string | null } | undefined)
   const provider = (PROVIDERS as string[]).includes(ai?.provider ?? '') ? (ai!.provider as Provider) : 'heuristic'
   // A stored empty/blank model (e.g. persisted by an earlier build that resolved the
   // default to "") must fall back to the provider default, not stay "".

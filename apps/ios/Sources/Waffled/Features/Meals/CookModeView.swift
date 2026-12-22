@@ -81,6 +81,8 @@ struct CookModeView: View {
     @Environment(CookSessionStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @State private var showOverview = false
+    /// Mark cooked's rate-and-note sheet.
+    @State private var rating = false
 
     /// One ticker drives every timer's countdown + fire detection.
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -94,7 +96,7 @@ struct CookModeView: View {
     private var alarm: TimerAlarm { store.alarm }
 
     private var step: WaffledAPI.RecipeStepDTO? { steps.indices.contains(store.index) ? steps[store.index] : nil }
-    private var isLast: Bool { store.index >= steps.count - 1 }
+
     private var progress: Double { steps.isEmpty ? 0 : Double(store.index + 1) / Double(steps.count) }
     private var isKiosk: Bool { DeviceExperience.current == .kiosk }
     /// Big across-the-kitchen type — larger on the iPad wall display than the phone.
@@ -175,6 +177,11 @@ struct CookModeView: View {
             if phase == .active { refreshFiring() }
         }
         .sheet(isPresented: $showOverview) { allIngredientsSheet }
+        // Cancel leaves you on the last step with nothing logged; after a log, closing
+        // the sheet ends Cook mode (see CookSessionStore.completeAfterLog).
+        .sheet(isPresented: $rating, onDismiss: { store.completeAfterLog() }) {
+            RateAndNoteSheet(recipeTitle: title, mode: .log, draft: CookDraft(date: Date())) { await store.logCook($0) }
+        }
     }
 
     // MARK: the plate's dishes
@@ -239,10 +246,13 @@ struct CookModeView: View {
     @ViewBuilder private var dishTabs: some View {
         if store.dishes.count > 1 {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(store.dishes) { dish in
-                        Button { withAnimation { store.switchToDish(dish.id) } } label: { dishTab(dish) }
-                            .buttonStyle(.plain)
+                // Ticks so each tab's soonest timer counts down live.
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    HStack(spacing: 8) {
+                        ForEach(store.dishes) { dish in
+                            Button { withAnimation { store.switchToDish(dish.id) } } label: { dishTab(dish) }
+                                .buttonStyle(.plain)
+                        }
                     }
                 }
                 .padding(.horizontal, 20).padding(.bottom, 10)
@@ -250,26 +260,32 @@ struct CookModeView: View {
         }
     }
 
+    /// The dish, its progress ("step 2 of 5" / "not started" / "✓ done") and its soonest
+    /// running timer.
     private func dishTab(_ dish: CookDish) -> some View {
         let isOn = dish.id == store.activeDishId
-        let running = store.dishTimers(dish.id).count
-        return HStack(spacing: 6) {
+        let soonest = store.dishTimers(dish.id).filter { $0.running }.min { $0.remaining < $1.remaining }
+        return VStack(alignment: .leading, spacing: 2) {
             Text(dish.title)
                 .font(.system(size: isKiosk ? 16 : 14, weight: .bold)).lineLimit(1)
-            if running > 0 {
-                HStack(spacing: 3) {
-                    Image(systemName: "timer").font(.system(size: 10, weight: .bold))
-                    Text("\(running)").font(.system(size: 11, weight: .heavy)).monospacedDigit()
+            HStack(spacing: 5) {
+                Text(store.status(of: dish.id)).font(.system(size: 12, weight: .medium))
+                if let t = soonest {
+                    HStack(spacing: 3) {
+                        Image(systemName: "timer").font(.system(size: 10, weight: .bold))
+                        Text(CookTimer.mmss(t.remaining)).font(.system(size: 12, weight: .heavy)).monospacedDigit()
+                    }
+                    // WF.onInk, not .white: WF.ink flips to a warm off-white in dark mode.
+                    .foregroundStyle(isOn ? WF.onInk : WF.primaryD)
                 }
-                // WF.onInk, not .white: WF.ink flips to a warm off-white in dark mode.
-                .foregroundStyle(isOn ? WF.onInk : WF.primaryD)
             }
+            .opacity(0.85)
         }
         .foregroundStyle(isOn ? WF.onInk : WF.ink2)
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .padding(.horizontal, 14).padding(.vertical, 7)
         .background(isOn ? WF.ink : WF.panel)
-        .clipShape(Capsule())
-        .contentShape(Capsule())
+        .clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
     }
 
     // MARK: step content
@@ -329,6 +345,21 @@ struct CookModeView: View {
                     .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                     .background(WF.panel).clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
             }
+            lastTimeNote
+        }
+    }
+
+    /// The dish's latest cook note, on its first step only.
+    @ViewBuilder private var lastTimeNote: some View {
+        if store.index == 0, let id = store.activeDishId, let note = store.lastNotes[id] {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionLabel(text: "Note from last time")
+                Text("\(note.dateLabel): \(note.text)")
+                    .font(.system(size: isKiosk ? 19 : 16)).foregroundStyle(WF.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(WF.panel).clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
         }
     }
 
@@ -633,23 +664,30 @@ struct CookModeView: View {
             }
             .buttonStyle(.plain).opacity(store.index == 0 ? 0.4 : 1).disabled(store.index == 0)
 
-            if isLast {
-                Button { store.finish() } label: {
-                    Text("✓ Finish & mark cooked").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+            switch store.primaryAction {
+            case .markCooked:
+                Button { rating = true } label: {
+                    Text("Mark cooked").font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).padding(.vertical, 15)
                         .background(WF.primary).clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
                 }
                 .buttonStyle(.plain)
-            } else {
-                Button { withAnimation { store.index = min(steps.count - 1, store.index + 1) } } label: {
-                    Text("Next").font(.system(size: 16, weight: .bold)).foregroundStyle(WF.onInk)
-                        .frame(maxWidth: .infinity).padding(.vertical, 15)
-                        .background(WF.ink).clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
-                }
-                .buttonStyle(.plain)
+            case .nextDish:
+                navButton("Next dish") { store.finishDish() }
+            case .next:
+                navButton("Next") { store.index = min(steps.count - 1, store.index + 1) }
             }
         }
         .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 16)
+    }
+
+    private func navButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button { withAnimation { action() } } label: {
+            Text(label).font(.system(size: 16, weight: .bold)).foregroundStyle(WF.onInk)
+                .frame(maxWidth: .infinity).padding(.vertical, 15)
+                .background(WF.ink).clipShape(RoundedRectangle(cornerRadius: WF.rMD, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     /// The recipe overview: every step (tap to jump to it) and the full ingredient

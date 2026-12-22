@@ -4,10 +4,11 @@
 // chosen person's Google write-target calendar (5.4). Behaviour is per-household
 // settings (households.settings.meals): whether to add at all, whether to push to
 // Google, whose calendar, who's invited, and the time each meal type lands at.
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { resolveWriteTarget, pushEventNow } from '../calendar/calendar-sync.service'
 import { softDeleteEvent } from '../events/events'
 import type { Tenant } from '../households/households'
+import { log } from '../../platform/logger'
 
 const MEAL_LABEL: Record<string, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snack' }
 const DEFAULT_TIMES: Record<string, string> = { breakfast: '08:00', lunch: '12:00', dinner: '18:00', snack: '15:00' }
@@ -97,13 +98,18 @@ const ENTRY_SQL = `select mpe.id, to_char(mpe.date,'YYYY-MM-DD') as date, mpe.me
                      left join meals ml on ml.id = mpe.meal_id and ml.deleted_at is null
                     where mpe.household_id = $1 and mpe.id = $2 and mpe.deleted_at is null`
 
-// The dishes on a plate, in plate order — the calendar event names them all.
+// The dishes on a plate, in plate order (fixed dishes and the night's picks) — the
+// calendar event names them all.
 async function mealDishes(mealId: string): Promise<Array<{ title: string; emoji: string | null }>> {
   const { rows } = await query<{ title: string | null; emoji: string | null }>(
-    `select r.title, r.emoji from meal_recipes mr
-       join recipes r on r.id = mr.recipe_id and r.deleted_at is null
-      where mr.meal_id = $1
-      order by mr.sort_order, r.title`,
+    `select r.title, r.emoji from (
+         select mr.recipe_id, mr.sort_order, 0 as pick_order from meal_recipes mr where mr.meal_id = $1
+         union all
+         select p.recipe_id, s.sort_order, p.pick_index + 1 from meal_pool_slots s
+           join meal_pool_picks p on p.slot_id = s.id where s.meal_id = $1
+       ) d
+       join recipes r on r.id = d.recipe_id and r.deleted_at is null
+      order by d.sort_order, d.pick_order, r.title`,
     [mealId]
   )
   return rows.filter((r): r is { title: string; emoji: string | null } => !!r.title)
@@ -165,9 +171,7 @@ export async function syncMealEventForEntry(tenant: Tenant, entryId: string): Pr
     participantIds = ps.rows.map((r) => r.id)
   }
 
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  const eventId = await withTransaction(async (client) => {
     let eventId = e.event_id
     if (eventId) {
       const upd = await client.query<{ id: string }>(
@@ -204,16 +208,11 @@ export async function syncMealEventForEntry(tenant: Tenant, entryId: string): Pr
     for (const pid of [...new Set(participantIds)]) {
       await client.query(`insert into event_participants (household_id, event_id, person_id) values ($1,$2,$3)`, [tenant.householdId, eventId, pid])
     }
-    await client.query('commit')
-    // Push outside the transaction; a failure is recorded as push_failed and
-    // retried on the next sync — never fails the meal-plan write.
-    if (calendarId) await pushEventNow(tenant.householdId, eventId).catch(() => {})
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+    return eventId
+  })
+  // Push outside the transaction; a failure is recorded as push_failed and
+  // retried on the next sync — never fails the meal-plan write.
+  if (calendarId) await pushEventNow(tenant.householdId, eventId).catch((err) => log.warn('meal event push failed', { eventId, err }))
 }
 
 // Drop the companion event for a meal (soft-delete + mirror the Google delete).
@@ -269,9 +268,7 @@ export async function syncPrepReminderForEntry(tenant: Tenant, entryId: string):
     participantIds = ps.rows.map((r) => r.id)
   }
 
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  const eventId = await withTransaction(async (client) => {
     let eventId: string | null = existingId
     if (eventId) {
       const upd = await client.query<{ id: string }>(
@@ -307,14 +304,9 @@ export async function syncPrepReminderForEntry(tenant: Tenant, entryId: string):
     for (const pid of [...new Set(participantIds)]) {
       await client.query(`insert into event_participants (household_id, event_id, person_id) values ($1,$2,$3)`, [tenant.householdId, eventId, pid])
     }
-    await client.query('commit')
-    if (calendarId) await pushEventNow(tenant.householdId, eventId).catch(() => {})
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+    return eventId
+  })
+  if (calendarId) await pushEventNow(tenant.householdId, eventId).catch((err) => log.warn('meal event push failed', { eventId, err }))
 }
 
 // Drop the thaw/prep reminder for a meal (soft-delete + mirror the Google delete).

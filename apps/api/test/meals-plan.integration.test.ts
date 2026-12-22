@@ -159,6 +159,18 @@ describe('shuffle week (no AI provider)', () => {
     expect(body.suggestions.some((s: { date: string }) => s.date === '2026-10-06')).toBe(false) // untouched
     expect(body.suggestions.length).toBeGreaterThan(0)
   })
+
+  // Runs last in this block: the sides it adds would otherwise be dealt into later weeks.
+  it('fills dinners with mains before any side or dessert', async () => {
+    const sides = new Set<string>()
+    for (const t of ['Sh Rice', 'Sh Slaw', 'Sh Greens', 'Sh Fries']) sides.add((await makeRecipe(t, { course: 'side' })).id)
+    sides.add((await makeRecipe('Sh Pudding', { course: 'dessert' })).id)
+    // The mains made above (nine eligible this week) fill seven nights without a side.
+    const res = await call('POST', '/api/meals/plan-week', kevin, { start: '2026-10-11' })
+    const body = JSON.parse(res.body)
+    expect(body.suggestions).toHaveLength(7)
+    expect(body.suggestions.filter((s: { recipeId: string }) => sides.has(s.recipeId))).toEqual([])
+  })
 })
 
 // Month parity: with no AI provider, POST /api/meals/plan-month also shuffles the
@@ -234,6 +246,22 @@ describe('shuffle month (no AI provider)', () => {
     expect(body.via).toBe('shuffle')
     expect(body.suggestions.some((s: { date: string }) => s.date === '2026-11-11')).toBe(false) // untouched
     expect(body.existing.some((s: { date: string }) => s.date === '2026-11-11')).toBe(true)
+  })
+
+  // A planned plate surfaces as an existing card that still names the plate, or a client that
+  // re-writes the card (an edited night) turns the plate into a bare title.
+  it('surfaces a planned plate night as an existing card carrying its mealId', async () => {
+    const dish = await makeRecipe('Mo Plate Main')
+    const made = await call('POST', '/api/meals', kevin, { name: 'Mo BBQ Sunday', isSaved: true, recipes: [{ recipeId: dish.id, role: 'main' }] })
+    expect(made.statusCode).toBe(201)
+    const sched = await call('POST', `/api/meals/${JSON.parse(made.body).meal.id}/schedule`, kevin, { date: '2026-11-12', mealType: 'dinner' })
+    expect(sched.statusCode).toBe(200)
+    const scheduledId = JSON.parse(sched.body).entry.mealId
+
+    const res = await call('POST', '/api/meals/plan-month', kevin, { start: '2026-11-01' })
+    expect(res.statusCode).toBe(200)
+    const card = JSON.parse(res.body).existing.find((s: { date: string }) => s.date === '2026-11-12')
+    expect(card).toMatchObject({ title: 'Mo BBQ Sunday', recipeId: null, mealId: scheduledId })
   })
 
   // Covers "graceful when eligible pool < empty slots (fills what it can)".

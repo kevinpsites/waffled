@@ -23,6 +23,7 @@ export function PantryCard() {
   const [items, setItems] = useState<PantryItem[] | null>(null)
   useEffect(() => {
     let alive = true
+    // Read-only dashboard card: on failure it just stays in its empty state.
     pantryApi.list().then((d) => alive && setItems(d.items.filter((i) => !i.usedUp))).catch(() => {})
     return () => { alive = false }
   }, [])

@@ -16,6 +16,7 @@ import {
 import { CATEGORIES } from '../../categories'
 import { GoalCreate } from '../../GoalCreate'
 import type { PlanningStepModule, StepBodyProps } from '../registry'
+import { reportFailure } from '../../components/Toast'
 import '../../../styles/planning-goals.css'
 
 // Step 6 · Goals — "What's each group's focus this week?"
@@ -217,8 +218,9 @@ function Body({ sessionId, setDecisionData, refresh, busy }: StepBodyProps) {
     try {
       setView(await planningGoalsApi.setFocus(sessionId, listId, goalId))
       refresh()
-    } catch {
-      /* leave the last good answer on screen rather than a half-applied one */
+    } catch (err) {
+      // The last good answer stays on screen rather than a half-applied one.
+      reportFailure(err, 'Couldn’t set that focus goal — try again.')
     } finally {
       setSaving(null)
     }

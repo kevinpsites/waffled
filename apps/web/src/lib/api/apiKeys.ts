@@ -25,6 +25,8 @@ export interface CreateApiKeyInput {
   name: string
   scopes: string[]
   expiresAt?: string | null
+  // Explicit opt-in: `expiresAt: null` means the 90-day default, not "never".
+  neverExpires?: boolean
 }
 
 export const apiKeysApi = {

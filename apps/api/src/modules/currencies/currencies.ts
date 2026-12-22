@@ -4,14 +4,15 @@
 // this is presentation + the set of currencies chores/rewards can use.
 import createAPI, { type Request, type Response } from 'lambda-api'
 import type { QueryResultRow } from 'pg'
-import { getPool, query } from '../../platform/db'
-import { requireTenant, requireAdmin, type Tenant } from '../households/households'
+import { query, rollback, withTransaction } from '../../platform/db'
+import type { Tenant } from '../households/households'
 import { tenantRoute, adminRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { requireCapability } from '../../platform/permissions'
+import { isUuid } from '../../platform/validate'
+import { lockBalance } from '../rewards/balance-lock'
 
 type Api = ReturnType<typeof createAPI>
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface CurrencyRow extends QueryResultRow {
   id: string
@@ -89,9 +90,7 @@ export interface CreateCurrencyInput {
 
 export async function createCurrency(tenant: Tenant, input: CreateCurrencyInput): Promise<CurrencyRow> {
   await ensureDefaultCurrency(tenant.householdId)
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     if (input.isDefault) {
       await client.query(`update currencies set is_default=false where household_id=$1 and deleted_at is null`, [tenant.householdId])
     }
@@ -106,14 +105,8 @@ export async function createCurrency(tenant: Tenant, input: CreateCurrencyInput)
        values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
       [tenant.householdId, key, input.label.trim(), input.symbol ?? null, input.color ?? null, input.isDefault ?? false, input.spendable ?? true, sort]
     )
-    await client.query('commit')
     return rows[0]
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 const UPDATABLE: Record<string, string> = {
@@ -125,9 +118,7 @@ const UPDATABLE: Record<string, string> = {
 }
 
 export async function updateCurrency(householdId: string, id: string, patch: Record<string, unknown>): Promise<CurrencyRow | null> {
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     // Promoting a new default demotes the others first (one default per household).
     if (patch.isDefault === true) {
       await client.query(`update currencies set is_default=false where household_id=$1 and deleted_at is null`, [householdId])
@@ -141,7 +132,6 @@ export async function updateCurrency(householdId: string, id: string, patch: Rec
     if (patch.isDefault === true) sets.push(`is_default=true`)
     if (sets.length === 0) {
       const cur = await client.query<CurrencyRow>(`select * from currencies where household_id=$1 and id=$2 and deleted_at is null`, [householdId, id])
-      await client.query('commit')
       return cur.rows[0] ?? null
     }
     vals.push(householdId, id)
@@ -149,14 +139,8 @@ export async function updateCurrency(householdId: string, id: string, patch: Rec
       `update currencies set ${sets.join(', ')} where household_id=$${i++} and id=$${i} and deleted_at is null returning *`,
       vals
     )
-    await client.query('commit')
     return rows[0] ?? null
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 // Soft-delete. The default can't be removed (promote another first) and we keep at
@@ -189,7 +173,7 @@ interface ConversionRow extends QueryResultRow {
   to_color: string | null
 }
 
-function presentConversion(c: ConversionRow) {
+export function presentConversion(c: ConversionRow) {
   return {
     id: c.id,
     fromCurrency: c.from_currency,
@@ -240,6 +224,9 @@ export async function deleteConversion(householdId: string, id: string): Promise
 // Apply a conversion `times` times for a person: debit from_currency, credit
 // to_currency in one transaction. Anyone may convert their own balance; guarded
 // on sufficient funds so a balance can't go negative.
+// The ledger's integer amount column; a trade past it is refused, not left to overflow.
+const MAX_LEDGER_AMOUNT = 2_147_483_647
+
 export async function applyConversion(
   tenant: Tenant,
   id: string,
@@ -247,25 +234,24 @@ export async function applyConversion(
   times: number
 ): Promise<{ ok: true; from: { currency: string; amount: number }; to: { currency: string; amount: number } } | { ok: false; error: string }> {
   const n = Math.max(1, Math.round(times || 1))
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  return withTransaction(async (client) => {
     const cur = await client.query<ConversionRow>(
       `select * from currency_conversions where household_id=$1 and id=$2 and deleted_at is null`,
       [tenant.householdId, id]
     )
     const conv = cur.rows[0]
-    if (!conv) { await client.query('rollback'); return { ok: false, error: 'conversion not found' } }
+    if (!conv) return rollback({ ok: false as const, error: 'conversion not found' })
     const debit = conv.from_amount * n
     const credit = conv.to_amount * n
+    if (debit > MAX_LEDGER_AMOUNT || credit > MAX_LEDGER_AMOUNT) return rollback({ ok: false as const, error: 'too much to trade at once' })
+    await lockBalance(client, tenant.householdId, personId, conv.from_currency)
     const bal = await client.query<{ balance: string | null }>(
       `select coalesce(sum(amount),0) as balance from ledger_entries
          where household_id=$1 and person_id=$2 and currency=$3 and deleted_at is null`,
       [tenant.householdId, personId, conv.from_currency]
     )
     if (Number(bal.rows[0]?.balance ?? 0) < debit) {
-      await client.query('rollback')
-      return { ok: false, error: 'not enough to trade' }
+      return rollback({ ok: false as const, error: 'not enough to trade' })
     }
     for (const [currency, amount] of [[conv.from_currency, -debit], [conv.to_currency, credit]] as const) {
       await client.query(
@@ -274,14 +260,8 @@ export async function applyConversion(
         [tenant.householdId, personId, currency, amount, id, tenant.personId]
       )
     }
-    await client.query('commit')
     return { ok: true, from: { currency: conv.from_currency, amount: debit }, to: { currency: conv.to_currency, amount: credit } }
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
 }
 
 export function registerCurrencyRoutes(api: Api): void {
@@ -298,7 +278,7 @@ export function registerCurrencyRoutes(api: Api): void {
 
   api.patch('/api/currencies/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
     const currency = await updateCurrency(tenant.householdId, id, (req.body ?? {}) as Record<string, unknown>)
     if (!currency) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
     return { currency: presentCurrency(currency) }
@@ -306,7 +286,7 @@ export function registerCurrencyRoutes(api: Api): void {
 
   api.delete('/api/currencies/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
     const result = await deleteCurrency(tenant.householdId, id)
     if (!result.ok && !result.error) return res.status(404).json({ error: 'NotFound', message: 'currency not found' })
     if (!result.ok) return res.status(409).json({ error: 'Conflict', message: result.error })
@@ -314,14 +294,11 @@ export function registerCurrencyRoutes(api: Api): void {
   }))
 
   // ── Conversions / tiers ─────────────────────────────────────────────────────
-  api.get('/api/conversions', async (req: Request) => {
-    const tenant = await requireTenant(req)
+  api.get('/api/conversions', tenantRoute(async (tenant) => {
     return { conversions: (await listConversions(tenant.householdId)).map(presentConversion) }
-  })
+  }))
 
-  api.post('/api/conversions', async (req: Request, res: Response) => {
-    const tenant = await requireTenant(req)
-    requireAdmin(tenant)
+  api.post('/api/conversions', adminRoute(async (tenant, req: Request, res: Response) => {
     const b = (req.body ?? {}) as Partial<CreateConversionInput>
     if (!b.fromCurrency || !b.toCurrency || b.fromCurrency === b.toCurrency) {
       return res.status(400).json({ error: 'BadRequest', message: 'from and to must be two different currencies' })
@@ -331,25 +308,22 @@ export function registerCurrencyRoutes(api: Api): void {
     }
     const conv = await createConversion(tenant, { fromCurrency: b.fromCurrency, toCurrency: b.toCurrency, fromAmount: Number(b.fromAmount), toAmount: Number(b.toAmount) })
     return res.status(201).json({ conversion: presentConversion(conv) })
-  })
+  }))
 
-  api.delete('/api/conversions/:id', async (req: Request, res: Response) => {
-    const tenant = await requireTenant(req)
-    requireAdmin(tenant)
+  api.delete('/api/conversions/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
     if (!(await deleteConversion(tenant.householdId, id))) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
     return res.status(204).send('')
-  })
+  }))
 
   // Apply a conversion — anyone can trade their own balance (per decision).
-  api.post('/api/conversions/:id/apply', async (req: Request, res: Response) => {
-    const tenant = await requireTenant(req)
+  api.post('/api/conversions/:id/apply', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'conversion not found' })
     const body = (req.body ?? {}) as { personId?: string; times?: number }
     const personId = body.personId?.trim() || tenant.personId
-    if (!UUID_RE.test(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
+    if (!isUuid(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
     await assertPersonInHousehold(tenant.householdId, personId)
     if (personId !== tenant.personId) await requireCapability(tenant, 'reward.manage')
     const result = await applyConversion(tenant, id, personId, body.times ?? 1)
@@ -357,5 +331,5 @@ export function registerCurrencyRoutes(api: Api): void {
       return res.status(result.error === 'conversion not found' ? 404 : 409).json({ error: 'Conflict', message: result.error })
     }
     return res.status(200).json(result)
-  })
+  }))
 }

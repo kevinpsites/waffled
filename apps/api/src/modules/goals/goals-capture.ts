@@ -11,7 +11,7 @@ import { rankCandidates, type Candidate, type RankRow } from '../capture/candida
 import {
   registerCaptureTarget,
   httpError,
-  findPersonByName,
+  personFromArgs,
   impliesMine,
   type CaptureTarget,
   type ResolveCtx,
@@ -19,7 +19,7 @@ import {
   type MutateCommand,
 } from '../capture/capture-resolvers'
 import { conceptKeywords } from './goal-match'
-import { listGoals, logProgress, goalLogAmount, personsInHousehold } from './goals.service'
+import { listVisibleGoals, logProgress, goalLogAmount, goalListVisibleTo } from './goals.service'
 
 // A short progress/target line for the pick-one preview.
 function goalSubtitle(g: { totalProgress: number; target: number | null; unit: string | null; goalType: string }): string {
@@ -31,17 +31,11 @@ function goalSubtitle(g: { totalProgress: number; target: number | null; unit: s
 // default self-log). Validates the id/name is a live member of this household.
 async function resolveOtherPerson(ctx: ResolveCtx, args: Record<string, unknown>): Promise<string | null> {
   const pid = typeof args.personId === 'string' && args.personId.trim() ? args.personId.trim() : null
-  if (pid) {
-    if (!(await personsInHousehold(ctx.householdId, [pid]))) throw httpError(400, 'unknown person')
-    return pid
-  }
   const name = typeof args.personName === 'string' && args.personName.trim() ? args.personName.trim() : null
-  if (name) {
-    const person = await findPersonByName(ctx.householdId, name)
-    if (!person) throw httpError(400, 'unknown person')
-    return person.id
-  }
-  return null
+  if (!pid && !name) return null
+  const person = await personFromArgs(ctx.householdId, pid ? { personId: pid } : { personName: name })
+  if (!person) throw httpError(400, 'unknown person')
+  return person.id
 }
 
 const goalTarget: CaptureTarget = {
@@ -50,9 +44,8 @@ const goalTarget: CaptureTarget = {
   supportedVerbs: ['log'],
 
   async resolveCandidates(ctx: ResolveCtx, req: ResolveRequest): Promise<Candidate[]> {
-    const goals = await listGoals(ctx.householdId)
     // Checklist goals have no numeric progress — they can't be /log'd, so never offer them.
-    let rows = goals.filter((g) => g.goalType !== 'checklist')
+    let rows = (await listVisibleGoals(ctx.tenant)).filter((g) => g.goalType !== 'checklist')
     // "my …" → keep the speaker's own goals (participant) and unassigned family goals;
     // drop goals that belong to someone else.
     if (impliesMine(req.target.description)) {
@@ -76,12 +69,15 @@ const goalTarget: CaptureTarget = {
 
   async applyMutation(ctx: ResolveCtx, cmd: MutateCommand): Promise<{ message: string }> {
     if (cmd.verb !== 'log') throw httpError(400, "Can't do that to a goal")
-    const { rows } = await query<{ title: string; goal_type: string; unit: string | null }>(
-      `select title, goal_type, unit from goals where household_id=$1 and id=$2 and deleted_at is null`,
+    const { rows } = await query<{ title: string; goal_type: string; unit: string | null; goal_list_id: string | null }>(
+      `select title, goal_type, unit, goal_list_id from goals where household_id=$1 and id=$2 and deleted_at is null`,
       [ctx.householdId, cmd.targetId]
     )
     const goal = rows[0]
-    if (!goal) throw httpError(404, 'goal not found')
+    // A commit can name any id, so re-check visibility here.
+    if (!goal || !(await goalListVisibleTo(ctx.tenant, goal.goal_list_id))) {
+      throw httpError(404, 'goal not found')
+    }
     const args = cmd.args ?? {}
 
     // Self-log is open; attributing to another person takes goal.manage (mirrors

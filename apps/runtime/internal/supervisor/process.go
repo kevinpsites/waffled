@@ -6,12 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/kevinpsites/waffled/apps/runtime/internal/proc"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/services"
 )
 
@@ -136,7 +135,7 @@ func (c *child) spawn() error {
 	c.exitError = nil
 	c.mu.Unlock()
 
-	if err := writePidfile(c.runner.pidPath(c.spec.Name), cmd.Process.Pid); err != nil {
+	if err := proc.WritePidfile(c.runner.pidPath(c.spec.Name), cmd.Process.Pid); err != nil {
 		c.runner.log.Warnf("could not record the %s pid: %v", c.spec.Name, err)
 	}
 
@@ -395,53 +394,4 @@ func rotateIfLarge(path string) error {
 		return os.Rename(path, previous)
 	}
 	return os.Remove(path)
-}
-
-func writePidfile(path string, pid int) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(path, []byte(strconv.Itoa(pid)+"\n"), 0o600)
-}
-
-func readPidfile(path string) (int, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0, err
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil {
-		return 0, fmt.Errorf("%s does not contain a pid: %w", path, err)
-	}
-	if pid <= 0 {
-		return 0, fmt.Errorf("%s contains an implausible pid %d", path, pid)
-	}
-	return pid, nil
-}
-
-// processAlive answers "is this pid running" for a process this program did not spawn —
-// which is how `status` and `stop` work across invocations. Signal 0 performs the
-// permission and existence checks without delivering anything.
-func processAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	err = proc.Signal(syscall.Signal(0))
-	if err == nil {
-		return true
-	}
-	// EPERM means it exists but belongs to someone else.
-	return errors.Is(err, syscall.EPERM)
-}
-
-func signalPid(pid int, sig syscall.Signal) error {
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return err
-	}
-	return proc.Signal(sig)
 }

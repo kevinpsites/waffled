@@ -833,11 +833,19 @@ final class SyncManager {
 
     /// Plan (upsert) a meal slot; bumps `mealsRev`. `mealId` puts a plate in the slot.
     func setMealPlan(date: String, mealType: String, recipeId: String?, title: String?,
-                     cookPersonId: String? = nil, mealId: String? = nil) async -> Bool {
+                     cookPersonId: String? = nil, mealId: String? = nil,
+                     placeholder: (kind: String, detail: String?)? = nil) async -> Bool {
         let ok = await restCommit {
             try await api.planMeal(date: date, mealType: mealType, recipeId: recipeId, title: title,
-                                   cookPersonId: cookPersonId, mealId: mealId)
+                                   cookPersonId: cookPersonId, mealId: mealId, placeholder: placeholder)
         }
+        if ok { mealsRev += 1 }
+        return ok
+    }
+
+    /// Schedule a plate into a slot (a saved plate is copied server-side); bumps `mealsRev`.
+    func scheduleMealPlan(mealId: String, date: String, mealType: String) async -> Bool {
+        let ok = await restCommit { _ = try await api.scheduleMeal(id: mealId, date: date, mealType: mealType) }
         if ok { mealsRev += 1 }
         return ok
     }
@@ -863,6 +871,11 @@ final class SyncManager {
         switch op {
         case let .set(date, mealType, recipeId, title):
             _ = await setMealPlan(date: date, mealType: mealType, recipeId: recipeId, title: title)
+        case let .placeholder(date, mealType, kind, title, detail):
+            _ = await setMealPlan(date: date, mealType: mealType, recipeId: nil, title: title,
+                                  placeholder: (kind: kind, detail: detail))
+        case let .schedulePlate(mealId, date, mealType):
+            _ = await scheduleMealPlan(mealId: mealId, date: date, mealType: mealType)
         case let .clear(date, mealType):
             _ = await clearMealPlan(date: date, mealType: mealType)
         case let .rebuild(weekStart):

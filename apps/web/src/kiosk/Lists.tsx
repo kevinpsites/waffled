@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { Icon } from './icons'
 import { ListsModal } from './components/ListsModal'
 import { ListItemModal } from './components/ListItemModal'
 import { PriorityFlag } from './components/priority'
+import { PersonAv } from './components/Avatar'
 import { GroceryBoard } from './components/GroceryBoard'
 import { ShareListModal } from './components/ShareListModal'
 import type { ShareListItem } from './components/share-list'
@@ -20,6 +22,7 @@ import {
 import { useTopbarRight } from './topbar-slot'
 import '../styles/lists.css'
 import { CHECK } from './components/CheckGlyph'
+import { reportFailure } from './components/Toast'
 
 // "Waffled suggests" chips are static in the handoff (no suggestion engine yet) —
 // they add their label to the list when tapped. Called out in the summary.
@@ -33,29 +36,6 @@ function summaryLine(items: ListItem[]): string {
   const done = items.length - active
   const head = `${active} item${active === 1 ? '' : 's'}`
   return done > 0 ? `${head} · ${done} done` : head
-}
-
-// Person avatar (color-tinted bubble + emoji), matching the handoff `av()`.
-function Avatar({
-  emoji,
-  color,
-  onClick,
-}: {
-  emoji: string | null
-  color: string | null
-  onClick?: (e: React.MouseEvent) => void
-}) {
-  return (
-    <div
-      className="av sm lav"
-      style={{ background: `${color ?? '#A6A29B'}22` }}
-      onClick={onClick}
-      role={onClick ? 'button' : undefined}
-      aria-label={onClick ? 'Assign' : undefined}
-    >
-      {emoji ?? '🙂'}
-    </div>
-  )
 }
 
 function ItemRow({
@@ -150,7 +130,7 @@ function ItemRow({
       {item.quantity ? <span className="lqty">{item.quantity}</span> : null}
       <div className="litem-assign" style={{ position: 'relative' }}>
         {a ? (
-          <Avatar emoji={a.avatarEmoji} color={a.colorHex} onClick={() => setMenuOpen((v) => !v)} />
+          <PersonAv person={{ avatarEmoji: a.avatarEmoji, colorHex: a.colorHex }} className="av sm lav" onClick={() => setMenuOpen((v) => !v)} label="Assign" />
         ) : (
           <button
             type="button"
@@ -345,6 +325,19 @@ function SectionPicker({
 
 export function Lists() {
   const { lists, loading: listsLoading, error: listsError, refetch: refetchLists } = useLists()
+  // The Plan's Grocery list button names the week it was showing. Read it once: it is
+  // cleared from the history entry (a reload starts on this week) and dropped when the
+  // board closes, so reopening the grocery list from here starts on this week too.
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [groceryWeek, setGroceryWeek] = useState<string | null>(
+    () => (location.state as { groceryWeek?: string } | null)?.groceryWeek ?? null,
+  )
+  useEffect(() => {
+    if ((location.state as { groceryWeek?: string } | null)?.groceryWeek) {
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [location, navigate])
   const { templates } = useTemplates()
   const { persons } = usePersons()
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -463,7 +456,10 @@ export function Lists() {
 
   // Stable so GroceryBoard's topbar effect (deps: [onBack]) doesn't re-fire every
   // render — an inline lambda here caused an infinite setState loop.
-  const closeGrocery = useCallback(() => setGroceryOpen(false), [])
+  const closeGrocery = useCallback(() => {
+    setGroceryOpen(false)
+    setGroceryWeek(null)
+  }, [])
 
   // A list is worth sharing only while something on it is still outstanding.
   // Lives in the header's ⋯ menu beside Rename/Delete rather than the topbar —
@@ -523,8 +519,8 @@ export function Lists() {
     try {
       const updated = await groceryApi.patchListItem(item.id, { assignedTo: personId })
       setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)))
-    } catch {
-      /* keep current state on failure */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t reassign that item — try again.')
     }
   }
 
@@ -570,8 +566,8 @@ export function Lists() {
       await groceryApi.bulkPatchItems(ids, patch)
       refetchItems()
       refetchLists()
-    } catch {
-      /* keep current state on failure */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t update those items — try again.')
     }
   }
 
@@ -632,7 +628,13 @@ export function Lists() {
       setConfirmDel(true)
       return
     }
-    await groceryApi.deleteList(selected.id).catch(() => {})
+    try {
+      await groceryApi.deleteList(selected.id)
+    } catch (err) {
+      setConfirmDel(false)
+      reportFailure(err, 'Couldn’t delete that list — try again.')
+      return
+    }
     setConfirmDel(false)
     setActionsMenu(false)
     setSelectedId(null)
@@ -647,8 +649,8 @@ export function Lists() {
     try {
       await groceryApi.saveAsTemplate(selected.id) // taps 'grocery' → both groups refetch
       refetchLists()
-    } catch {
-      /* keep current state on failure */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t save that list as a template — try again.')
     }
   }
 
@@ -666,8 +668,8 @@ export function Lists() {
     try {
       await groceryApi.unmarkTemplate(selected.id) // taps 'grocery' → both groups refetch
       refetchLists()
-    } catch {
-      /* keep current state on failure */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t move that template back to your lists — try again.')
     }
   }
 
@@ -677,7 +679,7 @@ export function Lists() {
 
   // The grocery list opens its dedicated auto-built board (takes over the screen).
   if (groceryOpen) {
-    return <GroceryBoard onBack={closeGrocery} />
+    return <GroceryBoard onBack={closeGrocery} initialWeek={groceryWeek} />
   }
 
   // Person filter and search stack: both narrow what's on screen, and the search

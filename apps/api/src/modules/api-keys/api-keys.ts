@@ -13,16 +13,17 @@
 // Both halves of that decision are declared here: API_SCOPES is the allow list, and
 // NEVER_KEY_REACHABLE / UNSCOPED_YET name the paths held back on purpose. Absence from
 // both still denies, so the deny list adds no gate — it makes a deliberate exclusion
-// reviewable beside the routes, and tells `forgotten` apart from `excluded`.
+// reviewable beside the routes, and tells `forgotten` apart from `excluded`. The one
+// exception to path scoping is SCOPED_PER_CALL (/mcp), whose scope is checked per tool.
 import { createHash, randomBytes } from 'node:crypto'
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { query } from '../../platform/db'
 import { AuthError } from '../../platform/auth'
 import { tenantRoute } from '../../platform/route-guards'
-import type { Tenant } from '../households/households'
+import { requireAccountSession, requireAdmin, type Tenant } from '../households/households'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 declare module 'lambda-api' {
   interface Request {
@@ -50,11 +51,17 @@ export const API_SCOPES: ApiScopeDef[] = [
   { resource: 'pantry', label: 'Pantry', description: 'On-hand inventory', prefixes: ['/api/pantry'] },
   { resource: 'chores', label: 'Chores', description: 'Chores and completions', prefixes: ['/api/chores', '/api/chore-instances', '/api/chore-proofs'] },
   { resource: 'rewards', label: 'Rewards', description: 'Rewards, balances, currencies, and conversions', prefixes: ['/api/rewards', '/api/redemptions', '/api/balances', '/api/currencies', '/api/conversions'] },
-  { resource: 'meals', label: 'Meals', description: 'Recipes and meal planning', prefixes: ['/api/recipes', '/api/meals'] },
+  { resource: 'meals', label: 'Meals', description: 'Recipes and meal planning', prefixes: ['/api/recipes', '/api/meals', '/api/cookbook', '/api/collections'] },
   { resource: 'calendar', label: 'Calendar', description: 'Calendar events', prefixes: ['/api/events'] },
   { resource: 'goals', label: 'Goals', description: 'Goals and progress', prefixes: ['/api/goals', '/api/goal-lists'] },
   { resource: 'photos', label: 'Photos', description: 'Photos and memories', prefixes: ['/api/photos'] },
   { resource: 'weather', label: 'Weather', description: 'Local weather', prefixes: ['/api/weather'], readOnly: true },
+  // MCP-only: no prefixes, so the REST routes stay in UNSCOPED_YET and these scopes reach
+  // nothing but the matching MCP tools. A planning tool that writes into another module
+  // also needs that module's scope (`alsoNeeds`), so planning:write is no skeleton key.
+  { resource: 'rhythms', label: 'Rhythms', description: 'Recurring maintenance and things to book (AI connections only)', prefixes: [] },
+  { resource: 'planning', label: 'Weekly planning', description: 'The weekly planning session (AI connections only)', prefixes: [] },
+  { resource: 'familyNight', label: 'Family night', description: "Family night's agenda and who does what (AI connections only)", prefixes: [] },
 ]
 
 export const ALL_SCOPES: string[] = API_SCOPES.flatMap((s) =>
@@ -78,6 +85,7 @@ export const NEVER_KEY_REACHABLE: NeverReachable[] = [
   { why: 'echoes the token sub — tells a key nothing it does not already know', prefixes: ['/api/me'] },
   { why: 'login, OIDC, invites and self-service account are session-only', prefixes: ['/api/auth', '/auth', '/api/account', '/api/households'] },
   { why: 'a key can never mint or manage keys', prefixes: ['/api/api-keys'] },
+  { why: 'OAuth for MCP connectors: discovery, registration and tokens are pre-session, consent and Connected apps are session-only', prefixes: ['/.well-known', '/api/oauth'] },
   { why: 'kiosk and Waffled-Bite pairing run on their own device tokens', prefixes: ['/api/kiosk', '/api/waffled-bites'] },
   { why: 'the capability grid is an admin session surface', prefixes: ['/api/permissions'] },
   { why: 'offline sync is the first-party clients own transport', prefixes: ['/api/powersync'] },
@@ -99,6 +107,24 @@ export const UNSCOPED_YET: UnscopedYet[] = [
 ]
 
 export const NOT_KEY_REACHABLE: (NeverReachable | UnscopedYet)[] = [...NEVER_KEY_REACHABLE, ...UNSCOPED_YET]
+
+// Key-reachable paths whose scope is checked per CALL, not per path: one endpoint fronts
+// many operations, each needing a different scope. EXACT paths, never prefixes — anything
+// under them is still absent from the catalog and so 403s. The registry named in `gate`
+// must refuse an operation whose scope the key does not hold.
+export interface ScopedPerCall {
+  why: string
+  paths: string[]
+  gate: string
+}
+
+export const SCOPED_PER_CALL: ScopedPerCall[] = [
+  { why: 'the MCP endpoint — every tool declares its own scope', paths: ['/mcp'], gate: 'modules/mcp/registry.ts' },
+]
+
+function scopedPerCall(path: string): boolean {
+  return SCOPED_PER_CALL.some((e) => e.paths.includes(path))
+}
 
 // A prefix matches only on a `/` boundary, so a hyphenated sibling of a listed
 // prefix (/api/chore-instances vs /api/chores) does NOT match — it has to be listed
@@ -207,6 +233,7 @@ export function enforceApiKeyScope(req: Request): void {
   if (denyForPath(req.path)) {
     throw new AuthError('This endpoint is not available to API keys', 403)
   }
+  if (scopedPerCall(req.path)) return
   const need = scopeForRequest(req.method, req.path)
   // Absence still denies: fail-closed by construction, so an uncatalogued route family cannot
   // become key-reachable. Deliberately not logged — this runs on every key-authed request and
@@ -244,6 +271,20 @@ function present(r: ApiKeyRow) {
   }
 }
 
+// Only an admin may hold a never-expiring key, so demotion revokes them; a dated key keeps
+// its bounded window and already acts with the owner's current (reduced) rights.
+export async function revokeNeverExpiringKeys(personId: string): Promise<void> {
+  await query(
+    `update api_keys set revoked_at = now()
+      where person_id = $1 and expires_at is null and revoked_at is null`,
+    [personId]
+  )
+}
+
+// A key with no expiry chosen at creation lasts this long.
+const DEFAULT_KEY_TTL_DAYS = 90
+const MAX_KEY_TTL_DAYS = 365
+
 export function registerApiKeyRoutes(api: Api): void {
   api.get('/api/api-keys/scopes', tenantRoute(async () => ({ scopes: API_SCOPES })))
 
@@ -261,7 +302,11 @@ export function registerApiKeyRoutes(api: Api): void {
 
   // Mint a key. The full secret is returned exactly once, here.
   api.post('/api/api-keys', tenantRoute(async (tenant, req: Request, res: Response) => {
-    const b = (req.body ?? {}) as { name?: unknown; scopes?: unknown; expiresAt?: unknown }
+    requireAccountSession(tenant)
+    // A key outlives the session that made it, so only an admin mints one (security M-11).
+    // Keys minted before this rule are left alone.
+    requireAdmin(tenant)
+    const b = (req.body ?? {}) as { name?: unknown; scopes?: unknown; expiresAt?: unknown; neverExpires?: unknown }
     const name = typeof b.name === 'string' ? b.name.trim() : ''
     if (!name) return res.status(400).json({ error: 'BadRequest', message: 'name is required' })
 
@@ -271,10 +316,24 @@ export function registerApiKeyRoutes(api: Api): void {
     const unknown = scopes.filter((s) => !ALL_SCOPES.includes(s))
     if (unknown.length) return res.status(400).json({ error: 'BadRequest', message: `unknown scope(s): ${unknown.join(', ')}` })
 
-    let expiresAt: string | null = null
-    if (b.expiresAt != null && b.expiresAt !== '') {
+    // "Never" is an explicit opt-in flag, not `expiresAt: null`, which has always meant
+    // "use the default" — so a client that sends null by habit still gets a 90-day key.
+    if (b.neverExpires !== undefined && typeof b.neverExpires !== 'boolean') {
+      return res.status(400).json({ error: 'BadRequest', message: 'neverExpires must be a boolean' })
+    }
+    const hasDate = b.expiresAt != null && b.expiresAt !== ''
+    if (b.neverExpires && hasDate) {
+      return res.status(400).json({ error: 'BadRequest', message: 'give either neverExpires or expiresAt, not both' })
+    }
+
+    let expiresAt: string | null = b.neverExpires ? null : new Date(Date.now() + DEFAULT_KEY_TTL_DAYS * 86_400_000).toISOString()
+    if (hasDate) {
       const t = Date.parse(String(b.expiresAt))
       if (Number.isNaN(t)) return res.status(400).json({ error: 'BadRequest', message: 'expiresAt must be an ISO date' })
+      if (t <= Date.now()) return res.status(400).json({ error: 'BadRequest', message: 'expiresAt must be in the future' })
+      if (t > Date.now() + MAX_KEY_TTL_DAYS * 86_400_000) {
+        return res.status(400).json({ error: 'BadRequest', message: `expiresAt must be within ${MAX_KEY_TTL_DAYS} days` })
+      }
       expiresAt = new Date(t).toISOString()
     }
 
@@ -290,7 +349,7 @@ export function registerApiKeyRoutes(api: Api): void {
 
   api.delete('/api/api-keys/:id', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'key not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'key not found' })
     const { rowCount } = await query(
       `update api_keys set revoked_at = now()
         where id = $1 and person_id = $2 and revoked_at is null`,

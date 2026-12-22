@@ -9,10 +9,19 @@
 //   • Meals never nest: adding a saved meal to a plate FLATTENS it into individual,
 //     independently editable dishes (decision 12).
 import type { QueryResultRow } from 'pg'
+import { MAX_MEAL_DISHES, MAX_MEAL_NAME } from './recipe-limits'
 import { query } from '../../platform/db'
 import { type Tenant } from '../households/households'
 import { mediaUrl } from '../../platform/storage'
 import { onHandForRecipes, loadOnHandContext, countOnHand, type OnHandCount, type OnHandContext } from '../pantry/on-hand'
+import { badRequest } from '../../platform/http-error'
+import { assertPersonInHousehold, assertRecipeInHousehold } from '../../platform/household-refs'
+import { MEAL_TYPES, getOrCreateActivePlan, upsertEntry, type EntryRow } from './meals.service'
+import { isIsoDate, tooLong, tooMany } from '../../platform/validate'
+import { syncMealEventForEntry, syncPrepReminderForEntry } from './meal-events'
+import { copyPoolSlots, listPoolSlots, nextSlotOrder, poolOf, poolRecipeIds } from '../cookbook/meal-pools'
+import { mealCookStats } from '../cookbook/cards'
+import { log } from '../../platform/logger'
 
 export interface MealRow extends QueryResultRow {
   id: string
@@ -20,6 +29,7 @@ export interface MealRow extends QueryResultRow {
   name: string
   servings: number
   is_saved: boolean
+  template_id: string | null
   created_by: string | null
   created_at: Date | string
 }
@@ -156,13 +166,8 @@ export async function listMealRecipesFor(
   return out
 }
 
-async function nextSortOrder(mealId: string): Promise<number> {
-  const { rows } = await query<{ next: number }>(
-    `select coalesce(max(sort_order) + 1, 0) as next from meal_recipes where meal_id = $1`,
-    [mealId]
-  )
-  return Number(rows[0]?.next ?? 0)
-}
+// Fixed dishes and pool slots share one order, so a new dish lands after both.
+const nextSortOrder = nextSlotOrder
 
 // Add a dish (or update it in place — (meal_id, recipe_id) is the primary key, so a
 // plate holds a recipe at most once; re-adding just re-roles/re-orders it).
@@ -267,6 +272,14 @@ export async function copyMeal(tenant: Tenant, sourceMealId: string): Promise<Me
   if (!src) throw new Error('meal not found')
   const copy = await createMeal(tenant, { name: src.name, servings: src.servings, isSaved: false })
   await flattenMealInto(tenant.householdId, copy.id, sourceMealId)
+  // The copy is that night's instance of the template: it keeps the pool slots (picks are
+  // drawn when it is planned) and remembers where it came from.
+  await copyPoolSlots(sourceMealId, copy.id)
+  const templateId = src.is_saved ? src.id : (src.template_id ?? null)
+  if (templateId) {
+    await query(`update meals set template_id = $2 where id = $1`, [copy.id, templateId])
+    copy.template_id = templateId
+  }
   return copy
 }
 
@@ -301,6 +314,49 @@ export function presentMealRecipe(r: MealRecipeRow, onHand?: { onHand: OnHandCou
   }
 }
 
+// The template view of a meal: fixed and pool slots in one order, the tags inherited
+// from its fixed recipes, and how often nights planned from it were cooked.
+async function mealTemplateFields(householdId: string, meal: MealRow, rows: MealRecipeRow[]) {
+  const pools = await listPoolSlots([meal.id])
+  const previews = await Promise.all(pools.map((s) => poolRecipeIds(householdId, s)))
+  // A planned night's copy carries its picks; a template has none.
+  const { rows: pickRows } = await query<{ slot_id: string; pick_index: number; recipe_id: string; locked: boolean }>(
+    `select slot_id, pick_index, recipe_id, locked from meal_pool_picks where slot_id = any($1::uuid[]) order by slot_id, pick_index`,
+    [pools.map((s) => s.id)]
+  )
+  const previewIds = [...new Set([...previews.flat(), ...pickRows.map((p) => p.recipe_id)])]
+  const { rows: recipes } = await query<{ id: string; title: string; emoji: string | null; tags: string[] }>(
+    `select id, title, emoji, recipe_effective_tags(tags, overrides) as tags from recipes
+      where household_id = $1 and id = any($2::uuid[])`,
+    [householdId, [...new Set([...previewIds, ...rows.map((r) => r.recipe_id)])]]
+  )
+  const byId = new Map(recipes.map((r) => [r.id, r]))
+  const slots = [
+    ...rows.map((r) => ({ kind: 'fixed' as const, id: r.recipe_id, role: r.role, sortOrder: r.sort_order, recipeId: r.recipe_id, title: r.title, emoji: r.emoji })),
+    ...pools.map((s, i) => ({
+      kind: 'pool' as const,
+      id: s.id,
+      role: s.role,
+      sortOrder: s.sort_order,
+      pickCount: s.pick_count,
+      pool: poolOf(s),
+      avoidLastPick: s.avoid_last_pick,
+      poolRecipes: previews[i].map((id) => ({ id, title: byId.get(id)?.title ?? null, emoji: byId.get(id)?.emoji ?? null })),
+      picks: pickRows
+        .filter((p) => p.slot_id === s.id)
+        .map((p) => ({ index: p.pick_index, recipeId: p.recipe_id, title: byId.get(p.recipe_id)?.title ?? null, emoji: byId.get(p.recipe_id)?.emoji ?? null, locked: p.locked })),
+    })),
+  ].sort((a, b) => a.sortOrder - b.sortOrder)
+  const stats = (await mealCookStats([meal.id])).get(meal.id)
+  return {
+    templateId: meal.template_id ?? null,
+    slots,
+    tags: [...new Set(rows.flatMap((r) => byId.get(r.recipe_id)?.tags ?? []))],
+    cookedCount: stats?.count ?? 0,
+    lastCookedOn: stats?.last ?? null,
+  }
+}
+
 // The full plate DTO — the builder screen, the meal detail and the library card all
 // read this shape (the library list just carries fewer dish fields).
 export async function presentMeal(householdId: string, meal: MealRow, dishes?: MealRecipeRow[], ctx?: OnHandContext) {
@@ -315,6 +371,7 @@ export async function presentMeal(householdId: string, meal: MealRow, dishes?: M
     name: meal.name,
     servings: meal.servings,
     isSaved: meal.is_saved,
+    ...(await mealTemplateFields(householdId, meal, rows)),
     createdBy: meal.created_by,
     createdAt: meal.created_at,
     recipeCount: rows.length,
@@ -349,4 +406,97 @@ export async function listMeals(householdId: string, opts: { q?: string; limit?:
   const dishesByMeal = await listMealRecipesFor(householdId, rows.map((m) => m.id))
   const ctx = await loadOnHandContext(householdId, [...dishesByMeal.values()].flat().map((d) => d.recipe_id))
   return Promise.all(rows.map((m) => presentMeal(householdId, m, dishesByMeal.get(m.id), ctx)))
+}
+
+// How many saved meals the household has: listMeals' library, uncapped and unfiltered.
+export async function countSavedMeals(householdId: string): Promise<number> {
+  const { rows } = await query<{ n: number }>(
+    `select count(*)::int as n from meals where household_id = $1 and deleted_at is null and is_saved`,
+    [householdId]
+  )
+  return rows[0]?.n ?? 0
+}
+
+// Validate + normalise one dish from a request body.
+export async function readDish(householdId: string, raw: unknown): Promise<MealRecipeInput> {
+  const d = (raw ?? {}) as { recipeId?: string; role?: unknown; sortOrder?: unknown; cookPersonId?: unknown }
+  const recipeId = typeof d.recipeId === 'string' ? d.recipeId : ''
+  await assertRecipeInHousehold(householdId, recipeId)
+  // `undefined` means "the caller didn't mention this", `null` means "clear it".
+  // Collapsing the two made a bare re-add of an existing dish reset everything it
+  // didn't name — see setMealRecipe.
+  let cookPersonId: string | null | undefined
+  if ('cookPersonId' in d) {
+    if (typeof d.cookPersonId === 'string' && d.cookPersonId) {
+      await assertPersonInHousehold(householdId, d.cookPersonId)
+      cookPersonId = d.cookPersonId
+    } else {
+      cookPersonId = null
+    }
+  }
+  const role = typeof d.role === 'string' && d.role.trim() ? d.role.trim().slice(0, 40) : undefined
+  return {
+    recipeId,
+    role,
+    sortOrder: typeof d.sortOrder === 'number' ? Math.trunc(d.sortOrder) : undefined,
+    cookPersonId,
+  }
+}
+
+export interface CreateMealBody {
+  name?: unknown
+  servings?: unknown
+  isSaved?: unknown
+  recipes?: unknown
+}
+
+// Create a plate; `recipes` seeds the dishes in the given order. Every dish is checked
+// before the plate exists, so a bad id leaves nothing half-built.
+export async function createMealFromInput(tenant: Tenant, b: CreateMealBody): Promise<MealRow> {
+  if (typeof b.name !== 'string' || !b.name.trim()) throw badRequest('name is required')
+  if (tooLong(b.name, MAX_MEAL_NAME)) throw badRequest(`name must be at most ${MAX_MEAL_NAME} characters`)
+  if (tooMany(b.recipes, MAX_MEAL_DISHES)) throw badRequest(`a meal has at most ${MAX_MEAL_DISHES} dishes`)
+  const dishes: MealRecipeInput[] = []
+  if (Array.isArray(b.recipes)) {
+    for (const raw of b.recipes) dishes.push(await readDish(tenant.householdId, raw))
+  }
+  const meal = await createMeal(tenant, {
+    name: b.name,
+    servings: typeof b.servings === 'number' && b.servings > 0 ? Math.trunc(b.servings) : null,
+    isSaved: typeof b.isSaved === 'boolean' ? b.isSaved : false,
+  })
+  for (const [i, d] of dishes.entries()) await setMealRecipe(meal.id, { ...d, sortOrder: d.sortOrder ?? i })
+  return meal
+}
+
+// Schedule a plate into a (date, meal_type) slot, replacing whatever was there. A SAVED
+// plate is COPIED first: editing next week's BBQ Sunday must not rewrite the plate that
+// already went out last week. A one-off (unsaved) plate is scheduled as itself.
+export async function scheduleMeal(
+  tenant: Tenant,
+  meal: MealRow,
+  slot: { date?: unknown; mealType?: unknown; cookPersonId?: unknown }
+): Promise<{ entry: EntryRow; scheduled: MealRow }> {
+  const { date, mealType } = slot
+  if (typeof date !== 'string' || !isIsoDate(date) || typeof mealType !== 'string' || !MEAL_TYPES.has(mealType)) {
+    throw badRequest('date (YYYY-MM-DD) and mealType are required')
+  }
+  let cookPersonId: string | null = null
+  if (typeof slot.cookPersonId === 'string' && slot.cookPersonId) {
+    await assertPersonInHousehold(tenant.householdId, slot.cookPersonId)
+    cookPersonId = slot.cookPersonId
+  }
+  const scheduled = meal.is_saved ? await copyMeal(tenant, meal.id) : meal
+  const plan = await getOrCreateActivePlan(tenant)
+  const entry = await upsertEntry(plan.id, tenant, {
+    date,
+    mealType,
+    recipeId: null,
+    mealId: scheduled.id,
+    title: scheduled.name,
+    cookPersonId,
+  })
+  await syncMealEventForEntry(tenant, entry.id).catch((err) => log.warn('meal event sync failed', { err }))
+  await syncPrepReminderForEntry(tenant, entry.id).catch((err) => log.warn('prep reminder sync failed', { err }))
+  return { entry, scheduled }
 }

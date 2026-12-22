@@ -5,8 +5,8 @@ import { requireCapability } from '../../platform/permissions'
 import { moduleRoutes } from '../../platform/route-guards'
 import type { ChoreEditScope, CreateChoreInput } from './chores.types'
 import {
-  createChore,
-  updateChore,
+  createChoreFromInput,
+  updateChoreFromInput,
   softDeleteChore,
   requestedDate,
   todayDate,
@@ -17,7 +17,7 @@ import {
   listTodayInstances,
   listAwaitingInstances,
   completeInstance,
-  uncompleteInstance,
+  uncompleteInstanceAs,
   claimInstance,
   setInstanceAssignee,
   approveInstance,
@@ -25,7 +25,6 @@ import {
   presentChore,
   presentInstance,
   UPDATABLE_CHORE,
-  PATCHABLE_CHORE_FIELDS,
   ProofRequiredError,
   listStoredProofs,
   deleteStoredProof,
@@ -38,23 +37,13 @@ import { getProofTtlDays, setProofTtlDays } from './chore-proof-cleanup.service'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { registerChoreCaptureTarget } from './chores-capture'
 import { mediaKeyBelongsToHousehold } from '../../platform/storage'
+import { isUuid } from '../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
 // Every route here is gated by the optional `chores` module (403 when off).
 const { tenantRoute, adminRoute, capRoute } = moduleRoutes('chores')
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/
-// Shape is not existence, and `Date` throws on the unparseable ones — `toISOString()` on an
-// Invalid Date raises, which would turn this guard into the 500 it exists to prevent. So:
-// shape, then parseability, then a round trip (JS rolls Feb 31 to Mar 3).
-const isCalendarDate = (v: string): boolean => {
-  if (!DATE_ONLY_RE.test(v)) return false
-  const d = new Date(`${v}T00:00:00Z`)
-  if (Number.isNaN(d.getTime())) return false
-  return d.toISOString().slice(0, 10) === v
-}
 const CHORE_SCOPES = new Set<ChoreEditScope>(['this', 'following', 'all'])
 
 function editTarget(body: Record<string, unknown>, res: Response): { scope: ChoreEditScope; instanceId?: string } | null {
@@ -64,7 +53,7 @@ function editTarget(body: Record<string, unknown>, res: Response): { scope: Chor
     return null
   }
   const instanceId = typeof body.instanceId === 'string' ? body.instanceId : undefined
-  if (scope !== 'all' && (!instanceId || !UUID_RE.test(instanceId))) {
+  if (scope !== 'all' && (!instanceId || !isUuid(instanceId))) {
     res.status(400).json({ error: 'BadRequest', message: 'valid instanceId required for this scope' })
     return null
   }
@@ -102,7 +91,7 @@ export function registerChoreRoutes(api: Api): void {
 
   api.delete('/api/chore-proofs/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'proof not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'proof not found' })
     const ok = await deleteStoredProof(tenant.householdId, id)
     if (!ok) return res.status(404).json({ error: 'NotFound', message: 'proof not found' })
     return res.status(204).send('')
@@ -112,72 +101,23 @@ export function registerChoreRoutes(api: Api): void {
     cleared: await clearStoredProofs(tenant.householdId),
   })))
 
-  // Create a chore. Carving the family up takes 'chore.manage', but anyone can add a chore
-  // that's up-for-grabs or one for themselves — no gate there.
+  // Create a chore (validation + the chore.manage carve-out live in the service).
   api.post('/api/chores', tenantRoute(async (tenant, req: Request, res: Response) => {
-    const body = (req.body ?? {}) as Partial<CreateChoreInput>
-    if (!body.title || !body.title.trim()) {
-      return res.status(400).json({ error: 'BadRequest', message: 'title is required' })
-    }
-    if (body.personId != null) {
-      if (!UUID_RE.test(body.personId)) {
-        return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
-      }
-      await assertPersonInHousehold(tenant.householdId, body.personId)
-    }
-    if (body.personId != null && body.personId !== tenant.personId) {
-      await requireCapability(tenant, 'chore.manage')
-    }
-    const chore = await createChore(tenant, { ...body, title: body.title.trim() })
+    const chore = await createChoreFromInput(tenant, (req.body ?? {}) as Partial<CreateChoreInput>)
     return res.status(201).json({ chore: presentChore(chore) })
   }))
 
-  // Edit a chore definition (chore.manage).
-  api.patch('/api/chores/:id', capRoute('chore.manage', async (tenant, req: Request, res: Response) => {
-    const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'chore not found' })
-    const body = (req.body ?? {}) as Record<string, unknown>
-    const target = editTarget(body, res)
-    if (!target) return
-    const { scope: _scope, instanceId: _instanceId, ...patch } = body
-    if (typeof patch.title === 'string' && !patch.title.trim()) {
-      return res.status(400).json({ error: 'BadRequest', message: 'title cannot be empty' })
-    }
-    if (typeof patch.title === 'string') patch.title = patch.title.trim()
-    if (patch.personId != null) {
-      if (typeof patch.personId !== 'string' || !UUID_RE.test(patch.personId)) {
-        return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
-      }
-      await assertPersonInHousehold(tenant.householdId, patch.personId)
-    }
-    // A REAL DATE, not just the shape: `2026-02-31` matches the regex and then fails in
-    // Postgres, so a typo answered 500 where this should answer 400.
-    if (patch.dueOn != null && patch.dueOn !== '') {
-      if (typeof patch.dueOn !== 'string' || !isCalendarDate(patch.dueOn)) {
-        return res.status(400).json({ error: 'BadRequest', message: 'dueOn must be a real YYYY-MM-DD date' })
-      }
-      patch.dueOn = patch.dueOn.trim()
-    }
-    if (!PATCHABLE_CHORE_FIELDS.some((field) => field in patch)) {
-      return res.status(400).json({ error: 'BadRequest', message: 'no updatable fields provided' })
-    }
-    try {
-      const chore = await updateChore(tenant.householdId, id, patch, target.scope, target.instanceId)
-      if (!chore) return res.status(404).json({ error: 'NotFound', message: 'chore not found' })
-      return { chore: presentChore(chore) }
-    } catch (error) {
-      if (error instanceof ChoreScopeError) {
-        return res.status(error.statusCode).json({ error: error.statusCode === 409 ? 'Conflict' : 'BadRequest', message: error.message })
-      }
-      throw error
-    }
+  // Edit a chore definition (chore.manage, checked in the service).
+  api.patch('/api/chores/:id', tenantRoute(async (tenant, req: Request) => {
+    const chore = await updateChoreFromInput(tenant, req.params.id ?? '', (req.body ?? {}) as Record<string, unknown>)
+    return { chore: presentChore(chore) }
   }))
 
   // Delete one occurrence, this-and-following, or the entire active series. Settled
   // occurrences remain immutable history and keep their snapshotted display fields.
   api.delete('/api/chores/:id', capRoute('chore.manage', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'chore not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'chore not found' })
     const body = (req.body ?? {}) as Record<string, unknown>
     const target = editTarget(body, res)
     if (!target) return
@@ -221,10 +161,11 @@ export function registerChoreRoutes(api: Api): void {
     instances: await listAwaitingInstances(tenant.householdId),
   })))
 
-  // Complete / uncomplete an instance (any member can; e.g. a parent on the kiosk).
+  // Complete an instance (any member can, e.g. a parent on the kiosk). Uncomplete is the
+  // assignee's or a chore.manage holder's (checked in the service).
   api.post('/api/chore-instances/:id/complete', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     const body = (req.body ?? {}) as { storageKey?: unknown; contentType?: unknown }
     if (body.storageKey != null && (
       typeof body.storageKey !== 'string' ||
@@ -250,8 +191,8 @@ export function registerChoreRoutes(api: Api): void {
 
   api.post('/api/chore-instances/:id/uncomplete', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
-    const inst = await uncompleteInstance(tenant, id)
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    const inst = await uncompleteInstanceAs(tenant, id)
     if (!inst) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     return { instance: presentInstance(inst) }
   }))
@@ -260,10 +201,11 @@ export function registerChoreRoutes(api: Api): void {
   // someone already grabbed it.
   api.post('/api/chore-instances/:id/claim', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     const personId = ((req.body ?? {}) as { personId?: string }).personId?.trim() || tenant.personId
-    if (!UUID_RE.test(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
+    if (!isUuid(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
     await assertPersonInHousehold(tenant.householdId, personId)
+    if (personId !== tenant.personId) await requireCapability(tenant, 'chore.manage')
     const inst = await claimInstance(tenant, id, personId)
     if (!inst) return res.status(409).json({ error: 'Conflict', message: 'already claimed or not found' })
     return { instance: presentInstance(inst) }
@@ -273,14 +215,14 @@ export function registerChoreRoutes(api: Api): void {
   // (personId null/empty). Powers the board's drag-and-drop between columns.
   api.post('/api/chore-instances/:id/assign', tenantRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     const raw = ((req.body ?? {}) as { personId?: string | null }).personId
     let personId: string | null
     if (raw == null || (typeof raw === 'string' && raw.trim() === '')) {
       personId = null
     } else {
       personId = String(raw).trim()
-      if (!UUID_RE.test(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
+      if (!isUuid(personId)) return res.status(400).json({ error: 'BadRequest', message: 'valid personId required' })
       await assertPersonInHousehold(tenant.householdId, personId)
     }
     // Assigning a chore to ANOTHER person needs chore.manage. Releasing it to up-for-grabs
@@ -296,7 +238,7 @@ export function registerChoreRoutes(api: Api): void {
   // Parent approves a submitted (awaiting) chore → done + award stars (chore.approve).
   api.post('/api/chore-instances/:id/approve', capRoute('chore.approve', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     const inst = await approveInstance(tenant, id)
     if (!inst) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     return { instance: presentInstance(inst) }
@@ -305,7 +247,7 @@ export function registerChoreRoutes(api: Api): void {
   // Parent rejects a submitted chore → back to pending for a redo (chore.approve).
   api.post('/api/chore-instances/:id/reject', capRoute('chore.approve', async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'instance not found' })
     const inst = await rejectInstance(tenant, id)
     if (!inst) return res.status(409).json({ error: 'Conflict', message: 'not awaiting approval' })
     return { instance: presentInstance(inst) }

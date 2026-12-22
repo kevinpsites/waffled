@@ -32,6 +32,475 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+## [0.18.3] - 2026-12-11
+
+### Added
+
+- **API keys can be set to never expire.** When an admin creates a key in Settings → API Keys,
+  a new **Never expires** box makes a key that lasts until you revoke it, for an agent or
+  integration you don't want to renew every year. It is never the default: a key still
+  expires after 90 days unless you pick a date (up to a year out) or tick the box, and only
+  admins can create keys. The key list shows "Never expires" for these keys. If the person
+  who made one stops being an admin, their never-expiring keys are revoked, and removing a
+  member's login now revokes all of their API keys.
+
+### Changed
+
+### Fixed
+
+## [0.18.2] - 2026-12-11
+
+### Added
+
+- **Claude can manage rhythms and run weekly planning.** The MCP server gains tools for
+  rhythms (list, see what is due or still to book, add, edit, pause, complete, skip, book on
+  the calendar, retire) and for the weekly planning session, step by step in the kiosk's
+  order: loose ends, the week's calendar, goal focus and targets, filling empty dinners and
+  the shopping trip, each kid's week, and saving the week. Two new connection permissions,
+  Rhythms and Weekly planning, appear on the consent screen; a step that changes goals, meals
+  or chores also needs that permission. Claude can also clear a planned meal now.
+- **Claude can do the parent jobs too.** Through the MCP server, Claude can now delete a
+  chore, undo a completion and send a submitted chore back; add, edit, archive and restore
+  rewards, approve or deny redemptions, award stars, set what someone is saving toward and
+  apply a currency conversion; and create, edit and delete goals and goal lists, tick a
+  checklist step, fix or remove a logged entry, and answer the goal-calendar recap. Each one
+  needs the same permission it needs in the app.
+- **Claude can look after lists, the pantry, recipes, countdowns and family night.** Through
+  the MCP server it can now delete a list, clear checked items, start the grocery list over
+  or rebuild it from the meal plan, take a recipe's ingredients back off it, use list
+  templates and pantry staples, and edit several items at once. It can see, add, edit, use
+  up and remove pantry items and say what you can cook from them; edit and delete recipes,
+  saved meals and collections; log a cook or mark a planned night cooked; draft a week or
+  month of dinners from your own recipes; reroll or swap a saved meal's side dishes; manage
+  countdowns; and plan the next family night. Family night is a new permission on the
+  consent screen; deleting a list, recipe, meal or collection is marked as destructive so
+  Claude asks first.
+
+### Changed
+
+- **Tighter rules for undo, saving-toward and self-approval.** Undoing a completed chore is
+  now for the chore's own person or a parent (anyone with approve rights). A kid or teen can
+  set what they are saving toward, but not a sibling's; adults can set anyone's. A kid or
+  teen can no longer approve their own redemption or chore, or award themselves stars, even
+  when granted that permission. The rules are the same in the apps and through Claude.
+- **Stored chore photos scroll smoothly on iPhone.** The "Stored photos" sheet of chore proof photos now keeps
+  decoded photos in memory, so scrolling the grid or opening a photo no longer downloads and
+  decodes it again.
+
+### Fixed
+
+- **Spending the same balance twice at once can't overspend.** Two approvals, an approval
+  and a currency trade, or two instant redemptions arriving together are now handled one at
+  a time, so two spends can't both use the same stars.
+- **Only a parent can pin someone else's goal in weekly planning.** Setting a goal list's
+  focus or a goal's week target now needs permission to manage goals unless the goal is
+  yours alone, in the app and through Claude, the same rule as editing the goal.
+- **iPhone goal cards read properly in dark mode.** The "Log" button on the green and orange
+  goal cards kept its white fill but its label turned pale in dark mode, making it hard to
+  read; it now stays dark green or orange. The goal cards, the progress chart and the
+  "Tonight" dinner card on Today also deepen to match the dark theme instead of staying
+  light-mode bright.
+- **A bad update link can't crash the iPhone app.** If the server's "update available" notice
+  or the App Store check returns a missing or malformed link, the app now hides that button
+  instead of crashing, and it only opens web links from them.
+- **The goals list hides goals in private lists you aren't in.** The goals list the apps
+  load now leaves out goals in a private goal list you aren't a member of, the same rule the
+  AI assistant, the capture bar and weekly planning already followed.
+- **Rescheduling Family Night no longer leaves a stray calendar event.** If the old Family
+  Night event couldn't be removed, Waffled used to add the new one anyway and lose track of
+  the old one. It now stops and reports the error, so nothing is left behind.
+- **Pantry and the Waffled-Bite page show load errors as errors.** A failed Pantry load used
+  to look like "Pantry isn't enabled", and a failed device load like "No Waffled-Bite paired
+  yet". Both now say they couldn't load, with a Try again button; failed Pantry quantity,
+  used-up and remove actions show an error instead of failing silently.
+- **Confirmations use Waffled's own dialog.** Removing a calendar feed, disconnecting a
+  calendar account and unpairing a Waffled-Bite now ask in the app's own dialog instead of the
+  browser's plain confirm box.
+- **Switches work from the keyboard.** The on/off switches in Settings, the new-goal form,
+  the family member editor, the Waffled-Bite page and the AI-app consent screen are now one
+  shared control you can focus with Tab and flip with Space or Enter, and screen readers
+  announce whether it is on.
+- **Waffled-Bite reports a pairing it couldn't save.** If the device can't write its pairing,
+  server address or Wi-Fi details to storage, it now logs a warning instead of silently
+  forgetting them at the next restart, and it reports an audio task that fails to start.
+- **The Mac runtime's `doctor` says when it can't check the backup schedule.** It used to
+  report "no nightly backup is scheduled" when it simply couldn't read the schedule.
+- **`./waffled` keeps `.env` values intact.** Setting a value that contains `&`, `\` or `/`
+  (a password or URL, say) used to corrupt that line of `.env`; it is now written as-is.
+
+### Security
+
+- **Private goals and personal events stay private everywhere.** A goal in a private goal
+  list you aren't in no longer opens, takes logs or edits, or shows up on the Goals
+  sidebar, a person's profile, the family overview, or the "did this happen?" calendar
+  recap and suggestions. Someone else's personal calendar event can't be renamed, deleted,
+  linked, dismissed or have people added through the API or an offline sync upload, an event
+  can't be linked to a goal you can't see, and its title is no longer sent to the AI matcher on your behalf.
+
+- **Chore rewards can't be minted or drained by kids.** Setting a reward on a chore now
+  takes the "manage chores" permission (even on your own chore), and rewards are a whole
+  number from 0 to 1,000. Claiming an up-for-grabs chore for someone else needs that permission
+  too (the "who did it?" picker now offers just you). A proof photo can no longer point at a
+  family photo, a recipe image or another chore's proof, so undoing a chore only ever deletes its own photo. The chore form, quick capture and
+  Weekly Planning hide the reward for members who can't set one, on web and iPhone.
+
+- **One bad entry can't break a shared screen.** A goal with a blank or unknown habit period,
+  goal type or tracking mode is now refused instead of saved, and a goal saved that way before
+  this update no longer stops the Goals tab loading for the whole family (it is logged for the
+  operator instead). Rhythms refuse a cadence over 10 years or a start date more than 50 years
+  back, and their look-ahead and skip dates are bounded everywhere, including the AI
+  assistant's tools and Weekly Planning, which now plans at most 100 weeks ahead. Recipes and saved meals created
+  through the app now have the same size limits as the AI assistant's tools (100 ingredients,
+  100 steps, 20 tags, 12 dishes a meal), the "heads up" digest covers at most 31 days, and a
+  household timezone must be a named zone such as "America/Chicago" (not an offset or an
+  abbreviation like "PST"); one stored earlier that isn't is reset to UTC on upgrade.
+
+- **A household can't lock itself out.** The household owner always stays an admin, and the
+  last admin can't be demoted or removed, even by a malformed request (the admin and kiosk
+  switches only accept true or false). The member editor says why when that's refused.
+  Invites now accept only adult, teen or kid as the member type, and only the installation
+  owner can create an additional household.
+
+- **Login emails and PIN status are for admins.** The household settings list now shows a
+  member's login email and whether they have a password or kiosk PIN only to admins and to
+  that member, so a child can't read the adults' sign-in emails or see which profiles have
+  no PIN.
+
+- **A repeat rule can no longer take the server down.** Events (and chores and rhythms)
+  refuse rules that repeat every second or minute (including `BYMINUTE`/`BYSECOND` lists
+  that fire more than 4 times an hour), or that set `COUNT` above 1,000 or an
+  `INTERVAL` outside 1–1,000. Hourly, daily and weekly rules that would match less than
+  once a year (use a yearly rule for those), that use `BYSETPOS`, or whose `COUNT` would
+  take centuries to use up are refused too. Series saved before this update keep working.
+  Expanding a series now stops at a fixed limit instead of working out every slot first,
+  and costs the same however long ago the series began. A subscribed calendar feed with such a rule shows that
+  event once and says so in the feed's error line, instead of crashing every sync.
+- **"SSO only" now really turns passwords off.** With password login disabled, signing in
+  with a password, changing your password and an admin setting a member's password are all
+  refused. `AUTH_FORCE_PASSWORD=1` on the server stays the operator's way back in.
+- **Changing your password or email signs you out everywhere else.** Every other session
+  for your login ends; the device you changed it on stays signed in. API keys and
+  connected apps (Claude) keep working; revoke those in Settings if they might be
+  compromised. A shared kiosk can't make these changes. A refresh token can also no longer
+  be spent twice by two requests racing.
+- **Only admins can create API keys, and new keys expire.** A key now lasts 90 days unless
+  you pick a date (up to a year out) when creating it. **Existing keys are untouched**: keys made before this
+  update, including any made by non-admin members, keep working until revoked or expired —
+  review Settings → API Keys if that matters to you.
+- **Calendar feeds can no longer reach your private network.** Waffled won't fetch a feed,
+  or follow a redirect, to a private, loopback or link-local address, refuses feeds over
+  5 MB, and reports a plain error instead of the network or parser message. A feed on your
+  LAN (for example a self-hosted Nextcloud calendar) can no longer be subscribed to. Feed
+  links and errors are now shown to admins only, since a published link is a secret.
+- **Rate limits can't be skipped with a trailing slash**, and now also cover Waffled Bite
+  pairing and sign-in and the password and email changes in My Account
+  (`RATE_LIMIT_BITE_PAIR_MAX`, `RATE_LIMIT_BITE_TOKEN_MAX`,
+  `RATE_LIMIT_ACCOUNT_CREDENTIAL_MAX`).
+- **Server errors no longer reveal internals.** A 500 now says only that something went
+  wrong, with a request id to look up in the server log, and a bad sign-in token is just
+  "Invalid token".
+- **The web app sends standard security headers**: `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy`, `X-Frame-Options: DENY` and a `Permissions-Policy`, on Docker and on
+  the Mac app.
+- **Secrets and backups are owner-only on disk.** `./waffled` keeps `infra/compose/.env` at
+  mode 600, backup dumps are written 600, and uploads to AWS S3 use server-side encryption
+  (`BACKUP_S3_SSE` to change or turn off).
+- **Docs and home site dependencies updated** to clear the critical and high npm advisories.
+
+## [0.18.1] - 2026-12-10
+
+### Added
+
+### Changed
+
+### Fixed
+
+### Security
+
+- **The Mac app's web server no longer takes configuration from other programs.** Caddy's
+  admin endpoint on `localhost:2019` is now switched off, so another program or user account
+  on the Mac can no longer reconfigure it to serve the Waffled data folder and its secrets.
+- **Profile PINs no longer sync to every device.** Offline sync sent each family member's
+  hashed kiosk PIN and account id to every signed-in device, where a short PIN could be
+  guessed from its hash. Sync now carries only the profile fields the apps show. **Operators:
+  ask everyone with a kiosk PIN to set a new one** (open the person on the Family page → Kiosk PIN),
+  because the old hashes are already stored on devices that synced before this update.
+- **Admins can no longer take over a member's own login.** Setting a member's email or
+  password from the Family page now works only for logins your household created that belong
+  to no other household, such as a child's. Anyone who signs in elsewhere keeps control of
+  their own login and changes it in their account settings. Changing a login also ends
+  that person's sessions, API keys and connected AI apps. Removing a login someone owns no
+  longer deletes it; invite them to bring them back. **On upgrade**, a login counts as your
+  household's only if it was given out from the Family page to someone who isn't an admin
+  and belongs to no other household. That includes adults: a non-admin adult whose login an
+  admin set up stays resettable by that household until they join another one or sign in
+  with single sign-on.
+- **Changing your email no longer lets you pick up someone else's invite.** Waffled can't
+  send a confirmation email, so an address changed in account settings (or by an admin) is
+  now treated as unconfirmed: it can't accept a household invite and isn't matched to a
+  single sign-on login. You also can't change your email to an address that has a pending
+  invite. A login an admin creates also starts unconfirmed: an email-only login is
+  confirmed by the person's first single sign-on, but one the admin set a password on never
+  links to single sign-on or accepts an invite. Household invites now expire after 14 days;
+  invites already pending get 14 days from this update. **On upgrade**, logins a household
+  gave out from the Family page are treated as unconfirmed, like new ones; every other
+  existing login is treated as confirmed, including any whose email was changed before this
+  update.
+- **A profile tapped on a shared kiosk stays a kiosk session.** It no longer turns into a
+  full sign-in after its first token refresh, and it can't switch households, create API
+  keys, see or accept household invites, or approve an AI app connection. Revoking a kiosk,
+  setting a new PIN on a person, or hiding them from the kiosk now signs out the profile
+  sessions it affects. **On upgrade, everyone who has ever tapped their profile on a kiosk is
+  signed out once, on every device**: older kiosk sessions turned into ordinary sign-ins and
+  can't be told apart from a phone's, so they're all ended. Kiosks show the profile picker
+  again.
+
+## [0.18.0] - 2026-12-10
+
+### Added
+
+- **AI agents can create and edit lists, edit events, approve chores and read recipes.** A
+  connected agent (Claude or any MCP client) can now start a new list (`create_list`), rename
+  a list or change its emoji (`update_list`), and edit any list item: rename it, change its
+  quantity, section, store, priority or assignee, or put a checked-off item back
+  (`update_list_item`). It can also edit a calendar event or a whole repeating series: title,
+  times, place, notes, people or repeat (`update_event`). A parent's agent can approve a chore
+  a kid submitted, which pays the stars (`approve_chore`). And an agent can now read the
+  reward catalog with costs (`list_rewards`) and a full recipe with its ingredients and steps
+  (`get_recipe`). Each tool follows the same rules and permissions as the app.
+- **Failed actions now say so.** When saving something doesn't go through — editing a
+  currency, claiming or approving a chore, pinning a goal, deleting a list, changing pantry
+  settings and the like — a short message pops up at the bottom of the screen instead of the
+  tap silently doing nothing. Changes that were shown optimistically are put back.
+
+### Changed
+
+- **The server image runs Node 24.** The API container moves from Node 20, which is past
+  its end of life, to Node 24 — the same version the app is built and tested on.
+
+### Fixed
+
+- **Claiming an up-for-grabs chore no longer marks it done when the claim fails.** If
+  someone else got there first, the chore is left alone and you're told it didn't go through.
+- **An impossible date is rejected cleanly.** A date like February 31 sent to the server now
+  gets a clear "bad request" answer instead of a server error.
+- **Moving the Mac app's data folder no longer misses a server run by another user.** The
+  native runtime now treats a server it isn't allowed to signal as still running, so the
+  move refuses instead of copying files out from under it.
+
+### Security
+
+- **Calendar connect pages can no longer run injected script.** The page shown after
+  connecting Google or Outlook printed the provider's error text as raw HTML, so a crafted
+  link could run script on your Waffled address and steal a signed-in session. That text is
+  now escaped, and the calendar and sign-in result pages now block scripts outright and are
+  never cached.
+
+## [0.17.2] - 2026-12-09
+
+### Added
+
+- **AI agents can edit chores.** A connected agent (Claude or any MCP client) can now change an
+  existing chore with the new `update_chore` tool — rename it, reassign it or put it up for
+  grabs, change its stars, time or repeat — for the whole chore or just one day of a
+  recurring one. It follows the same rules as editing in the app, so it needs a parent's
+  permission.
+
+### Changed
+
+### Fixed
+
+### Security
+
+- **Server dependency patched against a newly published advisory.** `protobufjs`, used by
+  the OpenTelemetry trace exporter, moves to 7.6.6, which fixes unbounded recursion and
+  malformed input being decoded across message boundaries.
+
+## [0.17.1] - 2026-12-09
+
+### Added
+
+### Changed
+
+### Fixed
+
+- **Checked-off grocery items no longer pile up forever.** Items you type onto the grocery list
+  show on every week, and once checked off they stayed there for good, so a list could carry
+  hundreds of long-bought items. A hand-added item you check off now clears when the next
+  household week starts; items built from the meal plan stay with their own week as before.
+- **Asking an AI agent "what's on my grocery list" gets the answer.** The MCP `get_grocery_list`
+  tool returned every item on the week's list, checked ones included, so a long list came back
+  too big for the agent to read and the few items still to buy got lost. It now returns what is
+  left to buy (checked items only when asked for) and names them in its one-line summary, which
+  every tool result now puts first. `list_lists` gives the grocery list the same count, for this
+  week, instead of a total across every week.
+- **An AI agent can say how many recipes you have.** The MCP `search_recipes` tool needed a
+  search word and only counted matches, so "how many recipes do I have" got a guess. It now
+  lists the library A–Z when no search word is given, and both `search_recipes` and
+  `search_meals` report how many recipes or saved meals there are in all.
+
+## [0.17.0] - 2026-12-08
+
+### Added
+
+- **Cookbook foundations: cook log, collections, pairings and To try.** Marking a recipe cooked
+  can now record the date, a note and taste / filling / cost ratings, and the recipe shows your
+  latest ratings and its cook history. Recipes can be grouped into collections (a recipe can be in
+  several; existing recipe folders become collections automatically), note what they pair well
+  with, carry a course (main, side, dessert, snack), and wait in a To try shelf until you decide to
+  keep them.
+- **Meals that change a little every week.** A saved meal can have "pick one from a pool" slots,
+  such as one green veg from a tag or a collection, beside its fixed dishes. The pick is made when
+  the meal is planned, can be rerolled or locked for that night, and the grocery list follows it.
+  Plan entries also know whether a night is leftovers, eating out or a note.
+- **A Cookbook to browse, beside the Plan.** Meals now opens on a Plan | Cookbook switch (web,
+  iPad and iPhone). The Cookbook home opens on tonight's planned meal with Start cooking and a
+  reroll for its shuffled side; swipe it to see every dinner planned this week. Then come rows
+  of big photo cards: Recently viewed, your saved meals, To try, one row per collection,
+  Haven't made lately and Never cooked. Filters (recipes or meals,
+  course, cuisine, tag, rating) narrow every row at once, Edit rows reorders or hides rows for the
+  whole household, and See all / Browse all open the same set as a searchable, sortable grid whose
+  title switches between every shelf and collection. Search finds recipes and meals together.
+  New collections are made right on the page, and **Add to collection** opens the Cookbook
+  itself: pull from any shelf, another collection or a search, each tap adds (✓ Added), and
+  Done closes it.
+- **A redesigned recipe page.** A full-width photo, then a title band with the recipe's tags,
+  how often it's been cooked and its latest taste / filling / cost ratings, and three buttons:
+  Mark cooked (now with a date, a note and ratings), Add to collection and Start cooking. The
+  servings stepper scales the amounts on the steps too, a US / Metric switch converts the
+  ingredients, and your notes sit with an editable cook log. Below the method, **Pairs well
+  with** lists what goes with the recipe (edit it from a sheet, with suggestions from nights
+  you actually cooked them together), and **Meals that include this** ends in "Build a meal
+  around this". Recipes on the To try shelf can be kept or discarded right from the page.
+- **A redesigned meal plan.** Planned dinners are white photo cards that show the whole meal:
+  its recipes, plus this week's pick for any "one from a pool" dish with **reroll** and
+  **lock**. Today's dinner is outlined with **Start cooking**; a past night shows **Cooked**
+  or offers **Mark cooked** (with a note and ratings). Leftovers and eating out are quiet
+  tinted cells. The header is one row of controls: the Plan | Cookbook switch, the dates (tap
+  them to jump back to this week), a Week / Month menu, **Plan my week** with **Reroll unlocked
+  picks** in its menu, and a **Grocery list** button that shows how much is left to buy. Dinner
+  always shows; breakfast, lunch and snack rows appear once the week has one, and **＋ Breakfast**,
+  **＋ Lunch** or **＋ Snack** under the grid puts one up to fill (a day's ＋ adds one to that day).
+  Tapping an empty night opens the Cookbook's own rows, filters and search to pick from, with
+  Eating out, Leftovers and Try something new at the top; each asks one optional line (where
+  you're going, what's left over, what you'll try) and the card shows it. Type a dish that isn't
+  in a recipe and plan it as typed, or (changing a night) **Clear this night**. Weekly
+  Planning's Meals step opens this same picker, on the web, iPhone and iPad, and so does
+  **Choose a recipe or meal yourself** on a night in Plan my week, Plan my month and Weekly
+  Planning's **Plan the rest**: a night picked there as Eating out (with where) or a typed dish
+  is saved that way. Each planned card has a
+  ⋯ menu (Open, Change, Remove), and its pick box offers **Swap once**. The month view shows
+  each night's dinner, its pick and whether it was cooked; on iPhone it's a compact calendar
+  with the chosen day's dinner below.
+- **Meals that change a little every week.** In the Meal Builder each dish is **Fixed** or
+  **Shuffle**: a shuffled slot picks from a tag, a collection or your own short list, and
+  avoids last time's pick. The builder suggests dishes from the main's pairings, lists the
+  nights you've planned the meal, and adds an Extras group. Edit pool's tag and collection
+  lists are searchable. **Swap once** changes one night's pick without touching the meal.
+  Swap once and changing a dish open the Cookbook held to recipes, with its shelves, filters
+  and search.
+- **Cook mode ends with a note.** The last step's **Mark cooked** asks for a note and
+  taste / filling / cost ratings, and a night started from the Plan is logged once, whole.
+  The first step shows your note from last time, and each dish's tab shows how far along it
+  is and any timer running.
+- **A To try page.** Capture a recipe (photo, describe it, or type it in), then once you've
+  cooked it choose **Keep**, **Edit, then keep** or **Discard**. Recipes you add now land in
+  To try unless you switch that off.
+- **Grocery items say where they come from** — the recipe, or "Shrimp night · shuffled side",
+  or "Combined from 2 recipes" — and the list says how many planned meals it was built from.
+- **Edit recipe covers every field.** The recipe editor sets the course (Main / Side / Dessert /
+  Snack), the collections a recipe is in (or a new one), where it came from, and whether it sits
+  on To try, on web, iPad and iPhone. The free-text Meal type and Collection fields are gone.
+
+### Changed
+
+- **Shuffle and Plan my week fill a dinner with a main** before reaching for sides or desserts.
+
+### Fixed
+
+- **Edited tags and details stick.** Removing or restoring a tag, or changing the cuisine or
+  other details, on a recipe you'd already adjusted now shows the same on the recipe page, in
+  the editor and in the Cookbook's filters.
+
+## [0.16.1] - 2026-12-01
+
+### Added
+
+- **Pick a saved meal anywhere you can pick a recipe.** The iPhone and iPad meal calendar's
+  week and month "plan a dinner" sheet now lists your saved meals beside your recipes (with
+  ＋ New meal), and so does **Choose a recipe or meal yourself** in Plan my week and Plan my
+  month on the web and on iOS. Weekly Planning's "Plan the rest" fills a picked meal too. A
+  meal picked for a night is scheduled as its own copy, so changing that night never edits
+  the meal in your library.
+
+### Changed
+
+### Fixed
+
+- **A planned meal stays a meal.** On the web, dragging a meal night to another day used to
+  leave a bare title behind, and a meal planned without a title showed as "Planned". Plan my
+  month also listed nights already planned with a meal as plain text and saved them that
+  way. All three now keep the meal and show its name.
+
+## [0.16.0] - 2026-11-30
+
+### Added
+
+- **MCP endpoint (preview).** The api now answers the Model Context Protocol at `/mcp`, so an
+  AI agent such as Claude Code can connect to your Waffled server with an API key (sent as
+  `x-api-key` or `Authorization: Bearer waffled_…`) and work with your household. It can
+  read today's overview, the calendar, chores, the grocery list and other lists, the meal
+  plan, goals (counted the way the Goals page counts them), reward balances, the family and
+  the recipe library; and it can add an event, a list item, a chore or a planned meal,
+  write a new recipe into the library, combine recipes you already have into a saved meal
+  (and plan that meal on a day), put a recipe's or a meal's ingredients on the grocery list,
+  complete or reassign a chore, check off or remove a list item, move or cancel an event
+  (one occurrence of a repeating event, never the series), log goal progress and redeem a
+  reward. Each tool needs the matching API-key scope, is hidden when its module is off, and
+  is held to the same permissions as the person who made the key, so a kid's key can't do
+  what the kid can't. Every change an agent makes is recorded with the key that made it.
+- **Connect Claude with your Waffled login.** Waffled can now be added as a custom connector
+  in claude.ai, Claude Desktop and the Claude mobile app: Claude sends you to Waffled to sign
+  in the usual way (password or SSO), then a consent screen shows which app is asking, where
+  it will send you back to, which household it gets, and what it may do — reading is on,
+  changing things is off until you switch it on. Settings → Connected apps lists every app
+  you approved and revokes one, effective on its next request. A new **Connect AI apps**
+  permission decides who may connect one (adults yes, teens and kids no, adjustable per
+  role). Connectors need Waffled on public HTTPS with an IPv4 address; LAN-only installs can
+  keep using Claude Code with an API key. See "Connect Claude to Waffled" in the docs.
+- **AI agents that call too fast are told to slow down.** An agent connected over MCP may
+  make up to 120 tool calls a minute per API key or connection; past that it gets a "too
+  many requests, retry in N seconds" answer instead of a result, and the connector sign-in
+  endpoint is throttled the same way. Operators can change the limits with
+  `RATE_LIMIT_MCP_CALL_MAX`, `RATE_LIMIT_OAUTH_TOKEN_MAX` and `RATE_LIMIT_OAUTH_TOKEN_IP_MAX`,
+  in `.env` or, on a Mac, in `config.env`.
+- **"What's new" for AI agents.** A connected agent can ask what changed in the household
+  since a time (up to two weeks back): events added, moved or cancelled, chores finished and
+  by whom, list items added, checked off or removed, goal progress, stars earned or spent,
+  and meal plan changes. It is made for agents that check in on their own every few hours,
+  like Claude Duet, and only ever shows what that person could already see: someone else's
+  personal events and goals in private lists stay out, and each part needs the matching
+  permission granted at sign-in.
+
+### Changed
+
+- **Signing in with SSO returns you to the page you started from** instead of the home
+  screen.
+
+### Fixed
+
+- **Quick-add no longer offers goals from a private goal list you aren't in.** "Log 20
+  minutes on my reading goal" could match a goal in another member's private list; those
+  goals are now left out of the matches, as they are everywhere else.
+### Security
+
+- **Server dependencies patched against newly published advisories.** The migration
+  runner (`node-pg-migrate`) moves to version 9 and the `minimatch` and `glob` copies it
+  uses are pinned to fixed releases, and `systeminformation` and the Google client libraries'
+  file helpers are updated. Nothing changes in how migrations run.
+- **Web app's router updated.** `react-router` moves to 8.5.3, which closes three advisories
+  published against 8.0–8.5.0.
+
 ## [0.15.3] - 2026-10-07
 
 ### Added
@@ -3101,7 +3570,16 @@ fixes bump **PATCH**. Pre-1.0, expect **MINOR** to carry the weight of feature w
 \* Most `chore`/`refactor`/`test`/`docs` commits are omitted; include one only when a
 user or operator would notice the result.
 
-[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.15.3...HEAD
+[Unreleased]: https://github.com/kevinpsites/waffled/compare/v0.18.3...HEAD
+[0.18.3]: https://github.com/kevinpsites/waffled/compare/v0.18.2...v0.18.3
+[0.18.2]: https://github.com/kevinpsites/waffled/compare/v0.18.1...v0.18.2
+[0.18.1]: https://github.com/kevinpsites/waffled/compare/v0.18.0...v0.18.1
+[0.18.0]: https://github.com/kevinpsites/waffled/compare/v0.17.2...v0.18.0
+[0.17.2]: https://github.com/kevinpsites/waffled/compare/v0.17.1...v0.17.2
+[0.17.1]: https://github.com/kevinpsites/waffled/compare/v0.17.0...v0.17.1
+[0.17.0]: https://github.com/kevinpsites/waffled/compare/v0.16.1...v0.17.0
+[0.16.1]: https://github.com/kevinpsites/waffled/compare/v0.16.0...v0.16.1
+[0.16.0]: https://github.com/kevinpsites/waffled/compare/v0.15.3...v0.16.0
 [0.15.3]: https://github.com/kevinpsites/waffled/compare/v0.15.2...v0.15.3
 [0.15.2]: https://github.com/kevinpsites/waffled/compare/v0.15.1...v0.15.2
 [0.15.1]: https://github.com/kevinpsites/waffled/compare/v0.15.0...v0.15.1

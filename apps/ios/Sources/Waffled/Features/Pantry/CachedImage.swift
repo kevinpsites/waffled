@@ -8,7 +8,20 @@ import UIKit
 final class ImageMemoryCache: @unchecked Sendable {
     static let shared = ImageMemoryCache()
     private let cache = NSCache<NSURL, UIImage>()
-    private init() { cache.countLimit = 300 }
+    /// Bounded by bytes as well as count: a full-size chore proof decodes to ~12MB, so 300
+    /// of them would be gigabytes, while 300 pantry thumbnails are a few MB.
+    static let byteBudget = 150 * 1024 * 1024
+    private init() {
+        cache.countLimit = 300
+        cache.totalCostLimit = Self.byteBudget
+    }
+
+    var totalCostLimit: Int { cache.totalCostLimit }
+
+    /// Decoded bitmap size: pixels × 4 bytes.
+    static func cost(of image: UIImage) -> Int {
+        Int(image.size.width * image.scale) * Int(image.size.height * image.scale) * 4
+    }
 
     func image(for url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
 
@@ -16,7 +29,7 @@ final class ImageMemoryCache: @unchecked Sendable {
         if let img = image(for: url) { return img }
         guard let (data, _) = try? await URLSession.shared.data(from: url),
               let img = UIImage(data: data) else { return nil }
-        cache.setObject(img, forKey: url as NSURL)
+        cache.setObject(img, forKey: url as NSURL, cost: Self.cost(of: img))
         return img
     }
 }

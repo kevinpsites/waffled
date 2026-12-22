@@ -13,6 +13,7 @@ import (
 
 	"github.com/kevinpsites/waffled/apps/runtime/internal/configenv"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/datadir"
+	"github.com/kevinpsites/waffled/apps/runtime/internal/proc"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/services"
 )
 
@@ -210,7 +211,7 @@ func (s *Supervisor) postgresPid() (int, bool) {
 	if err != nil || pid <= 0 {
 		return 0, false
 	}
-	if !processAlive(pid) {
+	if !proc.Alive(pid) {
 		return 0, false
 	}
 	return pid, true

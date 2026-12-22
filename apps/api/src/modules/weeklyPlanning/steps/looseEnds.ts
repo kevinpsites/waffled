@@ -13,6 +13,8 @@ import { earliestWeekStart, isStepKey, resolveSteps, STEPS, getSessionById, getC
 import { completeInstance, ProofRequiredError } from '../../chores/chores.service'
 import { setItemChecked, softDeleteItem } from '../../lists/lists.service'
 import { listAttention, completeRhythm, skipPeriod } from '../../rhythms/rhythms'
+import { isUuid } from '../../../platform/validate'
+import { readHouseholdSettings } from '../../../platform/household-settings'
 
 // ─── The shape the step reads ───────────────────────────────────────────────
 
@@ -117,13 +119,6 @@ const withOwners = (items: SourceEnd[], people: Map<string, LooseEndOwner>): Loo
 // A defensive ceiling per source: the step is a deck with a see-all escape hatch, so
 // twenty items is by design.
 const PER_SOURCE_LIMIT = 200
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-async function householdSettings(householdId: string): Promise<unknown> {
-  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [householdId])
-  return rows[0]?.settings
-}
 
 const enabled = (settings: unknown, key: ModuleKey) => moduleEnabled(settings, key)
 
@@ -458,7 +453,7 @@ export async function parkItem(tenant: Tenant, input: ParkInput): Promise<ParkRe
   }
   let sessionId: string | null = null
   if (input.sessionId !== undefined && input.sessionId !== null) {
-    if (typeof input.sessionId !== 'string' || !UUID_RE.test(input.sessionId)) {
+    if (typeof input.sessionId !== 'string' || !isUuid(input.sessionId)) {
       return { ok: false, status: 400, error: 'BadRequest', message: 'sessionId must be a session id' }
     }
     // Household-scoped: a session id from somewhere else must not be recorded here.
@@ -537,13 +532,13 @@ const GROUPS: LooseEndGroup[] = ['notDone', 'parked']
 export async function routeLooseEnd(tenant: Tenant, input: RouteInput): Promise<RouteResult> {
   const bad400 = (message: string): RouteResult => ({ ok: false, status: 400, error: 'BadRequest', message })
 
-  if (typeof input.sessionId !== 'string' || !UUID_RE.test(input.sessionId)) return bad400('sessionId must be a session id')
+  if (typeof input.sessionId !== 'string' || !isUuid(input.sessionId)) return bad400('sessionId must be a session id')
   const session = await getSessionById(tenant.householdId, input.sessionId)
   if (!session) return { ok: false, status: 404, error: 'NotFound', message: 'session not found' }
 
   const kind = KINDS.find((k) => k === input.kind)
   if (!kind) return bad400('kind must be one of chore, list, rhythm, goal, parked')
-  if (typeof input.id !== 'string' || !UUID_RE.test(input.id)) return bad400('id must be a uuid')
+  if (typeof input.id !== 'string' || !isUuid(input.id)) return bad400('id must be a uuid')
   const id = input.id
 
   const routes = (await listRoutes(session.id)).filter((r) => !(r.kind === kind && r.id === id))
@@ -651,7 +646,7 @@ export async function updateParkedItem(
   input: UpdateParkedInput
 ): Promise<UpdateParkedResult> {
   const bad400 = (message: string): UpdateParkedResult => ({ ok: false, status: 400, error: 'BadRequest', message })
-  if (typeof id !== 'string' || !UUID_RE.test(id)) return bad400('id must be a uuid')
+  if (typeof id !== 'string' || !isUuid(id)) return bad400('id must be a uuid')
 
   const touchNote = input.note !== undefined
   const touchTag = input.stepKey !== undefined
@@ -690,7 +685,7 @@ export async function updateParkedItem(
   // The other half of the tag, scoped to the session we were handed — the same shape as
   // `resolveLooseEnd`'s `retire()`.
   const named =
-    typeof input.sessionId === 'string' && UUID_RE.test(input.sessionId)
+    typeof input.sessionId === 'string' && isUuid(input.sessionId)
       ? (await getSessionById(tenant.householdId, input.sessionId))?.id ?? null
       : null
   // The caller's own session first (its trail is repaired even when it holds no entry),
@@ -731,7 +726,7 @@ const SOURCE_LABELS: [ModuleKey, string][] = [
 
 export async function getLooseEnds(householdId: string, weekStart: string, sessionId?: string | null): Promise<LooseEndsView> {
   const [settings, today, currentWeek, destinations] = await Promise.all([
-    householdSettings(householdId),
+    readHouseholdSettings(householdId),
     todayLocal(householdId),
     earliestWeekStart(householdId),
     availableDestinations(householdId),
@@ -810,7 +805,7 @@ export async function resolveLooseEnd(tenant: Tenant, input: ResolveInput): Prom
   if (!kind) return bad('kind must be one of chore, list, rhythm, parked')
   const action = ACTIONS.find((a) => a === input.action)
   if (!action) return bad('action must be one of done, drop')
-  if (typeof input.id !== 'string' || !UUID_RE.test(input.id)) return bad('id must be a uuid')
+  if (typeof input.id !== 'string' || !isUuid(input.id)) return bad('id must be a uuid')
   const id = input.id
   if (action === 'drop' && kind !== 'parked') {
     // Dropping a computed item would mean deleting another module's data, which is what
@@ -821,14 +816,14 @@ export async function resolveLooseEnd(tenant: Tenant, input: ResolveInput): Prom
   // `moduleRoutes('weeklyPlanning')` says only that planning is on, so without this a
   // session could write into a disabled module.
   const owner = OWNER[kind]
-  if (owner && !enabled(await householdSettings(tenant.householdId), owner)) {
+  if (owner && !enabled(await readHouseholdSettings(tenant.householdId), owner)) {
     return { ok: false, status: 403, error: 'Forbidden', message: `The ${owner} module is not enabled` }
   }
 
   // A settled item stops being routed anywhere. Doing it on the WRITE side is why routes
   // is a decision log, not a queue.
   const retire = async (): Promise<ResolveResult> => {
-    if (typeof input.sessionId === 'string' && UUID_RE.test(input.sessionId)) {
+    if (typeof input.sessionId === 'string' && isUuid(input.sessionId)) {
       const session = await getSessionById(tenant.householdId, input.sessionId)
       if (session) {
         const routes = await listRoutes(session.id)

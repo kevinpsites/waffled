@@ -17,8 +17,11 @@ struct TonightMeal: Sendable {
     let mealId: String?
     /// How many dishes the plate has (0 for a single-recipe or free-text night).
     let dishCount: Int
+    /// The planned night, so Cook mode from this card logs the night (not its recipes).
+    let entryId: String
 
     init(_ e: WaffledAPI.WeekEntryDTO) {
+        entryId = e.id
         // A plate is a real meal with real dishes, so the eating-out heuristic must not
         // reach it: someone who names a plate "Takeout Night" still cooked four things.
         let out = e.recipeId == nil && !e.isMealBacked && TonightMeal.isEatingOut(e.title)

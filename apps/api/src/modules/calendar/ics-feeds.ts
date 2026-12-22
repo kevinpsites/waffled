@@ -22,17 +22,53 @@ import createAPI, { type Request, type Response } from 'lambda-api'
 import type { PoolClient, QueryResultRow } from 'pg'
 import ICAL from 'ical.js'
 import { DateTime, IANAZone } from 'luxon'
-import { getPool, query } from '../../platform/db'
+import { query, withTransaction } from '../../platform/db'
 import { log } from '../../platform/logger'
 import { runJob, registerJob } from '../../platform/jobs'
 import { adminRoute, tenantRoute } from '../../platform/route-guards'
 import { assertPersonInHousehold } from '../../platform/household-refs'
 import { materializeMaster } from './expansion.service'
+import { rruleProblem } from './recurrence'
+import { isUuid } from '../../platform/validate'
+import { safeGet, publicOnly, BlockedAddressError, ResponseTooLargeError, type AddressCheck } from '../../platform/safe-fetch'
 
 type Api = ReturnType<typeof createAPI>
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const FETCH_TIMEOUT_MS = 30_000
+const MAX_FEED_BYTES = 5 * 1024 * 1024
+const MAX_FEED_REDIRECTS = 5
+
+// Feed URLs are typed by an admin and fetched by the server, so private, loopback and
+// link-local addresses are refused on every hop (security M-14).
+let feedAddressCheck: AddressCheck = publicOnly
+export function setFeedAddressCheckForTest(check: AddressCheck | null): void {
+  feedAddressCheck = check ?? publicOnly
+}
+
+// What lastError says. Generic on purpose: echoing network or parser messages turned the
+// feed form into a port scanner.
+class FeedError extends Error {}
+
+async function fetchFeed(url: string): Promise<string> {
+  let res: Awaited<ReturnType<typeof safeGet>>
+  try {
+    res = await safeGet(url, {
+      maxBytes: MAX_FEED_BYTES,
+      timeoutMs: FETCH_TIMEOUT_MS,
+      maxRedirects: MAX_FEED_REDIRECTS,
+      protocols: ['http:', 'https:'],
+      check: feedAddressCheck,
+      headers: { accept: 'text/calendar, text/plain, */*', 'user-agent': 'Waffled (calendar feed)' },
+    })
+  } catch (err) {
+    log.info('ics feed fetch failed', { err })
+    if (err instanceof BlockedAddressError) throw new FeedError("That address isn't allowed: it points at a private or local network.")
+    if (err instanceof ResponseTooLargeError) throw new FeedError('The feed is too large (over 5 MB).')
+    throw new FeedError("Couldn't reach the feed.")
+  }
+  if (res.status < 200 || res.status >= 300) throw new FeedError(`The feed answered HTTP ${res.status}.`)
+  return res.body
+}
 
 // ── Feed rows ────────────────────────────────────────────────────────────────
 
@@ -72,17 +108,19 @@ async function getFeed(householdId: string, id: string): Promise<FeedRow | null>
   return rows[0] ?? null
 }
 
-export function presentIcsFeed(f: FeedRow) {
+// The URL of a private feed is a bearer secret for someone's calendar, and lastError
+// describes the server's network, so both are for admins only (security M-14).
+export function presentIcsFeed(f: FeedRow, viewerIsAdmin: boolean) {
   return {
     id: f.id,
-    url: f.url,
+    url: viewerIsAdmin ? f.url : null,
     name: f.name,
     personId: f.person_id,
     personName: f.person_name ?? null,
     personColor: f.person_color ?? null,
     visibility: f.visibility,
     lastSyncedAt: f.last_synced_at ?? null,
-    lastError: f.last_error ?? null,
+    lastError: viewerIsAdmin ? f.last_error ?? null : null,
     createdAt: f.created_at,
   }
 }
@@ -289,18 +327,27 @@ async function applyVevent(
 export async function syncIcsFeed(feed: FeedRow): Promise<IcsFeedSyncResult> {
   const res: IcsFeedSyncResult = { feedId: feed.id, name: feed.name, imported: 0, updated: 0, deleted: 0 }
   try {
-    const httpRes = await fetch(feed.url, {
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      headers: { accept: 'text/calendar, text/plain, */*' },
-    })
-    if (!httpRes.ok) throw new Error(`feed returned HTTP ${httpRes.status}`)
-    const events = parseIcs(await httpRes.text(), feed.household_timezone)
+    const text = await fetchFeed(feed.url)
+    let events: ParsedVevent[]
+    try {
+      events = parseIcs(text, feed.household_timezone)
+    } catch {
+      throw new FeedError("The feed isn't a valid calendar file.")
+    }
+    // A feed is untrusted input: a rule we wouldn't accept from a member (security M-01)
+    // is stored as its first occurrence only, and the feed says so.
+    let ignoredRules = 0
+    for (const ev of events) {
+      if (ev.rrule && rruleProblem(ev.rrule)) {
+        ev.rrule = null
+        ev.exdates = []
+        ignoredRules++
+      }
+    }
 
     const masterIds: string[] = []
     const seenUids: string[] = []
-    const client = await getPool().connect()
-    try {
-      await client.query('begin')
+    await withTransaction(async (client) => {
       for (const ev of events) {
         seenUids.push(ev.uid)
         const applied = await applyVevent(client, feed, ev)
@@ -327,24 +374,22 @@ export async function syncIcsFeed(feed: FeedRow): Promise<IcsFeedSyncResult> {
           [sweptMasters]
         )
       }
-      await client.query('commit')
-    } catch (err) {
-      await client.query('rollback')
-      throw err
-    } finally {
-      client.release()
-    }
+    })
 
     // Materialize recurring masters outside the transaction (mirrors events.ts):
     // occurrences appear immediately instead of waiting for the expansion tick.
     for (const id of masterIds) await materializeMaster(id)
 
+    const note = ignoredRules
+      ? `${ignoredRules === 1 ? "1 event's repeat rule was" : `${ignoredRules} events' repeat rules were`} ignored (too frequent or too long); showing the first occurrence only.`
+      : null
     await query(
-      `update ics_feeds set last_synced_at = now(), last_error = null where id = $1`,
-      [feed.id]
+      `update ics_feeds set last_synced_at = now(), last_error = $2 where id = $1`,
+      [feed.id, note]
     )
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'sync failed'
+    if (!(err instanceof FeedError)) log.error('ics feed sync failed', { err, feedId: feed.id })
+    const message = err instanceof FeedError ? err.message : "Couldn't sync the feed."
     res.error = message
     await query(
       `update ics_feeds set last_error = $2 where id = $1`,
@@ -405,7 +450,7 @@ export function registerIcsFeedRoutes(api: Api): void {
   // admins can change it.
   api.get('/api/calendar/feeds', tenantRoute(async (tenant) => {
     const feeds = await listIcsFeeds(tenant.householdId)
-    return { feeds: feeds.map(presentIcsFeed) }
+    return { feeds: feeds.map((f) => presentIcsFeed(f, tenant.isAdmin)) }
   }))
 
   // "Personal" means "only the person it belongs to sees it". With nobody to belong
@@ -429,7 +474,7 @@ export function registerIcsFeedRoutes(api: Api): void {
       return res.status(400).json({ error: 'BadRequest', message: 'url must be a valid http(s) URL' })
     }
     const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : null
-    const personId = typeof body.personId === 'string' && UUID_RE.test(body.personId) ? body.personId : null
+    const personId = typeof body.personId === 'string' && isUuid(body.personId) ? body.personId : null
     const visibility = body.visibility ?? 'family'
     if (visibility !== 'family' && visibility !== 'personal') {
       return res.status(400).json({ error: 'BadRequest', message: "visibility must be 'family' or 'personal'" })
@@ -446,12 +491,12 @@ export function registerIcsFeedRoutes(api: Api): void {
       [tenant.householdId, url, name, personId, visibility]
     )
     const feed = await getFeed(tenant.householdId, ins.rows[0].id)
-    return res.status(201).json({ feed: feed ? presentIcsFeed(feed) : null })
+    return res.status(201).json({ feed: feed ? presentIcsFeed(feed, true) : null })
   }))
 
   api.patch('/api/calendar/feeds/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
     const body = (req.body ?? {}) as { url?: unknown; name?: unknown; personId?: unknown; visibility?: unknown }
 
     // Read first, so the personal/owner rule can be judged on the state the edit
@@ -475,7 +520,7 @@ export function registerIcsFeedRoutes(api: Api): void {
       values.push(typeof body.name === 'string' && body.name.trim() ? body.name.trim() : null)
     }
     if ('personId' in body) {
-      const personId = typeof body.personId === 'string' && UUID_RE.test(body.personId) ? body.personId : null
+      const personId = typeof body.personId === 'string' && isUuid(body.personId) ? body.personId : null
       if (personId) await assertPersonInHousehold(tenant.householdId, personId)
       sets.push(`person_id = $${i++}`)
       values.push(personId)
@@ -492,7 +537,7 @@ export function registerIcsFeedRoutes(api: Api): void {
     }
     const nextVisibility = 'visibility' in body ? String(body.visibility) : existing.visibility
     const nextPersonId = 'personId' in body
-      ? (typeof body.personId === 'string' && UUID_RE.test(body.personId) ? body.personId : null)
+      ? (typeof body.personId === 'string' && isUuid(body.personId) ? body.personId : null)
       : existing.person_id
     if (orphanedPersonalFeed(nextVisibility, nextPersonId)) {
       return res.status(400).json({ error: 'BadRequest', message: ORPHANED_PERSONAL_MESSAGE })
@@ -523,7 +568,7 @@ export function registerIcsFeedRoutes(api: Api): void {
         [feed.visibility, feed.person_id, id, tenant.householdId]
       )
     }
-    return { feed: feed ? presentIcsFeed(feed) : null }
+    return { feed: feed ? presentIcsFeed(feed, true) : null }
   }))
 
   // Remove a feed: soft-delete it AND its imported events (unlike disconnecting
@@ -531,7 +576,7 @@ export function registerIcsFeedRoutes(api: Api): void {
   // only source, so they go with it).
   api.delete('/api/calendar/feeds/:id', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
     const { rowCount } = await query(
       `update ics_feeds set deleted_at = now()
         where id = $1 and household_id = $2 and deleted_at is null`,
@@ -557,7 +602,7 @@ export function registerIcsFeedRoutes(api: Api): void {
   // Poll one feed right now (the panel's per-feed "Sync" action + the smoke test).
   api.post('/api/calendar/feeds/:id/sync', adminRoute(async (tenant, req: Request, res: Response) => {
     const id = req.params.id ?? ''
-    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
+    if (!isUuid(id)) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
     const feed = await getFeed(tenant.householdId, id)
     if (!feed) return res.status(404).json({ error: 'NotFound', message: 'feed not found' })
     return syncIcsFeed(feed)

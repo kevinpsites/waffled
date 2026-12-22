@@ -41,7 +41,20 @@ final class ListDetailModel {
         didSet {
             shareText = ShareList.format(rows: items)
             shareMarkdown = ShareList.formatMarkdown(rows: items)
+            checkedCount = items.filter(\.checked).count
+            provenance = Self.provenance(items, pickRoles: pickRoles)
         }
+    }
+    /// Grocery only: each row's "where it comes from" line, by item id, built per load.
+    private(set) var provenance: [String: GroceryProvenance.Line] = [:]
+    private(set) var checkedCount = 0
+    /// Each night's shuffled pick's role, for "Shrimp night · shuffled side".
+    private var pickRoles: [String: String] = [:]
+
+    private static func provenance(_ items: [WaffledAPI.ListItemDTO], pickRoles: [String: String]) -> [String: GroceryProvenance.Line] {
+        var out: [String: GroceryProvenance.Line] = [:]
+        for i in items { if let line = GroceryProvenance.line(i.sources, pickRoles: pickRoles) { out[i.id] = line } }
+        return out
     }
 
     /// The list as shareable plain text, rebuilt whenever the items change.
@@ -67,7 +80,12 @@ final class ListDetailModel {
     private(set) var error = false
 
     /// This week's meals (grocery board only) — drive the meal grouping + dots.
-    private(set) var meals: [WaffledAPI.GroceryBoardDTO.Meal] = []
+    private(set) var meals: [WaffledAPI.GroceryBoardDTO.Meal] = [] {
+        didSet {
+            pickRoles = GroceryProvenance.pickRoles(meals)
+            provenance = Self.provenance(items, pickRoles: pickRoles)
+        }
+    }
     /// Recipes on the list but not on this week's plan (added straight from a
     /// recipe page) — get their own by-meal sections + dot colors.
     private(set) var unscheduled: [WaffledAPI.GroceryBoardDTO.UnscheduledRecipe] = []
@@ -94,7 +112,10 @@ final class ListDetailModel {
     /// (Use / Move to Lists), a badge, and check-off disabled.
     var isTemplate: Bool { list.listType.lowercased() == "template" }
 
-    init(list: WaffledAPI.ListSummary) { self.list = list }
+    init(list: WaffledAPI.ListSummary, requestedWeekStart: String? = nil) {
+        self.list = list
+        self.requestedWeekStart = requestedWeekStart
+    }
 
     /// Canonical grocery aisles in shopping order (mirrors the server's aisles.ts).
     static let groceryAisles = ["Produce", "Pantry", "Dairy & Chilled", "Meat & Seafood", "Bakery", "Frozen", "Other"]
@@ -521,10 +542,14 @@ struct ListDetailView: View {
     /// so a host that has nowhere to push a plate simply leaves those rows inert.
     var openMeal: (WaffledAPI.MealDTO) -> Void = { _ in }
 
+    /// `weekStart` + `weekOffset` open the grocery board on a planned week (the Plan's
+    /// Grocery list button); the offset only labels it, so both must be passed together.
     init(list: WaffledAPI.ListSummary,
+         weekStart: String? = nil, weekOffset: Int = 0,
          openRecipe: @escaping (WaffledAPI.RecipeSummary) -> Void = { _ in },
          openMeal: @escaping (WaffledAPI.MealDTO) -> Void = { _ in }) {
-        _model = State(initialValue: ListDetailModel(list: list))
+        _model = State(initialValue: ListDetailModel(list: list, requestedWeekStart: weekStart))
+        _weekOffset = State(initialValue: weekStart == nil ? 0 : weekOffset)
         self.openRecipe = openRecipe
         self.openMeal = openMeal
     }
@@ -991,7 +1016,7 @@ struct ListDetailView: View {
             // overlay, which the tab bar hid) so the section/person/priority actions
             // are obvious the moment you enter select mode.
             if selecting { bulkBar }
-            if model.isGrocery && !searchActive { groceryWeekSwitcher }
+            if model.isGrocery && !searchActive { groceryWeekSwitcher; groceryCountsLine }
             if model.isGrocery { modeToggle }
         }
         .background(WF.canvas)
@@ -1055,6 +1080,14 @@ struct ListDetailView: View {
             }.buttonStyle(.plain)
         }
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 2)
+    }
+
+    /// "from 4 planned meals · 3 of 17 checked".
+    @ViewBuilder private var groceryCountsLine: some View {
+        if let line = GroceryProvenance.header(meals: model.meals.count, checked: model.checkedCount, total: model.items.count) {
+            Text(line).font(.system(size: 12.5)).foregroundStyle(WF.ink3)
+                .frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.bottom, 2)
+        }
     }
 
     /// Inline search box — filters items by name, section, or quantity.
@@ -1326,6 +1359,7 @@ struct ListDetailView: View {
     /// it doubles as the legend for the item dots) + the meal name + item count.
     @ViewBuilder private func mealHeader(_ group: MealGroup) -> some View {
         headerChrome {
+          VStack(alignment: .leading, spacing: 3) {
             collapseButton(id: group.id) {
                 chevron(for: group.id)
                 if let meal = group.meal {
@@ -1382,6 +1416,12 @@ struct ListDetailView: View {
                 Text("\(group.items.count)")
                     .font(.system(size: 11, weight: .bold)).foregroundStyle(WF.ink3)
             }
+            // The night's dishes, its shuffled picks marked as this week's.
+            if let meal = group.meal, let line = GroceryProvenance.dishLine(meal) {
+                Text(line).font(.system(size: 12)).foregroundStyle(WF.ink3).lineLimit(2)
+                    .padding(.leading, 16)
+            }
+          }
         }
         // Long-press an Unscheduled recipe's or plate's header to take it back off the
         // list. Those rows are source='recipe', which the weekly rebuild deliberately
@@ -1784,6 +1824,13 @@ struct ListDetailView: View {
                                 .font(.system(size: 16, weight: .semibold))
                                 .strikethrough(item.checked, color: WF.ink3)
                                 .foregroundStyle(item.checked ? WF.ink3 : WF.ink)
+                            if let from = model.provenance[item.id] {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(from.text)
+                                    if let detail = from.detail { Text(detail).lineLimit(1) }
+                                }
+                                .font(.system(size: 12.5)).foregroundStyle(WF.ink3)
+                            }
                             if let hit = item.pantry {
                                 PantryBadgeChip(rowName: item.name, hit: hit, dimmed: item.checked)
                             }

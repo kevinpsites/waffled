@@ -23,15 +23,8 @@ import {
   type CurrenciesState,
 } from '../../lib/api'
 import { Icon } from '../icons'
+import { PersonAv } from './Avatar'
 import '../../styles/goals.css'
-
-function Avatar({ emoji, color, name }: { emoji: string | null; color: string | null; name: string | null }) {
-  return (
-    <span className="rw-av" style={{ background: color ? `${color}22` : 'var(--panel)' }} title={name ?? ''}>
-      {emoji ?? '🙂'}
-    </span>
-  )
-}
 
 // The reward's/chore's currency symbol (falls back to ⭐).
 function symbolFor(key: string | null, cur: CurrenciesState): string {
@@ -88,7 +81,7 @@ export function ChoreProofModal({
       <div className="modal-card chore-proof-modal" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>×</button>
         <div className="cpm-head">
-          <Avatar emoji={c.personAvatar} color={c.personColor} name={c.personName} />
+          <PersonAv person={{ name: c.personName, avatarEmoji: c.personAvatar, colorHex: c.personColor }} as="span" className="rw-av" noColor="var(--panel)" />
           <div className="cpm-head-tx">
             <div className="cpm-title">
               <span className="rw-appr-name">{c.personName ?? 'Someone'}</span> finished{' '}
@@ -142,7 +135,7 @@ export function ChoreApprovalsCard({
         const when = dayLabel(c.dueOn)
         return (
         <div key={c.id} className="rw-appr">
-          <Avatar emoji={c.personAvatar} color={c.personColor} name={c.personName} />
+          <PersonAv person={{ name: c.personName, avatarEmoji: c.personAvatar, colorHex: c.personColor }} as="span" className="rw-av" noColor="var(--panel)" />
           <div className="rw-appr-txt">
             <span className="rw-appr-name">{c.personName ?? 'Someone'}</span> finished{' '}
             <span className="rw-appr-reward">{c.emoji ? `${c.emoji} ` : ''}{c.choreTitle}</span>
@@ -195,7 +188,7 @@ export function RewardApprovalsCard({
       <div className="card-h" style={{ marginBottom: 10 }}>{title}</div>
       {pending.map((p) => (
         <div key={p.id} className="rw-appr">
-          <Avatar emoji={p.personAvatar} color={p.personColor} name={p.personName} />
+          <PersonAv person={{ name: p.personName, avatarEmoji: p.personAvatar, colorHex: p.personColor }} as="span" className="rw-av" noColor="var(--panel)" />
           <div className="rw-appr-txt">
             <span className="rw-appr-name">{p.personName}</span> wants{' '}
             <span className="rw-appr-reward">{p.emoji ? `${p.emoji} ` : ''}{p.title}</span>

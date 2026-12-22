@@ -4,6 +4,7 @@ import { useTopbarFull } from './topbar-slot'
 import { api, useGoalLists, useGoalDetail, useHousehold, can, type GoalList } from '../lib/api'
 import { CATEGORIES, CATEGORY_KEYS } from './categories'
 import { ListModal } from './components/ListModal'
+import { Toggle } from './components/Toggle'
 import './../styles/goals.css'
 
 // The measure type also tells us divisibility: "Total" splits evenly, "Count" is whole things.
@@ -88,19 +89,6 @@ function defaultMilestones(goalType: string, target: number): Milestone[] {
   return mk([0.25, 0.5, 0.75].map((f) => Math.max(1, round(t * f))))
 }
 const DEFAULT_MILESTONES: Milestone[] = defaultMilestones('total', 1000)
-
-function Toggle({ on, onClick }: { on: boolean; onClick: () => void }) {
-  return (
-    <div
-      onClick={onClick}
-      role="switch"
-      aria-checked={on}
-      style={{ width: 46, height: 28, borderRadius: 999, flex: 'none', cursor: 'pointer', background: on ? 'var(--person-3)' : 'var(--control-track)', position: 'relative', transition: 'background .18s' }}
-    >
-      <div style={{ position: 'absolute', top: 3, left: on ? 21 : 3, width: 22, height: 22, borderRadius: 999, background: 'var(--on-accent)', boxShadow: 'var(--sh-1)', transition: 'left .18s' }} />
-    </div>
-  )
-}
 
 function NumField({ value, step, onChange }: { value: number; step: number; onChange: (v: number) => void }) {
   const set = (v: number) => onChange(Math.max(0, v))
@@ -504,7 +492,7 @@ export function GoalCreate({ embed }: { embed?: GoalCreateEmbed } = {}) {
                 </div>
                 <div className="ge-deadline">
                   <div className="ge-deadline-tx"><div className="e1">Set a deadline</div><div className="e2">Optional — a target date to reach it by</div></div>
-                  <Toggle on={dlOpen} onClick={() => { const n = !dlOpen; setDlOpen(n); if (!n) set('deadline', '') }} />
+                  <Toggle on={dlOpen} onChange={(n) => { setDlOpen(n); if (!n) set('deadline', '') }} label="Set a deadline" />
                 </div>
                 {dlOpen && <input type="date" className="ge-date-input" value={form.deadline} onChange={(e) => set('deadline', e.target.value)} />}
               </>
@@ -594,7 +582,7 @@ export function GoalCreate({ embed }: { embed?: GoalCreateEmbed } = {}) {
             <div className="ge-extra">
               <div className="eic">🏆</div>
               <div className="etx"><div className="e1">Milestones &amp; rewards</div><div className="e2">Bonus stars at thresholds you set</div></div>
-              <Toggle on={form.hasRewards} onClick={() => set('hasRewards', !form.hasRewards)} />
+              <Toggle on={form.hasRewards} onChange={(v) => set('hasRewards', v)} label="Milestones & rewards" />
             </div>
             {form.hasRewards && (
               <div className="ge-ms">
@@ -614,14 +602,14 @@ export function GoalCreate({ embed }: { embed?: GoalCreateEmbed } = {}) {
             <div className="ge-extra">
               <div className="eic">🔔</div>
               <div className="etx"><div className="e1">Weekly check-in</div><div className="e2">Sunday recap on the kiosk</div></div>
-              <Toggle on={form.weeklyCheckIn} onClick={() => set('weeklyCheckIn', !form.weeklyCheckIn)} />
+              <Toggle on={form.weeklyCheckIn} onChange={(v) => set('weeklyCheckIn', v)} label="Weekly check-in" />
             </div>
 
             {CALENDAR_TYPES.has(form.goalType) && (
               <div className="ge-extra">
                 <div className="eic">📅</div>
                 <div className="etx"><div className="e1">Auto-count from calendar</div><div className="e2">Matching events add progress automatically</div></div>
-                <Toggle on={form.autoFromCalendar} onClick={() => set('autoFromCalendar', !form.autoFromCalendar)} />
+                <Toggle on={form.autoFromCalendar} onChange={(v) => set('autoFromCalendar', v)} label="Auto-count from calendar" />
               </div>
             )}
 

@@ -32,6 +32,12 @@ Once paired, the tablet shows the profile picker. **Tapping a profile mints a re
 per-person session** — everything that person does is attributed to them (see
 [Permissions & roles](/concepts/permissions/)).
 
+A profile session stays tied to the tablet. It acts only in that tablet's household, and
+it can't switch to another household, create API keys or connect an AI app, even for an
+adult whose login can do those things elsewhere. Do those from your own phone or computer.
+Setting a new PIN on a person, or hiding them from the kiosk, signs out any kiosk where
+their profile is open.
+
 ### Per-person PIN
 
 You can set an optional **PIN (4–8 digits)** on a person in **Settings**. PIN entry is
@@ -50,7 +56,7 @@ In **Settings → Display & Kiosk** you can:
 
 - **List** paired devices
 - **Rename** a device
-- **Revoke** a device
+- **Revoke** a device. This also signs out any profile that was claimed on it.
 
 **Exiting kiosk mode / un-pairing needs no sign-in** — you can always drop a tablet
 back out of kiosk mode from the device itself.

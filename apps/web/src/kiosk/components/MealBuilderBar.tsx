@@ -47,6 +47,8 @@ export function MealBuilderBar({
   onUse?: () => void
   useLabel?: string
 }) {
+  // One coral button: Start cooking while there is something to cook, else Schedule / Use.
+  const cooking = !!onCook && !empty
   return (
     <footer className="mb-bar">
       <div className="mb-bar-stat">
@@ -91,9 +93,9 @@ export function MealBuilderBar({
       </div>
 
       <div className="mb-bar-actions">
-        {onCook && !empty && (
-          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onCook}>
-            <span aria-hidden>👨‍🍳</span> Cook this meal
+        {cooking && (
+          <button type="button" className={`btn ${onUse ? 'btn-ghost' : 'btn-primary'}`} disabled={busy} onClick={onCook}>
+            <span aria-hidden>👨‍🍳</span> Start cooking
           </button>
         )}
         {onAddToList && (
@@ -102,7 +104,7 @@ export function MealBuilderBar({
           </button>
         )}
         {onSchedule && (
-          <button type="button" className="btn btn-primary" disabled={empty || busy} onClick={onSchedule}>
+          <button type="button" className={`btn ${cooking ? 'btn-ghost' : 'btn-primary'}`} disabled={empty || busy} onClick={onSchedule}>
             Schedule meal
           </button>
         )}

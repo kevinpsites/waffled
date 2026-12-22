@@ -101,7 +101,7 @@ export function useCookTimers(): CookTimersApi {
     const handle = setInterval(beep, 1400)
     return () => {
       clearInterval(handle)
-      ctx.close().catch(() => {})
+      ctx.close().catch(() => {}) // teardown: an already-closed context is fine
     }
   }, [anyFiring])
 

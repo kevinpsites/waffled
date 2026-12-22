@@ -59,7 +59,7 @@ other three itself.
 |---|---|---|
 | `ACCESS_TOKEN_TTL_SECONDS` | Access-token lifetime | `3600` (1h) |
 | `REFRESH_TOKEN_TTL_DAYS` | Refresh-token lifetime | `60` |
-| `AUTH_FORCE_PASSWORD` | Break-glass: always show the password form, even in SSO-only mode (`=1`) | unset |
+| `AUTH_FORCE_PASSWORD` | Break-glass: allow password sign-in even in SSO-only mode (`=1`) | unset |
 | `OIDC_NATIVE_REDIRECT_URI` | Exact native-app callback accepted by the OIDC redirect allowlist | `waffled://auth/callback` |
 | `LOCAL_JWT_ISSUER` / `LOCAL_JWT_AUDIENCE` | Local JWT issuer / audience | `waffled-local` / `waffled-api` |
 | `HOUSEHOLD_CLAIM` | Token claim carrying the household id | `https://waffled.app/household_id` |
@@ -73,6 +73,33 @@ their defaults.
 
 **OIDC/SSO is configured in-app** (Settings → Login & security), *not* via env — the encrypted
 client secret lives in the database. See [Authentication & SSO](/administration/authentication/).
+
+### Rate limits
+
+Each is a request count per built-in window, per caller address unless noted; the windows
+are fixed. Over a limit the api answers **429** with `Retry-After`.
+
+| Variable | Limits | Default |
+|---|---|---|
+| `RATE_LIMIT_SETUP_MAX` | First-time setup, per hour | `5` |
+| `RATE_LIMIT_LOGIN_ACCOUNT_MAX` | Sign-ins per account email, per 15 min | `10` |
+| `RATE_LIMIT_LOGIN_IP_MAX` | Sign-ins per address, per 15 min | `50` |
+| `RATE_LIMIT_OIDC_START_MAX` | SSO starts, per 5 min | `30` |
+| `RATE_LIMIT_OIDC_EXCHANGE_MAX` | SSO returns, per 5 min | `20` |
+| `RATE_LIMIT_REFRESH_MAX` | Session refreshes, per 5 min | `60` |
+| `RATE_LIMIT_KIOSK_PAIR_MAX` | Kiosk pairing, per 10 min | `10` |
+| `RATE_LIMIT_KIOSK_TOKEN_MAX` | Kiosk sign-ins, per 10 min | `30` |
+| `RATE_LIMIT_MEDIA_MAX` | Photo uploads, per minute | `30` |
+| `RATE_LIMIT_BITE_PAIR_MAX` | Waffled Bite pairing, per 10 min | `10` |
+| `RATE_LIMIT_BITE_TOKEN_MAX` | Waffled Bite sign-ins, per 10 min | `30` |
+| `RATE_LIMIT_ACCOUNT_CREDENTIAL_MAX` | Password and email changes in My Account (both check your current password), per 15 min | `10` |
+| `RATE_LIMIT_OAUTH_REGISTER_MAX` | AI connector registrations, per 10 min | `30` |
+| `RATE_LIMIT_OAUTH_TOKEN_MAX` | AI connector token requests per connector and address, per 10 min | `30` |
+| `RATE_LIMIT_OAUTH_TOKEN_IP_MAX` | AI connector token requests per address, per 10 min | `300` |
+| `RATE_LIMIT_MCP_CALL_MAX` | MCP tool calls per API key, connected app or signed-in member, per minute | `120` |
+
+On a Mac the first nine are on **Settings… → Advanced → Rate limits**; the four AI-connector
+limits aren't in Settings yet, but the api reads them when you add them to `config.env` by hand.
 
 ### Auth0 mode (optional, advanced)
 
@@ -153,6 +180,7 @@ See [Backups](/install/mac/#backups).
 | `BACKUP_HOST_PATH` | Write dumps to a host folder instead of the volume | volume |
 | `BACKUP_S3_BUCKET` | e.g. `s3://my-bucket/waffled`; empty = local-only | empty |
 | `BACKUP_S3_ENDPOINT` | Set for B2 / R2 / MinIO; empty = AWS | empty |
+| `BACKUP_S3_SSE` | Server-side encryption for uploads: `AES256`, `aws:kms`, or `none`. Empty means `AES256` on AWS and off on other endpoints, since not every S3-compatible service accepts it | empty |
 | `BACKUP_S3_ACCESS_KEY_ID` / `BACKUP_S3_SECRET_ACCESS_KEY` | S3 credentials | empty |
 | `BACKUP_S3_REGION` | S3 region | `us-east-1` |
 

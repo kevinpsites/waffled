@@ -9,7 +9,12 @@ import UniformTypeIdentifiers
 /// with an editable **per-step amount** (½ the soy sauce here, the rest later).
 struct RecipeEditorView: View {
     enum Mode { case create; case edit(WaffledAPI.RecipeDetailDTO) }
+    /// An import sheet to open straight away (the To try screen's Photo / Describe).
+    enum ImportStart { case photo, describe }
     let mode: Mode
+    var startImport: ImportStart? = nil
+    /// "Edit, then keep" from To try: saving also takes the recipe off the shelf.
+    var keepOnSave = false
     var onSaved: (WaffledAPI.RecipeSummary) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
@@ -22,6 +27,14 @@ struct RecipeEditorView: View {
     @State private var servings = "4"
     @State private var prep = ""
     @State private var cook = ""
+    @State private var course = "main"
+    /// Once the cook picks a course, an AI guess no longer offers to change it.
+    @State private var courseTouched = false
+    // Real collections (saved with the recipe) and the source ("From …").
+    @State private var collectionIds: [String] = []
+    @State private var collections: [WaffledAPI.CollectionDTO] = []
+    @State private var showCollections = false
+    @State private var source = ""
     // Details (scalars keyed by field; arrays separate)
     @State private var meta: [String: String] = [:]
     @State private var dietary: [String] = []
@@ -66,8 +79,12 @@ struct RecipeEditorView: View {
     // Save
     @State private var saving = false
     @State private var errorText: String?
+    /// New recipes land on the To try shelf unless this is turned off (decision 9); an edit
+    /// starts from the recipe's own flag (see ToTryLogic.initialSaveToTry).
+    @State private var saveToTry = true
 
     private var editingId: String? { if case let .edit(d) = mode { return d.recipe.id }; return nil }
+    private var loaded: WaffledAPI.RecipeSummary? { if case let .edit(d) = mode { return d.recipe }; return nil }
 
     /// Curated common ingredient sections; merged with the household's own sections
     /// (global look) for the section-name autocomplete (canonical first).
@@ -77,19 +94,22 @@ struct RecipeEditorView: View {
         "Herbs", "Nuts & seeds", "Beverages", "Sauce", "Garnish", "For serving",
     ]
 
+    /// Meal type and the free-text collection are left out on purpose: course and real
+    /// collections replace them (see RecipeEditLogic.detailsBody).
     private static let scalarFields: [(key: String, label: String, ph: String)] = [
         ("cuisine", "CUISINE", "Italian, Thai…"),
         ("protein", "PROTEIN", "chicken, beef…"),
-        ("mealType", "MEAL TYPE", "dinner, breakfast…"),
         ("base", "BASE", "rice, pasta…"),
         ("effort", "EFFORT", "weeknight…"),
         ("cookMethod", "COOK METHOD", "sheet-pan, skillet…"),
         ("flavorProfile", "FLAVOR", "savory, spicy…"),
-        ("collection", "COLLECTION", "Weeknight favorites…"),
     ]
 
-    init(mode: Mode, onSaved: @escaping (WaffledAPI.RecipeSummary) -> Void = { _ in }) {
+    init(mode: Mode, startImport: ImportStart? = nil, keepOnSave: Bool = false,
+         onSaved: @escaping (WaffledAPI.RecipeSummary) -> Void = { _ in }) {
         self.mode = mode
+        self.startImport = startImport
+        self.keepOnSave = keepOnSave
         self.onSaved = onSaved
         switch mode {
         case .create:
@@ -102,10 +122,15 @@ struct RecipeEditorView: View {
             _servings = State(initialValue: r.servings.map(String.init) ?? "4")
             _prep = State(initialValue: r.prepTimeMinutes.map(String.init) ?? "")
             _cook = State(initialValue: r.cookTimeMinutes.map(String.init) ?? "")
+            _course = State(initialValue: RecipeEditLogic.initialCourse(course: r.course, mealType: r.mealType))
+            _courseTouched = State(initialValue: true)
+            _collectionIds = State(initialValue: r.collectionIds ?? [])
+            _source = State(initialValue: r.sourceName ?? "")
+            _saveToTry = State(initialValue: ToTryLogic.initialSaveToTry(creating: false, keepOnSave: keepOnSave, loaded: r.toTry))
             var m: [String: String] = [:]
-            m["cuisine"] = r.cuisine; m["protein"] = r.protein; m["mealType"] = r.mealType
+            m["cuisine"] = r.cuisine; m["protein"] = r.protein
             m["base"] = r.base; m["effort"] = r.effort; m["cookMethod"] = r.cookMethod
-            m["flavorProfile"] = r.flavorProfile; m["collection"] = r.collection
+            m["flavorProfile"] = r.flavorProfile
             _meta = State(initialValue: m.compactMapValues { $0 })
             _dietary = State(initialValue: r.dietary ?? [])
             _vegetables = State(initialValue: r.vegetables ?? [])
@@ -130,6 +155,12 @@ struct RecipeEditorView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     if editingId == nil { pasteBar }
+                    toTryToggle
+                    if editingId != nil && keepOnSave {
+                        Text("Saving replaces the imported version and keeps it in your cookbook. The source link is kept.")
+                            .font(.system(size: 13)).foregroundStyle(WF.ink2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     basicsCard
                     detailsCard
                     ingredientsCard
@@ -142,7 +173,7 @@ struct RecipeEditorView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(WF.canvas)
-            .navigationTitle(editingId == nil ? "New recipe" : "Edit recipe")
+            .navigationTitle(editingId == nil ? "New recipe" : (keepOnSave ? "Edit, then keep" : "Edit recipe"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -161,13 +192,30 @@ struct RecipeEditorView: View {
             }
             // Global look at the household's existing section names (for autocomplete).
             .task { usedSections = (try? await api.recipeSections()) ?? [] }
+            // Names for the Collections chips; the sheet loads its own copy.
+            .task { collections = (try? await api.collections()) ?? [] }
             // Which AI import paths this household can use (new recipes only). Failure →
             // nil, so only "Paste markdown" shows (graceful when no provider is set).
             .task { if editingId == nil { ingestConfig = try? await api.recipeIngestConfig() } }
+            .task {
+                guard editingId == nil, let startImport else { return }
+                // Let the cover finish presenting before stacking a sheet on it.
+                try? await Task.sleep(for: .milliseconds(450))
+                switch startImport {
+                case .photo: showPhotoImport = true
+                case .describe: showDescribe = true
+                }
+            }
             .onChange(of: photoItem) { _, item in Task { await loadPhoto(item) } }
             .sheet(isPresented: $showPaste) { pasteSheet }
             .sheet(isPresented: $showPhotoImport) { PhotoImportSheet { applyParsed($0) } }
             .sheet(isPresented: $showDescribe) { DescribeRecipeSheet { applyParsed($0) } }
+            // No recipeId: the sheet only reports the choice, saved with the recipe. A
+            // collection made there is new, so reload the names when it closes.
+            .sheet(isPresented: $showCollections, onDismiss: { Task { collections = (try? await api.collections()) ?? collections } }) {
+                AddToCollectionSheet(recipeId: nil, recipeTitle: title.isEmpty ? "This recipe" : title,
+                                     selected: collectionIds) { collectionIds = $0 }
+            }
         }
     }
 
@@ -189,6 +237,20 @@ struct RecipeEditorView: View {
                 }
                 importButton("Paste markdown", "doc.on.clipboard") { showPaste = true }
             }
+        }
+    }
+
+    private var toTryToggle: some View {
+        WaffledCard {
+            Toggle(isOn: $saveToTry) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Save to To try").font(.system(size: 15, weight: .semibold)).foregroundStyle(WF.ink)
+                    Text(saveToTry ? "It waits on the To try shelf until you cook it and keep it."
+                                   : "It goes straight into your cookbook.")
+                        .font(.system(size: 13)).foregroundStyle(WF.ink2)
+                }
+            }
+            .tint(WF.primary)
         }
     }
 
@@ -251,13 +313,15 @@ struct RecipeEditorView: View {
         emoji = p.recipe.emoji ?? ""
         servings = p.recipe.servings.map(String.init) ?? "4"
         meta["cuisine"] = p.recipe.cuisine; meta["protein"] = p.recipe.protein
-        meta["mealType"] = p.recipe.mealType; meta["base"] = p.recipe.base
+        if let c = RecipeEditLogic.course(fromMealType: p.recipe.mealType) { course = c }
+        meta["base"] = p.recipe.base
         meta["effort"] = p.recipe.effort; meta["cookMethod"] = p.recipe.cookMethod
         meta["flavorProfile"] = p.recipe.flavorProfile
         dietary = p.recipe.dietary ?? []
         vegetables = p.recipe.vegetables ?? []
         tags = p.recipe.tags ?? []
         notes = p.recipe.notes ?? ""
+        if let s = p.recipe.sourceName, !s.isEmpty { source = s }
         let editIngs = p.ingredients.map { EditIng(parsed: $0) }
         ings = editIngs.isEmpty ? [EditIng()] : editIngs
         let editSteps = p.steps.map { EditStep(instruction: $0.instruction, ingredientLines: $0.ingredients ?? [], ings: editIngs) }
@@ -345,6 +409,19 @@ struct RecipeEditorView: View {
                             .padding(.horizontal, 12).padding(.vertical, 11).wfField(fill: WF.panel)
                     }
                 }
+                field("COURSE") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Picker("Course", selection: Binding(get: { course }, set: { course = $0; courseTouched = true })) {
+                            ForEach(RecipeEditLogic.courses, id: \.key) { c in Text(c.label).tag(c.key) }
+                        }
+                        .pickerStyle(.segmented).labelsHidden()
+                        if let s = sugCourse {
+                            suggestionChip(RecipeEditLogic.label(forCourse: s),
+                                           accept: { course = s; courseTouched = true },
+                                           dismiss: { dismissedSug.insert("course") })
+                        }
+                    }
+                }
                 HStack(spacing: 10) {
                     field("SERVINGS") { numField($servings, "4") }
                     field("PREP (MIN)") { numField($prep, "") }
@@ -379,6 +456,10 @@ struct RecipeEditorView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .top)],
                           alignment: .leading, spacing: 12) {
                     ForEach(Self.scalarFields, id: \.key) { f in scalarField(f.key, f.label, f.ph) }
+                    field("SOURCE") {
+                        TextField("NYT Cooking, Grandma…", text: $source)
+                            .font(.system(size: 15)).padding(.horizontal, 11).padding(.vertical, 9).wfField(fill: WF.panel)
+                    }
                 }
                 ChipEditorField(label: "DIETARY", items: $dietary, placeholder: "gluten-free, vegan…",
                                 suggestions: sugArray(\.dietary, current: dietary, prefix: "dietary"),
@@ -392,6 +473,7 @@ struct RecipeEditorView: View {
                                 suggestions: sugArray(\.tags, current: tags, prefix: "tag"),
                                 onAccept: { tags.append($0) },
                                 onDismiss: { dismissedSug.insert("tag:\($0.lowercased())") })
+                collectionsField
                 photoRow
             }
         }
@@ -403,17 +485,49 @@ struct RecipeEditorView: View {
                 TextField(ph, text: metaBinding(key))
                     .font(.system(size: 15)).padding(.horizontal, 11).padding(.vertical, 9).wfField(fill: WF.panel)
                 if let s = sugScalar(key) {
-                    HStack(spacing: 5) {
-                        Button { meta[key] = s } label: {
-                            Text("✨ \(s)").font(.system(size: 11.5, weight: .bold)).foregroundStyle(WF.ai)
-                                .lineLimit(1).padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(WF.ai.opacity(0.12)).clipShape(Capsule())
-                        }.buttonStyle(.plain)
-                        Button { dismissedSug.insert(key) } label: {
-                            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(WF.ink3)
-                        }.buttonStyle(.plain)
-                    }
+                    suggestionChip(s, accept: { meta[key] = s }, dismiss: { dismissedSug.insert(key) })
                 }
+            }
+        }
+    }
+
+    private func suggestionChip(_ s: String, accept: @escaping () -> Void, dismiss: @escaping () -> Void) -> some View {
+        HStack(spacing: 5) {
+            Button(action: accept) {
+                Text("✨ \(s)").font(.system(size: 11.5, weight: .bold)).foregroundStyle(WF.ai)
+                    .lineLimit(1).padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(WF.ai.opacity(0.12)).clipShape(Capsule())
+            }.buttonStyle(.plain)
+            Button(action: dismiss) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(WF.ink3)
+            }.buttonStyle(.plain)
+        }
+    }
+
+    /// The recipe's real collections as removable chips, plus the recipe page's own
+    /// Add to collection sheet (in its save-later mode).
+    private var collectionsField: some View {
+        field("COLLECTIONS") {
+            ChipFlow(spacing: 7, lineSpacing: 7) {
+                ForEach(collectionIds, id: \.self) { id in
+                    let c = collections.first { $0.id == id }
+                    HStack(spacing: 5) {
+                        Text("\(c?.emoji ?? "📁") \(c?.name ?? "Collection")")
+                            .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(WF.ink)
+                        Button { collectionIds.removeAll { $0 == id } } label: {
+                            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(WF.ink3)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove from \(c?.name ?? "collection")")
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6).wfChip(selected: true)
+                }
+                Button { showCollections = true } label: {
+                    Label("Add to collection", systemImage: "plus").font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(WF.ink).padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(WF.panel).clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -721,7 +835,7 @@ struct RecipeEditorView: View {
               (meta[key] ?? "").trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
         let v: String?
         switch key {
-        case "cuisine": v = s.cuisine; case "protein": v = s.protein; case "mealType": v = s.mealType
+        case "cuisine": v = s.cuisine; case "protein": v = s.protein
         case "base": v = s.base; case "effort": v = s.effort; case "cookMethod": v = s.cookMethod
         case "flavorProfile": v = s.flavorProfile; default: v = nil
         }
@@ -738,8 +852,15 @@ struct RecipeEditorView: View {
         }
     }
 
+    /// The AI still answers in meal types; offered as a course when it names one.
+    private var sugCourse: String? {
+        guard let s = suggestion, !courseTouched, !dismissedSug.contains("course"),
+              let c = RecipeEditLogic.course(fromMealType: s.mealType), c != course else { return nil }
+        return c
+    }
+
     private var hasSuggestions: Bool {
-        Self.scalarFields.contains { sugScalar($0.key) != nil }
+        sugCourse != nil || Self.scalarFields.contains { sugScalar($0.key) != nil }
             || !sugArray(\.dietary, current: dietary, prefix: "dietary").isEmpty
             || !sugArray(\.vegetables, current: vegetables, prefix: "veg").isEmpty
             || !sugArray(\.tags, current: tags, prefix: "tag").isEmpty
@@ -747,6 +868,7 @@ struct RecipeEditorView: View {
 
     private func keepAllSuggestions() {
         for f in Self.scalarFields { if let v = sugScalar(f.key) { meta[f.key] = v } }
+        if let c = sugCourse { course = c; courseTouched = true }
         dietary.append(contentsOf: sugArray(\.dietary, current: dietary, prefix: "dietary"))
         vegetables.append(contentsOf: sugArray(\.vegetables, current: vegetables, prefix: "veg"))
         tags.append(contentsOf: sugArray(\.tags, current: tags, prefix: "tag"))
@@ -806,10 +928,6 @@ struct RecipeEditorView: View {
             "servings": .int(Int(servings.trimmingCharacters(in: .whitespaces)) ?? 4),
             "prepTimeMinutes": intOrNull(prep),
             "cookTimeMinutes": intOrNull(cook),
-            "cuisine": str(meta["cuisine"] ?? ""), "protein": str(meta["protein"] ?? ""),
-            "mealType": str(meta["mealType"] ?? ""), "base": str(meta["base"] ?? ""),
-            "effort": str(meta["effort"] ?? ""), "cookMethod": str(meta["cookMethod"] ?? ""),
-            "flavorProfile": str(meta["flavorProfile"] ?? ""), "collection": str(meta["collection"] ?? ""),
             "dietary": .array(dietary.map(JSONValue.string)),
             "vegetables": .array(vegetables.map(JSONValue.string)),
             "tags": .array(tags.map(JSONValue.string)),
@@ -817,6 +935,12 @@ struct RecipeEditorView: View {
             "ingredients": .array(ingBody),
             "steps": .array(stepBody),
         ]
+        let creating = editingId == nil
+        body.merge(RecipeEditLogic.detailsBody(meta: meta, course: course)) { _, new in new }
+        body.merge(ToTryLogic.saveFields(creating: creating, saveToTry: saveToTry, keepOnSave: keepOnSave, loaded: loaded?.toTry)) { _, new in new }
+        // Membership and the source change elsewhere too, so an edit sends them only when they moved.
+        body.merge(RecipeEditLogic.collectionFields(creating: creating, selected: collectionIds, loaded: loaded?.collectionIds ?? [])) { _, new in new }
+        body.merge(RecipeEditLogic.sourceFields(creating: creating, source: source, loaded: loaded?.sourceName)) { _, new in new }
         if let storageKey {
             body["storageKey"] = .string(storageKey)
             if let contentType { body["contentType"] = .string(contentType) }
@@ -847,6 +971,55 @@ struct RecipeEditorView: View {
         } catch {
             errorText = "Couldn’t save the recipe — please try again."
         }
+    }
+}
+
+// MARK: - save rules (pinned by Tests/RecipeEditorLogicTests.swift)
+
+/// Mirrors apps/web/src/lib/course.ts and the web editor's save rules.
+enum RecipeEditLogic {
+    static let courses: [(key: String, label: String)] = [
+        ("main", "Main"), ("side", "Side"), ("dessert", "Dessert"), ("snack", "Snack"),
+    ]
+
+    static func label(forCourse key: String) -> String {
+        courses.first { $0.key == key }?.label ?? key.capitalized
+    }
+
+    /// The course a legacy meal type names (AI suggestions and imports still speak meal
+    /// type), or nil when it names none ("dinner" says nothing about main vs side).
+    static func course(fromMealType mealType: String?) -> String? {
+        let mt = (mealType ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        if ["main", "side", "dessert", "snack"].contains(mt) { return mt }
+        return mt == "full-meal" ? "main" : nil
+    }
+
+    static func initialCourse(course: String?, mealType: String?) -> String {
+        if let c = course, courses.contains(where: { $0.key == c }) { return c }
+        return self.course(fromMealType: mealType) ?? "main"
+    }
+
+    /// Course plus the free-text details. Meal type and the free-text collection are never
+    /// sent: they are ingest provenance now, and sending them would clear them.
+    static func detailsBody(meta: [String: String], course: String) -> [String: JSONValue] {
+        var out: [String: JSONValue] = ["course": .string(course)]
+        for key in ["cuisine", "protein", "base", "effort", "cookMethod", "flavorProfile"] {
+            let v = (meta[key] ?? "").trimmingCharacters(in: .whitespaces)
+            out[key] = v.isEmpty ? .null : .string(v)
+        }
+        return out
+    }
+
+    static func collectionFields(creating: Bool, selected: [String], loaded: [String]) -> [String: JSONValue] {
+        if !creating && Set(selected) == Set(loaded) { return [:] }
+        return ["collectionIds": .array(selected.map(JSONValue.string))]
+    }
+
+    static func sourceFields(creating: Bool, source: String, loaded: String?) -> [String: JSONValue] {
+        let s = source.trimmingCharacters(in: .whitespaces)
+        if creating { return s.isEmpty ? [:] : ["sourceName": .string(s)] }
+        if s == (loaded ?? "") { return [:] }
+        return ["sourceName": s.isEmpty ? .null : .string(s)]
     }
 }
 

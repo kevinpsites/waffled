@@ -94,3 +94,17 @@ describe('Waffled-Bite alarm tone picker', () => {
     }
   })
 })
+
+describe('Waffled-Bite unpair', () => {
+  it('asks with the in-app dialog instead of window.confirm', async () => {
+    const nativeConfirm = vi.spyOn(window, 'confirm')
+    settings = {}
+    render(<MemoryRouter><WaffledBiteDevice /></MemoryRouter>)
+    fireEvent.click(screen.getByText('Unpair this Waffled-Bite'))
+    expect(nativeConfirm).not.toHaveBeenCalled()
+    expect(await screen.findByText("Unpair Hudson's Waffled-Bite?")).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByText("Unpair Hudson's Waffled-Bite?")).toBeNull())
+    nativeConfirm.mockRestore()
+  })
+})

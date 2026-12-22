@@ -15,6 +15,8 @@ import {
   weekEntries,
   planWeek,
   shuffleWeek,
+  ENTRY_KINDS,
+  type EntryKind,
 } from '../../meals/meals.service'
 import {
   syncMealEventForEntry,
@@ -26,6 +28,10 @@ import { rangeEvents } from '../../events/events'
 import { createChore, updateChore, softDeleteChore } from '../../chores/chores.service'
 import { groceryBoard, rebuildGroceryFromWeek } from '../../lists/lists.service'
 import type { PlanCard } from '../../meals/meals.types'
+import { copyMeal, getMeal } from '../../meals/meal-builder.service'
+import { isIsoDate, isUuid } from '../../../platform/validate'
+import { readHouseholdSettings } from '../../../platform/household-settings'
+import { log } from '../../../platform/logger'
 
 // The step plans DINNERS; a step asking about twenty-one slots would be a spreadsheet.
 const MEAL_TYPE = 'dinner'
@@ -75,6 +81,9 @@ export interface NightDinner {
   cookColor: string | null
   // Total hands-on + cook time when the recipe knows it — the tile's fallback sub-line.
   minutes: number | null
+  // The plan entry's typed kind and one-line detail ("Monk's Café"), as the Plan reads them.
+  kind: string
+  detail: string | null
 }
 
 export interface MealsNight {
@@ -125,8 +134,7 @@ export interface FilledNight {
 }
 
 const moduleOn = async (householdId: string, key: 'lists' | 'chores'): Promise<boolean> => {
-  const { rows } = await query<{ settings: unknown }>(`select settings from households where id = $1`, [householdId])
-  return moduleEnabled(rows[0]?.settings, key)
+  return moduleEnabled(await readHouseholdSettings(householdId), key)
 }
 const listsOn = (householdId: string) => moduleOn(householdId, 'lists')
 const choresOn = (householdId: string) => moduleOn(householdId, 'chores')
@@ -171,7 +179,7 @@ export async function findShoppingTrip(householdId: string, weekStart: string, h
         and (c.id = $4::uuid or lower(c.title) = lower($5))
       order by is_hint desc, ci.due_on
       limit 1`,
-    [householdId, weekStart, weekEnd, hintChoreId && UUID_RE.test(hintChoreId) ? hintChoreId : null, GROCERY_CHORE_TITLE]
+    [householdId, weekStart, weekEnd, hintChoreId && isUuid(hintChoreId) ? hintChoreId : null, GROCERY_CHORE_TITLE]
   )
   const r = rows[0]
   if (!r) return null
@@ -186,8 +194,6 @@ export async function findShoppingTrip(householdId: string, weekStart: string, h
     status: r.status,
   }
 }
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 // The seven columns for `weekStart`: that night's calendar events, then its dinner.
 export async function mealsStepView(tenant: Tenant, weekStart: string, hintChoreId?: string | null): Promise<MealsStepView> {
@@ -216,6 +222,8 @@ export async function mealsStepView(tenant: Tenant, weekStart: string, hintChore
       cookAvatar: e.cook?.avatarEmoji ?? null,
       cookColor: e.cook?.colorHex ?? null,
       minutes: (e.recipe?.prepTimeMinutes ?? 0) + (e.recipe?.cookTimeMinutes ?? 0) || null,
+      kind: e.kind,
+      detail: e.detail,
     })
   }
 
@@ -266,7 +274,7 @@ async function groceryLine(tenant: Tenant, weekStart: string): Promise<{ items: 
 // Rebuild keeps existing checks and is scoped to this week.
 async function rebuildGroceries(tenant: Tenant, weekStart: string): Promise<void> {
   if (!(await listsOn(tenant.householdId))) return
-  await rebuildGroceryFromWeek(tenant, weekStart).catch((err) => console.error('planning meals grocery rebuild failed', err))
+  await rebuildGroceryFromWeek(tenant, weekStart).catch((err) => log.warn('planning meals grocery rebuild failed', { err }))
 }
 
 // Suggestions for exactly these nights, mirroring plan-week's fallback: the household's LLM
@@ -280,7 +288,7 @@ async function suggestFor(tenant: Tenant, weekStart: string, dates: string[]): P
       const out = await planWeek(tenant, input)
       if (out.suggestions.length) return out.suggestions
     } catch (err) {
-      console.error('planning meals planWeek failed, shuffling instead', err)
+      log.error('planning meals planWeek failed, shuffling instead', { err })
     }
   }
   return (await shuffleWeek(tenant, input)).suggestions
@@ -323,6 +331,16 @@ export async function fillEmptyDinners(tenant: Tenant, weekStart: string, chosen
     if (card.mealType && card.mealType !== MEAL_TYPE) continue
     targets.delete(card.date) // one dish per night, however many the model offered
 
+    // A saved plate is copied first, exactly as POST /api/meals/:id/schedule does, so editing
+    // this night never rewrites the library plate. The receipt names the COPY.
+    const plate = card.mealId && isUuid(card.mealId) ? await getMeal(tenant.householdId, card.mealId) : null
+    if (plate) {
+      if (await plannedDinner(tenant.householdId, card.date)) continue
+      const scheduled = plate.is_saved ? await copyMeal(tenant, plate.id) : plate
+      filled.push(await writeNight(tenant, plan.id, card.date, { recipeId: null, mealId: scheduled.id, title: scheduled.name }))
+      continue
+    }
+
     // A bogus recipe id degrades to its title rather than 400ing the whole fill.
     let recipeId: string | null = card.recipeId ?? null
     if (recipeId) {
@@ -336,24 +354,26 @@ export async function fillEmptyDinners(tenant: Tenant, weekStart: string, chosen
     const title = recipeId ? null : (card.title ?? '').trim() || null
     if (!recipeId && !title) continue
     if (await plannedDinner(tenant.householdId, card.date)) continue
-
-    const entry = await upsertEntry(plan.id, tenant, {
-      date: card.date,
-      mealType: MEAL_TYPE,
-      recipeId,
-      mealId: null,
-      title,
-      cookPersonId: null,
-    })
-    // The same mirroring POST /api/meals/plan does, or the night goes missing from the calendar.
-    await syncMealEventForEntry(tenant, entry.id).catch((err) => console.error('meal event sync failed', err))
-    await syncPrepReminderForEntry(tenant, entry.id).catch((err) => console.error('prep reminder sync failed', err))
-    filled.push({ date: entry.date, entryId: entry.id, recipeId: entry.recipe_id, mealId: entry.meal_id, title: entry.title })
+    const kind = recipeId ? undefined : ((card.kind as EntryKind | null | undefined) ?? undefined)
+    filled.push(await writeNight(tenant, plan.id, card.date, { recipeId, mealId: null, title, kind, detail: recipeId ? null : card.detail ?? null }))
   }
 
   if (filled.length) await rebuildGroceries(tenant, weekStart)
   filled.sort((a, b) => a.date.localeCompare(b.date))
   return { weekStart, filled, view: await mealsStepView(tenant, weekStart) }
+}
+
+async function writeNight(
+  tenant: Tenant,
+  planId: string,
+  date: string,
+  dish: { recipeId: string | null; mealId: string | null; title: string | null; kind?: EntryKind; detail?: string | null }
+): Promise<FilledNight> {
+  const entry = await upsertEntry(planId, tenant, { date, mealType: MEAL_TYPE, ...dish, cookPersonId: null })
+  // The same mirroring POST /api/meals/plan does, or the night goes missing from the calendar.
+  await syncMealEventForEntry(tenant, entry.id).catch((err) => log.warn('meal event sync failed', { err }))
+  await syncPrepReminderForEntry(tenant, entry.id).catch((err) => log.warn('prep reminder sync failed', { err }))
+  return { date: entry.date, entryId: entry.id, recipeId: entry.recipe_id, mealId: entry.meal_id, title: entry.title }
 }
 
 export interface UndoResult {
@@ -389,8 +409,8 @@ export async function undoFilledDinners(tenant: Tenant, weekStart: string, claim
       continue
     }
     // Drop the mirror event and thaw reminder BEFORE clearing the slot, as DELETE does.
-    await removeMealEventForEntry(tenant.householdId, row.id).catch((err) => console.error('meal event remove failed', err))
-    await removePrepReminderForEntry(tenant.householdId, row.id).catch((err) => console.error('prep reminder remove failed', err))
+    await removeMealEventForEntry(tenant.householdId, row.id).catch((err) => log.warn('meal event remove failed', { err }))
+    await removePrepReminderForEntry(tenant.householdId, row.id).catch((err) => log.warn('prep reminder remove failed', { err }))
     if (await clearEntry(tenant, claim.date, MEAL_TYPE)) cleared.push(claim.date)
   }
 
@@ -437,7 +457,7 @@ export async function setShoppingTrip(tenant: Tenant, weekStart: string, input: 
     if (existing) await softDeleteChore(tenant.householdId, existing.choreId)
     return finish(tenant, weekStart, null)
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.dueOn) || input.dueOn < weekStart || input.dueOn > weekEnd) {
+  if (!isIsoDate(input.dueOn) || input.dueOn < weekStart || input.dueOn > weekEnd) {
     // Silently moving somebody's shopping day would be worse than refusing it.
     throw new ShoppingDayOutOfWeekError()
   }
@@ -476,24 +496,27 @@ async function finish(tenant: Tenant, weekStart: string, choreId: string | null)
   return { weekStart, shopping: view.shopping, view }
 }
 
-// Only the four fields the fill writes are read: trusting a client's `servings` or `note`
-// would store a claim nobody checks.
+// Only the fields the fill writes are read: trusting a client's `servings` or `note` would
+// store a claim nobody checks. An unknown kind is dropped, and the server infers one.
 export function parsePlanCards(raw: unknown): PlanCard[] | null {
   if (!Array.isArray(raw)) return null
   const out: PlanCard[] = []
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
     const c = item as Record<string, unknown>
-    if (typeof c.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) continue
+    if (typeof c.date !== 'string' || !isIsoDate(c.date)) continue
     out.push({
       date: c.date,
       mealType: typeof c.mealType === 'string' ? c.mealType : MEAL_TYPE,
       title: typeof c.title === 'string' ? c.title : '',
       recipeId: typeof c.recipeId === 'string' && c.recipeId ? c.recipeId : null,
+      mealId: typeof c.mealId === 'string' && c.mealId ? c.mealId : null,
       emoji: null,
       minutes: null,
       servings: 0,
       note: null,
+      kind: typeof c.kind === 'string' && (ENTRY_KINDS as readonly string[]).includes(c.kind) ? c.kind : null,
+      detail: typeof c.detail === 'string' ? c.detail.trim().slice(0, 200) || null : null,
     })
   }
   return out
@@ -506,7 +529,7 @@ export function parseFilledNights(raw: unknown): FilledNight[] {
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
     const c = item as Record<string, unknown>
-    if (typeof c.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) continue
+    if (typeof c.date !== 'string' || !isIsoDate(c.date)) continue
     out.push({
       date: c.date,
       entryId: typeof c.entryId === 'string' ? c.entryId : '',

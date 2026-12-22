@@ -28,10 +28,6 @@ struct GoalHeroCard: View {
     @State private var logGoal: WaffledAPI.Goal?
     @State private var showingPicker = false
 
-    private static let heroGreen = LinearGradient(colors: [Color(hex: 0x2BA86B), Color(hex: 0x1C8A56)],
-                                                  startPoint: .topLeading, endPoint: .bottomTrailing)
-    private static let heroGreenInk = Color(hex: 0x1C8A56)
-
     var body: some View {
         Group { if let g = goal { hero(g) } else { emptyCard } }
             .sheet(item: $logGoal) { g in
@@ -79,7 +75,7 @@ struct GoalHeroCard: View {
         }
         .padding(kiosk ? 22 : 15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Self.heroGreen)
+        .background(WF.heroGreen)
         .clipShape(RoundedRectangle(cornerRadius: WF.rLG, style: .continuous))
         .wfShadow1()
         // The card body opens the goal's detail; the inner Buttons/Menu (chevron, Log,
@@ -127,7 +123,7 @@ struct GoalHeroCard: View {
             }
             Button { logGoal = g } label: {
                 Label("Log \(g.unit ?? "progress")", systemImage: "plus.circle.fill")
-                    .font(.system(size: kiosk ? 17 : 15, weight: .bold)).foregroundStyle(Self.heroGreenInk)
+                    .font(.system(size: kiosk ? 17 : 15, weight: .bold)).foregroundStyle(WF.heroGreenInk)
                     .frame(maxWidth: .infinity).padding(.vertical, kiosk ? 14 : 11)
                     .background(.white).clipShape(Capsule())
             }

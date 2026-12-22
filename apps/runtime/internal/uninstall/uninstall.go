@@ -23,12 +23,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/kevinpsites/waffled/apps/runtime/internal/datadir"
+	"github.com/kevinpsites/waffled/apps/runtime/internal/fsutil"
+	"github.com/kevinpsites/waffled/apps/runtime/internal/proc"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/rtstate"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/services"
 	"github.com/kevinpsites/waffled/apps/runtime/internal/supervisor"
@@ -153,10 +154,10 @@ func (o *Options) applyDefaults() {
 		o.Log = io.Discard
 	}
 	if o.alive == nil {
-		o.alive = processAlive
+		o.alive = proc.Alive
 	}
 	if o.signal == nil {
-		o.signal = signalPid
+		o.signal = proc.Signal
 	}
 	if o.grace == 0 {
 		o.grace = orphanGrace
@@ -261,7 +262,7 @@ func Run(ctx context.Context, o Options) (Report, error) {
 
 // refusal explains the running server, and how to get past it.
 //
-// processAlive counts EPERM as alive deliberately, so this fires for a supervisor owned
+// proc.Alive counts EPERM as alive deliberately, so this fires for a supervisor owned
 // by another account and for a recycled pid that now belongs to somebody else's process.
 // In that case both of the ordinary remedies dead-end on the same EPERM — `stop` cannot
 // signal it either — and the only way out is the pidfile, so the message says so rather
@@ -392,7 +393,7 @@ func (o Options) inspect() Report {
 			Detail:  "the nightly backup launchd agent",
 		}
 		if it.Present {
-			it.SizeBytes = fileSize(it.Path)
+			it.SizeBytes = fsutil.FileSize(it.Path)
 			// The launchd label is global: one Mac holds one nightly backup, belonging
 			// to whichever data directory installed it. `Installed()` only says a
 			// schedule exists, so uninstalling some OTHER data directory would boot out
@@ -417,12 +418,12 @@ func (o Options) inspect() Report {
 	bonjour := Item{
 		Kind:      KindBonjour,
 		Path:      o.Layout.BonjourState,
-		SizeBytes: fileSize(o.Layout.BonjourState),
+		SizeBytes: fsutil.FileSize(o.Layout.BonjourState),
 		Action:    ActionRemove,
 		Present:   exists(o.Layout.BonjourState) || exists(bonjourPid),
 		Detail:    "the Bonjour advertisement of this server on the local network",
 	}
-	if pid, err := readPidfile(bonjourPid); err == nil && o.alive(pid) {
+	if pid, err := proc.ReadPidfile(bonjourPid); err == nil && o.alive(pid) {
 		bonjour.Detail = fmt.Sprintf("found advertising on the local network (dns-sd pid %d)", pid)
 	}
 	r.Items = append(r.Items, bonjour)
@@ -433,7 +434,7 @@ func (o Options) inspect() Report {
 	pids := Item{
 		Kind:      KindPidfiles,
 		Path:      o.Layout.Pids,
-		SizeBytes: dirSize(o.Layout.Pids),
+		SizeBytes: fsutil.DirSize(o.Layout.Pids),
 		Action:    ActionRemove,
 		Present:   exists(o.Layout.Pids),
 		Detail:    "pidfiles left by the supervisor and its services",
@@ -454,7 +455,7 @@ func (o Options) inspect() Report {
 		r.Items = append(r.Items, socket)
 	}
 
-	r.DataSizeBytes = dirSize(o.dataTarget())
+	r.DataSizeBytes = fsutil.DirSize(o.dataTarget())
 	data := Item{
 		Kind:      KindData,
 		Path:      o.Layout.Root,
@@ -508,7 +509,7 @@ func (o Options) socketItem() (Item, bool) {
 	it := Item{
 		Kind:      KindSocket,
 		Path:      st.SocketDir,
-		SizeBytes: dirSize(st.SocketDir),
+		SizeBytes: fsutil.DirSize(st.SocketDir),
 		Action:    ActionRemove,
 		Present:   exists(st.SocketDir),
 		Detail:    "Postgres's unix socket directory, outside the data folder because its path was too long",
@@ -564,7 +565,7 @@ func within(root, path string) bool {
 
 // supervisorPid reports the running supervisor, if there is one.
 func (o Options) supervisorPid() (int, bool) {
-	pid, err := readPidfile(o.Layout.PidPath(supervisor.SupervisorPidName))
+	pid, err := proc.ReadPidfile(o.Layout.PidPath(supervisor.SupervisorPidName))
 	if err != nil {
 		return 0, false
 	}
@@ -658,7 +659,7 @@ func (o Options) sweepOrder() []string {
 // file is the only remaining handle on an orphan. Reporting "removed" over a process
 // that is still running would invert this package's whole reason for existing.
 func (o Options) terminatePidfile(ctx context.Context, path string) error {
-	pid, err := readPidfile(path)
+	pid, err := proc.ReadPidfile(path)
 	if err != nil {
 		// A pidfile that is not there is nothing to stop. One that is there and cannot be
 		// read is a process we cannot rule out, and treating it as nothing would delete
@@ -804,74 +805,4 @@ func exists(path string) bool {
 	return err == nil
 }
 
-func fileSize(path string) int64 {
-	info, err := os.Lstat(path)
-	if err != nil || info.IsDir() {
-		return 0
-	}
-	return info.Size()
-}
-
-// dirSize adds up the regular files under a directory.
-//
-// Symlinks are not followed: a link into somebody's Photos library would otherwise be
-// reported as the household's own data, and a link that points back inside the root
-// would count twice. It is best-effort — an unreadable subdirectory or a live unix
-// socket must not stop an uninstall — and it lives here rather than anywhere on the
-// `status` path, which is polled and must stay cheap (apps/mac/CLAUDE.md).
-func dirSize(root string) int64 {
-	var total int64
-	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		if info, err := d.Info(); err == nil {
-			total += info.Size()
-		}
-		return nil
-	})
-	return total
-}
-
 func humanBytes(n int64) string { return datadir.HumanBytes(n) }
-
-func readPidfile(path string) (int, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return 0, err
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-	if err != nil || pid <= 0 {
-		return 0, fmt.Errorf("%s does not contain a pid", path)
-	}
-	return pid, nil
-}
-
-func processAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	err = proc.Signal(syscall.Signal(0))
-	if err == nil {
-		return true
-	}
-	// EPERM means it exists but belongs to someone else — a second account on a shared
-	// Mac, or a root LaunchDaemon. Reading that as "dead" would walk the refusal below
-	// straight past a live server. Same answer as supervisor.processAlive, deliberately.
-	return errors.Is(err, syscall.EPERM)
-}
-
-func signalPid(pid int, sig syscall.Signal) error {
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return err
-	}
-	return proc.Signal(sig)
-}

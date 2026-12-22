@@ -5,9 +5,11 @@
 // planned, where the driver is, what each step answered and when it finished. Config
 // lives in households.settings.weeklyPlanning. See docs/product/weekly-planning-plan.md.
 import { query } from '../../platform/db'
+import { badRequest } from '../../platform/http-error'
 import { moduleEnabled, type ModuleKey } from '../../platform/modules'
 import { householdWeekStart, snapToWeekStart, parseWeekStartParam, type FirstDayOfWeek } from '../lists/lists.service'
 import type { Tenant } from '../households/households'
+import { readHouseholdSettings } from '../../platform/household-settings'
 
 // THE definition of the session: order, titles, acts and the single question each step
 // asks. Server-owned on purpose — a client-side copy would drift the moment one platform
@@ -64,11 +66,7 @@ const DEFAULT_CONFIG: WeeklyPlanningConfig = {
 const clampDow = (n: number) => ((Math.trunc(n) % 7) + 7) % 7
 
 export async function getConfig(householdId: string): Promise<WeeklyPlanningConfig> {
-  const { rows } = await query<{ settings: { weeklyPlanning?: Partial<WeeklyPlanningConfig> } | null }>(
-    `select settings from households where id = $1`,
-    [householdId]
-  )
-  const c = rows[0]?.settings?.weeklyPlanning ?? {}
+  const c = ((await readHouseholdSettings(householdId)).weeklyPlanning as Partial<WeeklyPlanningConfig> | undefined) ?? {}
   const steps: Record<string, boolean> = {}
   if (c.steps && typeof c.steps === 'object') {
     for (const [k, v] of Object.entries(c.steps)) if (isStepKey(k) && typeof v === 'boolean') steps[k] = v
@@ -135,13 +133,21 @@ export const earliestWeekStart = (householdId: string) => householdWeekStart(hou
 // The ONE gate in front of a wire-supplied week, so everything downstream gets a real
 // household week: reject nonsense → the default week; SNAP a mid-week date to its week
 // start (a session keyed to a day would never be read again); clamp to the floor.
+// How far ahead a session may plan. Steps read rhythms and chores out to the week's end,
+// and those reads are bounded, so the week is too. Past it the request is refused, not
+// moved: a write for week 101 must not land in week 100.
+export const MAX_WEEKS_AHEAD = 100
+
 export async function resolveWeekStart(householdId: string, raw: unknown): Promise<string> {
   const parsed = parseWeekStartParam(raw)
   if (!parsed) return plannedWeekStart(householdId)
   const { firstDay } = await weekPrefs(householdId)
   const snapped = snapToWeekStart(parsed, firstDay)
   const floor = await earliestWeekStart(householdId)
-  return snapped < floor ? floor : snapped
+  if (snapped < floor) return floor
+  const ceiling = new Date(Date.parse(`${floor}T00:00:00Z`) + MAX_WEEKS_AHEAD * 7 * 86_400_000).toISOString().slice(0, 10)
+  if (snapped > ceiling) throw badRequest(`weekStart must be within ${MAX_WEEKS_AHEAD} weeks of this week`)
+  return snapped
 }
 
 export interface StepHandoff {
@@ -228,7 +234,7 @@ export async function getSessionById(householdId: string, id: string): Promise<S
 export async function resolveSteps(householdId: string, sessionId: string | null): Promise<SessionStep[]> {
   const [config, settingsRow, decisions, parked] = await Promise.all([
     getConfig(householdId),
-    query<{ settings: unknown }>(`select settings from households where id = $1`, [householdId]).then((r) => r.rows[0]?.settings),
+    readHouseholdSettings(householdId),
     sessionId
       ? query<{ step_key: string; status: string; data: Record<string, unknown>; decided_at: Date }>(
           `select step_key, status, data, decided_at from planning_session_steps where session_id = $1`,
@@ -363,6 +369,18 @@ export async function decideStep(householdId: string, sessionId: string, input: 
     [sessionId, input.stepKey, input.status, JSON.stringify(input.data ?? {})]
   )
   return resolveSteps(householdId, sessionId)
+}
+
+// Record a step's answer without touching its data: unlike decideStep, which replaces data
+// whole, this can't drop what the step's own writes stored in the meantime.
+export async function settleStep(sessionId: string, stepKey: string, status: 'done' | 'skipped'): Promise<void> {
+  await query(
+    `insert into planning_session_steps (session_id, step_key, status, data, decided_at)
+     values ($1, $2, $3, '{}'::jsonb, now())
+     on conflict (session_id, step_key)
+       do update set status = excluded.status, decided_at = now()`,
+    [sessionId, stepKey, status]
+  )
 }
 
 export async function completeSession(householdId: string, id: string): Promise<Session | null> {

@@ -39,10 +39,11 @@ CDIR="$WORK/infra/compose"
 #    (powersync.<domain> subdomain) — so this stays faithful to cloud-init.sh.tftpl.
 # The template puts ${caddy_ports_yaml} on its own line; swap in the default-mode port
 # list (80/443). Use awk to replace that whole line — portable, unlike `sed s/…\n…/`,
-# whose `\n` BSD/macOS sed treats literally.
+# whose `\n` BSD/macOS sed treats literally. ENVIRON, not -v: BSD awk rejects a
+# newline inside a -v value.
 PORTS="$(printf '      - "80:80"\n      - "443:443"')"
 awk "/cat > docker-compose.oci.yml <<'COMPOSE_EOF'/{f=1;next} /^COMPOSE_EOF/{f=0} f" "$TPL" \
-  | awk -v ports="$PORTS" '$0=="${caddy_ports_yaml}"{print ports; next} {print}' > "$CDIR/docker-compose.oci.yml"
+  | PORTS="$PORTS" awk '$0=="${caddy_ports_yaml}"{print ENVIRON["PORTS"]; next} {print}' > "$CDIR/docker-compose.oci.yml"
 awk "/cat > caddy\/Caddyfile.oci <<'CADDY_EOF'/{f=1;next} /^CADDY_EOF/{f=0} f" "$TPL" \
   | sed "s|\${powersync_site}|powersync.demo.waffled.app|" > "$CDIR/caddy/Caddyfile.oci"
 grep -q 'ports: !override' "$CDIR/docker-compose.oci.yml" || fail "override extraction failed — template shape changed?"

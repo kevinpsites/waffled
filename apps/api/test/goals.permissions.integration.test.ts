@@ -201,3 +201,31 @@ describe('goal capability gating (non-admin members)', () => {
     await call('PUT', '/api/permissions', kevin, { permissions: { teen: { 'goal.manage': false } } })
   })
 })
+
+describe('GET /api/goals honours private goal lists', () => {
+  let kidToken = '', privateGoalId = '', familyGoalId = '', privateListId = ''
+
+  beforeAll(async () => {
+    await addMember('KidK', 'kid', false, 'dev|kidk')
+    kidToken = mint('dev|kidk')
+    privateListId = JSON.parse((await call('POST', '/api/goal-lists', kevin, {
+      name: 'Just Kevin', isPrivate: true, memberIds: [kevinId],
+    })).body).list.id
+    privateGoalId = JSON.parse((await createGoalAs(kevin, { title: 'Secret', goalListId: privateListId })).body).goal.id
+    familyGoalId = JSON.parse((await createGoalAs(kevin, { title: 'Family read' })).body).goal.id
+  })
+
+  const ids = (res: RunResult) => (JSON.parse(res.body).goals as Array<{ id: string }>).map((g) => g.id)
+
+  it("a child doesn't see another member's private goal", async () => {
+    const res = await call('GET', '/api/goals', kidToken)
+    expect(res.statusCode).toBe(200)
+    expect(ids(res)).toContain(familyGoalId)
+    expect(ids(res)).not.toContain(privateGoalId)
+    expect(ids(await call('GET', `/api/goals?listId=${privateListId}`, kidToken))).toEqual([])
+  })
+
+  it('a member of the private list still sees its goal', async () => {
+    expect(ids(await call('GET', '/api/goals', kevin))).toContain(privateGoalId)
+  })
+})

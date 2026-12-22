@@ -67,6 +67,18 @@ describe('ChoreModal', () => {
     expect(screen.queryByRole('option', { name: /Lottie/ })).not.toBeInTheDocument()
   })
 
+  it('without chore.manage the reward field is hidden and a new chore carries no reward', async () => {
+    const created: unknown[] = []
+    mockApi({ created })
+    render(<ChoreModal canAssignOthers={false} selfPersonId="p1" onClose={vi.fn()} onSaved={vi.fn()} />)
+    await screen.findByRole('option', { name: /Wally/ })
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByPlaceholderText('Feed the dog'), { target: { value: 'Tidy room' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add chore' }))
+    await waitFor(() => expect(created).toHaveLength(1))
+    expect(created[0]).toMatchObject({ rewardAmount: 0 })
+  })
+
   it('canAssignOthers=true shows the full member list', async () => {
     mockApi({})
     render(<ChoreModal canAssignOthers={true} selfPersonId="p1" onClose={vi.fn()} onSaved={vi.fn()} />)

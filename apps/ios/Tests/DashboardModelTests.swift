@@ -185,6 +185,12 @@ private let today = "2026-07-16"
 // iPad `KioskDashboard`) gate on `TonightMeal`, so fixing it here fixes both.
 @MainActor
 @Suite struct TonightMealPlateTests {
+    /// Cook mode started from the tonight card logs the night, so the card carries its entry.
+    @Test func tonightCarriesItsEntryId() {
+        let e = plateDinner(today)
+        #expect(TonightMeal(e).entryId == e.id)
+    }
+
     @Test func aPlateNightIsCookableAndNamed() {
         let t = TonightMeal(plateDinner(today))
         #expect(t.title == "BBQ Sunday")

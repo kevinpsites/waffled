@@ -69,6 +69,7 @@ function DisplayLayer() {
     let cancelled = false
     const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => void }> } }
     let lock: { release: () => void } | null = null
+    // Wake lock is a nicety; denied or unsupported is fine.
     nav.wakeLock?.request('screen').then((s) => { if (cancelled) s.release(); else lock = s }).catch(() => {})
     return () => { cancelled = true; lock?.release() }
   }, [])
@@ -82,7 +83,7 @@ function DisplayLayer() {
     const load = () =>
       kioskApi.displayConfig()
         .then((c) => setCfg((prev) => (prev && JSON.stringify(prev) === JSON.stringify(c) ? prev : c)))
-        .catch(() => {})
+        .catch(() => {}) // polled: keep the last config until the next tick succeeds
     load()
     const onVis = () => document.visibilityState === 'visible' && load()
     document.addEventListener('visibilitychange', onVis)

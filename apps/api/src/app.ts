@@ -1,5 +1,6 @@
 // The shared lambda-api app: one routes file, two entrypoints (server.ts, lambda.ts).
 import { randomUUID } from 'node:crypto'
+import { isUsableTimezone } from './platform/timezone'
 import createAPI, { type Request, type Response, type NextFunction } from 'lambda-api'
 import { config } from './platform/config'
 import { requireAuth } from './platform/auth'
@@ -8,16 +9,19 @@ import { log } from './platform/logger'
 import { version } from './platform/version'
 import { recordHttpRequest } from './platform/telemetry'
 import { sensitiveRouteRateLimit } from './platform/rate-limit'
+import { clientErrorStatus } from './platform/http-error'
 import { registerHealthRoutes } from './modules/health/health'
 import { registerUpdateRoutes } from './modules/updates/updates'
 import {
   resolveTenant,
   requireTenant,
   requireAdmin,
+  requireInstallationOwner,
   getContext,
   createHouseholdForAccount,
   presentHousehold,
   presentPerson,
+  isKioskSession,
   type Tenant,
 } from './modules/households/households'
 import { authenticateApiKey, enforceApiKeyScope, registerApiKeyRoutes } from './modules/api-keys/api-keys'
@@ -28,6 +32,7 @@ import { registerChoreRoutes } from './modules/chores/chores.routes'
 import { registerRewardRoutes } from './modules/rewards/rewards'
 import { registerCurrencyRoutes } from './modules/currencies/currencies'
 import { registerMealRoutes } from './modules/meals/meals.routes'
+import { registerCookbookRoutes } from './modules/cookbook/cookbook.routes'
 import { registerEventRoutes } from './modules/events/events'
 import { registerCountdownRoutes } from './modules/countdowns/countdowns'
 import { registerFamilyNightRoutes } from './modules/familyNight/familyNight.routes'
@@ -57,6 +62,10 @@ import { registerCaptureRoutes } from './modules/capture/capture'
 import { registerWeatherRoutes } from './integrations/weather'
 import { registerPowerSyncRoutes } from './modules/powersync/powersync'
 import { registerPowerSyncCrudRoutes } from './modules/powersync/powersync-crud'
+import { MCP_PATH, registerMcpRoutes } from './modules/mcp/mcp'
+import { OAUTH_DISCOVERY_PATHS, registerOAuthMetadataRoutes, wwwAuthenticate } from './modules/oauth/metadata'
+import { registerClientRoutes } from './modules/oauth/clients'
+import { authenticateMcpGrant, claimsGrant, registerOAuthRoutes } from './modules/oauth/oauth'
 
 const api = createAPI()
 
@@ -100,7 +109,21 @@ const PUBLIC_PATHS = new Set([
   // Waffled-Bites pairing: same shape, pre-session.
   '/api/waffled-bites/pair',
   '/api/waffled-bites/device/token',
+  // OAuth for MCP connectors: discovery, client registration and the token endpoint all
+  // run before the connector holds a token. Consent (/api/oauth/authorize*) stays gated.
+  ...OAUTH_DISCOVERY_PATHS,
+  '/api/oauth/register',
+  '/api/oauth/token',
 ])
+
+// MCP clients configure one `Authorization` header, so /mcp also takes a key as a Bearer.
+// Keys are `waffled_…` and never look like a JWT, so the two cannot be confused.
+function apiKeyFrom(req: Request): string | null {
+  const header = req.headers['x-api-key']
+  if (typeof header === 'string' && header) return header
+  if (req.path === MCP_PATH && req.auth?.type === 'Bearer' && req.auth.value?.startsWith('waffled_')) return req.auth.value
+  return null
+}
 
 // Auth gate — authenticates every non-public route. An `x-api-key` header takes the API-key
 // path: it resolves to the owning person and is scope-checked centrally here against a
@@ -109,10 +132,16 @@ const PUBLIC_PATHS = new Set([
 // api-keys.ts). Otherwise the Bearer JWT is verified. Either failure throws AuthError.
 api.use(async (req: Request, res: Response, next: NextFunction) => {
   if (req.method === 'OPTIONS' || PUBLIC_PATHS.has(req.path)) return next()
-  const apiKeyHeader = req.headers['x-api-key']
-  if (typeof apiKeyHeader === 'string' && apiKeyHeader) {
-    await authenticateApiKey(req, apiKeyHeader)
+  const apiKey = apiKeyFrom(req)
+  if (apiKey) {
+    await authenticateApiKey(req, apiKey)
     enforceApiKeyScope(req)
+    return next()
+  }
+  // A connector's grant token is accepted on /mcp alone. Anywhere else it falls to
+  // requireAuth, whose audience check refuses it.
+  if (req.path === MCP_PATH && req.auth?.type === 'Bearer' && req.auth.value && claimsGrant(req.auth.value)) {
+    await authenticateMcpGrant(req, req.auth.value)
     return next()
   }
   await requireAuth(req)
@@ -145,13 +174,14 @@ api.get('/api/household', async (req: Request) => {
   // Capabilities the client can gate UI on (admin ⇒ all; else per-role matrix).
   const capabilities = resolveCapabilities(person.member_type, person.is_admin, household.settings)
 // The account's other memberships + pending invites drive the web household switcher /
-// invite prompt on any page load. Account-less callers (kiosk/device person) get empty arrays.
+// invite prompt on any page load. Account-less callers and kiosk profile sessions get empty arrays.
   const acct = await query<{ account_id: string | null; email: string | null }>(
     `select p.account_id, a.email from persons p left join accounts a on a.id = p.account_id and a.deleted_at is null where p.id = $1`,
     [tenant.personId]
   )
-  const accountId = acct.rows[0]?.account_id ?? null
-  const accountEmail = acct.rows[0]?.email ?? null
+  const kiosk = isKioskSession(tenant)
+  const accountId = kiosk ? null : (acct.rows[0]?.account_id ?? null)
+  const accountEmail = kiosk ? null : (acct.rows[0]?.email ?? null)
   const memberships = accountId ? await listMemberships(accountId) : []
   const pendingInvites = accountEmail ? await pendingInvitesForEmail(accountEmail) : []
   return {
@@ -163,12 +193,14 @@ api.get('/api/household', async (req: Request) => {
   }
 })
 
-// Admin-gated additional-household creation. The FIRST household comes from the first-run
-// wizard (/api/auth/setup); here an existing ADMIN spins up an additional one (becoming its
-// owner), linked to their existing account. Self-serve onboarding is deferred.
+// Additional-household creation. The FIRST household comes from the first-run wizard
+// (/api/auth/setup); here the installation owner spins up another (becoming its owner),
+// linked to their existing account. A household admin is not enough: a new household is
+// an instance-level change. Self-serve onboarding is deferred.
 api.post('/api/households', async (req: Request, res: Response) => {
   const tenant = await requireTenant(req) // 401 (no token) / 403 (unprovisioned) from upstream/AuthError
   requireAdmin(tenant) // 403 if not admin
+  await requireInstallationOwner(tenant)
 
   const body = (req.body ?? {}) as {
     name?: string
@@ -182,6 +214,9 @@ api.post('/api/households', async (req: Request, res: Response) => {
   }
   if (body.person.colorHex != null && !HEX_COLOR.test(String(body.person.colorHex))) {
     return res.status(400).json({ error: 'BadRequest', message: 'person.colorHex must be a #RRGGBB hex color' })
+  }
+  if (!(await isUsableTimezone(body.timezone))) {
+    return res.status(400).json({ error: 'BadRequest', message: 'timezone must be an IANA timezone such as America/Chicago' })
   }
 
   const ar = await query<{ account_id: string | null }>(
@@ -221,6 +256,7 @@ registerRewardRoutes(api)
 registerCurrencyRoutes(api)
 
 registerMealRoutes(api)
+registerCookbookRoutes(api)
 
 registerEventRoutes(api)
 
@@ -286,6 +322,13 @@ registerHealthRoutes(api)
 
 registerUpdateRoutes(api)
 
+// MCP endpoint for AI agents (/mcp) — see docs/product/mcp-plan.md.
+registerMcpRoutes(api)
+// OAuth 2.1 for MCP connectors: discovery, registration, consent, tokens, Connected apps.
+registerOAuthMetadataRoutes(api)
+registerClientRoutes(api)
+registerOAuthRoutes(api)
+
 // One structured access-log line per request, after the response is sent. status & duration
 // are read here because lambda-api's next() doesn't return a promise.
 api.finally((req: Request, res: Response) => {
@@ -304,12 +347,23 @@ api.finally((req: Request, res: Response) => {
 
 // Error handler — lambda-api treats a 4-arg middleware as the error sink.
 api.use(
-  (err: Error & { statusCode?: number }, req: Request, res: Response, _next: NextFunction) => {
-    const status = err.statusCode ?? 500
-    if (status >= 500) {
-      log.error('unhandled', { err, requestId: (req as Request & { requestId?: string }).requestId })
+  (err: Error & { statusCode?: number; details?: Record<string, unknown> }, req: Request, res: Response, _next: NextFunction) => {
+    const clientStatus = clientErrorStatus(err)
+    const { statusCode } = err
+    const status = clientStatus ?? (statusCode && Number.isInteger(statusCode) && statusCode >= 500 && statusCode < 600 ? statusCode : 500)
+    // Every 401 from /mcp tells the client where to sign in (RFC 9728 §5.1).
+    if (status === 401 && req.path === MCP_PATH) {
+      res.header('WWW-Authenticate', wwwAuthenticate(req, !!req.auth?.value))
     }
-    res.status(status).json({ error: err.name || 'Error', message: err.message })
+    // A 5xx body names no table, column or library (security L-01): the detail goes to the
+    // log, and the request id lets an operator find it there.
+    if (status >= 500) {
+      const requestId = (req as Request & { requestId?: string }).requestId
+      log.error('unhandled', { err, requestId })
+      res.status(status).json({ error: 'InternalError', message: 'Something went wrong on the server.', requestId })
+      return
+    }
+    res.status(status).json({ ...(clientStatus != null ? err.details : undefined), error: err.name || 'Error', message: err.message })
   }
 )
 

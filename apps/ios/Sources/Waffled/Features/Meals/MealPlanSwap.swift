@@ -126,8 +126,14 @@ private extension WaffledAPI.WeekEntryDTO {
     /// no `recipeId`, so rebuilding the entry from the recipe fields alone drops the
     /// dishes and leaves the plate's name behind as dead text — a four-dish dinner
     /// silently becomes a bare title the moment it is dragged.
+    /// Kind, detail and dishes travel too so the card keeps its picks; `status` stays
+    /// behind, since cooked belongs to the night it was cooked on.
     func moved(to date: String, slot: String) -> WaffledAPI.WeekEntryDTO {
-        .init(id: id, date: date, mealType: slot, title: title,
-              recipeId: recipeId, mealId: mealId, meal: meal, recipe: recipe, cook: cook)
+        var e = WaffledAPI.WeekEntryDTO(id: id, date: date, mealType: slot, title: title,
+                                        recipeId: recipeId, mealId: mealId, meal: meal, recipe: recipe, cook: cook)
+        e.kind = kind
+        e.detail = detail
+        e.dishes = dishes
+        return e
     }
 }

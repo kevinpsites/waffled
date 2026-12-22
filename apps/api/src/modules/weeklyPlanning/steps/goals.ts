@@ -11,9 +11,11 @@
 // list. PRIVACY: `goal_lists.is_private` is enforced HERE — a private list is dropped from
 // the read for non-members and naming it in a write 404s, with no admin bypass.
 import type { PoolClient } from 'pg'
-import { query, getPool } from '../../../platform/db'
+import { query, withTransaction } from '../../../platform/db'
 import type { Tenant } from '../../households/households'
-import { listGoalLists, listGoals, periodStartSQL } from '../../goals/goals.service'
+import { listGoalLists, listGoals, periodStartSQL, visibleGoalLists } from '../../goals/goals.service'
+import { assertCanManageGoal } from '../../goals/goals-writes'
+import { httpError } from '../../../platform/http-error'
 import { getSessionById } from '../weeklyPlanning'
 
 const STEP_KEY = 'goals'
@@ -269,11 +271,6 @@ async function writeFocus(client: PoolClient, sessionId: string, focus: FocusMap
   )
 }
 
-// Every shared list plus the private ones this caller belongs to — the single privacy gate.
-async function visibleLists(tenant: Tenant): Promise<GoalList[]> {
-  const lists = await listGoalLists(tenant.householdId)
-  return lists.filter((l) => !l.isPrivate || l.members.some((m) => m.personId === tenant.personId))
-}
 
 export async function getGoalsStepView(
   tenant: Tenant,
@@ -281,7 +278,7 @@ export async function getGoalsStepView(
   weekStart: string | null = null
 ): Promise<GoalsStepView> {
   const [lists, goals, focus, activity, people, week] = await Promise.all([
-    visibleLists(tenant),
+    visibleGoalLists(tenant),
     listGoals(tenant.householdId),
     sessionId ? readFocus(sessionId) : Promise.resolve({} as FocusMap),
     recentActivity(tenant.householdId),
@@ -326,7 +323,8 @@ export async function getGoalsStepView(
 
 export type SetFocusResult = { ok: true; view: GoalsStepView } | { ok: false }
 
-// Answer one group; `goalId` null is the real answer "nothing this week".
+// Answer one group; `goalId` null is the real answer "nothing this week". Pinning or
+// un-pinning a goal that isn't the caller's alone needs goal.manage, as editing it does.
 //
 // ONE FOCUS PER LIST, WITHOUT TRAMPLING PINS: `is_featured` is also the goals screen's
 // not-one-per-list "Pinned" tier, so this un-features exactly ONE goal — whichever THIS
@@ -342,7 +340,7 @@ export async function setGroupFocus(
 
   // Privacy AND ownership in one check: a list this caller can't see is one they can't
   // answer for.
-  const lists = await visibleLists(tenant)
+  const lists = await visibleGoalLists(tenant)
   if (!lists.some((l) => l.id === listId)) return { ok: false }
 
   if (goalId) {
@@ -353,14 +351,25 @@ export async function setGroupFocus(
     )
     // Validated BEFORE anything is cleared, so another list's goal can't cost this one its focus.
     if (!rowCount) return { ok: false }
+    await assertCanManageGoal(tenant, goalId)
   }
 
-  const client = await getPool().connect()
-  try {
-    await client.query('begin')
+  // Un-pinning the previous pick is a write to that goal too. Checked before the transaction
+  // (the check takes its own pool connection); the transaction refuses if the pick changed since.
+  const checked = (await readFocus(sessionId))[listId] ?? null
+  if (checked && checked !== goalId) {
+    const { rowCount } = await query(
+      `select 1 from goals where household_id = $1 and id = $2 and goal_list_id = $3 and deleted_at is null`,
+      [tenant.householdId, checked, listId]
+    )
+    if (rowCount) await assertCanManageGoal(tenant, checked)
+  }
+
+  await withTransaction(async (client) => {
     // Read the map first — the previous focus is the ONLY pin this write may drop.
     const focus = await readFocus(sessionId, client)
     const previous = focus[listId] ?? null
+    if (previous !== checked) throw httpError(409, 'the focus changed while saving; try again', 'Conflict')
     if (previous && previous !== goalId) {
       await client.query(
         `update goals set is_featured = false
@@ -376,19 +385,14 @@ export async function setGroupFocus(
     }
     focus[listId] = goalId
     await writeFocus(client, sessionId, focus)
-    await client.query('commit')
-  } catch (err) {
-    await client.query('rollback')
-    throw err
-  } finally {
-    client.release()
-  }
+  })
   return { ok: true, view: await getGoalsStepView(tenant, sessionId, session.weekStart) }
 }
 
 // Set, or with null clear, one goal's target for the session's own week. Refused (one 404 for
 // all of it) when the session isn't this household's, the goal is on a list the caller can't
 // see, or the goal isn't a running count or total.
+// A goal that isn't the caller's alone also needs goal.manage (a 403), as editing it does.
 export async function setWeekTarget(
   tenant: Tenant,
   sessionId: string,
@@ -398,7 +402,7 @@ export async function setWeekTarget(
   const session = await getSessionById(tenant.householdId, sessionId)
   if (!session) return { ok: false }
   const [lists, { rows }] = await Promise.all([
-    visibleLists(tenant),
+    visibleGoalLists(tenant),
     query<{ goal_type: string; goal_list_id: string | null }>(
       `select goal_type, goal_list_id from goals where household_id = $1 and id = $2 and deleted_at is null and is_active`,
       [tenant.householdId, goalId]
@@ -408,6 +412,7 @@ export async function setWeekTarget(
   if (!goal || !WEEK_TARGETABLE.has(goal.goal_type) || !lists.some((l) => l.id === goal.goal_list_id)) {
     return { ok: false }
   }
+  await assertCanManageGoal(tenant, goalId)
   if (target === null) {
     await query(
       `delete from planning_goal_week_targets where household_id = $1 and goal_id = $2 and week_start = $3::date`,
@@ -438,7 +443,7 @@ export interface WeekTargetReadBack {
 // its week start in between still sees them. Only goals on lists the caller can see.
 export async function weekTargetsReadBack(tenant: Tenant, weekStart: string): Promise<WeekTargetReadBack[]> {
   const [lists, { rows }] = await Promise.all([
-    visibleLists(tenant),
+    visibleGoalLists(tenant),
     query<{
       goal_id: string; goal_list_id: string | null; title: string; emoji: string | null
       unit: string | null; target: string; done: string | null

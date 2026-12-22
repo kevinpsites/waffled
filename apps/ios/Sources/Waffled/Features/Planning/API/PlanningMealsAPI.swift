@@ -54,6 +54,9 @@ extension WaffledAPI {
         let cookAvatar: String?
         let cookColor: String?
         let minutes: Int?
+        /// The plan entry's typed kind and one line ("Monk’s Café"); absent from older servers.
+        let kind: String?
+        let detail: String?
     }
 
     struct PlanningMealsNight: Decodable, Identifiable, Sendable, Equatable {
@@ -238,14 +241,25 @@ extension WaffledAPI {
         var mealType: String = "dinner"
         var title: String = ""
         var recipeId: String?
+        /// A saved plate; the fill copies it the way the schedule endpoint does.
+        var mealId: String? = nil
+        /// A night picked by hand with no recipe; the fill writes the kind and its line.
+        var kind: String? = nil
+        var detail: String? = nil
 
         var json: JSONValue {
-            .object([
+            var o: [String: JSONValue] = [
                 "date": .string(date),
                 "mealType": .string(mealType),
                 "title": .string(title),
                 "recipeId": recipeId.map(JSONValue.string) ?? .null,
-            ])
+            ]
+            if let mealId { o["mealId"] = .string(mealId) }
+            if let kind {
+                o["kind"] = .string(kind)
+                o["detail"] = detail.map(JSONValue.string) ?? .null
+            }
+            return .object(o)
         }
     }
 }

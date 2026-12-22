@@ -223,6 +223,13 @@ describe('weekly planning · meals · the week as it stands', () => {
     expect(view.nights[1].dinner?.minutes).toBeNull()
   })
 
+  it('carries a night’s kind and its line, so the step shows and changes it like the Plan', async () => {
+    expect((await planDinner(days[4], { kind: 'eating_out', title: 'Eating out', detail: 'Monk’s Café' })).statusCode).toBe(200)
+    const view = await stepView()
+    expect(view.nights[4].dinner).toMatchObject({ kind: 'eating_out', detail: 'Monk’s Café', title: 'Eating out' })
+    expect(view.nights[0].dinner).toMatchObject({ kind: 'recipe', detail: null })
+  })
+
   it('reports the grocery list as one number, not a panel', async () => {
     const view = await stepView()
     expect(typeof view.groceries.items).toBe('number')
@@ -371,6 +378,25 @@ describe('weekly planning · meals · plan the rest for me', () => {
     await call('DELETE', `/api/meals/plan?date=${days[5]}&mealType=dinner`, kevin)
     expect((await stepView()).emptyDates).toEqual([days[3], days[5], days[6]])
   })
+
+  // The planner's picker is the Plan's: a no-recipe night keeps its kind and its line, and a
+  // typed dish stays a note even when its words read like takeout.
+  it('keeps an approved card’s kind and line', async () => {
+    const res = await call('POST', '/api/weekly-planning/meals/fill', kevin, {
+      weekStart,
+      cards: [
+        { date: days[3], mealType: 'dinner', title: 'Eating out', recipeId: null, kind: 'eating_out', detail: 'Monk’s Café' },
+        { date: days[5], mealType: 'dinner', title: 'Takeout Tuesday', recipeId: null, kind: 'note', detail: null },
+      ],
+    })
+    expect(res.statusCode).toBe(200)
+    const view: StepView = json(res).view
+    expect(view.nights[3].dinner).toMatchObject({ kind: 'eating_out', detail: 'Monk’s Café', title: 'Eating out' })
+    expect(view.nights[5].dinner).toMatchObject({ kind: 'note', detail: null, title: 'Takeout Tuesday' })
+
+    for (const d of [days[3], days[5]]) await call('DELETE', `/api/meals/plan?date=${d}&mealType=dinner`, kevin)
+    expect((await stepView()).emptyDates).toEqual([days[3], days[5], days[6]])
+  })
 })
 
 // The night picker's library comes straight off GET /api/recipes.
@@ -455,6 +481,39 @@ describe('weekly planning · meals · a night can be a plate', () => {
     expect(json(undo).cleared.sort()).toEqual([days[3], days[5], days[6]])
     expect(json(undo).kept).toEqual([])
     expect((await stepView()).emptyDates).toEqual([days[3], days[5], days[6]])
+  })
+
+  it('fills a night with a plate the family picked, as a COPY the receipt names', async () => {
+    const cards = [{ date: days[6], mealType: 'dinner', title: 'BBQ Sunday', recipeId: null, mealId: plate }]
+    const fill = await call('POST', '/api/weekly-planning/meals/fill', kevin, { weekStart, cards })
+    expect(fill.statusCode).toBe(200)
+    const wrote: Filled[] = json(fill).filled
+    expect(wrote).toHaveLength(1)
+    expect(wrote[0]).toMatchObject({ date: days[6], recipeId: null, title: 'BBQ Sunday' })
+    // Saved plates are copied, exactly as POST /api/meals/:id/schedule does.
+    expect(wrote[0].mealId).toBeTruthy()
+    expect(wrote[0].mealId).not.toBe(plate)
+    const night = (await stepView()).nights.find((n) => n.date === days[6])!.dinner!
+    expect(night.mealId).toBe(wrote[0].mealId)
+
+    const undo = await call('POST', '/api/weekly-planning/meals/undo', kevin, { weekStart, filled: wrote })
+    expect(json(undo).cleared).toEqual([days[6]])
+    expect(json(undo).kept).toEqual([])
+    expect((await stepView()).emptyDates).toEqual([days[3], days[5], days[6]])
+  })
+
+  it('degrades a plate card naming someone else’s plate to its title, as a bogus recipe does', async () => {
+    const cards = [{ date: days[6], mealType: 'dinner', title: 'Mystery plate', recipeId: null, mealId: '00000000-0000-4000-8000-000000000000' }]
+    const fill = await call('POST', '/api/weekly-planning/meals/fill', kevin, { weekStart, cards })
+    expect(fill.statusCode).toBe(200)
+    const wrote: Filled[] = json(fill).filled
+    expect(wrote[0]).toMatchObject({ title: 'Mystery plate', mealId: null, recipeId: null })
+    await call('POST', '/api/weekly-planning/meals/undo', kevin, { weekStart, filled: wrote })
+
+    const malformed = [{ date: days[6], mealType: 'dinner', title: 'Odd plate', recipeId: null, mealId: 'not-a-uuid' }]
+    const again = await call('POST', '/api/weekly-planning/meals/fill', kevin, { weekStart, cards: malformed })
+    expect(again.statusCode).toBe(200)
+    await call('POST', '/api/weekly-planning/meals/undo', kevin, { weekStart, filled: json(again).filled })
   })
 
   it('undoes a night that really is the plate the receipt names', async () => {

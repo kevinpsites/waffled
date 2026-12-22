@@ -14,7 +14,8 @@ package bonjour
 import (
 	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/kevinpsites/waffled/apps/runtime/internal/fsutil"
 )
 
 // ServiceType is the DNS-SD service the whole household ecosystem looks for.
@@ -62,7 +63,7 @@ type Census struct {
 func (c Census) Advertise(computerName func() string) (name string, setup bool) {
 	if c.Known && c.Count == 1 {
 		if household := strings.TrimSpace(c.Name); household != "" {
-			return truncate(household, MaxInstanceNameBytes), false
+			return fsutil.Truncate(household, MaxInstanceNameBytes), false
 		}
 	}
 	fallback := productName
@@ -71,7 +72,7 @@ func (c Census) Advertise(computerName func() string) (name string, setup bool) 
 			fallback = fallbackPrefix + machine
 		}
 	}
-	return truncate(fallback, MaxInstanceNameBytes), c.Known && c.Count == 0
+	return fsutil.Truncate(fallback, MaxInstanceNameBytes), c.Known && c.Count == 0
 }
 
 // Instance is one advertisement: the name on the network and everything the TXT record
@@ -114,7 +115,7 @@ func (i Instance) TXT() []string {
 	for _, p := range pairs {
 		key := p[0]
 		// The key and the '=' are part of the 255 bytes, so the value gets what is left.
-		out = append(out, key+"="+truncate(p[1], MaxTXTEntryBytes-len(key)-1))
+		out = append(out, key+"="+fsutil.Truncate(p[1], MaxTXTEntryBytes-len(key)-1))
 	}
 	return out
 }
@@ -174,20 +175,4 @@ func Host(hostname string) string {
 		return h
 	}
 	return h + ".local"
-}
-
-// truncate cuts to a byte budget without splitting a rune. Household names are typed by
-// people, and a name cut mid-rune would put invalid UTF-8 on the wire.
-func truncate(s string, maxBytes int) string {
-	if maxBytes <= 0 {
-		return ""
-	}
-	if len(s) <= maxBytes {
-		return s
-	}
-	cut := maxBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut]
 }

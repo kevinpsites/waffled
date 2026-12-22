@@ -12,7 +12,7 @@ enum HubRoute: Hashable {
     case person(String)              // a person spotlight pushed from the people row
     case waffledBites(personId: String, personName: String) // a kid's Waffled-Bite control panel
     case recipe(WaffledAPI.RecipeSummary) // a recipe opened from the grocery meal recap
-    case recipeCook(WaffledAPI.RecipeSummary) // a recipe opened straight into Cook Mode (Today's tonight card)
+    case recipeCook(WaffledAPI.RecipeSummary, entryId: String? = nil) // a recipe opened straight into Cook Mode (Today's tonight card)
     /// A Meal Builder **plate**, opened from tonight's card or the grocery meal recap. Those
     /// surfaces know only a summary, so they push `MealDTO.placeholder` and the detail reloads.
     case meal(WaffledAPI.MealDTO)
@@ -69,7 +69,7 @@ struct HubDestination: View {
                                               openRecipe: { path.append(.recipe($0)) },
                                               openMeal: { path.append(.meal($0)) })
         case let .recipe(r):    RecipeDetailView(summary: r, model: recipes)
-        case let .recipeCook(r): RecipeDetailView(summary: r, model: recipes, autoCook: true)
+        case let .recipeCook(r, entryId): RecipeDetailView(summary: r, model: recipes, autoCook: true, cookEntryId: entryId)
         case let .meal(m):      MealDetailView(summary: m, recipes: recipes)
         case .chores:           ChoresView()
         case .pantry:           PantryView()

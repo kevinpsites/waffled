@@ -7,7 +7,9 @@ import { DayPicker } from './DayPicker'
 import { eventDayKeys } from './month-spans'
 import {
   ymd, addDays, startOfWeek, fmtTime, eventPeople,
+  firstDayOf,
 } from './cal-utils'
+import { NO_PERSON_COLOR, PersonAv } from './Avatar'
 
 // A day's worth of upcoming events, with a friendly header.
 function dayLabel(d: Date, today: Date): string {
@@ -29,7 +31,7 @@ export function isPastEvent(e: AgendaEvent, now: Date): boolean {
 // `color` comes from useEventColor (family-aware) where the caller has it; the
 // plain owner color is the fallback for callers that don't.
 export function AgendaRow({ event, past = false, color: colorProp, onClick }: { event: AgendaEvent; past?: boolean; color?: string; onClick: () => void }) {
-  const color = colorProp ?? event.personColor ?? '#A6A29B'
+  const color = colorProp ?? event.personColor ?? NO_PERSON_COLOR
   const people = eventPeople(event)
   const lead = people[0]
   return (
@@ -41,7 +43,7 @@ export function AgendaRow({ event, past = false, color: colorProp, onClick }: { 
         {event.location && <div className="tiny muted">📍 {event.location}</div>}
       </div>
       {lead && (
-        <div className="av sm" style={{ background: `${lead.colorHex ?? '#A6A29B'}22` }}>{lead.avatarEmoji ?? '🙂'}</div>
+        <PersonAv person={lead} />
       )}
     </div>
   )
@@ -80,7 +82,7 @@ function HeadsUpCard({ refreshKey, firstDay }: { refreshKey: number; firstDay: n
     eventsApi
       .headsUp(ymd(ws), ymd(addDays(ws, 6)))
       .then((d) => alive && setCard({ headline: d.headline, body: d.body }))
-      .catch(() => {})
+      .catch(() => {}) // optional card: hidden when it can't load
     return () => { alive = false }
   }, [refreshKey, firstDay])
 
@@ -119,9 +121,9 @@ export function AgendaView({
   // The agenda's week-shaped bits (heads-up window, "whose week is busy", the mini
   // month) follow the household's own week, same as the grids.
   const { household } = useHousehold()
-  const firstDay = household?.weekStart === 'monday' ? 1 : 0
+  const firstDay = firstDayOf(household)
   // The agenda surfaces use a lighter unassigned grey than the calendar grids.
-  const colorOf = useEventColor('#A6A29B')
+  const colorOf = useEventColor(NO_PERSON_COLOR)
   const today = new Date()
   const todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate())
   const todayKey = ymd(today)
@@ -199,10 +201,10 @@ export function AgendaView({
           <div className="card ag-busy">
             <div className="card-h" style={{ marginBottom: 12 }}>Whose week is busy?</div>
             {busy.rows.map(({ person, count }) => {
-              const color = person.colorHex ?? '#A6A29B'
+              const color = person.colorHex ?? NO_PERSON_COLOR
               return (
                 <div key={person.id} className="ag-busy-row">
-                  <span className="av sm" style={{ background: `${color}22` }}>{person.avatarEmoji ?? '🙂'}</span>
+                  <PersonAv person={person} as="span" />
                   <span className="ag-busy-name">{person.name}</span>
                   <span className="ag-busy-track">
                     <span className="ag-busy-fill" style={{ width: `${(count / busy.max) * 100}%`, background: color }} />

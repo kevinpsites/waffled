@@ -63,7 +63,7 @@ export function ScanModal({ locations, avoidAllergens, allergenPeople, onClose, 
       .then((c) => { if (cancelled) c.stop(); else controlsRef.current = c })
       .catch(() => setCamErr('nocam'))
     return () => { cancelled = true; controlsRef.current?.stop() }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- start the camera once on mount
 
   function resume() {
     setFound(undefined); setCode(null); setName(''); setAmount('1')

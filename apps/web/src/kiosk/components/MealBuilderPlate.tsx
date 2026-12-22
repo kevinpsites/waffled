@@ -1,15 +1,33 @@
 // The plate — the left column of the Meal Builder. Dishes are grouped by `role`; each group
 // ends in a drop zone that doubles as a tap target. See docs/product/meal-builder-plan.md.
-import { useState } from 'react'
-import type { MealDish, Person } from '../../lib/api'
+import { useState, type ReactNode } from 'react'
+import type { MealDish, MealPoolSlot, Person } from '../../lib/api'
+import { FixedShuffle, PoolSlotCard } from './MealTemplate'
 
-// Roles are free text server-side (soft scaffolding, not an enum) — these three are the ones
-// the builder scaffolds today, in plate order.
+// Roles are free text server-side (soft scaffolding, not an enum) — these are the slot roles
+// the builder scaffolds, in plate order. "Extra" is a sauce, dressing or bread.
 export const PLATE_ROLES = [
-  { key: 'main', label: 'Main', slot: 'Add a main' },
-  { key: 'side', label: 'Sides', slot: 'Add a side' },
-  { key: 'dessert', label: 'Dessert', slot: 'Add a dessert' },
+  { key: 'main', label: 'Main', slot: 'Add a main', noun: 'main' },
+  { key: 'side', label: 'Sides', slot: 'Add a side', noun: 'side' },
+  { key: 'extra', label: 'Extras', slot: 'Add an extra', noun: 'extra' },
+  { key: 'dessert', label: 'Dessert', slot: 'Add a dessert', noun: 'dessert' },
 ] as const
+
+const NAMED_ROLES: ReadonlySet<string> = new Set(['main', 'extra', 'dessert'])
+// Any role the builder doesn't scaffold files under Sides.
+const inGroup = (role: string, group: PlateRole) => (group === 'side' ? !NAMED_ROLES.has(role) : role === group)
+
+// What a template slot does to one plate row: Fixed ↔ Shuffle, a pool slot's own controls.
+export interface PoolSlotHandlers {
+  onToShuffle: (recipeId: string) => void
+  onChangeDish: (recipeId: string) => void
+  onPickCount: (slot: MealPoolSlot, n: number) => void
+  onAvoidLast: (slot: MealPoolSlot, on: boolean) => void
+  onEditPool: (slot: MealPoolSlot) => void
+  onToFixed: (slot: MealPoolSlot) => void
+  onRemovePool: (slot: MealPoolSlot) => void
+  onAddShuffle: (role: PlateRole) => void
+}
 
 export type PlateRole = (typeof PLATE_ROLES)[number]['key']
 
@@ -62,9 +80,13 @@ function DishRow({
   onRemove,
   onAssignCook,
   onDragDish,
+  onToShuffle,
+  onChange,
 }: {
   dish: MealDish
   persons: Person[]
+  onToShuffle?: () => void
+  onChange?: () => void
   // Absent when there is nowhere to open a dish TO — a row that looks tappable and does
   // nothing is worse than one that doesn't invite the tap.
   onOpen?: () => void
@@ -135,6 +157,12 @@ function DishRow({
         ))}
       </select>
 
+      {onToShuffle && <FixedShuffle value="fixed" label={title} onFixed={() => {}} onShuffle={onToShuffle} />}
+      {onChange && (
+        <button type="button" className="mb-x mb-change" aria-label={`Change ${title}`} title="Change recipe" onClick={onChange}>
+          ⇄
+        </button>
+      )}
       <button type="button" className="mb-x" aria-label={`Remove ${title}`} onClick={onRemove}>
         ×
       </button>
@@ -160,9 +188,20 @@ export function MealBuilderPlate({
   onPickRole,
   onDropOnRole,
   onDragItem,
+  poolSlots = [],
+  collections,
+  template,
+  children,
 }: {
   dishes: MealDish[]
   persons: Person[]
+  // Shuffle slots, drawn in their role group by slot order. `template` is absent before the
+  // meal exists (nothing to convert yet).
+  poolSlots?: MealPoolSlot[]
+  collections?: Map<string, string>
+  template?: PoolSlotHandlers
+  // Panels under the groups (suggestions, this night, past nights).
+  children?: ReactNode
   addingRole: PlateRole | null
   onOpenDish?: (recipeId: string) => void
   onRemoveDish: (recipeId: string) => void
@@ -177,9 +216,12 @@ export function MealBuilderPlate({
   return (
     <div className="mb-plate">
       {PLATE_ROLES.map((role) => {
-        const rows = dishes
-          .filter((d) => (role.key === 'side' ? d.role !== 'main' && d.role !== 'dessert' : d.role === role.key))
-          .sort((a, b) => a.sortOrder - b.sortOrder)
+        const rows = dishes.filter((d) => inGroup(d.role, role.key))
+        const pools = poolSlots.filter((p) => inGroup(p.role, role.key))
+        const ordered = [
+          ...rows.map((d) => ({ sortOrder: d.sortOrder, dish: d, pool: null })),
+          ...pools.map((p) => ({ sortOrder: p.sortOrder, dish: null, pool: p })),
+        ].sort((a, b) => a.sortOrder - b.sortOrder)
         return (
               // The whole group is the drop target, not just its trailing slot — a populated
               // group's slot sits below its rows, so requiring a hit on it would make
@@ -216,10 +258,22 @@ export function MealBuilderPlate({
             <div className="mb-group-head">
               <span className={`mb-dot mb-dot-${role.key}`} />
               <span className="mb-group-label">{role.label}</span>
-              {rows.length > 0 ? <span className="mb-group-count">{rows.length}</span> : null}
+              {ordered.length > 0 ? <span className="mb-group-count">{ordered.length}</span> : null}
             </div>
 
-            {rows.map((d) => (
+            {ordered.map(({ dish: d, pool }) =>
+              pool ? (
+                <PoolSlotCard
+                  key={pool.id}
+                  slot={pool}
+                  collections={collections ?? new Map()}
+                  onPickCount={(n) => template?.onPickCount(pool, n)}
+                  onAvoidLast={(on) => template?.onAvoidLast(pool, on)}
+                  onEditPool={() => template?.onEditPool(pool)}
+                  onToFixed={() => template?.onToFixed(pool)}
+                  onRemove={() => template?.onRemovePool(pool)}
+                />
+              ) : d ? (
               <DishRow
                 key={d.recipeId}
                 dish={d}
@@ -234,8 +288,11 @@ export function MealBuilderPlate({
                   e.dataTransfer.effectAllowed = 'move'
                   onDragItem({ kind: 'dish', id: d.recipeId, from: role.key })
                 }}
+                onToShuffle={template ? () => template.onToShuffle(d.recipeId) : undefined}
+                onChange={template ? () => template.onChangeDish(d.recipeId) : undefined}
               />
-            ))}
+              ) : null,
+            )}
 
             <button
               type="button"
@@ -246,9 +303,16 @@ export function MealBuilderPlate({
               <span className="mb-slot-plus">＋</span>
               <span className="mb-slot-label">{role.slot}</span>
             </button>
+            {template && (
+              <button type="button" className="pill mb-shuffle-add" onClick={() => template.onAddShuffle(role.key)}>
+                <span aria-hidden="true">🔀</span>
+                {role.noun === 'extra' ? 'Shuffle an extra' : `Shuffle a ${role.noun}`}
+              </button>
+            )}
           </section>
         )
       })}
+      {children}
     </div>
   )
 }

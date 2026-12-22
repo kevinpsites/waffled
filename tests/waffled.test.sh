@@ -903,6 +903,84 @@ EOF
   esac
 '
 
+# --- 14. secrets and dumps are owner-only (security M-27) --------------------------
+t "ensure_env leaves .env readable by its owner only, new or existing" '
+  source "$WAFFLED" help >/dev/null 2>&1
+  tmp="$(mktemp -d)"; trap "rm -rf \"$tmp\"" EXIT
+  mode() { ls -l "$1" | cut -c1-10; }
+  ENV_FILE="$tmp/.env"
+  ensure_env >/dev/null 2>&1
+  [ "$(mode "$ENV_FILE")" = "-rw-------" ] || { echo "FAIL: new .env is $(mode "$ENV_FILE")"; exit 0; }
+  chmod 644 "$ENV_FILE"
+  ensure_env >/dev/null 2>&1
+  [ "$(mode "$ENV_FILE")" = "-rw-------" ] || { echo "FAIL: existing .env stayed $(mode "$ENV_FILE")"; exit 0; }
+  echo "PASS"
+'
+
+t "a backup run writes owner-only dumps and asks S3 for server-side encryption" '
+  if [ "$(date +%N)" = "N" ] || ! stat -c %s / >/dev/null 2>&1; then echo "PASS (skipped: backup.sh needs GNU date and stat; CI runs it)"; exit 0; fi
+  tmp="$(mktemp -d)"; trap "rm -rf \"$tmp\"" EXIT
+  mkdir -p "$tmp/bin" "$tmp/out"
+  printf "#!/bin/sh\necho \"-- dump\"\n" > "$tmp/bin/pg_dump"
+  printf "#!/bin/sh\nexit 0\n" > "$tmp/bin/psql"
+  printf "#!/bin/sh\necho \"\$*\" >> \"%s/aws-args\"\n" "$tmp" > "$tmp/bin/aws"
+  chmod +x "$tmp/bin/"*
+  run() { (umask 022; PATH="$tmp/bin:$PATH" DATABASE_URL=postgres://x BACKUP_DIR="$tmp/out" BACKUP_S3_BUCKET=s3://b/w "$@" bash "$(dirname "$WAFFLED")/infra/compose/backup/backup.sh" >/dev/null 2>&1); }
+  run env
+  dump="$(ls "$tmp/out"/waffled-*.sql.gz | head -1)"
+  [ -n "$dump" ] || { echo "FAIL: no dump written"; exit 0; }
+  [ "$(ls -l "$dump" | cut -c1-10)" = "-rw-------" ] || { echo "FAIL: dump is $(ls -l "$dump" | cut -c1-10)"; exit 0; }
+  grep -q -- "--sse AES256" "$tmp/aws-args" || { echo "FAIL: AWS upload without --sse: $(cat "$tmp/aws-args")"; exit 0; }
+  : > "$tmp/aws-args"
+  run env BACKUP_S3_ENDPOINT=https://minio.local
+  grep -q -- "--sse" "$tmp/aws-args" && { echo "FAIL: --sse sent to a custom endpoint by default"; exit 0; }
+  echo "PASS"
+'
+
+# --- set_env_var writes values with sed-special characters verbatim (CLI-03) ---------
+t "set_env_var keeps & \\ / | in values intact" '
+  source "$WAFFLED" help >/dev/null 2>&1
+  tmp="$(mktemp -d)"; ENV_FILE="$tmp/.env"
+  printf "%s\n" "KEEP=1" "SECRET=old" "OTHER=x" > "$ENV_FILE"
+  val='"'"'a&b\c/d|e$f'"'"'
+  set_env_var SECRET "$val"
+  set_env_var NEWKEY "$val"
+  got="$(grep "^SECRET=" "$ENV_FILE")"; new="$(grep "^NEWKEY=" "$ENV_FILE")"
+  [ "$got" = "SECRET=$val" ] || { echo "FAIL: replaced value is [$got]"; exit 0; }
+  [ "$new" = "NEWKEY=$val" ] || { echo "FAIL: appended value is [$new]"; exit 0; }
+  [ "$(grep -c "" "$ENV_FILE")" = 4 ] || { echo "FAIL: line count changed: $(cat "$ENV_FILE")"; exit 0; }
+  grep -qxF "KEEP=1" "$ENV_FILE" && grep -qxF "OTHER=x" "$ENV_FILE" || { echo "FAIL: other lines touched"; exit 0; }
+  [ "$(ls -A "$tmp")" = ".env" ] || { echo "FAIL: extra files next to .env: $(ls -A "$tmp")"; exit 0; }
+  echo PASS
+'
+
+t "set_env_var replaces .env atomically, keeping its mode and blank lines" '
+  source "$WAFFLED" help >/dev/null 2>&1
+  tmp="$(mktemp -d)"; ENV_FILE="$tmp/.env"
+  printf "%s\n" "A=1" "" "SECRET=old" "" "" > "$ENV_FILE"; chmod 640 "$ENV_FILE"
+  before="$(ls -i "$ENV_FILE" | awk "{print \$1}")"
+  set_env_var SECRET new || { echo "FAIL: returned non-zero"; exit 0; }
+  [ "$(cat "$ENV_FILE"; echo .)" = "$(printf "%s\n" "A=1" "" "SECRET=new" "" ""; echo .)" ] || { echo "FAIL: content [$(cat -A "$ENV_FILE" 2>/dev/null || cat "$ENV_FILE")]"; exit 0; }
+  mode="$(stat -c %a "$ENV_FILE" 2>/dev/null || stat -f %Lp "$ENV_FILE")"
+  [ "$mode" = 640 ] || { echo "FAIL: mode is $mode"; exit 0; }
+  after="$(ls -i "$ENV_FILE" | awk "{print \$1}")"
+  [ "$before" != "$after" ] || { echo "FAIL: .env was rewritten in place, not replaced"; exit 0; }
+  [ "$(ls -A "$tmp")" = ".env" ] || { echo "FAIL: extra files: $(ls -A "$tmp")"; exit 0; }
+  echo PASS
+'
+
+t "set_env_var leaves .env untouched when it cannot write the new copy" '
+  source "$WAFFLED" help >/dev/null 2>&1
+  tmp="$(mktemp -d)"; ENV_FILE="$tmp/.env"
+  printf "%s\n" "KEEP=1" "SECRET=old" > "$ENV_FILE"
+  chmod 500 "$tmp"
+  if set_env_var SECRET new 2>/dev/null; then chmod 700 "$tmp"; echo "FAIL: reported success"; exit 0; fi
+  chmod 700 "$tmp"
+  [ "$(cat "$ENV_FILE")" = "$(printf "%s\n" "KEEP=1" "SECRET=old")" ] || { echo "FAIL: .env changed: $(cat "$ENV_FILE")"; exit 0; }
+  [ "$(ls -A "$tmp")" = ".env" ] || { echo "FAIL: extra files: $(ls -A "$tmp")"; exit 0; }
+  echo PASS
+'
+
 echo
 if [ "$fails" -gt 0 ]; then
   echo "$fails/$runs waffled test(s) FAILED"

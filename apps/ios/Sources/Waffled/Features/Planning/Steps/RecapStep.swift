@@ -86,6 +86,7 @@ struct RecapStepView: View {
                 initialDate: day,
                 prefillTitle: note,
                 canDelete: false,
+                canSetReward: sync.can("chore.manage"),
                 onSave: { _, body in await model.saveChoreFromNote(body) },
                 onDelete: { _, _ in "Deleting isn’t part of planning a week." })
         case let .event(_, note):

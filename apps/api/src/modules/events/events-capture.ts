@@ -16,6 +16,7 @@ import {
   type CaptureTarget,
   type ResolveCtx,
   type MutateCommand,
+  type MutationResult,
 } from '../capture/capture-resolvers'
 import { rankCandidates, type Candidate, type RankRow } from '../capture/candidate-match'
 import { wallParts, wallToUtc, localYmd, whenLabel } from '../capture/tz'
@@ -23,6 +24,7 @@ import { materializeMaster } from '../calendar/expansion.service'
 import {
   rangeEvents, updateEvent, overrideOccurrence, softDeleteEvent, visibleTo, isReadOnlyOrigin, type EventRow,
 } from './events'
+import { isIsoDate } from '../../platform/validate'
 
 // How far ahead the resolver looks for "the soccer game" — 60 days covers "next
 // month's recital" while keeping the candidate list to what a person plausibly
@@ -35,7 +37,6 @@ const LOOKAHEAD_DAYS = 60
 const LOOKBACK_DAYS = 30
 const DAY_MS = 86_400_000
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/
 
 // ── Commit-time row lookup ─────────────────────────────────────────────────────
@@ -83,7 +84,7 @@ function rescheduledStart(row: TargetRow, args: Record<string, unknown>, tz: str
   if (!date && !time) {
     throw httpError(400, "Tell me when to move it to — e.g. 'move soccer to Thursday 4pm'.")
   }
-  if (date && (!DATE_RE.test(date) || Number.isNaN(Date.parse(date)))) {
+  if (date && (!isIsoDate(date) || Number.isNaN(Date.parse(date)))) {
     throw httpError(400, "That date didn't make sense — try something like 'Thursday' or 'July 20'.")
   }
   const tm = time ? TIME_RE.exec(time) : null
@@ -152,7 +153,7 @@ const eventCaptureTarget: CaptureTarget = {
     })
   },
 
-  async applyMutation(ctx: ResolveCtx, cmd: MutateCommand): Promise<{ message: string }> {
+  async applyMutation(ctx: ResolveCtx, cmd: MutateCommand): Promise<MutationResult> {
     const row = await findTargetRow(ctx, cmd.targetId)
     if (!row) throw httpError(404, 'That event is gone.')
     // resolveCandidates already hides these, so this only catches a client that
@@ -201,13 +202,13 @@ const eventCaptureTarget: CaptureTarget = {
       if (isOccurrence) {
         const ok = await overrideOccurrence(ctx.householdId, row.series_id!, row.occurrence_start!.toISOString(), {}, { cancel: true })
         if (!ok) throw httpError(404, 'That event is gone.')
-        return { message: `Canceled "${row.title}" (just this one)` }
+        return { message: `Canceled "${row.title}" (just this one)`, scope: 'occurrence' }
       }
       const ok = await softDeleteEvent(ctx.householdId, cmd.targetId)
       if (!ok) throw httpError(404, 'That event is gone.')
       // Tombstone any occurrences (no-op for a single event) — same as the route.
       await materializeMaster(cmd.targetId)
-      return { message: `Canceled "${row.title}"` }
+      return { message: `Canceled "${row.title}"`, scope: 'event' }
     }
 
     // supportedVerbs gates everything else at the dispatcher already.

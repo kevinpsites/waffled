@@ -1,6 +1,6 @@
 // Per-user API keys: management CRUD (session-authed) + the x-api-key auth path and
 // its central scope gate, against a real Postgres (Testcontainers).
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from './helpers/pg'
 import jwt from 'jsonwebtoken'
 import { runMigrations } from '../src/migrate'
@@ -100,6 +100,147 @@ describe('api-keys management (session)', () => {
   })
 })
 
+// Security M-11: a key is durable access that outlives the session, so only an admin
+// mints one, and a key expires unless the creator picks a date or explicitly opts into never.
+describe('who may mint a key, and for how long', () => {
+  const kid = mint('dev|keys-kid')
+  const adult = mint('dev|keys-adult')
+  beforeAll(async () => {
+    const { query } = await import('../src/platform/db')
+    for (const [name, type, sub] of [['Wally', 'kid', 'dev|keys-kid'], ['Kelly', 'adult', 'dev|keys-adult']]) {
+      const p = await query<{ id: string }>(
+        `insert into persons (household_id, name, member_type, is_admin) values ($1,$2,$3,false) returning id`,
+        [householdId, name, type]
+      )
+      await query(
+        `insert into identities (household_id, person_id, provider, auth0_user_id, email_verified) values ($1,$2,'password',$3,true)`,
+        [householdId, p.rows[0].id, sub]
+      )
+    }
+  })
+
+  it('refuses any member who is not an admin, kid or adult', async () => {
+    expect((await call('POST', '/api/api-keys', kid, { name: 'sneaky', scopes: ['family:read'] })).statusCode).toBe(403)
+    expect((await call('POST', '/api/api-keys', adult, { name: 'Kelly HA', scopes: ['lists:read'] })).statusCode).toBe(403)
+  })
+
+  it('expires a key after 90 days unless a date is given', async () => {
+    const dflt = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'default', scopes: ['lists:read'] })).body).apiKey
+    const days = (Date.parse(dflt.expiresAt) - Date.now()) / 86_400_000
+    expect(days).toBeGreaterThan(89.9)
+    expect(days).toBeLessThan(90.1)
+    const in200Days = new Date(Date.now() + 200 * 86_400_000).toISOString()
+    const chosen = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'chosen', scopes: ['lists:read'], expiresAt: in200Days })).body).apiKey
+    expect(chosen.expiresAt).toBe(in200Days)
+    const nulled = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'nulled', scopes: ['lists:read'], expiresAt: null })).body).apiKey
+    expect(nulled.expiresAt).not.toBeNull()
+  })
+
+  it('refuses an expiry in the past or more than a year out', async () => {
+    const past = await call('POST', '/api/api-keys', kevin, { name: 'past', scopes: ['lists:read'], expiresAt: '2000-01-01T00:00:00Z' })
+    expect(past.statusCode).toBe(400)
+    expect(JSON.parse(past.body).message).toMatch(/future/)
+    const forever = await call('POST', '/api/api-keys', kevin, { name: 'forever', scopes: ['lists:read'], expiresAt: '9999-12-31T00:00:00Z' })
+    expect(forever.statusCode).toBe(400)
+    expect(JSON.parse(forever.body).message).toMatch(/365 days/)
+  })
+
+  it('mints a never-expiring key only on an explicit neverExpires: true', async () => {
+    const res = await call('POST', '/api/api-keys', kevin, { name: 'Janet', scopes: ['lists:read'], neverExpires: true })
+    expect(res.statusCode).toBe(201)
+    const body = JSON.parse(res.body)
+    expect(body.apiKey.expiresAt).toBeNull()
+    const listed = JSON.parse((await call('GET', '/api/api-keys', kevin)).body).keys.find((k: { id: string }) => k.id === body.apiKey.id)
+    expect(listed.expiresAt).toBeNull()
+
+    const notNever = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'not-never', scopes: ['lists:read'], neverExpires: false })).body).apiKey
+    expect(notNever.expiresAt).not.toBeNull()
+  })
+
+  it('refuses neverExpires alongside a date, or as anything but a boolean', async () => {
+    const both = await call('POST', '/api/api-keys', kevin, {
+      name: 'both', scopes: ['lists:read'], neverExpires: true, expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    })
+    expect(both.statusCode).toBe(400)
+    expect(JSON.parse(both.body).message).toMatch(/neverExpires/)
+    expect((await call('POST', '/api/api-keys', kevin, { name: 'str', scopes: ['lists:read'], neverExpires: 'yes' })).statusCode).toBe(400)
+  })
+
+  it('still refuses a non-admin who asks for a never-expiring key', async () => {
+    expect((await call('POST', '/api/api-keys', adult, { name: 'Kelly forever', scopes: ['lists:read'], neverExpires: true })).statusCode).toBe(403)
+    expect((await call('POST', '/api/api-keys', kid, { name: 'kid forever', scopes: ['lists:read'], neverExpires: true })).statusCode).toBe(403)
+  })
+
+  it('a never-expiring key keeps authenticating far in the future, until revoked', async () => {
+    const created = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'forever-agent', scopes: ['lists:read'], neverExpires: true })).body)
+    // Only Date is faked: the expiry predicate runs on the Postgres clock, so this pins
+    // that nothing on the Node side derives an expiry for a null expires_at.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2046-06-01T00:00:00Z'))
+      expect((await keyCall('GET', '/api/lists', created.key)).statusCode).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
+    const { query } = await import('../src/platform/db')
+    const { rows } = await query<{ ok: boolean }>(
+      `select (expires_at is null or expires_at > timestamptz '2046-06-01') as ok from api_keys where id = $1`,
+      [created.apiKey.id]
+    )
+    expect(rows[0].ok).toBe(true)
+
+    expect((await call('DELETE', `/api/api-keys/${created.apiKey.id}`, kevin)).statusCode).toBe(204)
+    expect((await keyCall('GET', '/api/lists', created.key)).statusCode).toBe(401)
+  })
+
+  it('revokes never-expiring keys when their owner stops being an admin', async () => {
+    const { query } = await import('../src/platform/db')
+    const p = await query<{ id: string }>(
+      `insert into persons (household_id, name, member_type, is_admin) values ($1,'Bea','adult',true) returning id`,
+      [householdId]
+    )
+    await query(
+      `insert into identities (household_id, person_id, provider, auth0_user_id, email_verified) values ($1,$2,'password','dev|keys-bea',true)`,
+      [householdId, p.rows[0].id]
+    )
+    const bea = mint('dev|keys-bea')
+    const never = JSON.parse((await call('POST', '/api/api-keys', bea, { name: 'bea-forever', scopes: ['lists:read'], neverExpires: true })).body).key
+    const dated = JSON.parse((await call('POST', '/api/api-keys', bea, { name: 'bea-dated', scopes: ['lists:read'] })).body).key
+    expect((await keyCall('GET', '/api/lists', never)).statusCode).toBe(200)
+
+    expect((await call('PATCH', `/api/persons/${p.rows[0].id}`, kevin, { isAdmin: false })).statusCode).toBe(200)
+    expect((await keyCall('GET', '/api/lists', never)).statusCode).toBe(401)
+    expect((await keyCall('GET', '/api/lists', dated)).statusCode).toBe(200)
+  })
+
+  it('revokes every key of a member whose login is removed', async () => {
+    const { query } = await import('../src/platform/db')
+    const p = await query<{ id: string }>(
+      `insert into persons (household_id, name, member_type, is_admin) values ($1,'Cal','adult',true) returning id`,
+      [householdId]
+    )
+    await query(
+      `insert into identities (household_id, person_id, provider, auth0_user_id, email_verified) values ($1,$2,'password','dev|keys-cal',true)`,
+      [householdId, p.rows[0].id]
+    )
+    const cal = mint('dev|keys-cal')
+    const never = JSON.parse((await call('POST', '/api/api-keys', cal, { name: 'cal-forever', scopes: ['lists:read'], neverExpires: true })).body).key
+    const dated = JSON.parse((await call('POST', '/api/api-keys', cal, { name: 'cal-dated', scopes: ['lists:read'] })).body).key
+    expect((await keyCall('GET', '/api/lists', never)).statusCode).toBe(200)
+
+    expect((await call('DELETE', `/api/persons/${p.rows[0].id}/login`, kevin)).statusCode).toBe(200)
+    expect((await keyCall('GET', '/api/lists', never)).statusCode).toBe(401)
+    expect((await keyCall('GET', '/api/lists', dated)).statusCode).toBe(401)
+  })
+
+  it('leaves keys minted before the change (no expiry) working', async () => {
+    const res = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'legacy', scopes: ['lists:read'] })).body)
+    const { query } = await import('../src/platform/db')
+    await query(`update api_keys set expires_at = null where id = $1`, [res.apiKey.id])
+    expect((await keyCall('GET', '/api/lists', res.key)).statusCode).toBe(200)
+  })
+})
+
 describe('api-key authentication + scope gate', () => {
   let readKey = '' // family:read + lists:read
   let writeKey = '' // lists:read + lists:write
@@ -150,7 +291,10 @@ describe('api-key authentication + scope gate', () => {
   })
 
   it('rejects an expired key', async () => {
-    const key = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'old', scopes: ['lists:read'], expiresAt: '2000-01-01T00:00:00Z' })).body).key
+    const created = JSON.parse((await call('POST', '/api/api-keys', kevin, { name: 'old', scopes: ['lists:read'] })).body)
+    const { query } = await import('../src/platform/db')
+    await query(`update api_keys set expires_at = '2000-01-01' where id = $1`, [created.apiKey.id])
+    const key = created.key
     expect((await keyCall('GET', '/api/lists', key)).statusCode).toBe(401)
   })
 })
@@ -328,8 +472,11 @@ describe('the deny list, not mere absence, refuses a denied path', () => {
 describe('scope catalog covers the route table', () => {
   it('leaves no live route both unscoped and unlisted', async () => {
     const { scopeForRequest } = await import('../src/modules/api-keys/api-keys')
+    const { SCOPED_PER_CALL } = await import('../src/modules/api-keys/api-keys')
     const allowed = NOT_KEY_REACHABLE.flatMap((g) => g.prefixes)
-    const covered = (path: string) => allowed.some((p) => path === p || path.startsWith(p + '/'))
+    const perCall = SCOPED_PER_CALL.flatMap((g) => g.paths)
+    const covered = (path: string) =>
+      perCall.includes(path) || allowed.some((p) => path === p || path.startsWith(p + '/'))
 
     const orphans = (app.routes() as string[][])
       .map(([method, path]) => [method, path] as const)
@@ -360,6 +507,23 @@ describe('scope catalog covers the route table', () => {
     // Assert on the joined text: vitest collapses a long string inside an array to
     // "expected [ Array(1) ]", hiding the instruction this test exists to give.
     expect(stale.join('\n')).toBe('')
+  })
+
+  // A per-call path skips the central scope check, so it must be a live route that neither
+  // API_SCOPES nor a deny entry also claims — either overlap would make the gate ambiguous.
+  it('every per-call-scoped path is a live route claimed by nothing else', async () => {
+    const { SCOPED_PER_CALL, scopeForRequest, denyForPath } = await import('../src/modules/api-keys/api-keys')
+    const routes = (app.routes() as string[][]).map(([method, path]) => [method, path] as const)
+    const problems = SCOPED_PER_CALL.flatMap((entry) =>
+      entry.paths.flatMap((path) => {
+        const out: string[] = []
+        if (!routes.some(([, p]) => p === path)) out.push(`${path}: no live route — DELETE its SCOPED_PER_CALL entry`)
+        if (routes.some(([m, p]) => p === path && scopeForRequest(m, p))) out.push(`${path}: also matched by an API_SCOPES prefix`)
+        if (denyForPath(path)) out.push(`${path}: also on a deny list`)
+        return out
+      })
+    )
+    expect(problems.join('\n')).toBe('')
   })
 
   // A debt entry that doesn't say where the work lives is indistinguishable from a decision.

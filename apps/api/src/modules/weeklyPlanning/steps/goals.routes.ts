@@ -3,6 +3,7 @@ import type { Request, Response } from 'lambda-api'
 import { getSessionById } from '../weeklyPlanning'
 import { moduleRoutes, requireModule } from '../../../platform/route-guards'
 import { getGoalsStepView, setGroupFocus, setWeekTarget } from './goals'
+import { isUuid } from '../../../platform/validate'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -13,8 +14,7 @@ type Api = ReturnType<typeof createAPI>
 // `requireModule(tenant, 'goals')` to match the catalog's `requiresModule: 'goals'`.
 const { tenantRoute } = moduleRoutes('weeklyPlanning')
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const uuidOrNull = (v: unknown): string | null => (typeof v === 'string' && UUID_RE.test(v) ? v : null)
+const uuidOrNull = (v: unknown): string | null => (typeof v === 'string' && isUuid(v) ? v : null)
 
 export function registerGoalsStepRoutes(api: Api): void {
   // One group per goal list the caller may see, each with its goals (full progress

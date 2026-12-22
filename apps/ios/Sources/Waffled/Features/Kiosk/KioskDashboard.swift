@@ -146,7 +146,7 @@ struct KioskDashboard: View {
         // Full-screen with a Close button, not a cramped iPad page-sheet.
         .fullScreenCover(item: $recipeTarget) { t in
             NavigationStack {
-                RecipeDetailView(summary: t.summary, model: recipes, autoCook: t.cook)
+                RecipeDetailView(summary: t.summary, model: recipes, autoCook: t.cook, cookEntryId: t.entryId)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
                             Button { recipeTarget = nil } label: {
@@ -518,7 +518,7 @@ struct KioskDashboard: View {
                     if meal.isCookable, let summary = meal.recipeSummary {
                         HStack(spacing: 12) {
                             secondaryButton("View recipe") { recipeTarget = .init(summary: summary, cook: false) }
-                            primaryButton("👨‍🍳 Cook Mode") { recipeTarget = .init(summary: summary, cook: true) }
+                            primaryButton("👨‍🍳 Cook Mode") { recipeTarget = .init(summary: summary, cook: true, entryId: meal.entryId) }
                         }
                     } else if meal.isCookable, let mealId = meal.mealId {
                         HStack(spacing: 12) {
@@ -527,7 +527,7 @@ struct KioskDashboard: View {
                                                           servings: meal.servings ?? 4)
                             }
                             primaryButton("👨‍🍳 Cook meal") {
-                                Task { await cook.startPlate(mealId: mealId) }
+                                Task { await cook.startPlate(mealId: mealId, entryId: meal.entryId) }
                             }
                         }
                     }
@@ -750,6 +750,7 @@ struct KioskDashboard: View {
     struct RecipeTarget: Identifiable {
         let summary: WaffledAPI.RecipeSummary
         let cook: Bool
+        var entryId: String? = nil
         var id: String { (summary.id) + (cook ? "-cook" : "") }
     }
 }

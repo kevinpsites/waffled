@@ -15,7 +15,7 @@ import { tenantRoute } from '../../platform/route-guards'
 import { resolveWriteTarget, resolveWriteTargetById, pushEventNow } from '../calendar/calendar-sync.service'
 import { recordMatch, WEIGHT } from '../goals/goal-match-memory'
 import {
-  assertEventReferences, assertEventTimes, updateEvent, softDeleteEvent, readOnlyOrigin,
+  assertEventReferences, assertEventTimes, updateEvent, softDeleteEvent, readOnlyOrigin, eventHiddenFrom, goalLinkHidden,
   InvalidEventTimesError,
 } from '../events/events'
 import { assertEventInHousehold, assertPersonInHousehold } from '../../platform/household-refs'
@@ -135,6 +135,15 @@ async function applyParticipantPut(tenant: Tenant, id: string, data: Record<stri
   )
 }
 
+async function participantEventHidden(tenant: Tenant, id: string, eventId: string | null): Promise<boolean> {
+  if (eventId && (await eventHiddenFrom(tenant, eventId))) return true
+  const { rows } = await query<{ event_id: string }>(
+    `select event_id from event_participants where id = $1 and household_id = $2`,
+    [id, tenant.householdId]
+  )
+  return !!rows[0] && (await eventHiddenFrom(tenant, rows[0].event_id))
+}
+
 function eventReferenceInput(data: Record<string, unknown>): Record<string, unknown> {
   const input: Record<string, unknown> = {}
   if ('person_id' in data) input.personId = asStr(data.person_id)
@@ -145,9 +154,24 @@ function eventReferenceInput(data: Record<string, unknown>): Record<string, unkn
   return input
 }
 
-async function validateOps(tenant: Tenant, ops: CrudOp[]): Promise<void> {
+// Ops that are dropped rather than refused: another member's personal event (or its
+// participants), or a change that would link an event to a goal the caller can't see.
+// A 400 would make PowerSync retry the whole batch forever, so these never reach the
+// validators below.
+async function droppedOp(tenant: Tenant, op: CrudOp): Promise<boolean> {
+  const data = op.data ?? {}
+  if (op.table === 'events') {
+    if (await eventHiddenFrom(tenant, op.id)) return true
+    return op.op !== 'DELETE' && (await goalLinkHidden(tenant, op.id, eventReferenceInput(data)))
+  }
+  if (op.table === 'event_participants') return participantEventHidden(tenant, op.id, asStr(data.event_id))
+  return false
+}
+
+async function validateOps(tenant: Tenant, ops: CrudOp[], dropped: Set<CrudOp>): Promise<void> {
   for (const op of ops) {
     if (!op || typeof op.id !== 'string' || !op.id) continue
+    if (await droppedOp(tenant, op)) { dropped.add(op); continue }
     const data = op.data ?? {}
     if (op.table === 'events' && (op.op === 'PUT' || op.op === 'PATCH')) {
       let existingGoalId: string | null | undefined
@@ -175,9 +199,10 @@ export function registerPowerSyncCrudRoutes(api: Api): void {
     if (!Array.isArray(ops)) {
       return res.status(400).json({ error: 'BadRequest', message: 'ops[] required' })
     }
-    await validateOps(tenant, ops)
+    const dropped = new Set<CrudOp>()
+    await validateOps(tenant, ops, dropped)
     for (const op of ops) {
-      if (!op || typeof op.id !== 'string' || !op.id) continue
+      if (!op || typeof op.id !== 'string' || !op.id || dropped.has(op)) continue
       const data = op.data ?? {}
       if (op.table === 'events') {
         // Events mirrored from a subscribed ICS feed are read-only: there is no

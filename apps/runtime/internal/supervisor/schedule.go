@@ -70,15 +70,18 @@ func (s *Supervisor) keepFrom(a *schedule.Agent) int {
 //
 // `scheduleLoaded` deliberately stays separate and builds its own agent: it forks
 // launchctl, so only `doctor` asks it, once, when a person types the command.
-func (s *Supervisor) scheduleFacts() (installed bool, at string, keep int) {
+func (s *Supervisor) scheduleFacts() (installed bool, at string, keep int, err error) {
 	a, err := s.BackupAgent()
-	if err != nil || !a.Installed() {
-		return false, "", backup.DefaultKeepDumps
+	if err != nil {
+		return false, "", backup.DefaultKeepDumps, err
+	}
+	if !a.Installed() {
+		return false, "", backup.DefaultKeepDumps, nil
 	}
 	if at, err = a.ScheduledAt(); err != nil {
 		at = ""
 	}
-	return true, at, s.keepFrom(a)
+	return true, at, s.keepFrom(a), nil
 }
 
 // scheduleOKDetail is the sentence for a schedule that is installed and loaded. The time

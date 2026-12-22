@@ -12,12 +12,16 @@ import jwt, { type JwtPayload, type GetPublicKeyOrSecret } from 'jsonwebtoken'
 import { JwksClient } from 'jwks-rsa'
 import createAPI, { type Request, type Response } from 'lambda-api'
 import { query } from '../../platform/db'
+import { escapeHtml, secureHtmlPage } from '../../platform/html-page'
 import { config } from '../../platform/config'
 import { encryptSecret, decryptSecret, encryptionAvailable } from '../../platform/crypto'
 import { mintAccess, issueRefresh } from './auth'
 import { requireTenant, requireInstallationOwner, findTenantBySub, findPersonByEmail, linkIdentity } from '../households/households'
 import {
   listMemberships,
+  membershipsOrClaimInvite,
+  noHouseholdMessage,
+  ssoCanVerify,
   pickActiveHousehold,
   setLastHousehold,
   pendingInvitesForEmail,
@@ -27,6 +31,7 @@ import {
   firstPendingInviteForEmail,
   createMembershipFromInvite,
 } from './accounts'
+import { log } from '../../platform/logger'
 
 type Api = ReturnType<typeof createAPI>
 
@@ -87,6 +92,13 @@ export async function loginMethods(): Promise<{ methods: string[]; oidc?: { butt
   if (ready) methods.push('oidc')
   return { methods, oidc: ready ? { buttonLabel: cfg.buttonLabel } : undefined }
 }
+
+// Whether a password may be used or set right now (security M-08): the same answer the
+// login screen gets, so "SSO only" switches passwords off rather than just hiding the form.
+export async function passwordLoginAllowed(): Promise<boolean> {
+  return (await loginMethods()).methods.includes('password')
+}
+export const PASSWORD_LOGIN_OFF_MESSAGE = 'Password sign-in is turned off on this server. Use single sign-on.'
 
 // ── discovery + ID-token verification ─────────────────────────────────────────
 interface Discovery {
@@ -153,8 +165,9 @@ function oidcSubject(issuer: string, sub: string): string {
 // ── flow helpers ───────────────────────────────────────────────────────────────
 // Absolute base URL for building the redirect_uri the IdP calls back. Honors
 // PUBLIC_BASE_URL (set it when behind a proxy that rewrites host), else derives
-// from the forwarded request headers (Caddy sets x-forwarded-proto/host).
-function baseUrl(req: Request): string {
+// from the forwarded request headers (Caddy sets x-forwarded-proto/host). Exported because
+// /mcp's Origin check must agree with it about what "this server's origin" is.
+export function baseUrl(req: Request): string {
   const env = process.env.PUBLIC_BASE_URL?.replace(/\/$/, '')
   if (env) return env
   const h = req.headers as Record<string, string | undefined>
@@ -195,7 +208,7 @@ export function registerOidcRoutes(api: Api): void {
     try {
       disco = await discover(cfg.issuerUrl!)
     } catch (err) {
-      console.error('oidc start: discovery failed', err)
+      log.error('oidc start: discovery failed', { err })
       return res.status(502).json({ error: 'BadGateway', message: 'Could not reach the identity provider.' })
     }
     const state = base64url(randomBytes(24))
@@ -232,10 +245,10 @@ export function registerOidcRoutes(api: Api): void {
   // back to the SPA with a one-time handoff code.
   api.get('/api/auth/oidc/callback', async (req: Request, res: Response) => {
     const q = req.query as Record<string, string | undefined>
-    if (q.error) return res.status(400).html(resultPage('Sign-in failed', q.error_description || q.error, appOrigin(req)))
+    if (q.error) return secureHtmlPage(res).status(400).html(resultPage('Sign-in failed', q.error_description || q.error, appOrigin(req)))
     const code = q.code
     const state = q.state
-    if (!code || !state) return res.status(400).html(resultPage('Sign-in failed', 'Missing authorization code or state.', appOrigin(req)))
+    if (!code || !state) return secureHtmlPage(res).status(400).html(resultPage('Sign-in failed', 'Missing authorization code or state.', appOrigin(req)))
 
     // One-time consume of the state (and sweep expired ones while here).
     const { rows } = await query<{ code_verifier: string; nonce: string; redirect_to: string | null }>(
@@ -246,7 +259,7 @@ export function registerOidcRoutes(api: Api): void {
     )
     await query(`delete from oidc_login_states where created_at <= now() - interval '${STATE_TTL_MIN} minutes'`)
     const st = rows[0]
-    if (!st) return res.status(400).html(resultPage('Sign-in expired', 'This sign-in link expired. Please try again.', appOrigin(req)))
+    if (!st) return secureHtmlPage(res).status(400).html(resultPage('Sign-in expired', 'This sign-in link expired. Please try again.', appOrigin(req)))
     // Revalidate persisted state as well, so states created before an upgrade can
     // never send a newly-minted handoff to an old, untrusted destination.
     const redirectTo = allowedRedirect(req, st.redirect_to)
@@ -275,12 +288,19 @@ export function registerOidcRoutes(api: Api): void {
         let personId: string
         let householdId: string
         if (account) {
-          const memberships = await listMemberships(account.id) // an account always has >=1
+          const { memberships, waiting } = await membershipsOrClaimInvite(account, 'sso')
+          if (!ssoCanVerify(account, memberships)) {
+            return failSignIn(req, res, redirectTo, 403, 'Sign-in blocked', `The Waffled account using ${email} has not confirmed that address. Sign in with its password instead.`, 'email_unverified')
+          }
+          if (!memberships.length) {
+            return failSignIn(req, res, redirectTo, 403, 'Not a member', noHouseholdMessage(account.emailVerified, waiting), 'no_household')
+          }
           const active = await pickActiveHousehold(account.id, memberships)
           const m = memberships.find((x) => x.householdId === active)!
           personId = m.personId
           householdId = m.householdId
           await linkIdentity({ householdId, personId, provider: 'oidc', subject, email, emailVerified, accountId: account.id })
+          if (!account.emailVerified) await query(`update accounts set email_verified = true where id = $1`, [account.id])
         } else {
           const personMatch = await findPersonByEmail(email) // legacy email-only person/credential
           const invite = await firstPendingInviteForEmail(email)
@@ -308,7 +328,7 @@ export function registerOidcRoutes(api: Api): void {
       const dest = appCallbackUrl(req, redirectTo, handoff)
       res.redirect(dest)
     } catch (err) {
-      console.error('oidc callback failed', err)
+      log.error('oidc callback failed', { err })
       return failSignIn(req, res, redirectTo, 502, 'Sign-in failed', 'Could not complete sign-in. Please try again.', 'sign_in_failed')
     }
   })
@@ -507,7 +527,7 @@ function failSignIn(
     res.redirect(`${redirectTo}${sep}error=${encodeURIComponent(errorCode)}&error_description=${encodeURIComponent(message)}`)
     return
   }
-  res.status(status).html(resultPage(title, message, appOrigin(req, redirectTo)))
+  secureHtmlPage(res).status(status).html(resultPage(title, message, appOrigin(req, redirectTo)))
 }
 
 // The SPA's origin: prefer the redirect the /start call carried (the real browser
@@ -538,14 +558,4 @@ function resultPage(title: string, message: string, backUrl = '/'): string {
 <div style="color:#6b6b6b;font-weight:500">${safeMessage}</div>
 <a href="${safeBackUrl}" style="display:inline-block;margin-top:18px;color:#e0653f;font-weight:700;text-decoration:none">← Back to Waffled</a>
 </div></body>`
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (ch) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[ch]!)
 }

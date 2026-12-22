@@ -65,11 +65,54 @@ import Testing
         #expect(rgb(WF.gold, .light) == rgb(WF.gold, .dark))
     }
 
+    /// `--person-N-tx`: text on a person tint. The recipe timer pill is info-t + person-1-tx.
+    @Test func personTextTokensMirrorWeb() {
+        #expect(rgb(FamilyColor.person1.text, .light) == (0x15, 0x59, 0xB8))
+        #expect(rgb(FamilyColor.person1.text, .dark) == (0x6B, 0xA6, 0xFF))
+        #expect(rgb(FamilyColor.person2.text, .light) == (0xB2, 0x2F, 0x66))
+        #expect(rgb(FamilyColor.person3.text, .dark) == (0x34, 0xB8, 0x7A))
+        #expect(rgb(FamilyColor.person4.text, .light) == (0x6A, 0x3F, 0xC4))
+    }
+
     @Test func aiAccentIsLighterInLightRicherInDark() {
         // waffled.css late swap: --ai is #8C74E8 (light) / #6E56CF (dark), locked because an
         // old table had it backwards.
         #expect(rgb(WF.ai, .light) == (0x8C, 0x74, 0xE8))
         #expect(rgb(WF.ai, .dark) == (0x6E, 0x56, 0xCF))
+    }
+
+    // MARK: goal hero + success inks
+
+    /// WCAG relative-luminance contrast ratio of two opaque colors under one appearance.
+    private func contrast(_ a: Color, _ b: Color, _ style: UIUserInterfaceStyle) -> Double {
+        func lum(_ c: Color) -> Double {
+            let (r, g, b) = rgb(c, style)
+            func lin(_ v: Int) -> Double {
+                let s = Double(v) / 255
+                return s <= 0.03928 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+        }
+        let (hi, lo) = (max(lum(a), lum(b)), min(lum(a), lum(b)))
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
+    @Test func heroLogPillInkStaysReadableOnItsWhiteFillInDark() {
+        // The pill's fill is a fixed .white, so its bold label must not flip lighter in dark.
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            #expect(contrast(WF.heroGreenInk, .white, style) >= 3)
+            #expect(contrast(WF.heroOrangeInk, .white, style) >= 3)
+        }
+        #expect(rgb(WF.heroGreenInk, .light) == rgb(WF.heroGreenInk, .dark))
+    }
+
+    @Test func successInkReadsOnACardInBothThemes() {
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            #expect(contrast(WF.successInk, WF.card, style) >= 4.5)
+        }
+        #expect(rgb(WF.successInk, .light) == (0x1C, 0x7A, 0x4E))
+        #expect(rgb(WF.successD, .light) == (0x1C, 0x91, 0x60))
+        #expect(rgb(WF.successD, .dark) != rgb(WF.successD, .light))
     }
 
     // MARK: per-person slots (renamed from kevin/kelly/... for web parity)

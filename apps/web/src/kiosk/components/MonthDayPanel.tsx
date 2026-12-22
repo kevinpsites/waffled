@@ -5,6 +5,7 @@ import { Icon } from '../icons'
 import { ymd } from './cal-utils'
 import { eventCoversDay } from './month-spans'
 import { AgendaRow, isPastEvent } from './AgendaView'
+import { NO_PERSON_COLOR } from './Avatar'
 
 // Relative name for the selected day, so the panel header reads "Today" / "Tomorrow"
 // / "Yesterday" instead of a bare date. Falls back to the weekday for anything else.
@@ -34,7 +35,7 @@ export function MonthDayPanel({
   onOpenEvent: (e: AgendaEvent) => void
   onCreate: (date: string) => void
 }) {
-  const colorOf = useEventColor('#A6A29B')
+  const colorOf = useEventColor(NO_PERSON_COLOR)
   const now = new Date()
   const todayKey = ymd(now)
 

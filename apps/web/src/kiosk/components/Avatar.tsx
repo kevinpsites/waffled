@@ -1,14 +1,4 @@
-// Static family avatars from the design; real persons come from /api/persons.
-export const AVATARS: Record<string, string> = {
-  kevin: '🐻',
-  kelly: '🦊',
-  wally: '🐢',
-  lottie: '🦄',
-}
-
-export function Avatar({ person, size = 'md' }: { person: string; size?: 'sm' | 'md' | 'lg' }) {
-  return <div className={`av ${person} ${size}`}>{AVATARS[person]}</div>
-}
+import type { CSSProperties, MouseEvent } from 'react'
 
 type AvSize = 'sm' | 'md' | 'lg'
 
@@ -20,23 +10,42 @@ export interface AvPerson {
   colorHex?: string | null
 }
 
-/// The neutral tint for a person with no colour of their own.
-const NO_COLOR = '#A6A29B'
+/// The neutral grey for a person with no colour of their own (the light `--ink-3`). A hex,
+/// not the CSS variable, because faces wash it with an alpha suffix (see `avTint`).
+export const NO_PERSON_COLOR = '#A6A29B'
 
 /// A person's colour as a soft background wash. `22` is the alpha suffix every face in the
 /// app uses; surfaces with their OWN face element share the colour rule, not the markup.
-export const avTint = (colorHex?: string | null): string => `${colorHex ?? NO_COLOR}22`
+export const avTint = (colorHex?: string | null): string => `${colorHex ?? NO_PERSON_COLOR}22`
 
-/// One real person's face — `Avatar` above is the static design one, keyed by name.
-export function PersonAv({ person, size = 'sm' }: { person: AvPerson; size?: AvSize }) {
+interface PersonAvProps {
+  person: AvPerson
+  size?: AvSize
+  /// A surface with its own face style (`rw-av`, `shop-av`, …) replaces the `av <size>` classes.
+  className?: string
+  /// Background for a person with no colour, where a surface wants something other than the grey wash.
+  noColor?: string
+  style?: CSSProperties
+  as?: 'div' | 'span'
+  onClick?: (e: MouseEvent) => void
+  /// Accessible name when the face is a button (`onClick`).
+  label?: string
+}
+
+/// One real person's face — the one avatar every surface draws.
+export function PersonAv({ person, size = 'sm', className, noColor, style, as: Tag = 'div', onClick, label }: PersonAvProps) {
+  const background = !person.colorHex && noColor ? noColor : avTint(person.colorHex)
   return (
-    <div
-      className={`av ${size}`}
-      style={{ background: avTint(person.colorHex) }}
+    <Tag
+      className={className ?? `av ${size}`}
+      style={{ background, ...style }}
       title={person.name ?? undefined}
+      onClick={onClick}
+      role={onClick ? 'button' : undefined}
+      aria-label={onClick ? label : undefined}
     >
       {person.avatarEmoji ?? '🙂'}
-    </div>
+    </Tag>
   )
 }
 

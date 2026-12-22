@@ -462,7 +462,26 @@ create table recipes (
   source_markdown text,                              -- original .md kept verbatim (hybrid: structured = SoR)
   is_favorite boolean not null default false,
   cooked_count int not null default 0, last_cooked_at timestamptz,
-  rating numeric
+  course text not null default 'main',              -- main | side | dessert | snack ("base" is a tag)
+  to_try boolean not null default false             -- captured, not kept yet (the "To try" shelf)
+);
+
+create table recipe_cooks (                        -- the cook log: one row per "Mark cooked"
+  <base>, recipe_id uuid not null references recipes(id),
+  cooked_on date not null, note text,
+  taste smallint, filling smallint, cost smallint,  -- 1-5, one set per household; latest rating shown
+  entry_id uuid references meal_plan_entries(id)    -- the planned night it came from
+);
+
+create table recipe_pairings (                     -- "pairs well with": a recipe OR a tag
+  <base>, recipe_id uuid not null references recipes(id),
+  paired_recipe_id uuid references recipes(id), paired_tag text, sort_order int
+);
+
+create table collections (<base>, name text not null, emoji text);    -- user-made groupings
+create table collection_items (                    -- recipes and/or meals; a meal also inherits
+  collection_id uuid not null references collections(id),            --   its fixed recipes' collections
+  recipe_id uuid references recipes(id), meal_id uuid references meals(id)
 );
 
 create table recipe_ingredients (                  -- structured (scale + aggregate to grocery)
@@ -505,9 +524,26 @@ create table meal_plan_entries (
   is_locked boolean not null default false, is_ai_picked boolean not null default false,
   cook_person_id uuid references persons(id), servings_override int,
   status text not null default 'planned',            -- planned | cooked | skipped
-  event_id uuid references events(id)                -- generated calendar event (reverse link)
+  event_id uuid references events(id),               -- generated calendar event (reverse link)
+  meal_id uuid references meals(id),                 -- a meal instead of a recipe (one or the other)
+  kind text not null default 'note',                 -- recipe | meal | leftovers | eating_out | try_new | note
+  detail text                                        -- subtitle: "From Mon dinner", "The Thai place"
 );
 create unique index uq_meal_entry on meal_plan_entries (meal_plan_id, date, meal_type);
+
+create table meals (                                 -- a saved meal is a TEMPLATE; scheduling copies it
+  <base>, name text not null, servings int, is_saved boolean,
+  template_id uuid references meals(id)              -- on a scheduled copy: the template it came from
+);
+create table meal_recipes (meal_id, recipe_id, role, sort_order, cook_person_id);  -- the FIXED slots
+create table meal_pool_slots (                       -- "pick N from a pool" slots
+  meal_id uuid not null references meals(id), role text, sort_order int, pick_count int,
+  pool_kind text,                                    -- tag | collection | recipes
+  pool_tag text, pool_collection_id uuid, pool_recipe_ids uuid[],
+  avoid_last_pick boolean, source_slot_id uuid       -- on a copy: the template slot
+);
+create table meal_pool_picks (slot_id, pick_index, recipe_id, locked);  -- a night's picks
+create view meal_plan_entry_dishes;                  -- a night expanded: recipe, or fixed dishes + picks
 
 create table pantry_items (                          -- real on-hand inventory (optional `pantry` module)
   <base>, name text not null,
@@ -541,8 +577,13 @@ original ingredient string and `recipes.source_markdown` holds the original file
 structured tables are the system of record, markdown is kept for fidelity/round-trip. Ambiguous
 per-step references ("continuing sauce", "cheese mixture") fall back to a free-text `note` with
 no hard link.
+**Template vs night (Cookbook redesign, `docs/product/cookbook-redesign-plan.md`).** A saved meal
+is a template; scheduling it copies it, and the copy is that night's instance. Pool slots are copied
+too and their picks are drawn when the night is planned, so they move with the meal on a drag and
+a reroll or one-night swap never touches the template. `meal_plan_entry_dishes` is the one place a
+night becomes recipes: grocery, the week grid, the calendar title and cook logging read it.
 **Bridges:** entry → calendar `events` (`origin='meal_plan'`, `origin_ref_id=entry.id`,
-`entry.event_id` reverse-links); grocery auto-build reads entries → ingredients → dedup/sum →
+`entry.event_id` reverse-links); grocery auto-build reads entries (via `meal_plan_entry_dishes`) → ingredients → dedup/sum →
 drop staples → writes `list_items`.
 
 ---

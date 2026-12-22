@@ -152,7 +152,52 @@ func TestRewritesTheRepoCaddyfile(t *testing.T) {
 			t.Errorf("%q survived the rewrite of the real Caddyfile", gone)
 		}
 	}
-	if n := strings.Count(out, "127.0.0.1:3002"); n != 2 {
-		t.Errorf("the real Caddyfile has %d api upstreams rewritten, expected 2", n)
+	// /api/*, /auth/google/* and /mcp (which also carries the OAuth discovery paths).
+	if n := strings.Count(out, "127.0.0.1:3002"); n != 3 {
+		t.Errorf("the real Caddyfile has %d api upstreams rewritten, expected 3", n)
+	}
+}
+
+// Caddy's admin API listens on localhost:2019 by default. Any local process could POST a
+// new config to it and serve the data directory, config.env included. The runtime never
+// reloads Caddy, so the rendered file must switch the endpoint off.
+func TestAdminAPIIsDisabled(t *testing.T) {
+	out := render(t, "/bundle/web", "/data/media-dir")
+	if !strings.HasPrefix(out, "{\n\tadmin off\n}\n") {
+		t.Errorf("rendered Caddyfile must open with a global block that turns the admin API off:\n%s", out)
+	}
+}
+
+func TestAdminOffJoinsAnExistingGlobalBlock(t *testing.T) {
+	src := "{\n\temail ops@example.com\n}\n\n" + composeCaddyfile
+	out, err := Render(src, Config{APIPort: 3002, PowerSyncPort: 8084, WebRoot: "/w", MediaRoot: "/m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "{\n\tadmin off\n\temail ops@example.com\n}\n") {
+		t.Errorf("admin off must go inside the existing global block, not a second one:\n%s", out)
+	}
+}
+
+// Security M-12: the web app, the api and uploaded media all go out with these headers,
+// on Docker and on the Mac alike, since both serve this one file.
+func TestTheRepoCaddyfileSendsSecurityHeaders(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "infra", "compose", "caddy", "Caddyfile"))
+	if err != nil {
+		t.Skipf("repo Caddyfile not readable from here: %v", err)
+	}
+	out, err := Render(string(raw), Config{APIPort: 3002, PowerSyncPort: 8084, WebRoot: "/w", MediaRoot: "/m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`X-Content-Type-Options "nosniff"`,
+		`Referrer-Policy "strict-origin-when-cross-origin"`,
+		`X-Frame-Options "DENY"`,
+		`Permissions-Policy "`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rendered Caddyfile is missing %s", want)
+		}
 	}
 }

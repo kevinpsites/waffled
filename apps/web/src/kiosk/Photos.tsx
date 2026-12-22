@@ -7,6 +7,7 @@ import { PhotoDetail } from './components/PhotoDetail'
 import { Screensaver } from './components/Screensaver'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { MovePhotosModal } from './components/MovePhotosModal'
+import { reportFailure } from './components/Toast'
 import '../styles/photos.css'
 
 // Photos home — the family wall (matches photos.png): a "NEW MEMORY" banner over
@@ -189,8 +190,8 @@ export function Photos() {
       : ({ photoSource: 'album', photoAlbum: album } as const)
     try {
       setDisplayCfg(await kioskApi.setDisplayConfig(patch))
-    } catch {
-      /* ignore — leave the prior config in place on failure */
+    } catch (err) {
+      reportFailure(err, 'Couldn’t change the screensaver album — try again.')
     }
   }
 

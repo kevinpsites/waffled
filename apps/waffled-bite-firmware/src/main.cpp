@@ -38,6 +38,8 @@
 #include <ArduinoJson.h>
 #include <string>
 #include <cstring>
+#include <cstdarg>
+#include <cstdio>
 
 #if defined(ARDUINO)
 #include <Wire.h>
@@ -399,6 +401,27 @@ static void wb_show_onboarding();
 static void wb_show_wifi_picker();
 static void wb_enter_app();
 
+static void wb_warn(const char *fmt, ...)
+{
+  char line[160];
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(line, sizeof line, fmt, args);
+  va_end(args);
+#if defined(ARDUINO)
+  Serial.printf("[wb] warn: %s\n", line);
+#else
+  fprintf(stderr, "[wb] warn: %s\n", line);
+#endif
+}
+
+// A failed write keeps this session working but is forgotten at the next reboot.
+static void wb_store_set_or_warn(const char *key, const std::string &value)
+{
+  if (!wb_store_set(key, value))
+    wb_warn("could not save %s; it will be lost on reboot", key);
+}
+
 // Clears the local pairing and falls back to onboarding. Does NOT itself
 // touch the server — used as-is when the SERVER already told us we're
 // revoked (401 on a token refresh or a live poll — see wb_do_poll), where
@@ -407,7 +430,8 @@ static void wb_enter_app();
 // the one initiating the forget.
 static void wb_forget_pairing()
 {
-  wb_store_clear("deviceSecret");
+  if (!wb_store_clear("deviceSecret"))
+    wb_warn("could not erase the saved pairing; it may return after a reboot");
   g_deviceSecret.clear();
   // Silence the speaker BEFORE the poll timer goes away. The poll is the only
   // thing that ever calls wb_audio_apply, so without this an unpair while the
@@ -992,8 +1016,8 @@ static void wb_enter_app()
 
 static void wb_on_paired(const std::string &serverUrl, const std::string &deviceSecret)
 {
-  wb_store_set("serverUrl", serverUrl);
-  wb_store_set("deviceSecret", deviceSecret);
+  wb_store_set_or_warn("serverUrl", serverUrl);
+  wb_store_set_or_warn("deviceSecret", deviceSecret);
   g_serverUrl = serverUrl;
   g_deviceSecret = deviceSecret;
   g_tokenExpiresAtMs = 0; // force an immediate token mint in wb_enter_app's poll
@@ -1018,8 +1042,8 @@ static void wb_show_onboarding()
 // unknown then).
 static void wb_on_wifi_connected(const std::string &ssid, const std::string &pass)
 {
-  wb_store_set("wifiSsid", ssid);
-  wb_store_set("wifiPass", pass);
+  wb_store_set_or_warn("wifiSsid", ssid);
+  wb_store_set_or_warn("wifiPass", pass);
   if (g_deviceSecret.empty())
     wb_show_onboarding();
   else
@@ -1044,7 +1068,8 @@ void setup()
 {
 #if defined(ARDUINO)
   Serial.begin(115200);
-  wb_audio_init(); // cheap and non-blocking; leaves the amp off and silent
+  if (!wb_audio_init()) // cheap and non-blocking; leaves the amp off and silent
+    wb_warn("audio could not start; the sound machine and alarms will be silent");
   Wire.begin(WB_TOUCH_SDA, WB_TOUCH_SCL);
   // Plain on/off for now, not PWM brightness — the LEDC API differs across
   // arduino-esp32 core versions (ledcAttach(pin,...) vs. the older
