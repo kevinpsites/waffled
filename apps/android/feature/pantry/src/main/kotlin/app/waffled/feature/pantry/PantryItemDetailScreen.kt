@@ -8,9 +8,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,8 +69,8 @@ import androidx.compose.ui.text.style.TextAlign
  * badges — red-ringed and named when the household flags one — the "may contain" traces,
  * the dietary chips and the nutrition table.
  *
- * **Scope:** phone only. iOS puts the photo in a left-hand column on iPad; that is a
- * later phase.
+ * With the width for it (a tablet) the photo is a fixed column on the left and only the
+ * facts scroll.
  */
 @Composable
 fun PantryItemDetailScreen(
@@ -107,13 +109,9 @@ fun PantryItemDetailScreen(
         }
     }
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(WF.colors.canvas)
-            .verticalScroll(rememberScrollState()),
-    ) {
+    val photo: @Composable (Modifier) -> Unit = { m ->
         PhotoPanel(
+            modifier = m,
             row = row,
             uploading = uploading,
             onBack = onBack,
@@ -123,11 +121,10 @@ fun PantryItemDetailScreen(
                 )
             },
         )
-
+    }
+    val facts: @Composable (Modifier) -> Unit = { m ->
         Column(
-            Modifier
-                .padding(16.dp)
-                .padding(bottom = WF.spacing.tabBarClearance),
+            m.padding(bottom = WF.spacing.tabBarClearance),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -203,6 +200,27 @@ fun PantryItemDetailScreen(
         }
     }
 
+    BoxWithConstraints(modifier.fillMaxSize().background(WF.colors.canvas)) {
+        if (maxWidth >= TwoColumnWidth) {
+            Row(Modifier.fillMaxSize()) {
+                photo(Modifier.width(320.dp).fillMaxHeight())
+                facts(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .statusBarsPadding()
+                        .padding(20.dp),
+                )
+            }
+        } else {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                photo(Modifier.fillMaxWidth().height(260.dp))
+                facts(Modifier.padding(16.dp))
+            }
+        }
+    }
+
     if (editing) {
         PantryItemEditorSheet(
             mode = PantryEditorMode.Edit(row),
@@ -221,6 +239,9 @@ fun PantryItemDetailScreen(
     }
 }
 
+/** The photo column and enough room beside it for the facts. */
+private val TwoColumnWidth = 600.dp
+
 private fun subtitle(row: PantryRow): String? =
     listOfNotNull(row.item.brand, row.item.quantityText)
         .filter { it.isNotBlank() }
@@ -237,11 +258,10 @@ private fun PhotoPanel(
     uploading: Boolean,
     onBack: () -> Unit,
     onReplace: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        Modifier
-            .fillMaxWidth()
-            .height(260.dp)
+        modifier
             .background(WF.colors.panel),
         contentAlignment = Alignment.Center,
     ) {
