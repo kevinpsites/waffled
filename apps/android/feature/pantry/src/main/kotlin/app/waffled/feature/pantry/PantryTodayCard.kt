@@ -1,5 +1,6 @@
 package app.waffled.feature.pantry
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +32,7 @@ import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
 
 /**
- * The Pantry card on Today (phone).
+ * The Pantry card on Today.
  *
  * Surfaces only what needs attention — expiring within three days (or already past) and
  * running low — soonest first, under an "N on hand · M soon" header. Tapping opens the
@@ -54,6 +55,8 @@ fun PantryTodayCard(
      * per composition and would leave the card on launch-time data through every refresh.
      */
     refreshKey: Any? = Unit,
+    /** Wall-tablet sizes: larger type and padding, a hairline, no tile behind the emoji. */
+    kiosk: Boolean = false,
 ) {
     val snapshot by model.state.collectAsStateWithLifecycle()
 
@@ -68,13 +71,18 @@ fun PantryTodayCard(
     val attention = remember(rows) { model.needsAttention() }
     val soonCount = remember(rows) { onHand.count { it.isSoon } }
 
-    WaffledCard(modifier.clickable(onClick = onOpen), padding = 15.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val frame = if (kiosk) modifier.border(1.dp, WF.colors.hair, RoundedCornerShape(WF.radius.lg)) else modifier
+    WaffledCard(frame.clickable(onClick = onOpen), padding = if (kiosk) 22.dp else 15.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (kiosk) 12.dp else 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "🥫 Pantry",
-                    style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Bold),
-                    color = WF.colors.ink2,
+                    style = if (kiosk) {
+                        TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Black)
+                    } else {
+                        TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    },
+                    color = if (kiosk) WF.colors.ink else WF.colors.ink2,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
@@ -83,27 +91,27 @@ fun PantryTodayCard(
                     } else {
                         "${onHand.size} on hand"
                     },
-                    style = WF.type.caption,
+                    style = if (kiosk) WF.type.bodySmall else WF.type.caption,
                     color = WF.colors.ink3,
                 )
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = WF.colors.ink3,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(if (kiosk) 18.dp else 14.dp),
                 )
             }
 
             when {
-                !snapshot.loaded -> EmptyLine("Loading…")
-                onHand.isEmpty() -> EmptyLine("Nothing logged yet — add what's on hand ›")
-                attention.isEmpty() -> EmptyLine("All fresh — nothing to use up soon.")
+                !snapshot.loaded -> EmptyLine("Loading…", kiosk)
+                onHand.isEmpty() -> EmptyLine("Nothing logged yet — add what’s on hand" + if (kiosk) "." else " ›", kiosk)
+                attention.isEmpty() -> EmptyLine("All fresh — nothing to use up soon.", kiosk)
                 else -> {
-                    attention.take(cap).forEach { AttentionRow(it) }
+                    attention.take(cap).forEach { AttentionRow(it, kiosk) }
                     if (attention.size > cap) {
                         Text(
                             "+${attention.size - cap} more",
-                            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                            style = TextStyle(fontSize = if (kiosk) 13.sp else 11.sp, fontWeight = FontWeight.SemiBold),
                             color = WF.colors.ink3,
                         )
                     }
@@ -114,47 +122,51 @@ fun PantryTodayCard(
 }
 
 @Composable
-private fun EmptyLine(text: String) {
+private fun EmptyLine(text: String, kiosk: Boolean) {
     Text(
         text,
-        Modifier.fillMaxWidth(),
-        style = WF.type.bodySmall,
+        Modifier.fillMaxWidth().padding(vertical = if (kiosk) 4.dp else 0.dp),
+        style = if (kiosk) WF.type.body else WF.type.bodySmall,
         color = WF.colors.ink3,
     )
 }
 
 @Composable
-private fun AttentionRow(row: PantryRow) {
+private fun AttentionRow(row: PantryRow, kiosk: Boolean) {
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (kiosk) 12.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(32.dp)
-                .background(WF.colors.panel, RoundedCornerShape(9.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(row.emoji, style = TextStyle(fontSize = 17.sp))
+        if (kiosk) {
+            Text(row.emoji, style = TextStyle(fontSize = 22.sp))
+        } else {
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .background(WF.colors.panel, RoundedCornerShape(9.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(row.emoji, style = TextStyle(fontSize = 17.sp))
+            }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 row.name,
-                style = WF.type.label,
+                style = if (kiosk) TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold) else WF.type.label,
                 color = WF.colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             row.amountLabel?.let {
-                Text(it, style = TextStyle(fontSize = 11.sp), color = WF.colors.ink3)
+                Text(it, style = TextStyle(fontSize = if (kiosk) 13.sp else 11.sp), color = WF.colors.ink3)
             }
         }
         // An expiry pill when it needs using; otherwise the reason it is here is "low".
         if (row.isSoon && row.expiryLabel != null) {
-            AgePillLike(row.expiryLabel, WF.colors.warn, WF.colors.warnT)
+            AgePillLike(row.expiryLabel, WF.colors.warn, WF.colors.warnT, kiosk)
         } else {
-            AgePillLike("Low", WF.colors.primaryD, WF.colors.primaryD.copy(alpha = 0.12f))
+            AgePillLike("Low", WF.colors.primaryD, WF.colors.primaryD.copy(alpha = 0.12f), kiosk)
         }
     }
 }
@@ -172,13 +184,14 @@ private fun AgePillLike(
     text: String,
     tint: androidx.compose.ui.graphics.Color,
     fill: androidx.compose.ui.graphics.Color,
+    kiosk: Boolean,
 ) {
     Text(
         text,
         Modifier
             .background(fill, RoundedCornerShape(WF.radius.pill))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+            .padding(horizontal = if (kiosk) 9.dp else 8.dp, vertical = 3.dp),
+        style = TextStyle(fontSize = if (kiosk) 14.sp else 12.sp, fontWeight = FontWeight.Bold),
         color = tint,
     )
 }

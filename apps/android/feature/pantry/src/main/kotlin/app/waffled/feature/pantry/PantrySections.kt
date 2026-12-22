@@ -23,4 +23,8 @@ object PantrySections {
      */
     fun canonical(typed: String, locations: List<String>): String =
         locations.firstOrNull { it.equals(typed, ignoreCase = true) } ?: typed
+
+    /** The tablet sidebar's rows: every configured section, then [OTHER] while it holds anything. */
+    fun sidebar(locations: List<String>, counts: Map<String, Int>): List<String> =
+        if ((counts[OTHER] ?: 0) > 0 && OTHER !in locations) locations + OTHER else locations
 }

@@ -36,4 +36,27 @@ class PantrySectionsTest {
     fun `with no configured sections the typed name stands`() {
         assertEquals("Pantry", PantrySections.canonical("Pantry", emptyList()))
     }
+
+    @Test
+    fun `the sidebar lists every configured section, empty ones included`() {
+        assertEquals(
+            listOf("Freezer", "Fridge", "Pantry"),
+            PantrySections.sidebar(listOf("Freezer", "Fridge", "Pantry"), mapOf("Fridge" to 2)),
+        )
+    }
+
+    @Test
+    fun `the sidebar adds Other only while something is in it`() {
+        val locations = listOf("Fridge")
+        assertEquals(listOf("Fridge", "Other"), PantrySections.sidebar(locations, mapOf("Other" to 1)))
+        assertEquals(listOf("Fridge"), PantrySections.sidebar(locations, mapOf("Other" to 0)))
+    }
+
+    @Test
+    fun `a household section named Other is listed once`() {
+        assertEquals(
+            listOf("Other", "Fridge"),
+            PantrySections.sidebar(listOf("Other", "Fridge"), mapOf("Other" to 3)),
+        )
+    }
 }

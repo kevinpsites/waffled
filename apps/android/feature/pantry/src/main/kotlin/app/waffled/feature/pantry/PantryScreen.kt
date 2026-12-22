@@ -77,15 +77,15 @@ import androidx.compose.ui.text.input.ImeAction
 import app.waffled.core.design.SegmentedRow
 
 /**
- * The Pantry — on-hand inventory, phone layout.
+ * The Pantry — on-hand inventory.
  *
  * Search, filter chips (All / Use soon / Low / Been a while / each section), a sort menu,
  * and a card per item with a ± stepper, colour-coded allergen badges and an expiry tag.
  * "Scan" opens the barcode flow; "Add" opens the by-hand editor. The allergen legend sits
  * at the bottom whenever the household actually avoids something.
  *
- * **Scope:** phone only. The iPad sidebar layout (a nav rail plus a two-column grid) is a
- * later phase.
+ * On a tablet ([PantryScreen]'s `kiosk`) the chips become a sidebar, which also takes the
+ * cook card and the legend, and the items are a two-column grid.
  *
  * Pantry is an **optional module, default OFF** — this screen assumes the caller has
  * already checked [ModuleGate.isOn]; [PantryModuleGate] is the wrapper that does it.
@@ -113,6 +113,8 @@ fun PantryScreen(
      * so the host should drop its back row, and the tab bar with it.
      */
     onFullScreen: (Boolean) -> Unit = {},
+    /** The wall-tablet layout: filter sidebar and a two-column grid. */
+    kiosk: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val snapshot by model.state.collectAsStateWithLifecycle()
@@ -146,6 +148,18 @@ fun PantryScreen(
     // Memoized like the rest: it walks every item (and calls `counts()` again), so left
     // unwrapped it would rerun on every search keystroke.
     val sections = remember(rows) { model.sectionsInUse() }
+
+    val icons = config.locationIcons.orEmpty()
+    // Restock is only offered when the integrator wired a grocery hook — adding to a list is
+    // a Lists route this module doesn't own.
+    val restock: ((PantryRow) -> Unit)? = hooks.onAddToGroceryList?.let { add ->
+        { row ->
+            scope.launch {
+                add(row.name)
+                model.delete(row)
+            }
+        }
+    }
 
     // --- the scan flow and the item detail are full-screen states of this screen ---
 
@@ -186,105 +200,115 @@ fun PantryScreen(
             onAdd = { editing = PantryEditorMode.Add },
         )
 
-        FilterChips(
-            counts = counts,
-            sections = sections,
-            icons = config.locationIcons.orEmpty(),
-            selected = filter,
-            onSelect = { filter = it },
-        )
+        if (kiosk) {
+            KioskPantry(
+                loaded = snapshot.loaded,
+                failed = failed && rows.isEmpty(),
+                refreshing = loading,
+                onRefresh = { scope.launch { model.load() } },
+                sidebar = {
+                    PantrySidebar(
+                        counts = counts,
+                        sections = remember(config, counts) {
+                            PantrySections.sidebar(config.locations, counts.byLocation)
+                        },
+                        icons = icons,
+                        selected = filter,
+                        onSelect = { filter = it },
+                        avoid = avoid,
+                        cookCard = if (mealsEnabled) ({ CookFromPantryCard(model, hooks) }) else null,
+                    )
+                },
+            ) {
+                PantryGrid(
+                    shown = shown,
+                    usedUp = usedUp,
+                    avoid = avoid,
+                    query = query,
+                    title = filter.label(),
+                    sort = sort,
+                    onSort = { sort = it },
+                    onOpen = { openItemId = it.id },
+                    onEdit = { editing = PantryEditorMode.Edit(it) },
+                    onDelete = { scope.launch { model.delete(it) } },
+                    onStep = { row, delta -> scope.launch { model.adjust(row, delta) } },
+                    onRestock = restock,
+                )
+            }
+        } else {
+            FilterChips(
+                counts = counts,
+                sections = sections,
+                icons = icons,
+                selected = filter,
+                onSelect = { filter = it },
+            )
 
-        PullToRefreshBox(
-            isRefreshing = loading,
-            onRefresh = { scope.launch { model.load() } },
-            modifier = Modifier.weight(1f),
-        ) {
-            when {
-                !snapshot.loaded -> WaffledLoading()
+            PullToRefreshBox(
+                isRefreshing = loading,
+                onRefresh = { scope.launch { model.load() } },
+                modifier = Modifier.weight(1f),
+            ) {
+                when {
+                    !snapshot.loaded -> WaffledLoading()
 
-                failed && rows.isEmpty() -> ErrorState { scope.launch { model.load() } }
+                    failed && rows.isEmpty() -> ErrorState { scope.launch { model.load() } }
 
-                else -> LazyColumn(
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 4.dp,
-                        bottom = WF.spacing.tabBarClearance,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (mealsEnabled) {
-                        item("cook") { CookFromPantryCard(model, hooks) }
-                    }
+                    else -> LazyColumn(
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = WF.spacing.tabBarClearance,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (mealsEnabled) {
+                            item("cook") { CookFromPantryCard(model, hooks) }
+                        }
 
-                    item("head") {
-                        ListHead(
-                            title = filter.label(),
-                            count = shown.size,
-                            sort = sort,
-                            onSort = { sort = it },
-                        )
-                    }
-
-                    if (shown.isEmpty() && usedUp.isEmpty()) {
-                        item("empty") {
-                            WaffledEmptyState(
-                                emoji = "🥫",
-                                title = if (query.isBlank()) {
-                                    "Nothing here yet"
-                                } else {
-                                    "Nothing matches your search"
-                                },
-                                message = if (query.isBlank()) "Add what's on hand." else null,
+                        item("head") {
+                            ListHead(
+                                title = filter.label(),
+                                count = shown.size,
+                                sort = sort,
+                                onSort = { sort = it },
                             )
                         }
-                    }
 
-                    items(shown, key = { it.id }) { row ->
-                        PantryItemCard(
-                            row = row,
-                            avoid = avoid,
-                            sectionIcon = config.locationIcons.orEmpty()[row.section],
-                            onOpen = { openItemId = row.id },
-                            onEdit = { editing = PantryEditorMode.Edit(row) },
-                            onDelete = { scope.launch { model.delete(row) } },
-                            onStep = { delta -> scope.launch { model.adjust(row, delta) } },
-                        )
-                    }
-
-                    if (usedUp.isNotEmpty()) {
-                        item("usedUpHead") {
-                            Text(
-                                "Used up",
-                                Modifier.padding(top = 6.dp),
-                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
-                                color = WF.colors.ink3,
-                            )
+                        if (shown.isEmpty() && usedUp.isEmpty()) {
+                            item("empty") { EmptyPantry(query) }
                         }
-                        items(usedUp, key = { "used-" + it.id }) { row ->
-                            // Restock is only offered when the integrator wired a grocery
-                            // hook — adding to a list is a Lists route this module doesn't own.
-                            val restock: (() -> Unit)? = hooks.onAddToGroceryList?.let { add ->
-                                {
-                                    scope.launch {
-                                        add(row.name)
-                                        model.delete(row)
-                                    }
-                                }
-                            }
-                            UsedUpCard(
+
+                        items(shown, key = { it.id }) { row ->
+                            PantryItemCard(
                                 row = row,
-                                onRestock = restock,
-                                onRemove = { scope.launch { model.delete(row) } },
+                                avoid = avoid,
+                                sectionIcon = icons[row.section],
+                                onOpen = { openItemId = row.id },
+                                onEdit = { editing = PantryEditorMode.Edit(row) },
+                                onDelete = { scope.launch { model.delete(row) } },
+                                onStep = { delta -> scope.launch { model.adjust(row, delta) } },
                             )
                         }
-                    }
 
-                    if (avoid.isNotEmpty()) {
-                        item("legend") {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                HorizontalDivider(color = WF.colors.hair)
-                                AllergenKey(avoid)
+                        if (usedUp.isNotEmpty()) {
+                            item("usedUpHead") { UsedUpHead() }
+                            items(usedUp, key = { "used-" + it.id }) { row ->
+                                UsedUpCard(
+                                    row = row,
+                                    onRestock = restock?.let { { it(row) } },
+                                    onRemove = { scope.launch { model.delete(row) } },
+                                )
+                            }
+                        }
+
+                        if (avoid.isNotEmpty()) {
+                            item("legend") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    HorizontalDivider(color = WF.colors.hair)
+                                    AllergenKey(avoid)
+                                }
                             }
                         }
                     }
@@ -473,7 +497,7 @@ private fun PillButton(
 // Filters + head
 // ---------------------------------------------------------------------------
 
-private fun PantryFilter.label(): String = when (this) {
+internal fun PantryFilter.label(): String = when (this) {
     PantryFilter.All -> "All items"
     PantryFilter.UseSoon -> "Use soon"
     PantryFilter.RunningLow -> "Running low"
@@ -587,7 +611,7 @@ private fun ListHead(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PantryItemCard(
+internal fun PantryItemCard(
     row: PantryRow,
     avoid: Set<String>,
     sectionIcon: String?,
@@ -632,9 +656,12 @@ private fun PantryItemCard(
             ) {
                 Text(
                     text = if (sectionIcon != null) "$sectionIcon ${row.section}" else row.section,
+                    // The section gives way first, so a narrow card still shows the expiry.
+                    modifier = Modifier.weight(1f, fill = false),
                     style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
                     color = WF.colors.ink3,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 row.item.allergens?.takeIf { it.isNotEmpty() }?.let {
                     AllergenBadges(it, avoid, traces = row.item.traces.orEmpty())
@@ -738,7 +765,7 @@ private fun Stepper(row: PantryRow, onStep: (Double) -> Unit) {
  * still removes cleanly.
  */
 @Composable
-private fun UsedUpCard(row: PantryRow, onRestock: (() -> Unit)?, onRemove: () -> Unit) {
+internal fun UsedUpCard(row: PantryRow, onRestock: (() -> Unit)?, onRemove: () -> Unit) {
     val shape = RoundedCornerShape(WF.radius.md)
     Column(
         Modifier
@@ -786,7 +813,26 @@ private fun UsedUpCard(row: PantryRow, onRestock: (() -> Unit)?, onRemove: () ->
 }
 
 @Composable
-private fun ErrorState(onRetry: () -> Unit) {
+internal fun EmptyPantry(query: String) {
+    WaffledEmptyState(
+        emoji = "🥫",
+        title = if (query.isBlank()) "Nothing here yet" else "Nothing matches your search",
+        message = if (query.isBlank()) "Add what's on hand." else null,
+    )
+}
+
+@Composable
+internal fun UsedUpHead() {
+    Text(
+        "Used up",
+        Modifier.padding(top = 6.dp),
+        style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+        color = WF.colors.ink3,
+    )
+}
+
+@Composable
+internal fun ErrorState(onRetry: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(top = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

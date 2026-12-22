@@ -152,6 +152,7 @@ internal fun MealsHost(container: AppContainer, actions: ShellActions, modifier:
     val members by container.syncManager.members.collectAsStateWithLifecycle()
     val library by container.recipesModel.state.collectAsStateWithLifecycle()
     MealsScreen(
+        kiosk = actions.isKiosk,
         weekModel = container.weekPlannerModel,
         monthModel = container.monthPlannerModel,
         householdWeekStart = weekStart,
@@ -185,6 +186,7 @@ private fun LibraryHost(
     modifier: Modifier = Modifier,
 ) {
     RecipesLibraryScreen(
+        kiosk = actions.isKiosk,
         model = container.recipesModel,
         modifier = modifier,
         onOpenRecipe = { actions.push(AppRoute.Recipe(it)) },
@@ -356,6 +358,7 @@ fun RouteHost(
                 if (showBack && !covered) BackRow(onBack = actions.pop)
                 PantryModuleGate(gate = modules) {
                     PantryScreen(
+                        kiosk = actions.isKiosk,
                         model = container.pantryModel(zone),
                         onFullScreen = {
                             covered = it
