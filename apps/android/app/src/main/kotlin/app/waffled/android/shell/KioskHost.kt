@@ -226,7 +226,7 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
             writer = sync,
             onDeleted = {
                 openRow = null
-                scope.launch { container.countdownsModel.load() }
+                scope.launch { container.countdownsModel.loadAfterQueuedWrite() }
             },
             onDismiss = { openRow = null },
             onEdit = {
@@ -247,7 +247,7 @@ private fun KioskTodayPage(container: AppContainer, actions: ShellActions, navig
             onDismiss = { editRow = null },
             onSaved = {
                 editRow = null
-                scope.launch { container.countdownsModel.load() }
+                scope.launch { container.countdownsModel.loadAfterQueuedWrite() }
             },
         )
     }

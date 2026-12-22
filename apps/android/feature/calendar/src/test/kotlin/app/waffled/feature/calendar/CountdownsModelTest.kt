@@ -2,6 +2,8 @@ package app.waffled.feature.calendar
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Test
@@ -57,6 +59,18 @@ class CountdownsModelTest {
             if (feed.deleteFails) throw Rejected()
         },
     )
+
+    @Test
+    fun aQueuedEventWriteIsReadAgainOnceItHasUploaded() = runTest {
+        val feed = Feed(listOf(countdown("e1", source = "event")))
+        val m = model(feed)
+        val reload = launch { m.loadAfterQueuedWrite() }
+        runCurrent()
+        feed.items = emptyList()
+        reload.join()
+        assertEquals(emptyList(), m.items)
+        assertEquals(2, feed.fetchCount)
+    }
 
     // ---- formatting ------------------------------------------------------------
 

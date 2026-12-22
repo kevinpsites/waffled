@@ -1,5 +1,6 @@
 package app.waffled.feature.calendar
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -104,6 +105,16 @@ class CountdownsModel(
     }
 
     /**
+     * After an event write that may still be queued on this device: read now, and again once
+     * the upload has had time to reach the server.
+     */
+    suspend fun loadAfterQueuedWrite() {
+        load()
+        delay(UPLOAD_GRACE_MS)
+        load()
+    }
+
+    /**
      * Re-read rather than patching locally: daysLeft, the ordering and the birthday / event
      * rows are all computed server-side. A failed re-read is reported apart from the write,
      * so the caller never implies that retrying the write is safe.
@@ -158,3 +169,5 @@ class CountdownsModel(
         )
     }
 }
+
+private const val UPLOAD_GRACE_MS = 3_000L

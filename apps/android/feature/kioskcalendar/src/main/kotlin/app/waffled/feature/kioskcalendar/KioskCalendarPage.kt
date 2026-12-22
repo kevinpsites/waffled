@@ -302,7 +302,7 @@ fun KioskCalendarPage(
             writer = writer,
             onDeleted = {
                 detailRow = null
-                scope.launch { countdowns.load() }
+                scope.launch { countdowns.loadAfterQueuedWrite() }
             },
             onDismiss = { detailRow = null },
             onEdit = {
@@ -327,7 +327,7 @@ fun KioskCalendarPage(
             onSaved = {
                 editing = null
                 // Countdowns are REST, so they don't hear an event's countdown flag move.
-                scope.launch { countdowns.load() }
+                scope.launch { countdowns.loadAfterQueuedWrite() }
             },
         )
     }

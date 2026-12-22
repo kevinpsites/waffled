@@ -72,7 +72,6 @@ import app.waffled.core.design.colorFromHex
 import app.waffled.core.model.Person
 import app.waffled.core.model.WaffledDates
 import app.waffled.core.sync.EventWriter
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -85,7 +84,6 @@ private typealias CalMode = PhoneCalendar.Mode
 private val GUTTER = 18.dp
 
 /** Roughly how long a queued event takes to reach the server the countdown list is read from. */
-private const val UPLOAD_GRACE_MS = 3_000L
 
 private const val PREFS = "waffled.calendar"
 private const val MODE_KEY = "waffled.calendarMode"
@@ -205,11 +203,7 @@ fun CalendarScreen(
     // event's "show a countdown" flag may have moved, and once more after a queued write lands.
     fun reloadCountdowns() {
         scope.launch {
-            countdowns.load()
-            if (writer != null) {
-                delay(UPLOAD_GRACE_MS)
-                countdowns.load()
-            }
+            if (writer != null) countdowns.loadAfterQueuedWrite() else countdowns.load()
         }
     }
 

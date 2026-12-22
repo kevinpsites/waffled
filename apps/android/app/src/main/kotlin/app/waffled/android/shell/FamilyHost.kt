@@ -152,7 +152,7 @@ fun PersonHost(personId: String, container: AppContainer, actions: ShellActions,
         onOpenEvent = { actions.openEvent(it.id) },
         onAdd = { actions.capture(false) },
         modifier = modifier,
-        onTrade = if (conversions.isNotEmpty()) ({ trading = true }) else null,
+        onTrade = if (conversions.isNotEmpty() && RewardsAccess.maySpend(viewer, personId)) ({ trading = true }) else null,
         onAward = if (RewardsAccess.canGrant(viewer)) ({ awarding = true }) else null,
         slots = PersonSpotlightSlots(
             savingToward = { raw, canRedeem, onChanged ->
