@@ -318,7 +318,8 @@ private fun SavingTowardSlot(
         symbol = currency?.symbol?.takeIf { it.isNotBlank() } ?: "⭐",
         // The pin is a personal nudge, not spending, so anyone may set it.
         canPick = overview.rewardShop.isNotEmpty(),
-        canRedeem = canRedeem,
+        // Not until the waiting requests are known, or one already made could be sent again.
+        canRedeem = canRedeem && economy.value != null,
         requested = requested,
         onChange = { picking = true },
         onRedeem = {
