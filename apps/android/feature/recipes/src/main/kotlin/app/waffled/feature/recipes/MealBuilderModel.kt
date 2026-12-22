@@ -8,7 +8,6 @@ import app.waffled.core.food.MealSlotDTO
 import app.waffled.core.food.RecipePairingDTO
 import app.waffled.core.network.RefreshBus
 import app.waffled.core.network.RefreshDomain
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -218,6 +217,18 @@ class MealBuilderModel(
      */
     private var seq = 0
 
+    /** The newest meal the server has answered with: what a refused write goes back to. */
+    private var confirmed: MealDTO? = null
+    private var confirmedSeq = 0
+    private var inFlight = 0
+    private var refused = false
+
+    private fun confirm(m: MealDTO, seq: Int) {
+        if (seq < confirmedSeq) return
+        confirmed = m
+        confirmedSeq = seq
+    }
+
     /** The name the server last confirmed, so a blur with no edit doesn't PATCH. */
     private var committedName: String? = null
 
@@ -231,6 +242,7 @@ class MealBuilderModel(
     /** Adopt a whole plate (opening an existing one, or reloading it). */
     fun adopt(m: MealDTO) {
         mealId = m.id
+        confirm(m, seq)
         repaint(m)
         _state.update { it.copy(servings = m.servings, isSaved = m.isSaved) }
         _name.value = m.name
@@ -239,6 +251,7 @@ class MealBuilderModel(
 
     /** Repaint from a write's reply — unless a newer write has gone out since. */
     fun applyIfCurrent(updated: MealDTO, seq: Int) {
+        confirm(updated, seq)
         if (seq != this.seq) return
         mealId = updated.id
         repaint(updated)
@@ -306,12 +319,11 @@ class MealBuilderModel(
         val body = MealTemplateRequest.poolPatch(patch)
         val before = meal
         if (!slot.isPool || body.isEmpty() || before == null) return
-        val painted = before.copy(slots = before.slots?.map { if (it.id == slot.id) it.with(patch) else it })
-        repaint(painted)
+        fun patched(m: MealDTO) = m.copy(slots = m.slots?.map { if (it.id == slot.id) it.with(patch) else it })
+        repaint(patched(before))
         poolWrite(
             // A new pool's recipes are the server's to say.
-            local = { if (patch.pool != null) message = SAVED_NOT_SHOWN; it },
-            rollback = { if (meal === painted) repaint(before) },
+            local = { if (patch.pool != null) message = SAVED_NOT_SHOWN; patched(it) },
         ) { id -> api.patchPoolSlot(id, slot.id, body) }
     }
 
@@ -372,8 +384,7 @@ class MealBuilderModel(
         val write = MealTemplate.orderWrite(before, ids) ?: return
         val moved = ids.map(byId::getValue)
         _state.update { it.copy(slots = moved) }
-        val undo = { _state.update { if (it.slots === moved) it.copy(slots = before) else it } }
-        run(rollback = undo) { id ->
+        run { id ->
             when (write) {
                 is SlotOrderWrite.Dishes -> api.reorder(id, write.ids)
                 is SlotOrderWrite.Slots -> api.reorderSlots(id, write.ids)
@@ -387,11 +398,10 @@ class MealBuilderModel(
      */
     private suspend fun poolWrite(
         local: (MealDTO) -> MealDTO,
-        rollback: (() -> Unit)? = null,
         write: suspend (String) -> Unit,
-    ) = run(rollback) { id ->
+    ) = run { id ->
         write(id)
-        attempt { api.fetch(id) } ?: local(meal ?: MealDTO(id, displayName))
+        attempt { api.fetch(id) } ?: local(confirmed ?: MealDTO(id, displayName))
     }
 
     private suspend fun reloadSlots() {
@@ -447,7 +457,10 @@ class MealBuilderModel(
         // server held 4, right through Schedule and Add-to-list. `run` waits on the
         // in-flight create and then PATCHes, so it just has to be allowed through.
         if (mealId == null && createInFlight == null) return
-        run(rollback = { _state.update { it.copy(servings = previous) } }) { id ->
+        run(
+            // Only while it is still this number on screen: a newer tap has its own write.
+            rollback = { _state.update { if (it.servings == n) it.copy(servings = confirmed?.servings ?: previous) else it } },
+        ) { id ->
             api.update(id, null, n, null)
         }
     }
@@ -509,19 +522,17 @@ class MealBuilderModel(
     }
 
     /** Put the whole plate's shopping on the grocery list without scheduling it. */
-    suspend fun addToGrocery() {
+    suspend fun addToGrocery() = withContext(NonCancellable) {
         val id = mealId
         if (id == null || isEmpty) {
             message = "Add a dish first."
-            return
+            return@withContext
         }
         _state.update { it.copy(busy = true) }
         message = try {
             val added = api.addToList(id)
             invalidate()
             if (added == 1) "Added 1 item to the grocery list" else "Added $added items to the grocery list"
-        } catch (e: CancellationException) {
-            throw e
         } catch (_: Exception) {
             "Couldn’t add this plate to the list."
         }
@@ -537,18 +548,16 @@ class MealBuilderModel(
      * The date and slot are parameters, not something this screen chooses: picking a night
      * is the planner's job, and `feature:recipes` deliberately does not own a week grid.
      */
-    suspend fun schedule(date: String, mealType: String, cookPersonId: String? = null): Boolean {
+    suspend fun schedule(date: String, mealType: String, cookPersonId: String? = null): Boolean = withContext(NonCancellable) {
         val id = mealId
         if (id == null || isEmpty) {
             message = "Add a dish first."
-            return false
+            return@withContext false
         }
-        return try {
+        try {
             api.schedule(id, date, mealType, cookPersonId)
             invalidate()
             true
-        } catch (e: CancellationException) {
-            throw e
         } catch (_: Exception) {
             message = "Couldn’t schedule this plate."
             false
@@ -575,6 +584,7 @@ class MealBuilderModel(
         // Leaving the screen can't drop a write that is already on its way.
     ): Boolean = withContext(NonCancellable) {
         seq += 1
+        inFlight += 1
         val mine = seq
         _state.update { it.copy(busy = true) }
         var ok = true
@@ -582,8 +592,6 @@ class MealBuilderModel(
             val id = ensureId()
             applyIfCurrent(fn(id), mine)
             invalidate()
-        } catch (e: CancellationException) {
-            throw e
         } catch (_: Exception) {
             // Deliberately NOT gated on `mine == seq`: a write that failed still failed,
             // and staying quiet because something else went out afterwards is how the
@@ -591,6 +599,13 @@ class MealBuilderModel(
             rollback?.invoke()
             message = WRITE_FAILED
             ok = false
+            refused = true
+        }
+        inFlight -= 1
+        // Not before: a write still out has painted its own change over this one.
+        if (inFlight == 0 && refused) {
+            refused = false
+            confirmed?.let(::repaint)
         }
         if (mine == seq) _state.update { it.copy(busy = false) }
         ok
@@ -609,6 +624,7 @@ class MealBuilderModel(
         try {
             val created = api.create(displayName, servings)
             mealId = created.id
+            confirm(created, seq)
             repaint(created)
             committedName = created.name
             pending.complete(created)

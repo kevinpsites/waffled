@@ -272,6 +272,69 @@ class MealBuilderSlotsTest {
         assertNull(model.message)
     }
 
+    @Test
+    fun twoRefusedPoolEditsGoAllTheWayBack() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val model = builder(SlotServer(full).apply { this.gate = gate; failOn = "patchPool" })
+        val slot = model.slots[2]
+        launch { model.updatePool(slot, PoolSlotPatch(pickCount = 2)) }
+        runCurrent()
+        launch { model.updatePool(slot, PoolSlotPatch(pickCount = 3)) }
+        runCurrent()
+        assertEquals(3, model.slots[2].pickCount)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(1, model.slots[2].pickCount)
+    }
+
+    @Test
+    fun twoRefusedMovesGoAllTheWayBack() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val model = builder(SlotServer(full).apply { this.gate = gate; failOn = "slots" })
+        launch { model.moveSlots(listOf("r2", "r1", "s3")) }
+        runCurrent()
+        launch { model.moveSlots(listOf("s3", "r2", "r1")) }
+        runCurrent()
+        assertEquals(listOf("s3", "r2", "r1"), model.ids)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("r1", "r2", "s3"), model.ids)
+    }
+
+    @Test
+    fun twoRefusedServingsGoAllTheWayBack() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val model = builder(SlotServer(full).apply { this.gate = gate; failOn = "update" })
+        val before = model.servings
+        launch { model.changeServings(before + 1) }
+        runCurrent()
+        launch { model.changeServings(before + 2) }
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(before, model.servings)
+    }
+
+    /** Leaving cancels whoever asked; the night is planned and the list filled all the same. */
+    @Test
+    fun planAndListLandAfterTheBuilderIsLeft() = runTest {
+        for (write in listOf<suspend (MealBuilderModel) -> Unit>({ it.addToGrocery() }, { it.schedule("2026-12-04", "dinner") })) {
+            val gate = CompletableDeferred<Unit>()
+            val server = SlotServer(full).apply { this.gate = gate }
+            val bus = RefreshBus()
+            val before = bus.revisionOf(RefreshDomain.Meals)
+            val model = builder(server, bus = bus)
+            val job = launch { write(model) }
+            runCurrent()
+            job.cancel()
+            gate.complete(Unit)
+            job.join()
+            assertEquals(1, server.calls.size)
+            assertEquals(before + 1, bus.revisionOf(RefreshDomain.Meals))
+            assertFalse(model.busy)
+        }
+    }
+
     // ---- coming back to a builder ----------------------------------------------
 
     /** The host's model can be rebuilt (a rotation, a page opened on top); the meal is on the server. */
