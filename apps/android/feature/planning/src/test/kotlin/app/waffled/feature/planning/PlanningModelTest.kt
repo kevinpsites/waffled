@@ -1,6 +1,7 @@
 package app.waffled.feature.planning
 
 import app.waffled.core.auth.KeyValueStore
+import app.waffled.core.network.WaffledApiException
 import app.waffled.feature.planning.api.PlanningConfigPatch
 import app.waffled.feature.planning.api.PlanningListCandidate
 import app.waffled.feature.planning.api.PlanningSession
@@ -278,6 +279,20 @@ class PlanningModelTest {
         assertNull(patch.status)
         assertEquals("calendar", model.s.askedStep)
         assertTrue(feed.completes.isEmpty())
+    }
+
+    @Test fun `an answer that waited never lands on a step the family has since moved to`() = runTest {
+        val feed = Feed(session())
+        val model = makeModel(feed)
+        model.load()
+        val tapped = model.s.current!!.key
+        model.show("calendar")
+
+        model.answer("done", expected = tapped)
+        assertTrue(feed.decisions.isEmpty())
+
+        model.answer("done", expected = "calendar")
+        assertEquals("calendar", feed.decisions.single().stepKey)
     }
 
     @Test fun `skipping is a real answer`() = runTest {
@@ -731,5 +746,10 @@ class PlanningModelTest {
         val save = feed.configSaves.first()
         assertEquals(4, save.dayOfWeek)
         assertNull(save.steps)
+    }
+
+    @Test fun `only the api's own words are relayed`() {
+        assertEquals("Too long.", PlanningModel.errorText(WaffledApiException(400, "Too long.", "ValidationError"), "Try again."))
+        assertEquals("Try again.", PlanningModel.errorText(WaffledApiException(502, "Something went wrong (502)."), "Try again."))
     }
 }

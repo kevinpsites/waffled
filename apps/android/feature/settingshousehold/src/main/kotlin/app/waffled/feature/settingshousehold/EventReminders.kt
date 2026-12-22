@@ -45,6 +45,8 @@ class EventReminders(
     private val _droppedToCap = MutableStateFlow(0)
     val droppedToCap: StateFlow<Int> = _droppedToCap.asStateFlow()
 
+    /** False until sync has said what the calendar holds, so an early pass can't cancel reminders that are still right. */
+    private var haveEvents = false
     private var lastEvents: List<SyncedEvent> = emptyList()
     private var lastZone: ZoneId = ZoneId.systemDefault()
     private var lastMyPersonId: String? = null
@@ -60,6 +62,7 @@ class EventReminders(
 
     @Synchronized
     fun reconcile(events: List<SyncedEvent>, zone: ZoneId, myPersonId: String?, names: Map<String, String>) {
+        haveEvents = true
         lastEvents = events; lastZone = zone; lastMyPersonId = myPersonId; lastNames = names
         apply()
     }
@@ -69,13 +72,23 @@ class EventReminders(
         scope.launch {
             combine(sync.visibleEvents, sync.householdZone, sync.currentPersonId, sync.members) { events, zone, me, members ->
                 Snapshot(events, zone, me, members.associate { it.id to it.name })
-            }.collect { s -> reconcile(s.events, s.zone, s.me, s.names) }
+            }.collect { s ->
+                // Nobody known yet (an offline start) or any more (signed out): "my events" has no
+                // answer, so what is scheduled stands until someone is.
+                if (s.me != null) reconcile(s.events, s.zone, s.me, s.names)
+            }
         }
     }
 
     /** Drop every event reminder (sign-out). Snoozes go too; other features' alarms stay. */
     @Synchronized
     fun clearEventReminders() {
+        haveEvents = false
+        lastEvents = emptyList()
+        cancelAll()
+    }
+
+    private fun cancelAll() {
         alarms.scheduledIds().filter(EventReminderPlanner::isEventReminderIdentifier).forEach(alarms::cancel)
     }
 
@@ -100,10 +113,11 @@ class EventReminders(
     private fun apply() {
         val p = _prefs.value
         if (!p.enabled || !permitted()) {
-            clearEventReminders()
+            cancelAll()
             _droppedToCap.value = 0
             return
         }
+        if (!haveEvents) return
         val plan = EventReminderPlanner.plan(lastEvents, p, lastZone, lastMyPersonId, lastNames, clock())
         _droppedToCap.value = plan.droppedToCap
         val desired = plan.keep.map { it.id }.toSet()

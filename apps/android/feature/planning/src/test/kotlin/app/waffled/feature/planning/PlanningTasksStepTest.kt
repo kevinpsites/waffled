@@ -109,6 +109,7 @@ private class TasksBoardFeed(var board: PlanningTasksBoard) {
     var saveFails: Exception? = null
     var completeFails = false
     var fetchCount = 0
+    var onFetch: () -> Unit = {}
     val handOuts = mutableListOf<Pair<String, String?>>()
     val saves = mutableListOf<Pair<String?, JsonObject>>()
     val completed = mutableListOf<String>()
@@ -118,6 +119,7 @@ private class TasksBoardFeed(var board: PlanningTasksBoard) {
     fun model() = PlanningTasksModel(
         fetchBoard = {
             fetchCount += 1
+            onFetch()
             if (fetchFails) throw TasksRejected()
             board
         },
@@ -190,6 +192,18 @@ class PlanningTasksStepTest {
         assertEquals(listOf("i-library"), feed.completed)
         assertEquals(reads + 1, feed.fetchCount)
         assertNull(model.current.notice)
+    }
+
+    @Test fun `a done card stays frozen until the board has been read again`() = runTest {
+        val feed = TasksBoardFeed(decodedBoard())
+        val model = feed.model()
+        model.load(WEEK)
+        val library = model.current.board!!.people.first { it.id == "p-lottie" }.chores.first()
+        var frozenDuringRead: String? = null
+        feed.onFetch = { frozenDuringRead = model.current.savingChoreId }
+        model.markDone(library, WEEK)
+        assertEquals(library.id, frozenDuringRead)
+        assertNull(model.current.savingChoreId)
     }
 
     @Test fun `an approval task says it is waiting for a parent`() = runTest {

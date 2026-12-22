@@ -81,6 +81,7 @@ class PlanningGoalsStepModel(
     fun dismissError() = _state.update { it.copy(errorMessage = null) }
 
     /** Answer one group; `goalId` null is "nothing this week". Does not settle the STEP. */
+    /** True when it landed. */
     suspend fun pick(sessionId: String, listId: String, goalId: String?) =
         write(listId) { setFocus(sessionId, listId, goalId) }
 
@@ -88,15 +89,17 @@ class PlanningGoalsStepModel(
     suspend fun setWeekTarget(sessionId: String, goalId: String, target: Double?) =
         write(goalId) { setWeekTarget.invoke(sessionId, goalId, target) }
 
-    private suspend fun write(savingId: String, call: suspend () -> PlanningGoalsView) {
-        if (current.savingListId != null) return
+    private suspend fun write(savingId: String, call: suspend () -> PlanningGoalsView): Boolean {
+        if (current.savingListId != null) return false
         _state.update { it.copy(savingListId = savingId, errorMessage = null) }
-        try {
+        return try {
             apply(call())
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             _state.update { it.copy(errorMessage = "That didn’t take — try again.") }
+            false
         } finally {
             _state.update { it.copy(savingListId = null) }
         }

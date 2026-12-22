@@ -29,7 +29,8 @@ data class OidcConfig(val buttonLabel: String? = null)
 /** What login methods this self-hosted server actually offers. */
 @Serializable
 data class AuthStatus(
-    val initialized: Boolean = false,
+    /** False until first-run setup is done on the web. Unsaid means set up: the form must stay reachable. */
+    val initialized: Boolean = true,
     val methods: List<String> = emptyList(),
     val oidc: OidcConfig? = null,
 ) {

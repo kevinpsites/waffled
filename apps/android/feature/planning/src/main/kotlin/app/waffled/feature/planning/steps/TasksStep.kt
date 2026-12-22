@@ -29,7 +29,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,6 +75,7 @@ import app.waffled.feature.planning.api.PlanningTasksChore
 import app.waffled.feature.planning.api.PlanningTasksPerson
 import app.waffled.feature.planning.api.PlanningTasksRhythm
 import app.waffled.feature.planning.api.asChoreInstance
+import app.waffled.feature.planning.planningWrites
 import kotlinx.coroutines.launch
 
 /**
@@ -102,7 +102,7 @@ fun TasksStepBody(props: PlanningStepProps) {
     val me by env.sync.currentPerson.collectAsState()
     val members by env.sync.members.collectAsState()
     var currencies by remember { mutableStateOf<List<ChoresApi.Currency>>(emptyList()) }
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
 
     // Moving a task between people is `chore.manage`; don't offer a tap that 403s.
     val canAssign = me?.can(Capability.CHORE_MANAGE) == true
@@ -263,6 +263,7 @@ private fun Modifier.taskDropTarget(
     if (!enabled) return this
     val latestDrop by rememberUpdatedState(onDrop)
     val latestHover by rememberUpdatedState(setHovered)
+    val latestHovered by rememberUpdatedState(hovered)
     val target = remember(column) {
         object : DragAndDropTarget {
             override fun onDrop(event: DragAndDropEvent): Boolean {
@@ -273,7 +274,10 @@ private fun Modifier.taskDropTarget(
             }
 
             override fun onEntered(event: DragAndDropEvent) = latestHover(column)
-            override fun onExited(event: DragAndDropEvent) = latestHover(null)
+            override fun onExited(event: DragAndDropEvent) {
+                // The next column may have been entered already; its ring isn't ours to clear.
+                if (latestHovered == column) latestHover(null)
+            }
             override fun onEnded(event: DragAndDropEvent) = latestHover(null)
         }
     }

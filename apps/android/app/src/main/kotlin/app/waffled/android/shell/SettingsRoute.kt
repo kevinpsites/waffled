@@ -62,6 +62,8 @@ fun SettingsRoute(
             appBuild = BuildConfig.VERSION_CODE.toString(),
             healthConnectAvailable = false,
             appMark = R.drawable.waffled_mark,
+            writes = container.writeScope,
+            onHouseholdChanged = container::householdChanged,
         )
     }
 

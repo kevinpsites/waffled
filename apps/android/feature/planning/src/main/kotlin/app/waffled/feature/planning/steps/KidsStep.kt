@@ -23,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +60,7 @@ import app.waffled.feature.planning.api.PlanningKidPick
 import app.waffled.feature.planning.api.PlanningKidsApi
 import app.waffled.feature.planning.api.PlanningKidsChoice
 import app.waffled.feature.planning.planningOptionChrome
+import app.waffled.feature.planning.planningWrites
 import kotlinx.coroutines.launch
 
 /**
@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
 fun KidsStepBody(props: PlanningStepProps) {
     val model = remember(props.env) { PlanningKidsStepModel(PlanningKidsApi(props.env.http)) }
     val state by model.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
 
     LaunchedEffect(props.sessionId, props.weekStart) {
         model.load(props.sessionId, props.weekStart)

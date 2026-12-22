@@ -127,6 +127,17 @@ class SessionViewModel(
         }
     }
 
+    /** The setup notice's "Check again": has someone finished first-run setup since? */
+    fun checkAgain() {
+        if (_login.value.isBusy) return
+        _login.update { it.copy(isBusy = true, error = null) }
+        viewModelScope.launch {
+            val status = api.status()
+            _phase.update { if (it is SessionPhase.SignedOut) SessionPhase.SignedOut(status) else it }
+            _login.update { it.copy(isBusy = false) }
+        }
+    }
+
     fun dismissError() = _login.update { it.copy(error = null) }
 
     fun onServerUrlChange(value: String) = _login.update { it.copy(serverUrl = value, error = null) }

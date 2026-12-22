@@ -249,7 +249,7 @@ class PlanningGoalsStepModelTest {
         val feed = GoalsFeed(GoalsFixture.decoded())
         val model = feed.model()
         model.load("session-1")
-        model.pick("session-1", "list-couple", null)
+        assertTrue(model.pick("session-1", "list-couple", null))
         assertEquals(listOf<Pair<String, String?>>("list-couple" to null), feed.writes)
     }
 
@@ -258,7 +258,7 @@ class PlanningGoalsStepModelTest {
         val model = feed.model()
         model.load("session-1")
         feed.writeFails = true
-        model.pick("session-1", "list-family", "goal-walk")
+        assertFalse(model.pick("session-1", "list-family", "goal-walk"))
         assertEquals(1, feed.fetchCount)
         assertNotNull(model.current.errorMessage)
         assertEquals("goal-read", model.current.groups[0].focusGoalId)

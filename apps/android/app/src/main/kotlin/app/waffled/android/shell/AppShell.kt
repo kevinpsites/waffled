@@ -3,8 +3,13 @@ package app.waffled.android.shell
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -21,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.waffled.android.AppContainer
+import app.waffled.core.design.OnReturn
 import app.waffled.core.design.WF
 import app.waffled.feature.recipes.CookModeScreen
 import androidx.activity.compose.LocalActivity
@@ -81,8 +87,8 @@ fun AppShell(
     // Only the synced tables go through PowerSync; identity + module flags are REST.
     LaunchedEffect(Unit) { container.startSync() }
     LaunchedEffect(Unit) { container.refreshSurfaces() }
-    // Touching it binds reminders to sync once per process.
-    LaunchedEffect(Unit) { container.eventReminders }
+    // Touching it binds reminders to sync once per process; notifications may have been allowed since.
+    OnReturn { container.eventReminders.refresh() }
     // A theme flip recreates the Activity; only a real exit (sign-out, session end) clears.
     DisposableEffect(Unit) {
         onDispose { if (activity?.isChangingConfigurations != true) container.identity.clear() }
@@ -93,8 +99,9 @@ fun AppShell(
     val approvals by container.approvals.state.collectAsStateWithLifecycle()
     suspend fun loadApprovals() = container.approvals.load(sessionScope, choresOn, rewardsOn)
     // The one approvals queue feeds the hub badges, Today's banner and the screen — load
-    // it here so none of them waits for a pull-to-refresh.
-    LaunchedEffect(sessionScope, choresOn, rewardsOn, revisions[RefreshDomain.Chores], revisions[RefreshDomain.Rewards]) {
+    // it here so none of them waits for a pull-to-refresh. surfaceRev is Today's pull-down.
+    val surfaceRev by container.surfaceRev.collectAsStateWithLifecycle()
+    OnReturn(sessionScope, choresOn, rewardsOn, revisions[RefreshDomain.Chores], revisions[RefreshDomain.Rewards], surfaceRev) {
         loadApprovals()
     }
 
@@ -155,10 +162,15 @@ fun AppShell(
     ) {
         // Full-screen editors, like the iOS covers: their own footer sits where the bar would be.
         val coversTabBar = nav.top is AppRoute.MealBuilder || nav.top is AppRoute.RecipeEditor
+        val strip = rememberSyncStrip(sync).takeUnless { shellCovered || coversTabBar }
+        // A recipe's photo runs up behind the status bar; its own bar clears it. Under a strip
+        // it starts below, like every other page.
+        val padsTop = strip != null || !(shellCovered || nav.top is AppRoute.Recipe)
+        Column(behindCook.fillMaxSize()) {
+        Box(if (padsTop) Modifier.statusBarsPadding() else Modifier) { OfflineBanner(strip) }
         Box(
-            behindCook.fillMaxSize()
-                // A recipe's photo runs up behind the status bar; its own bar clears it.
-                .then(if (shellCovered || nav.top is AppRoute.Recipe) Modifier else Modifier.statusBarsPadding())
+            Modifier.weight(1f).fillMaxWidth()
+                .then(if (padsTop) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)
                 // The meal builder's dark bar runs to the bottom edge and pads itself.
                 .then(if (nav.top is AppRoute.RecipeEditor) Modifier.navigationBarsPadding() else Modifier),
         ) {
@@ -170,6 +182,7 @@ fun AppShell(
             SavedPage(saveable, pageModels, nav.slot, nav.pageSlots) {
                 if (top == null) TabRoot(nav.tab, container, actions) else RouteHost(top, container, actions)
             }
+        }
         }
 
         if (!coversTabBar && !shellCovered) WaffledTabBar(

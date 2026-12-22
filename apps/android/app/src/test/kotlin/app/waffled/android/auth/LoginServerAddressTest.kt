@@ -41,12 +41,12 @@ class LoginServerAddressTest {
         Dispatchers.resetMain()
     }
 
-    private fun vm(): SessionViewModel {
+    private fun vm(status: String = """{"initialized":true,"methods":["password"]}"""): SessionViewModel {
         val store = InMemoryTokenStore()
         val noRefresh = object : RefreshBackend {
             override suspend fun refresh(refreshToken: String): TokenPair? = null
         }
-        harness.enqueueJson("""{"initialized":true,"methods":["password"]}""")
+        harness.enqueueJson(status)
         val vm = SessionViewModel(
             auth = WaffledAuth(store, TokenRefresher(store, noRefresh)),
             api = AuthApi(harness.serverAddress),
@@ -112,5 +112,26 @@ class LoginServerAddressTest {
 
         assertEquals(refusal, vm.login.value.error)
         assertEquals(1, harness.server.requestCount)
+    }
+
+    @Test
+    fun checkAgainReReadsWhetherTheServerIsSetUp() {
+        val vm = vm(status = """{"initialized":false,"methods":[]}""")
+        assertEquals(false, (vm.phase.value as SessionPhase.SignedOut).status?.initialized)
+
+        harness.enqueueJson("""{"initialized":true,"methods":["password"]}""")
+        vm.checkAgain()
+        settle { !vm.login.value.isBusy }
+
+        assertEquals(true, (vm.phase.value as SessionPhase.SignedOut).status?.initialized)
+    }
+
+    @Test
+    fun checkAgainThatCannotReachTheServerFallsBackToTheForm() {
+        val vm = vm(status = """{"initialized":false,"methods":[]}""")
+        harness.enqueueError(502)
+        vm.checkAgain()
+        settle { !vm.login.value.isBusy }
+        assertNull((vm.phase.value as SessionPhase.SignedOut).status)
     }
 }

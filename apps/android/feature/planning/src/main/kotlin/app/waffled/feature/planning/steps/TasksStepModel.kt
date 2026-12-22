@@ -190,26 +190,27 @@ class PlanningTasksModel(
     /** Completes the chore's open day through the chores module, then re-reads. */
     suspend fun markDone(chore: PlanningTasksChore, weekStart: String): Boolean {
         val instanceId = chore.completableInstanceId ?: return false
-        val ok = guarded(chore.id) { complete(instanceId) }
-        if (!ok) return false
-        _state.update { it.copy(notice = if (chore.requiresApproval) "${chore.title} is waiting for a parent’s OK." else null) }
-        attempt { fetchBoard(weekStart) }?.let(::apply)
-        return true
+        return guarded(chore.id, { complete(instanceId) }) {
+            _state.update { it.copy(notice = if (chore.requiresApproval) "${chore.title} is waiting for a parent’s OK." else null) }
+            attempt { fetchBoard(weekStart) }?.let(::apply)
+        }
     }
 
     /** A booking rhythm is settled by an event, so it is refused here, not skipped by accident. */
     suspend fun settleRhythm(rhythm: PlanningTasksRhythm, sessionId: String, weekStart: String): Boolean {
         if (!rhythm.canComplete) return false
-        if (!guarded(rhythm.id) { settleRhythm.invoke(rhythm.id, sessionId) }) return false
-        attempt { fetchBoard(weekStart) }?.let(::apply)
-        return true
+        return guarded(rhythm.id, { settleRhythm.invoke(rhythm.id, sessionId) }) {
+            attempt { fetchBoard(weekStart) }?.let(::apply)
+        }
     }
 
-    private suspend fun guarded(id: String, call: suspend () -> Unit): Boolean {
+    /** [reread] runs before the card thaws, so a stale "✓ Done" can't be tapped twice. */
+    private suspend fun guarded(id: String, call: suspend () -> Unit, reread: suspend () -> Unit): Boolean {
         if (current.savingChoreId != null) return false
         _state.update { it.copy(savingChoreId = id, errorMessage = null) }
         return try {
             call()
+            reread()
             true
         } catch (e: CancellationException) {
             throw e

@@ -222,10 +222,12 @@ class PlanningModel(
     }
 
     /** Answer the step on screen; with no next step, the answer IS the save. */
-    suspend fun answer(status: String) {
+    /** [expected] is the step that was tapped; if another is on screen by now, nothing is recorded. */
+    suspend fun answer(status: String, expected: String? = null) {
         val s = _state.value
         val session = s.session ?: return
         val step = s.current ?: return
+        if (expected != null && step.key != expected) return
         val crumb = crumbForCurrentStep
         val following = PlanningFormat.nextStepAfter(s.steps, step.key)
         go {
@@ -428,8 +430,8 @@ class PlanningModel(
             return WaffledDates.format(instant, "MMM d, h:mm a", zone)
         }
 
-        /** The server's own words when it sent some, else [fallback]. */
+        /** The api's own words when it answered, else [fallback]: a proxy's error page has none. */
         fun errorText(e: Exception, fallback: String): String =
-            (e as? WaffledApiException)?.userMessage ?: fallback
+            (e as? WaffledApiException)?.takeIf { it.errorCode != null }?.userMessage ?: fallback
     }
 }

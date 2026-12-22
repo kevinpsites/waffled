@@ -49,6 +49,15 @@ class AuthApiTest {
     }
 
     @Test
+    fun onlyAServerThatSaysSoIsNotSetUpYet() = runTest {
+        harness.enqueueJson("""{"initialized":false,"methods":[]}""")
+        assertEquals(false, api.status()?.initialized)
+
+        harness.enqueueJson("""{"methods":["password"]}""")
+        assertEquals(true, api.status()?.initialized)
+    }
+
+    @Test
     fun statusRecognisesAnOidcOnlyStack() = runTest {
         harness.enqueueJson("""{"initialized":true,"methods":["oidc"]}""")
         val status = api.status()

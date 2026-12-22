@@ -31,7 +31,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +77,7 @@ fun PlanningSettingsScreen(
     val model = remember(env) { env.newModel() }
     val state by model.state.collectAsStateWithLifecycle()
     val modules by env.sync.modules.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
     LaunchedEffect(model, refreshKey) {
         model.load()
         // A second read for the list NAMES only — after `load`, so the panel draws first.

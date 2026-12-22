@@ -12,6 +12,9 @@ import app.waffled.feature.planning.api.PlanningWeekEvent
 import app.waffled.feature.planning.steps.PlanningFamilyNightDecision
 import app.waffled.feature.planning.steps.PlanningFamilyNightFormat
 import app.waffled.feature.planning.steps.PlanningFamilyNightModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -72,7 +75,9 @@ class PlanningFamilyNightStepTest {
     private class Feed(var board: PlanningFamilyNightBoard) {
         var fetchFails = false
         var saveFails = false
+        var failOnlyFirst = false
         var fetchCount = 0
+        var gate: CompletableDeferred<Unit>? = null
         val bodies = mutableListOf<JsonObject>()
 
         fun model() = PlanningFamilyNightModel(
@@ -83,7 +88,8 @@ class PlanningFamilyNightStepTest {
             },
             saveOccurrence = {
                 bodies += it
-                if (saveFails) throw Rejected()
+                gate?.await()
+                if (saveFails && (!failOnlyFirst || bodies.size == 1)) throw Rejected()
             },
             fetchWeekEvents = { _, _ -> emptyList() },
         )
@@ -253,6 +259,36 @@ class PlanningFamilyNightStepTest {
         assertEquals("planned", model.state.value.board?.status)
         assertNotNull(model.state.value.errorMessage)
         assertFalse(model.state.value.busy)
+    }
+
+    @Test fun `a line finished while another saves is saved after it`() = runTest {
+        val feed = Feed(board()).apply { gate = CompletableDeferred() }
+        val model = feed.model()
+        model.load("2026-09-06")
+        val first = async { model.write(FamilyNightBodies.setTheme("2026-09-09", "pizza"), "2026-09-06") }
+        val second = async { model.write(FamilyNightBodies.setDetail("2026-09-09", "treat", "ice cream"), "2026-09-06") }
+        runCurrent()
+        assertEquals(1, feed.bodies.size)
+
+        feed.gate!!.complete(Unit)
+        assertTrue(first.await() && second.await())
+        assertEquals(2, feed.bodies.size)
+        assertFalse(model.state.value.busy)
+    }
+
+    @Test fun `a waiting line doesn't wipe the failure of the one before it`() = runTest {
+        val feed = Feed(board()).apply { gate = CompletableDeferred(); saveFails = true }
+        val model = feed.model()
+        model.load("2026-09-06")
+        val first = async { model.write(FamilyNightBodies.setTheme("2026-09-09", "pizza"), "2026-09-06") }
+        val second = async { model.write(FamilyNightBodies.setDetail("2026-09-09", "treat", "ice cream"), "2026-09-06") }
+        runCurrent()
+        feed.failOnlyFirst = true
+        feed.gate!!.complete(Unit)
+
+        assertFalse(first.await())
+        assertTrue(second.await())
+        assertNotNull(model.state.value.errorMessage)
     }
 
     @Test fun `a write that lands rereads rather than patching locally`() = runTest {

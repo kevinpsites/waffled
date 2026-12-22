@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledCard
 import app.waffled.core.model.WaffledDates
+import app.waffled.core.network.RefreshDomain
 import app.waffled.core.sync.SyncedEvent
 import app.waffled.feature.calendar.CalendarApi
 import app.waffled.feature.calendar.EventEditSheet
@@ -203,6 +204,7 @@ fun CalendarStepBody(props: PlanningStepProps) {
             event = c.event,
             initialDate = c.day,
             initialTitle = c.sheetTitle,
+            writer = props.env.sync,
             // A cancelled composer reports false, or a parked note is settled on a box opened and closed.
             onDismiss = {
                 composer = null
@@ -210,6 +212,8 @@ fun CalendarStepBody(props: PlanningStepProps) {
             },
             onSaved = {
                 composer = null
+                // The editor can tie an event to a goal, and doesn't say whether it did.
+                props.env.refreshBus.bump(RefreshDomain.Goals)
                 if (c.countsAsAdded) model.recordEventAdded()
                 props.refresh()
                 c.done?.invoke(c.countsAsAdded)

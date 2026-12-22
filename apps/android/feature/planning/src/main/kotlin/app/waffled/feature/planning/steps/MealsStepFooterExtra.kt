@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -26,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.waffled.core.design.WF
 import app.waffled.feature.planning.PlanningStepProps
+import app.waffled.feature.planning.planningWrites
 import kotlinx.coroutines.launch
 
 /**
@@ -39,7 +39,7 @@ fun MealsStepFooterExtra(props: PlanningStepProps) {
     val storeKey = PlanningMealsStepStore.key(props.sessionId, props.weekStart)
     val model = remember(storeKey) { mealsStepModel(props) }
     val state by model.state.collectAsState()
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
     if (state.view == null) return
 
     if (state.filled.isEmpty()) {

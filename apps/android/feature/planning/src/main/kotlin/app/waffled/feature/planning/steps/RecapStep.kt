@@ -22,7 +22,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +58,7 @@ import app.waffled.feature.planning.PlanningPillButton
 import app.waffled.feature.planning.PlanningStepProps
 import app.waffled.feature.planning.api.PlanningRecapApi
 import app.waffled.feature.planning.api.PlanningRecapGroup
+import app.waffled.feature.planning.planningWrites
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -91,7 +91,7 @@ fun RecapStepBody(props: PlanningStepProps) {
     val members by env.sync.members.collectAsStateWithLifecycle()
     val modules by env.sync.modules.collectAsStateWithLifecycle()
     val zone by env.sync.householdZone.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
     val calendar = remember(env) { CalendarApi(env.client, env.tokens) }
     var display by remember { mutableStateOf(CalendarApi.HouseholdDisplay()) }
     val palette = remember(members, display) {
@@ -189,8 +189,10 @@ fun RecapStepBody(props: PlanningStepProps) {
                 event = null,
                 initialDate = day,
                 initialTitle = composer.note,
+                writer = env.sync,
                 onDismiss = dismissed,
                 onSaved = {
+                    env.refreshBus.bump(RefreshDomain.Goals)
                     model.eventSaved()
                     dismissed()
                 },
@@ -294,7 +296,7 @@ private fun Changed(state: RecapStepState, goToStep: (String) -> Unit) {
 private fun GroupRow(group: PlanningRecapGroup, tappable: Boolean, modifier: Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(group.label.uppercase(), Modifier.weight(1f), style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp), color = WF.colors.ink3)
+            Text(group.label, Modifier.weight(1f), style = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.4.sp), color = WF.colors.ink3)
             WaffledStatusBadge(text = "${group.count}", color = WF.colors.ink2, weight = FontWeight.ExtraBold)
             if (tappable) DisclosureChevron(isOpen = false)
         }

@@ -32,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +72,7 @@ import app.waffled.feature.planning.api.PlanningFamilyNightApi
 import app.waffled.feature.planning.api.PlanningFamilyNightBoard
 import app.waffled.feature.planning.api.PlanningFamilyNightMember
 import app.waffled.feature.planning.api.PlanningFamilyNightPart
+import app.waffled.feature.planning.planningWrites
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -94,7 +94,7 @@ fun FamilyNightStepBody(props: PlanningStepProps) {
     val state by model.state.collectAsStateWithLifecycle()
     val members by props.env.sync.members.collectAsStateWithLifecycle()
     val zone by props.env.sync.householdZone.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
     var picking by remember { mutableStateOf(false) }
     var addingEvent by remember { mutableStateOf(false) }
     val disabled = props.busy || state.busy

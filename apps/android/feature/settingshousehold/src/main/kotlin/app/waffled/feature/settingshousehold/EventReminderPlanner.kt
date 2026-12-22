@@ -2,6 +2,8 @@ package app.waffled.feature.settingshousehold
 
 import app.waffled.core.model.WaffledDates
 import app.waffled.core.sync.SyncedEvent
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -24,6 +26,22 @@ data class PlannedReminder(
     val title: String,
     val body: String,
 )
+
+/** How a pending reminder is kept on disk, so a reboot can set its alarm again. */
+@Serializable
+internal data class StoredReminder(val id: String, val eventId: String, val fireAt: Long, val title: String, val body: String) {
+    fun toPlanned() = PlannedReminder(id, eventId, Instant.ofEpochMilli(fireAt), title, body)
+
+    companion object {
+        fun encode(r: PlannedReminder): String =
+            Json.encodeToString(serializer(), StoredReminder(r.id, r.eventId, r.fireAt.toEpochMilli(), r.title, r.body))
+
+        /** The ones still to come. An unreadable entry is skipped: the next sync plans it again. */
+        fun upcoming(saved: Collection<String>, now: Instant): List<PlannedReminder> = saved
+            .mapNotNull { runCatching { Json.decodeFromString(serializer(), it).toPlanned() }.getOrNull() }
+            .filter { it.fireAt.isAfter(now) }
+    }
+}
 
 /**
  * Which local event reminders should exist right now — the pure half of the iOS
@@ -56,8 +74,7 @@ object EventReminderPlanner {
     ): Plan {
         if (!prefs.enabled) return Plan(emptyList(), 0)
         val planned = events.mapNotNull { e ->
-            // Android's events mirror has no participant list, so "mine" is the owner.
-            if (prefs.myEventsOnly && myPersonId != null && e.personId != myPersonId) return@mapNotNull null
+            if (prefs.myEventsOnly && myPersonId != null && !e.involves(myPersonId)) return@mapNotNull null
             val fire = fireAt(e, prefs, zone)?.takeIf { it.isAfter(now) } ?: return@mapNotNull null
             PlannedReminder(ID_PREFIX + e.id, e.id, fire, e.title, body(e, prefs, zone, names, locale))
         }.sortedBy { it.fireAt }

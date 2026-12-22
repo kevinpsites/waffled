@@ -1,5 +1,6 @@
 package app.waffled.feature.planning
 
+import app.waffled.core.network.WaffledApiException
 import app.waffled.core.network.WaffledHttp
 import app.waffled.core.testing.ApiTestHarness
 import app.waffled.feature.planning.api.ParkedTagChange
@@ -17,6 +18,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -71,6 +73,12 @@ class PlanningApiTest {
         assertEquals("/api/weekly-planning/session/s1", request.path)
         val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
         assertEquals(setOf("status"), body.keys)
+    }
+
+    @Test fun `the api's reason for a refusal reaches the screen`() = runTest {
+        harness.enqueueJson("""{"error":"ValidationError","message":"That week is already saved."}""", status = 400)
+        val refused = assertFailsWith<WaffledApiException> { api.patchSession("s1", currentStep = null, status = "active") }
+        assertEquals("That week is already saved.", PlanningModel.errorText(refused, "Try again."))
     }
 
     @Test fun `deciding a step with no crumb omits data entirely`() = runTest {

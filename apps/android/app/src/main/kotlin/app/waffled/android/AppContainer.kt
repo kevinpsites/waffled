@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.waffled.android.session.PerSession
+import app.waffled.android.shell.RecipePreviewSheet
 import app.waffled.feature.recipes.ToTryModel
 import app.waffled.feature.recipes.CookbookModel
 import app.waffled.core.food.FoodApi
@@ -38,6 +39,7 @@ import app.waffled.feature.settings.ServerAddressForm
 import app.waffled.core.design.ThemePrefsStore
 import app.waffled.core.design.ThemeStore
 import app.waffled.core.network.RefreshBus
+import app.waffled.core.network.RestFetch
 import app.waffled.core.network.ServerAddressProvider
 import app.waffled.core.network.ServerUrl
 import app.waffled.core.network.ServerUrlVerdict
@@ -137,6 +139,9 @@ class AppContainer(context: Context) {
     /** Long-lived glue (flow → model plumbing) that should live as long as the process. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** For a save that must finish after its screen has gone, and touches that screen's state. */
+    val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     // ---- Session scope -----------------------------------------------------------
 
     private val _sessionScope = MutableStateFlow(Any())
@@ -159,10 +164,16 @@ class AppContainer(context: Context) {
      */
     fun newSessionScope(endCook: Boolean = true) {
         if (endCook) cookStore.forget()
+        _syncError.value = null
         val fresh = Any()
         _sessionScope.value = fresh
         sessionKey = fresh
     }
+
+    private val _syncError = MutableStateFlow<String?>(null)
+
+    /** This session's last sync failure, for the Sync sheet: a change the server refused. */
+    val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
     /** Per-device choices — the iOS `@AppStorage` keys, so the meaning matches. */
     val devicePrefs: DevicePrefs = DevicePrefs(prefs)
@@ -211,7 +222,9 @@ class AppContainer(context: Context) {
         ).also { manager ->
             appScope.launch {
                 manager.lastUploadRejection.collect { r ->
-                    if (r != null) Log.w("WaffledSync", "Dropped a write the server refused (${r.status}): ${r.message}")
+                    if (r == null) return@collect
+                    Log.w("WaffledSync", "Dropped a write the server refused (${r.status}): ${r.message}")
+                    _syncError.value = r.message
                 }
             }
         }
@@ -302,8 +315,13 @@ class AppContainer(context: Context) {
     /** iOS `refreshRestSurfaces()`: wake the self-loading cards, then re-read identity. */
     suspend fun refreshSurfaces() {
         _surfaceRev.value += 1
+        householdChanged()
+    }
+
+    /** Re-read what Settings can change: modules, rewards, week start, and how events are coloured. */
+    suspend fun householdChanged() {
         identity.load()
-        runCatching { calendarApi.householdDisplay() }.getOrNull()?.let(calendarModel::setDisplay)
+        RestFetch.result { calendarApi.householdDisplay() }.getOrNull()?.let(calendarModel::setDisplay)
     }
 
     // ---- Today -------------------------------------------------------------------
@@ -654,6 +672,7 @@ class AppContainer(context: Context) {
             baseUrl = serverAddress.baseUrl(),
             store = keyValueStore,
             isKiosk = isKiosk,
+            recipePreview = { id, close -> RecipePreviewSheet(this, id, close) },
         ).also { planningCache = Triple(scope, isKiosk, it) }
     }
 

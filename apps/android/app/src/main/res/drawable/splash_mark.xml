@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The system crops a splash icon to the middle two-thirds; this leaves the mark at about 128dp of 288. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/waffled_mark"
+    android:inset="27.8%" />

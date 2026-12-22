@@ -26,7 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,6 +46,7 @@ import app.waffled.core.design.SectionLabel
 import app.waffled.core.design.WF
 import app.waffled.core.design.WaffledStatusBadge
 import app.waffled.core.design.wfField
+import app.waffled.core.network.RefreshDomain
 import app.waffled.core.sync.SyncedEvent
 import app.waffled.feature.calendar.Agenda
 import app.waffled.feature.calendar.CalendarApi
@@ -62,6 +62,7 @@ import app.waffled.feature.planning.PlanningParkedTag
 import app.waffled.feature.planning.PlanningStepProps
 import app.waffled.feature.planning.PlanningTagChip
 import app.waffled.feature.planning.api.PlanningHorizonApi
+import app.waffled.feature.planning.planningWrites
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -91,7 +92,7 @@ fun HorizonStepBody(props: PlanningStepProps) {
     val zone by env.sync.householdZone.collectAsState()
     val members by env.sync.members.collectAsState()
     val events by env.sync.visibleEvents.collectAsState()
-    val scope = rememberCoroutineScope()
+    val scope = planningWrites
 
     var ahead by rememberSaveable(props.weekStart) { mutableIntStateOf(0) }
     val windowStart = PlanningHorizonWindow.start(props.weekStart, ahead) ?: props.weekStart
@@ -312,6 +313,7 @@ fun HorizonStepBody(props: PlanningStepProps) {
             event = c.event,
             initialDate = c.day,
             initialTitle = c.title,
+            writer = props.env.sync,
             // A cancelled composer reports false, or a parked note is settled on a box opened and closed.
             onDismiss = {
                 composer = null
@@ -319,6 +321,7 @@ fun HorizonStepBody(props: PlanningStepProps) {
             },
             onSaved = {
                 composer = null
+                props.env.refreshBus.bump(RefreshDomain.Goals)
                 val created = c.event == null
                 if (created) model.recordEventAdded()
                 props.refresh()
