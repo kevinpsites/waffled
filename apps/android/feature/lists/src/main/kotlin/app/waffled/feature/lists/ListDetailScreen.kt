@@ -3,7 +3,6 @@ package app.waffled.feature.lists
 import androidx.compose.material.icons.filled.MoreHoriz
 import app.waffled.core.design.WaffledBarIcon
 import app.waffled.core.design.WaffledPageBar
-import kotlinx.coroutines.CoroutineStart
 import app.waffled.core.design.reorderItem
 import app.waffled.core.design.reorderHandle
 import app.waffled.core.design.rememberReorderState
@@ -229,8 +228,8 @@ fun ListDetailScreen(
         onDrop = {
             val id = draggedId
             val target = id?.let { ListReorder.sectionOf(dragGroups.orEmpty(), it) }
-            // Undispatched, so the item is in its new section before the drag view goes away.
-            if (target != null) scope.launch(start = CoroutineStart.UNDISPATCHED) { model.moveToSection(id, target.sectionValue) }
+            // Runs at once, so the item is in its new section before the drag view goes away.
+            if (target != null) model.write { moveToSection(id, target.sectionValue) }
             draggedId = null
             dragGroups = null
         },

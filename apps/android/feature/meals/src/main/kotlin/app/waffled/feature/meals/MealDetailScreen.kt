@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -120,12 +121,15 @@ class MealDetailModel(
         refreshBus?.bump(RefreshDomain.Lists)
     }
 
-    private var openingDish = false
+    private val _openingDish = MutableStateFlow<String?>(null)
+
+    /** The recipe whose method is being read after "Cook". */
+    val openingDish: StateFlow<String?> = _openingDish.asStateFlow()
 
     /** Cook one dish. [start] reads its method and starts cooking; false when it has no steps. */
     suspend fun cookDish(dish: MealDishDTO, start: suspend (MealDishDTO) -> Boolean) {
-        if (openingDish) return
-        openingDish = true
+        if (_openingDish.value != null) return
+        _openingDish.value = dish.recipeId
         try {
             if (!start(dish)) _message.value = "That recipe has no method steps to cook yet."
         } catch (e: CancellationException) {
@@ -133,7 +137,7 @@ class MealDetailModel(
         } catch (_: Exception) {
             _message.value = "Couldn’t open that recipe. Try again."
         } finally {
-            openingDish = false
+            _openingDish.value = null
         }
     }
 
@@ -204,6 +208,7 @@ fun MealDetailScreen(
     val scope = rememberCoroutineScope()
     val meal by model.meal.collectAsStateWithLifecycle()
     val loading by model.loading.collectAsStateWithLifecycle()
+    val openingDish by model.openingDish.collectAsStateWithLifecycle()
     val message by model.message.collectAsStateWithLifecycle()
 
     LaunchedEffect(meal.id) { model.reload() }
@@ -304,6 +309,7 @@ fun MealDetailScreen(
                         items(dishes.size, key = { "$role-${dishes[it].recipeId}" }) { index ->
                             PlateDishRow(
                                 dish = dishes[index],
+                                opening = openingDish == dishes[index].recipeId,
                                 onOpen = { onOpenRecipe(dishes[index].recipeId) },
                                 onCook = onCookDish?.let { cook -> { scope.launch { model.cookDish(dishes[index], cook) } } },
                             )
@@ -374,8 +380,8 @@ private fun PlateShopping(meal: MealDTO) {
 }
 
 @Composable
-private fun PlateDishRow(dish: MealDishDTO, onOpen: () -> Unit, onCook: (() -> Unit)?) {
-    WaffledCard(padding = 12.dp) {
+private fun PlateDishRow(dish: MealDishDTO, opening: Boolean, onOpen: () -> Unit, onCook: (() -> Unit)?) {
+    WaffledCard(Modifier.alpha(if (opening) 0.5f else 1f), padding = 12.dp) {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onOpen),
             horizontalArrangement = Arrangement.spacedBy(11.dp),

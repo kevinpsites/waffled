@@ -62,6 +62,9 @@ class Dictation(private val context: Context) {
             markUnavailable()
             return
         }
+        // The last session may still be finishing, and its words would land in this one. Not on a
+        // new recognizer: cancelling before it connects reports an error.
+        recognizer?.cancel()
         val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(context).also {
             it.setRecognitionListener(listener)
             recognizer = it

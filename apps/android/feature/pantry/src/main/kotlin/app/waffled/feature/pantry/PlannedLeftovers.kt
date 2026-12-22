@@ -8,18 +8,18 @@ import java.util.Locale
 data class PlannedNight(val title: String?, val date: LocalDate)
 
 /** Which ready-to-eat items are already on the meal plan, matched by name as iOS does. */
-class PlannedLeftovers(nights: List<PlannedNight> = emptyList(), private val today: LocalDate = LocalDate.MIN) {
+class PlannedLeftovers(nights: List<PlannedNight> = emptyList(), today: LocalDate = LocalDate.MIN) {
 
-    private val dates = buildMap {
+    private val labels = buildMap {
         for (night in nights.sortedBy { it.date }) {
-            if (night.title != null && night.date >= today) put(key(night.title), night.date)
+            if (night.title != null && night.date >= today) {
+                put(key(night.title), "✓ " + if (night.date == today) "today" else DAY.format(night.date))
+            }
         }
     }
 
     /** "✓ today", "✓ Mon", or null while it isn't planned. */
-    fun label(name: String): String? = dates[key(name)]?.let { date ->
-        "✓ " + if (date == today) "today" else DAY.format(date)
-    }
+    fun label(name: String): String? = labels[key(name)]
 
     private fun key(name: String) = name.trim().lowercase()
 
