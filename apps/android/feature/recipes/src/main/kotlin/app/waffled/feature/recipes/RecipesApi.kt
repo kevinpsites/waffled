@@ -123,6 +123,12 @@ class RecipesApi(
             jsonBody(buildJsonObject { put("isFavorite", isFavorite) })
         }.recipe
 
+    /** Put a recipe on the To try shelf, or (Keep) take it off. */
+    suspend fun setRecipeToTry(id: String, toTry: Boolean): RecipeSummary =
+        send<RecipeEnvelope>(HttpMethod.Patch, "api/recipes/$id") {
+            jsonBody(buildJsonObject { put("toTry", toTry) })
+        }.recipe
+
     /** Mark a recipe cooked (bumps the count + timestamp); returns the updated recipe. */
     suspend fun markCooked(id: String): RecipeSummary =
         send<RecipeEnvelope>(HttpMethod.Post, "api/recipes/$id/cooked").recipe
