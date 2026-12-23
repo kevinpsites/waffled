@@ -612,7 +612,7 @@ struct PersonEditorSheet: View {
             "showOnKiosk": .bool(showOnKiosk),
         ]
         b["avatarEmoji"] = emoji.isEmpty ? .null : .string(emoji)
-        if hasBirthday { b["birthday"] = .string(PersonBirthday.format(birthday)) }
+        b["birthday"] = PersonBirthday.saved(hasBirthday ? birthday : nil, had: PersonBirthday.parse(editing?.birthday) != nil)
         return b
     }
 
@@ -703,4 +703,11 @@ enum PersonBirthday {
         return DateFmt.date("\(s.prefix(10)) 12:00", "yyyy-MM-dd HH:mm", tz)
     }
     static func format(_ d: Date, tz: TimeZone = .current) -> String { DateFmt.string(d, "yyyy-MM-dd", tz) }
+
+    /// What a save sends: the day, null to clear one that was there, or nil to leave the field
+    /// out, which changes nothing.
+    static func saved(_ d: Date?, had: Bool, tz: TimeZone = .current) -> JSONValue? {
+        guard let d else { return had ? .null : nil }
+        return .string(format(d, tz: tz))
+    }
 }

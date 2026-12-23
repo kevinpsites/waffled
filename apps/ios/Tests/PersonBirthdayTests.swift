@@ -38,6 +38,24 @@ import Testing
         #expect(PersonBirthday.parse("2015-03-29", tz: tz).map { PersonBirthday.format($0, tz: tz) } == "2015-03-29")
     }
 
+    private func json(_ v: JSONValue?) -> String? {
+        v.flatMap { try? JSONEncoder().encode(["birthday": $0]) }.map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    @Test func turningASavedBirthdayOffClearsIt() {
+        #expect(json(PersonBirthday.saved(nil, had: true)) == #"{"birthday":null}"#)
+    }
+
+    // Leaving the field out is how a PATCH says "don't touch it".
+    @Test func aPersonWhoNeverHadOneSendsNothing() {
+        #expect(PersonBirthday.saved(nil, had: false) == nil)
+    }
+
+    @Test func anUntouchedBirthdaySendsTheSameDay() {
+        let d = PersonBirthday.parse("2015-03-09")
+        #expect(json(PersonBirthday.saved(d, had: true)) == #"{"birthday":"2015-03-09"}"#)
+    }
+
     @Test func noBirthdayIsNoDate() {
         #expect(PersonBirthday.parse(nil) == nil)
         #expect(PersonBirthday.parse("") == nil)
