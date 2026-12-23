@@ -88,6 +88,26 @@ struct JarView: View {
     }
 }
 
+/// What the saving-toward card puts where Redeem goes.
+enum RedeemOffer: Equatable { case unavailable, offer, sending, waiting }
+
+enum RewardSpending {
+    /// Spending your own balance is yours to decide; spending someone else's needs
+    /// reward.manage. The server enforces the same rule.
+    static func maySpend(personId: String, currentPersonId: String?, canManageRewards: Bool) -> Bool {
+        canManageRewards || personId == currentPersonId
+    }
+
+    static func redeemOffer(rewardId: String, maySpend: Bool, affordable: Bool,
+                            pending: Set<String>?, sending: Bool) -> RedeemOffer {
+        guard maySpend else { return .unavailable }
+        if sending { return .sending }
+        guard let pending else { return .unavailable }
+        if pending.contains(rewardId) { return .waiting }
+        return affordable ? .offer : .unavailable
+    }
+}
+
 /// The saving-toward block, shared by the reward shop and the person spotlight so
 /// both read identically: a currency-tinted hero when a target is pinned — with a Bar/Jar
 /// progress toggle, a **Redeem** button once it's affordable, and **Change** — or a
@@ -97,9 +117,7 @@ struct SavingTowardCard: View {
     let colorHex: String?
     let symbol: String?
     let canPick: Bool
-    /// Same rule as the shop tile: your own jar is yours to spend, someone else's needs
-    /// reward.manage. Without this the card offered a Redeem the server would refuse.
-    let canRedeem: Bool
+    let redeem: RedeemOffer
     let onChange: () -> Void
     let onRedeem: () -> Void
 
@@ -143,9 +161,16 @@ struct SavingTowardCard: View {
                 }
                 Spacer(minLength: 0)
                 VStack(spacing: 7) {
-                    if ready && canRedeem {
+                    switch redeem {
+                    case .offer, .sending:
                         Button(action: onRedeem) { pill("Redeem", bg: WF.primary, outline: false) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.plain).disabled(redeem == .sending)
+                            .opacity(redeem == .sending ? 0.6 : 1)
+                    case .waiting:
+                        Text("⏳ Waiting for a parent’s OK")
+                            .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                            .multilineTextAlignment(.center).frame(maxWidth: 110)
+                    case .unavailable: EmptyView()
                     }
                     Button(action: onChange) { pill("Change", bg: .white.opacity(0.18), outline: true) }
                         .buttonStyle(.plain)
@@ -824,10 +849,9 @@ struct RewardShopView: View {
         conversions = (try? await api.conversions()) ?? []
     }
 
-    /// Spending your own balance is yours to decide; spending someone else's needs
-    /// reward.manage — the same rule the server enforces, so the shop never offers a
-    /// button that would come back 403.
-    private var maySpend: Bool { canManage || personId == sync.currentPersonId }
+    private var maySpend: Bool {
+        RewardSpending.maySpend(personId: personId, currentPersonId: sync.currentPersonId, canManageRewards: canManage)
+    }
 
     private var shopFirstName: String {
         (overview?.person.name).flatMap { $0.split(separator: " ").first.map(String.init) } ?? "them"

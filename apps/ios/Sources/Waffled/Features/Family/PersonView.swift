@@ -15,11 +15,23 @@ final class PersonOverviewModel {
     private(set) var conversions: [WaffledAPI.Conversion] = []
     private(set) var loading = true
     private(set) var error = false
+    /// Rewards this person has asked for that a parent hasn't answered. nil means not known,
+    /// which offers no Redeem: the server accepts the same request twice.
+    private(set) var pendingRewardIds: Set<String>?
+    private(set) var redeeming = false
+    private var pendingGeneration = 0
 
     private let api = WaffledAPI()
-    init(personId: String) { self.personId = personId }
+    private let fetchPending: () async throws -> [WaffledAPI.RewardRedemption]
+
+    init(personId: String, fetchPending: (() async throws -> [WaffledAPI.RewardRedemption])? = nil) {
+        self.personId = personId
+        let api = api
+        self.fetchPending = fetchPending ?? { try await api.redemptions(status: "pending") }
+    }
 
     func load() async {
+        async let pending: () = loadPending()
         async let o = api.personOverview(id: personId)
         async let c = api.choreInstances(date: ChoreDates.today())
         async let cv = api.conversions()
@@ -29,7 +41,31 @@ final class PersonOverviewModel {
             error = false
         } catch { self.error = true }
         conversions = (try? await cv) ?? []
+        await pending
         loading = false
+    }
+
+    func loadPending() async {
+        pendingGeneration += 1
+        let generation = pendingGeneration
+        let all = try? await fetchPending()
+        guard generation == pendingGeneration else { return }
+        pendingRewardIds = all.map { Set($0.filter { $0.personId == personId }.map(\.rewardId)) }
+    }
+
+    /// Sends one redeem at a time; nil when one is already on its way. Busy from the tap itself,
+    /// not from when the task first runs, so a second tap can't slip in between.
+    @discardableResult
+    func redeem(give: @escaping () async -> Bool) -> Task<Bool, Never>? {
+        guard !redeeming else { return nil }
+        redeeming = true
+        return Task {
+            let ok = await give()
+            pendingRewardIds = nil
+            await loadPending()
+            redeeming = false
+            return ok
+        }
     }
 
     var choresDone: Int { chores.filter { $0.status == "done" }.count }
@@ -120,7 +156,7 @@ struct PersonView: View {
                         let cur = ov.currencies.first { $0.key == ov.savingToward?.currency }
                         SavingTowardCard(saving: ov.savingToward, colorHex: cur?.color, symbol: cur?.symbol,
                                          canPick: !ov.rewardShop.isEmpty,
-                                         canRedeem: maySpend,
+                                         redeem: redeemOffer(ov.savingToward),
                                          onChange: { showSavingPicker = true },
                                          onRedeem: redeemSaving)
                     }
@@ -222,7 +258,7 @@ struct PersonView: View {
                 let cur = ov.currencies.first { $0.key == ov.savingToward?.currency }
                 SavingTowardCard(saving: ov.savingToward, colorHex: cur?.color, symbol: cur?.symbol,
                                  canPick: !ov.rewardShop.isEmpty,
-                                 canRedeem: maySpend,
+                                 redeem: redeemOffer(ov.savingToward),
                                  onChange: { showSavingPicker = true },
                                  onRedeem: redeemSaving)
                 if !ov.redemptions.isEmpty { redemptionsCard(ov) }
@@ -236,16 +272,30 @@ struct PersonView: View {
     /// Redeem the pinned saving-toward reward directly (only shown when affordable).
     /// Spending your own balance is yours to decide; spending someone else's needs
     /// reward.manage — the same rule the server enforces and the reward shop shows.
-    private var maySpend: Bool { sync.can("reward.manage") || personId == sync.currentPersonId }
+    private var maySpend: Bool {
+        RewardSpending.maySpend(personId: personId, currentPersonId: sync.currentPersonId,
+                                canManageRewards: sync.can("reward.manage"))
+    }
+
+    private func redeemOffer(_ saving: WaffledAPI.PersonOverview.SavingToward?) -> RedeemOffer {
+        guard let s = saving else { return .unavailable }
+        return RewardSpending.redeemOffer(rewardId: s.id, maySpend: maySpend, affordable: s.have >= s.cost,
+                                          pending: model.pendingRewardIds, sending: model.redeeming)
+    }
 
     private func redeemSaving() {
-        guard let s = model.overview?.savingToward else { return }
+        guard let s = model.overview?.savingToward,
+              // The new balance loads before Redeem frees up, or it would offer the old one.
+              let sent = model.redeem(give: {
+                  let ok = await sync.giveReward(rewardId: s.id, personId: personId)
+                  await model.load()
+                  return ok
+              })
+        else { return }
         Task {
             // Discarding this used to swallow a refusal whole: no redemption, no message,
             // just a button that re-enabled as if nothing had been asked.
-            let ok = await sync.giveReward(rewardId: s.id, personId: personId)
-            if !ok { redeemError = "That didn't go through. Check your connection and try again." }
-            await model.load()
+            if await !sent.value { redeemError = "That didn't go through. Check your connection and try again." }
         }
     }
 
