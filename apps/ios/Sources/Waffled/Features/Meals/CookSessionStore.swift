@@ -91,7 +91,12 @@ final class CookSessionStore {
     func start(id: String, title: String,
                steps: [WaffledAPI.RecipeStepDTO], ingredients: [WaffledAPI.RecipeIngredientDTO],
                entryId: String? = nil) {
-        if session?.contains(id) == true { switchToDish(id); return }
+        if session?.contains(id) == true {
+            switchToDish(id)
+            // A dish's own night is not its plate's: logging it would skip the other dishes.
+            if !isPlate { adoptNight(entryId) }
+            return
+        }
         let dish = CookDish(id: id, title: title, role: nil, steps: steps, ingredients: ingredients)
         guard let s = CookSession(plateId: nil, title: title, dishes: [dish], entryId: entryId) else { return }
         start(s)
@@ -108,6 +113,12 @@ final class CookSessionStore {
         loggedDishIds = []
         pantryCandidate = nil
         loadNotes()
+    }
+
+    /// Not once some dishes are logged one by one: logging the night too would count them twice.
+    private func adoptNight(_ entryId: String?) {
+        guard loggedDishIds.isEmpty else { return }
+        session?.adoptNight(entryId)
     }
 
     private func loadNotes() {
@@ -129,7 +140,7 @@ final class CookSessionStore {
     /// progress kept); a dish whose recipe won't load is skipped by `CookSession.plate`.
     /// `entryId` is the planned night, when started from the Plan.
     func startPlate(_ meal: WaffledAPI.MealDTO, entryId: String? = nil) async {
-        if session?.plateId == meal.id { return }
+        if session?.plateId == meal.id { adoptNight(entryId); return }
         let meal = meal.withPoolPicks
         guard let s = CookSession.plate(meal, methods: await methods(for: meal), entryId: entryId) else { return }
         start(s)
@@ -137,7 +148,7 @@ final class CookSessionStore {
 
     /// Same, given only the plate's id (a plate card, or a tapped timer notification).
     func startPlate(mealId: String, entryId: String? = nil) async {
-        if session?.plateId == mealId { return }
+        if session?.plateId == mealId { adoptNight(entryId); return }
         guard let meal = try? await api.meal(id: mealId) else { return }
         await startPlate(meal, entryId: entryId)
     }

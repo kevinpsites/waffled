@@ -333,6 +333,36 @@ struct CookSessionStoreTests {
         #expect(store.timers.count == 1)
     }
 
+    @Test("starting an open recipe from its planned night logs that night")
+    func anOpenRecipeAdoptsItsNight() {
+        let store = CookSessionStore()
+        let steps = [step(1, "a"), step(2, "b")]
+        store.start(id: "r1", title: "Tacos", steps: steps, ingredients: [])
+        _ = store.startTimer(secs: 60, stepIndex: 1, stepNumber: 2)
+
+        store.start(id: "r1", title: "Tacos", steps: steps, ingredients: [], entryId: "night-1")
+        #expect(store.session?.logTarget == .night("night-1"))
+        #expect(store.timers.count == 1)
+
+        // Coming back in from the library names no night; the one it has stays.
+        store.start(id: "r1", title: "Tacos", steps: steps, ingredients: [])
+        #expect(store.session?.logTarget == .night("night-1"))
+    }
+
+    @Test("starting an open plate from its planned night logs that night")
+    func anOpenPlateAdoptsItsNight() async {
+        let store = plateStore()
+        await store.startPlate(mealId: "plate-1", entryId: "night-1")
+        #expect(store.session?.logTarget == .night("night-1"))
+    }
+
+    @Test("a dish's own night never becomes the whole plate's night")
+    func aPlateDoesNotAdoptADishsNight() {
+        let store = plateStore()
+        store.start(id: "side", title: "Potato Salad", steps: [step(1, "Boil")], ingredients: [], entryId: "night-2")
+        #expect(store.session?.logTarget == .recipes(["main", "side"]))
+    }
+
     @Test("a lone recipe's timers don't carry a dish name")
     func soloTimersAreUnqualified() {
         let store = CookSessionStore()

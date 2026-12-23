@@ -63,7 +63,7 @@ struct CookSession: Equatable {
 
     /// The planned night being cooked, when Cook mode was started from the Plan. Its
     /// presence decides how the cook is logged — see `logTarget`.
-    let entryId: String?
+    private(set) var entryId: String?
 
     /// nil when there's nothing to cook — a session always has at least one dish.
     init?(plateId: String?, title: String, dishes: [CookDish], entryId: String? = nil) {
@@ -77,6 +77,11 @@ struct CookSession: Equatable {
     }
 
     var isPlate: Bool { plateId != nil }
+
+    /// Started again, this time from the Plan. Naming no night keeps the one it has.
+    mutating func adoptNight(_ entryId: String?) {
+        if let entryId { self.entryId = entryId }
+    }
 
     // MARK: finishing
 
