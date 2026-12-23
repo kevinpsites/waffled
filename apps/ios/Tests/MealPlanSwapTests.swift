@@ -329,3 +329,42 @@ struct MealPlanSwapPlateTests {
         #expect(target.dishCount == 2)
     }
 }
+
+// The plan endpoint is a full upsert: whatever a write leaves out is cleared, except a
+// detail, which stays behind when the kind matches. So a moved night has to say everything.
+@Suite("MealPlanSwap — what a moved night sends")
+struct MealPlanSwapSlotWriteTests {
+
+    private func plain(_ kind: String?, _ title: String?, detail: String?) -> WaffledAPI.WeekEntryDTO {
+        var e = WaffledAPI.WeekEntryDTO(id: "e", date: "2026-07-13", mealType: "dinner", title: title,
+                                        recipeId: nil, recipe: nil, cook: nil)
+        e.kind = kind
+        e.detail = detail
+        return e
+    }
+
+    @Test("a leftovers or eating-out night keeps its kind and its line")
+    func aPlainNightKeepsKindAndDetail() {
+        let w = MealPlanSwap.SlotWrite(plain("eating_out", "Date night", detail: "Monk’s Café"))
+        #expect(w == .init(recipeId: nil, mealId: nil, title: "Date night", cookPersonId: nil,
+                           kind: "eating_out", detail: "Monk’s Café"))
+    }
+
+    @Test("a recipe night says it has no line, so the night it replaces can't leave one behind")
+    func aRecipeNightSendsAnEmptyDetail() {
+        let w = MealPlanSwap.SlotWrite(entry("2026-07-13", "dinner", title: "Tacos", recipeId: "r1", cookName: "Jerry"))
+        #expect(w == .init(recipeId: "r1", mealId: nil, title: nil, cookPersonId: "p-Jerry",
+                           kind: "recipe", detail: nil))
+    }
+
+    @Test("a plate night sends the plate, not its name")
+    func aPlateNightSendsThePlate() {
+        let w = MealPlanSwap.SlotWrite(plateEntry("2026-07-13", "dinner", name: "BBQ Sunday", mealId: "m1"))
+        #expect(w.mealId == "m1" && w.title == nil && w.kind == "meal")
+    }
+
+    @Test("a night whose recipe is gone moves as a note")
+    func aNightWithNoRecipeLeftIsANote() {
+        #expect(MealPlanSwap.SlotWrite(plain("recipe", "Old stew", detail: nil)).kind == "note")
+    }
+}

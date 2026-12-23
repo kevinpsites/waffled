@@ -882,6 +882,15 @@ final class SyncManager {
         return ok
     }
 
+    /// Execute one write of a planner drag: put the night in the slot, or clear it.
+    func perform(_ op: MealPlanSwap.Op) async -> Bool {
+        guard let entry = op.entry else { return await clearMealPlan(date: op.date, mealType: op.mealType) }
+        let w = MealPlanSwap.SlotWrite(entry)
+        return await setMealPlan(date: op.date, mealType: op.mealType, recipeId: w.recipeId, title: w.title,
+                                 cookPersonId: w.cookPersonId, mealId: w.mealId,
+                                 placeholder: (kind: w.kind, detail: w.detail))
+    }
+
     /// Execute one step of a planner apply. The sheets hand over a `MealPlanApply`, so which
     /// nights are written and which weeks rebuilt is decided (and tested) in one place.
     func perform(_ op: MealPlanApply.Op) async {

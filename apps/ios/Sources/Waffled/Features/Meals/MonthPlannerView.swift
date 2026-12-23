@@ -375,25 +375,9 @@ struct MonthPlannerView: View {
     /// Swap the dinners on two days (a move when the target is empty).
     private func swap(_ src: String, _ tgt: String) async {
         let byDate = Dictionary(entries.map { ($0.date, $0) }, uniquingKeysWith: { a, _ in a })
-        await place(byDate[tgt], on: src)
-        await place(byDate[src], on: tgt)
+        _ = await sync.perform(MealPlanSwap.Op(date: src, mealType: "dinner", entry: byDate[tgt]))
+        _ = await sync.perform(MealPlanSwap.Op(date: tgt, mealType: "dinner", entry: byDate[src]))
         await load()
-    }
-
-    private func place(_ entry: WaffledAPI.WeekEntryDTO?, on date: String) async {
-        if let e = entry {
-            // Same rule as the week planner: a slot is backed by a recipe, a plate, or
-            // neither. Only a genuinely free-text night carries a title — dropping the
-            // plate id here would land a dragged plate as a bare name with no dishes.
-            let freeText = e.recipeId == nil && !e.isMealBacked
-            _ = await sync.setMealPlan(date: date, mealType: "dinner",
-                                       recipeId: e.recipeId,
-                                       title: freeText ? (e.title ?? e.displayTitle) : nil,
-                                       cookPersonId: e.cook?.personId,
-                                       mealId: e.mealId)
-        } else {
-            _ = await sync.clearMealPlan(date: date, mealType: "dinner")
-        }
     }
 
     private func plan(_ choice: PlanSlotPick.Choice, _ date: String, _ mealType: String) {

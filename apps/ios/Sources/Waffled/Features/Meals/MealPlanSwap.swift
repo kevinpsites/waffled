@@ -50,6 +50,20 @@ enum MealPlanSwap {
         let entry: WaffledAPI.WeekEntryDTO?
     }
 
+    /// Everything a relocated night tells `POST /api/meals/plan`. That endpoint clears what
+    /// it isn't sent, but keeps the replaced night's detail when the kinds match, so kind
+    /// and detail go along on every move, the empty ones too.
+    struct SlotWrite: Equatable {
+        let recipeId: String?
+        let mealId: String?
+        /// Only for a night with no recipe or plate: a plate's name frozen here would stop
+        /// following a later rename.
+        let title: String?
+        let cookPersonId: String?
+        let kind: String
+        let detail: String?
+    }
+
     /// The ordered, loss-safe server writes for a drop, plus the compensating write for
     /// a failure between them.
     ///
@@ -115,6 +129,16 @@ enum MealPlanSwap {
             pendingReload = false
             return true
         }
+    }
+}
+
+extension MealPlanSwap.SlotWrite {
+    init(_ e: WaffledAPI.WeekEntryDTO) {
+        let freeText = e.recipeId == nil && !e.isMealBacked
+        self.init(recipeId: e.recipeId, mealId: e.mealId,
+                  title: freeText ? (e.title ?? e.displayTitle) : nil,
+                  cookPersonId: e.cook?.personId,
+                  kind: PlanEntryKind.of(e).rawValue, detail: e.detail)
     }
 }
 

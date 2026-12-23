@@ -316,7 +316,8 @@ struct WaffledAPI: Sendable {
     /// puts a Meal Builder plate in the slot instead of a recipe, and is how a planner
     /// drag relocates a plate (`scheduleMeal` deliberately *copies* a saved plate
     /// instead). A slot holds one or the other, never both.
-    /// `placeholder` types a no-recipe night and always sends its detail, so nil clears the line.
+    /// `placeholder` types a no-recipe night (the server ignores the kind beside a recipe or
+    /// plate) and always sends its detail, so nil clears the line.
     func planMeal(date: String, mealType: String, recipeId: String?, title: String?,
                   cookPersonId: String? = nil, mealId: String? = nil,
                   placeholder: (kind: String, detail: String?)? = nil) async throws {

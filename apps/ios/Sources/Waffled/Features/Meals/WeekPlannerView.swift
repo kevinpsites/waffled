@@ -419,15 +419,15 @@ struct WeekPlannerView: View {
             var failed = false
             // 1. Dragged meal → target slot. A failure here means the server never
             //    changed (this op doesn't touch the meal's own row).
-            if await perform(plan.ordered[0]) {
+            if await sync.perform(plan.ordered[0]) {
                 // 2. Rewrite the source slot (displaced meal back, or clear on a move).
-                if !(await perform(plan.ordered[1])) {
+                if !(await sync.perform(plan.ordered[1])) {
                     failed = true
                     // The dragged meal now exists in both slots. Best-effort restore of
                     // the target slot returns the server to its exact pre-drag state;
                     // if even this fails, the duplicate is visible and fixable — the
                     // meal is never lost.
-                    _ = await perform(plan.compensation)
+                    _ = await sync.perform(plan.compensation)
                 }
             } else {
                 failed = true
@@ -451,23 +451,6 @@ struct WeekPlannerView: View {
             if gate.finish() { await load() }
         }
         return true
-    }
-
-    /// Execute one planned write against the server (upsert, or clear when empty).
-    private func perform(_ op: MealPlanSwap.Op) async -> Bool {
-        if let e = op.entry {
-            // A slot is backed by a recipe, a plate, or neither (a free-text night like
-            // "eating out"). Only that last case needs a title — sending one alongside a
-            // plate would leave the plate's name frozen in the row, so a later rename of
-            // the plate would stop showing here.
-            let freeText = e.recipeId == nil && !e.isMealBacked
-            return await sync.setMealPlan(date: op.date, mealType: op.mealType,
-                                          recipeId: e.recipeId,
-                                          title: freeText ? (e.title ?? e.displayTitle) : nil,
-                                          cookPersonId: e.cook?.personId,
-                                          mealId: e.mealId)
-        }
-        return await sync.clearMealPlan(date: op.date, mealType: op.mealType)
     }
 
     // MARK: open + load
