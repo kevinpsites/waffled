@@ -397,13 +397,22 @@ final class MealBuilderModel {
 
     /// Put another recipe in a fixed slot, keeping its role and place.
     func changeRecipe(_ slot: TemplateSlot, to recipeId: String) async {
-        guard !slot.isPool, !slots.contains(where: { $0.recipeId == recipeId }) else { return }
+        guard !slot.isPool, slot.recipeId != recipeId else { return }
+        guard !slots.contains(where: { $0.recipeId == recipeId }) else {
+            message = "That recipe is already on this meal."
+            return
+        }
         let order = slots.map { $0.id == slot.id ? recipeId : $0.id }
         let hasPool = slots.contains(where: \.isPool)
-        await run { api, id in
+        let mine = seq + 1   // the number `run` is about to take
+        let ok = await run { api, id in
             _ = try await api.addDish(id, recipeId, slot.role.rawValue)
             _ = try await api.removeDish(id, slot.id)
             return hasPool ? try await api.reorderSlots(id, order) : try await api.reorder(id, order)
+        }
+        // The first writes may have landed before one failed, so show what the server holds.
+        if !ok, let mealId, let current = try? await api.fetch(mealId) {
+            applyIfCurrent(current, seq: mine)
         }
     }
 

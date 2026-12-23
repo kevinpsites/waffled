@@ -125,6 +125,7 @@ private final class FakePlateServer: @unchecked Sendable {
     var scheduled: [(date: String, mealType: String)] = []
     var reordered: [[String]] = []
     var failing = false
+    var failingRemove = false
     var gate: (@Sendable () async -> Void)?
 
     private(set) var meal = plateFixture(dishes: [])
@@ -169,7 +170,7 @@ private final class FakePlateServer: @unchecked Sendable {
                 return meal
             },
             removeDish: { [self] _, recipeId in
-                if failing { throw FakeError.offline }
+                if failing || failingRemove { throw FakeError.offline }
                 removed.append(recipeId)
                 meal = plateFixture(meal.id, name: meal.name, servings: meal.servings,
                                     isSaved: meal.isSaved,
@@ -458,5 +459,51 @@ private actor Gate {
         #expect(!ready)
         #expect(!m.isSaved)
         #expect(m.message != nil)
+    }
+}
+
+// MARK: Change recipe
+
+@Suite @MainActor struct ChangeRecipeTests {
+    private func builder(_ server: FakePlateServer) async -> MealBuilderModel {
+        let model = MealBuilderModel(api: server.api())
+        await model.addRecipe("chicken", role: PlateRoles.main)
+        await model.addRecipe("salad", role: PlateRoles.side)
+        return model
+    }
+
+    /// The swap is add, remove, reorder. When a later write fails the server already holds
+    /// the new dish, so the screen has to show what is really there.
+    @Test func aHalfDoneChangeShowsWhatTheServerHolds() async throws {
+        let server = FakePlateServer()
+        let model = await builder(server)
+        let slot = try #require(model.slots.first { $0.recipeId == "salad" })
+        server.failingRemove = true
+
+        await model.changeRecipe(slot, to: "slaw")
+
+        #expect(model.message == MealBuilderModel.writeFailed)
+        #expect(Set(model.slots.compactMap(\.recipeId)) == ["chicken", "salad", "slaw"])
+    }
+
+    @Test func aRecipeAlreadyOnTheMealSaysSo() async throws {
+        let server = FakePlateServer()
+        let model = await builder(server)
+        let slot = try #require(model.slots.first { $0.recipeId == "salad" })
+
+        await model.changeRecipe(slot, to: "chicken")
+
+        #expect(model.message == "That recipe is already on this meal.")
+        #expect(server.removed.isEmpty)
+    }
+
+    @Test func pickingTheSlotsOwnRecipeStaysQuiet() async throws {
+        let server = FakePlateServer()
+        let model = await builder(server)
+        let slot = try #require(model.slots.first { $0.recipeId == "salad" })
+
+        await model.changeRecipe(slot, to: "salad")
+
+        #expect(model.message == nil)
     }
 }
