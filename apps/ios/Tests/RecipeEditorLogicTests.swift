@@ -53,6 +53,32 @@ import Testing
     }
 }
 
+@Suite struct RecipeEditorPhotoTests {
+    private func fields(_ link: String, loaded: String? = nil, key: String? = nil) -> [String: JSONValue] {
+        RecipeEditLogic.photoFields(link: link, loadedLink: loaded, storageKey: key, contentType: key.map { _ in "image/jpeg" })
+    }
+
+    @Test func aPastedLinkReplacesTheUploadedPhoto() {
+        let sent: [String: JSONValue] = ["imageUrl": .string("https://x.test/a.jpg"), "storageKey": .null, "contentType": .null]
+        #expect(fields(" https://x.test/a.jpg ", loaded: "/media/h/old.jpg") == sent)
+        #expect(fields("https://x.test/a.jpg") == sent)
+        // Pasted after uploading in the same edit.
+        #expect(fields("https://x.test/a.jpg", loaded: "/media/h/old.jpg", key: "h/new.jpg") == sent)
+    }
+
+    /// Clearing the key deletes the stored photo, so an edit of something else must not.
+    @Test func anUntouchedPhotoIsLeftAlone() {
+        #expect(fields("/media/h/old.jpg", loaded: "/media/h/old.jpg") == [:])
+        #expect(fields("https://x.test/a.jpg", loaded: "https://x.test/a.jpg") == [:])
+    }
+
+    @Test func anUploadSendsItsKeyAndRemovingClearsEverything() {
+        #expect(fields("", loaded: "/media/h/old.jpg", key: "h/new.jpg")
+                == ["storageKey": .string("h/new.jpg"), "contentType": .string("image/jpeg")])
+        #expect(fields("", loaded: "/media/h/old.jpg") == ["imageUrl": .null, "storageKey": .null, "contentType": .null])
+    }
+}
+
 @Suite struct RecipeEditorSourceTests {
     @Test func anEditSendsTheSourceOnlyWhenChanged() {
         #expect(RecipeEditLogic.sourceFields(creating: false, source: "NYT Cooking", loaded: "NYT Cooking") == [:])

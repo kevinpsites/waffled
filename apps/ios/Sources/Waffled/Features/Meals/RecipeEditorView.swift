@@ -538,7 +538,7 @@ struct RecipeEditorView: View {
     private var photoRow: some View {
         field("PHOTO (OPTIONAL)") {
             HStack(spacing: 10) {
-                if let photoPreview {
+                if let photoPreview, uploadingPhoto || imageUrl.trimmingCharacters(in: .whitespaces).isEmpty {
                     Image(uiImage: photoPreview).resizable().scaledToFill()
                         .frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 } else if let url = MediaURL.resolve(imageUrl.isEmpty ? nil : imageUrl) {
@@ -941,20 +941,8 @@ struct RecipeEditorView: View {
         // Membership and the source change elsewhere too, so an edit sends them only when they moved.
         body.merge(RecipeEditLogic.collectionFields(creating: creating, selected: collectionIds, loaded: loaded?.collectionIds ?? [])) { _, new in new }
         body.merge(RecipeEditLogic.sourceFields(creating: creating, source: source, loaded: loaded?.sourceName)) { _, new in new }
-        if let storageKey {
-            body["storageKey"] = .string(storageKey)
-            if let contentType { body["contentType"] = .string(contentType) }
-        } else if imageUrl.trimmingCharacters(in: .whitespaces).isEmpty {
-            // No uploaded blob and no link → clear the image. Sending storageKey:null
-            // (not just imageUrl:null) is what makes the server drop a previously
-            // uploaded blob — otherwise the stored photo keeps winning and "removing"
-            // the image does nothing.
-            body["imageUrl"] = .null
-            body["storageKey"] = .null
-            body["contentType"] = .null
-        } else {
-            body["imageUrl"] = .string(imageUrl.trimmingCharacters(in: .whitespaces))
-        }
+        body.merge(RecipeEditLogic.photoFields(link: imageUrl, loadedLink: loaded?.imageUrl,
+                                               storageKey: storageKey, contentType: contentType)) { _, new in new }
         return body
     }
 
@@ -1013,6 +1001,21 @@ enum RecipeEditLogic {
     static func collectionFields(creating: Bool, selected: [String], loaded: [String]) -> [String: JSONValue] {
         if !creating && Set(selected) == Set(loaded) { return [:] }
         return ["collectionIds": .array(selected.map(JSONValue.string))]
+    }
+
+    /// The server shows an uploaded photo over a link, so a new link has to clear the upload
+    /// (which deletes it). `loadedLink` is the uploaded photo's own address when there is one:
+    /// left untouched, nothing is sent. An upload blanks the link, so one typed after it wins.
+    static func photoFields(link: String, loadedLink: String?, storageKey: String?, contentType: String?) -> [String: JSONValue] {
+        let link = link.trimmingCharacters(in: .whitespaces)
+        if !link.isEmpty {
+            if link == loadedLink { return [:] }
+            return ["imageUrl": .string(link), "storageKey": .null, "contentType": .null]
+        }
+        guard let storageKey else { return ["imageUrl": .null, "storageKey": .null, "contentType": .null] }
+        var out: [String: JSONValue] = ["storageKey": .string(storageKey)]
+        if let contentType { out["contentType"] = .string(contentType) }
+        return out
     }
 
     static func sourceFields(creating: Bool, source: String, loaded: String?) -> [String: JSONValue] {
