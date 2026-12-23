@@ -1106,9 +1106,10 @@ struct CaptureSheet: View {
             case "grocery":
                 ok = await sync.commitGrocery(name: name, quantity: qty)
             case "task":
+                let canSetReward = sync.can("chore.manage")
                 ok = await sync.commitTask(title: name, personName: evPerson,
-                                           stars: taskStars > 0 && sync.can("chore.manage") ? taskStars : nil,
-                                           rewardCurrency: taskCurrency, rrule: taskRrule)
+                                           stars: taskStars > 0 && canSetReward ? taskStars : nil,
+                                           rewardCurrency: canSetReward ? taskCurrency : nil, rrule: taskRrule)
             case "meal":
                 // The meals API wants a bare calendar day (YYYY-MM-DD). isoDF is a full
                 // ISO8601 date-TIME formatter ("…T00:00:00Z"), which the server rejects

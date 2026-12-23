@@ -1293,12 +1293,18 @@ struct ChoreEditSheet: View {
         }
     }
 
+    static func rewardFields(canSetReward: Bool, amount: Int, currency: String?) -> [String: JSONValue] {
+        guard canSetReward else { return [:] }
+        var fields: [String: JSONValue] = ["rewardAmount": .int(amount)]
+        if let currency { fields["rewardCurrency"] = .string(currency) }
+        return fields
+    }
+
     private func submit() {
         var body: [String: JSONValue] = [
             "title": .string(title.trimmingCharacters(in: .whitespacesAndNewlines)),
             "emoji": emoji.trimmingCharacters(in: .whitespaces).isEmpty ? .null : .string(emoji.trimmingCharacters(in: .whitespaces)),
             "personId": personId.map(JSONValue.string) ?? .null,
-            "rewardAmount": .int(stars),
             // One-off ("Just once") sends no rrule (null); recurring sends FREQ=…
             "rrule": buildRrule().map(JSONValue.string) ?? .null,
             "dueTime": hasDueTime ? .string(DateFmt.string(dueTime, "HH:mm", .current)) : .null,
@@ -1306,10 +1312,9 @@ struct ChoreEditSheet: View {
             "requiresApproval": .bool(assigneeIsAdult ? false : requiresApproval),
             "requiresPhoto": .bool(requiresPhoto),
         ]
-        // Only when the household has more than one (else the backend uses its default).
-        if currencies.count > 1, let key = effectiveCurrencyKey {
-            body["rewardCurrency"] = .string(key)
-        }
+        // A currency only when the household has more than one (else the backend uses its default).
+        body.merge(Self.rewardFields(canSetReward: canSetReward, amount: stars,
+                                     currency: currencies.count > 1 ? effectiveCurrencyKey : nil)) { $1 }
         // One-offs only: create sets the instance's day, edit moves it. The server defaults
         // to household-local today if omitted and ignores it for recurring chores.
         if freq == "once" {
