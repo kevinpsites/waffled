@@ -58,6 +58,10 @@ struct WaffledAPI: Sendable {
     enum APIError: Error {
         case http(Int, String)
         case invalidServerURL
+        var isNotFound: Bool {
+            if case .http(404, _) = self { return true }
+            return false
+        }
         /// True for the 422 a photo-required chore returns when completed without proof
         /// (`{ error: "ProofRequired" }`) — lets the capture flow prompt for a photo.
         var isProofRequired: Bool {

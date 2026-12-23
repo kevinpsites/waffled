@@ -141,6 +141,69 @@ import Testing
         #expect(cards == [card("2026-09-02", "Tacos", recipeId: "r1")])
     }
 
+    // MARK: running it
+
+    /// One night that won't save doesn't stop the others, and the weeks that did change still
+    /// get their shopping. The caller learns which nights to keep on screen.
+    @MainActor
+    @Test func aFailedNightIsReportedAndTheRestStillSave() async {
+        let ops = MealPlanApply.month(
+            suggestions: ["2026-09-02", "2026-09-09"].map { card($0, "Dish \($0)") },
+            plannedDates: ["2026-09-16"], dirty: [], skipped: ["2026-09-16"], firstDay: .sunday
+        )
+        var sent: [MealPlanApply.Op] = []
+        let result = await MealPlanApply.run(ops) { op in
+            sent.append(op)
+            return op.night != "2026-09-02"
+        }
+        #expect(result.unsaved == ["2026-09-02"])
+        #expect(result.saved == ["2026-09-09", "2026-09-16"])
+        #expect(sent == ops)
+    }
+
+    /// Nothing changed, so rebuilding would only un-tick a shopper's list.
+    @MainActor
+    @Test func whenNothingSavesNoListIsRebuilt() async {
+        let ops = MealPlanApply.week(suggestions: [card("2026-09-07", "Dish")], firstDay: .monday)
+        var sent: [MealPlanApply.Op] = []
+        let result = await MealPlanApply.run(ops) { op in sent.append(op); return false }
+        #expect(result.unsaved == ["2026-09-07"])
+        #expect(rebuilds(sent).isEmpty)
+    }
+
+    /// The connection drops halfway: a night saves, then another and every rebuild fail.
+    /// Trying again sends only the unsaved night, but the saved one's week is still owed.
+    @MainActor
+    @Test func aRebuildThatFailedIsOwedToTheNextTry() async {
+        let first = MealPlanApply.week(suggestions: ["2026-09-07", "2026-09-14"].map { card($0, "Dish") }, firstDay: .monday)
+        let result = await MealPlanApply.run(first) { $0.night == "2026-09-07" }
+        #expect(result.unbuilt == ["2026-09-07", "2026-09-14"])
+
+        let retry = MealPlanApply.week(suggestions: [card("2026-09-14", "Dish")], firstDay: .monday)
+        var sent: [MealPlanApply.Op] = []
+        let again = await MealPlanApply.run(retry, owed: result.unbuilt) { op in sent.append(op); return true }
+        #expect(rebuilds(sent).sorted() == ["2026-09-07", "2026-09-14"])
+        #expect(again.unbuilt.isEmpty)
+    }
+
+    /// A list that didn't rebuild isn't a night that didn't save.
+    @MainActor
+    @Test func aFailedRebuildIsNotAnUnsavedNight() async {
+        let ops = MealPlanApply.week(suggestions: [card("2026-09-07", "Dish")], firstDay: .monday)
+        let result = await MealPlanApply.run(ops) { $0.night != nil }
+        #expect(result.unsaved.isEmpty)
+    }
+
+    @Test func theNoticeCountsTheNights() {
+        #expect(MealPlanApply.unsavedNotice(1) == "One night didn’t save. Check your connection and try again.")
+        #expect(MealPlanApply.unsavedNotice(3) == "3 nights didn’t save. Check your connection and try again.")
+    }
+
+    @Test func onlyA404MeansTheNightWasAlreadyEmpty() {
+        #expect(WaffledAPI.APIError.http(404, "").isNotFound)
+        #expect(!WaffledAPI.APIError.http(500, "").isNotFound)
+    }
+
     // MARK: week
 
     /// A week of planning is usually one grocery week — but the planner grid snaps to the

@@ -869,9 +869,12 @@ final class SyncManager {
         return ok
     }
 
-    /// Clear a planned meal slot; bumps `mealsRev`.
+    /// Clear a planned meal slot; bumps `mealsRev`. A slot that was already empty counts.
     func clearMealPlan(date: String, mealType: String) async -> Bool {
-        let ok = await restCommit { try await api.clearMeal(date: date, mealType: mealType) }
+        let ok = await restCommit {
+            do { try await api.clearMeal(date: date, mealType: mealType) }
+            catch let error as WaffledAPI.APIError where error.isNotFound {}
+        }
         if ok { mealsRev += 1 }
         return ok
     }
@@ -895,20 +898,20 @@ final class SyncManager {
 
     /// Execute one step of a planner apply. The sheets hand over a `MealPlanApply`, so which
     /// nights are written and which weeks rebuilt is decided (and tested) in one place.
-    func perform(_ op: MealPlanApply.Op) async {
+    func perform(_ op: MealPlanApply.Op) async -> Bool {
         switch op {
         case let .set(date, mealType, recipeId, title, cookPersonId):
-            _ = await setMealPlan(date: date, mealType: mealType, recipeId: recipeId, title: title,
-                                  cookPersonId: cookPersonId)
+            return await setMealPlan(date: date, mealType: mealType, recipeId: recipeId, title: title,
+                                     cookPersonId: cookPersonId)
         case let .placeholder(date, mealType, kind, title, detail, cookPersonId):
-            _ = await setMealPlan(date: date, mealType: mealType, recipeId: nil, title: title,
-                                  cookPersonId: cookPersonId, placeholder: (kind: kind, detail: detail))
+            return await setMealPlan(date: date, mealType: mealType, recipeId: nil, title: title,
+                                     cookPersonId: cookPersonId, placeholder: (kind: kind, detail: detail))
         case let .schedulePlate(mealId, date, mealType, cookPersonId):
-            _ = await scheduleMealPlan(mealId: mealId, date: date, mealType: mealType, cookPersonId: cookPersonId)
+            return await scheduleMealPlan(mealId: mealId, date: date, mealType: mealType, cookPersonId: cookPersonId)
         case let .clear(date, mealType):
-            _ = await clearMealPlan(date: date, mealType: mealType)
+            return await clearMealPlan(date: date, mealType: mealType)
         case let .rebuild(weekStart):
-            await rebuildGroceryFromWeek(weekStart: weekStart)
+            return await rebuildGroceryFromWeek(weekStart: weekStart)
         }
     }
 

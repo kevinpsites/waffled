@@ -25,6 +25,38 @@ enum MealPlanApply {
         case schedulePlate(mealId: String, date: String, mealType: String, cookPersonId: String? = nil)
         case clear(date: String, mealType: String)
         case rebuild(weekStart: String)
+
+        /// The night this writes; nil for a grocery rebuild.
+        var night: String? {
+            switch self {
+            case let .set(date, _, _, _, _), let .placeholder(date, _, _, _, _, _),
+                 let .schedulePlate(_, date, _, _), let .clear(date, _): return date
+            case .rebuild: return nil
+            }
+        }
+    }
+
+    /// Send an apply. A night that fails doesn't stop the rest; the sheet keeps the unsaved
+    /// ones on screen to try again, and passes `unbuilt` back as `owed` so a saved night's
+    /// week still gets its list. A failed rebuild alone never counts as unsaved.
+    @MainActor
+    static func run(_ ops: [Op], owed: Set<String> = [], perform: (Op) async -> Bool) async
+        -> (saved: Set<String>, unsaved: Set<String>, unbuilt: Set<String>) {
+        var saved: Set<String> = [], unsaved: Set<String> = [], weeks = owed
+        for op in ops {
+            guard let night = op.night else {
+                if case .rebuild(let week) = op, !saved.isEmpty { weeks.insert(week) }
+                continue
+            }
+            if await perform(op) { saved.insert(night) } else { unsaved.insert(night) }
+        }
+        var unbuilt: Set<String> = []
+        for week in weeks.sorted() where !(await perform(.rebuild(weekStart: week))) { unbuilt.insert(week) }
+        return (saved, unsaved, unbuilt)
+    }
+
+    static func unsavedNotice(_ nights: Int) -> String {
+        "\(nights == 1 ? "One night" : "\(nights) nights") didn’t save. Check your connection and try again."
     }
 
     /// What a picker handed back for one slot.

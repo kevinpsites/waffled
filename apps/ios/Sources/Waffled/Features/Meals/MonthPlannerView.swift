@@ -58,7 +58,7 @@ struct MonthPlannerView: View {
             PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),
                             mealType: target.mealType, current: current.map(PlanSlotPick.Current.init), recipes: recipes,
                             onClear: current == nil ? nil : {
-                                Task { _ = await sync.clearMealPlan(date: target.date, mealType: target.mealType); await load() }
+                                remove(target.date)
                             }) { plan($0, target.date, target.mealType) }
         }
         .sheet(item: $markingCooked) { e in
@@ -83,7 +83,7 @@ struct MonthPlannerView: View {
             }
             Button("Change") { picking = .init(date: e.date, mealType: "dinner", change: true) }
             Button("Remove", role: .destructive) {
-                Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() }
+                remove(e.date)
             }
         }
     }
@@ -349,7 +349,7 @@ struct MonthPlannerView: View {
             reroll: { pick in nightWrite(e, pick, failure: "Couldn't reroll that. Try again.") { await PlanCommands.reroll(e, pick) } },
             toggleLock: { pick in nightWrite(e, pick, failure: "Couldn't change that lock. Try again.") { await PlanCommands.toggleLock(e, pick) } },
             change: { picking = .init(date: e.date, mealType: "dinner", change: true) },
-            remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() } },
+            remove: { remove(e.date) },
             swap: { pick in swappingPick = PlanPickSwap(entry: e, pick: pick) })
     }
 
@@ -398,8 +398,21 @@ struct MonthPlannerView: View {
     }
 
     private func plan(_ choice: PlanSlotPick.Choice, _ date: String, _ mealType: String) {
+        message = nil
         Task {
-            await sync.perform(choice.write(date: date, mealType: mealType))
+            if !(await sync.perform(choice.write(date: date, mealType: mealType))) {
+                message = "Couldn't plan that dinner. Check your connection and try again."
+            }
+            await load()
+        }
+    }
+
+    private func remove(_ date: String) {
+        message = nil
+        Task {
+            if !(await sync.clearMealPlan(date: date, mealType: "dinner")) {
+                message = "Couldn't remove that dinner. Check your connection and try again."
+            }
             await load()
         }
     }

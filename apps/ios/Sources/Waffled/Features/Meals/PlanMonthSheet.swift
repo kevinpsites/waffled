@@ -59,6 +59,10 @@ struct PlanMonthSheet: View {
     @State private var errorMessage: String?
     @State private var notice: String?
     @State private var applying = false
+    /// Nights the last save didn't reach, said above the button that tries again.
+    @State private var applyError: String?
+    /// Grocery weeks that save left unbuilt; the next one builds them.
+    @State private var owedWeeks: Set<String> = []
     @State private var dragOverDate: String?              // review card under a drag
 
     private let api = WaffledAPI()
@@ -395,11 +399,17 @@ struct PlanMonthSheet: View {
     }
 
     private var applyBar: some View {
-        PlanApplyBar(isBusy: applying,
-                     isInactive: suggestions.isEmpty,
-                     isDisabled: suggestions.isEmpty || applying || redrafting,
-                     label: applying ? "Saving…" : "Save month & build list") {
-            Task { await apply() }
+        VStack(spacing: 8) {
+            if let applyError {
+                DismissibleErrorBanner(message: applyError) { withAnimation { self.applyError = nil } }
+                    .padding(.horizontal, 16)
+            }
+            PlanApplyBar(isBusy: applying,
+                         isInactive: suggestions.isEmpty,
+                         isDisabled: suggestions.isEmpty || applying || redrafting,
+                         label: applying ? "Saving…" : "Save month & build list") {
+                Task { await apply() }
+            }
         }
     }
 
@@ -488,16 +498,25 @@ struct PlanMonthSheet: View {
 
     private func apply() async {
         applying = true
+        applyError = nil
         // What to send is decided in MealPlanApply and tested there — which weeks a month
         // touches, that a rebuild covers only ONE of them, and that rebuilds follow every
         // write. This is deliberately just the executor: with the derivation inline here it
         // was untestable, and a revert to a single rebuild call went unnoticed.
-        for op in MealPlanApply.month(suggestions: suggestions, plannedDates: plannedDates,
+        let ops = MealPlanApply.month(suggestions: suggestions, plannedDates: plannedDates,
                                       dirty: dirty, skipped: skipped,
-                                      firstDay: sync.householdWeekStart) {
-            await sync.perform(op)
-        }
+                                      firstDay: sync.householdWeekStart)
+        let result = await MealPlanApply.run(ops, owed: owedWeeks) { await sync.perform($0) }
         applying = false
+        owedWeeks = result.unbuilt
+        guard result.unsaved.isEmpty else {
+            // What landed is the plan now, so trying again sends only the nights that failed.
+            let shown = Set(suggestions.map(\.date))
+            plannedDates = plannedDates.union(result.saved.intersection(shown)).subtracting(result.saved.subtracting(shown))
+            dirty.subtract(result.saved)
+            applyError = MealPlanApply.unsavedNotice(result.unsaved.count)
+            return
+        }
         onApplied()
         dismiss()
     }
