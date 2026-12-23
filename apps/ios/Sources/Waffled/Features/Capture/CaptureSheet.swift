@@ -326,8 +326,8 @@ struct CaptureSheet: View {
                          mutateArgString("time").flatMap(mutateTimeLabel)].compactMap { $0 }
             return parts.isEmpty ? "" : "→ " + parts.joined(separator: " · ")
         case "log":
-            if let n = mutateArgNumber("hours") { return "+\(trimNum(n)) hours" }
-            if let n = mutateArgNumber("minutes") { return "+\(trimNum(n)) minutes" }
+            if let n = mutateArgNumber("hours") { return "+\(trimNum(n))\(GoalUnit.suffix("hours", for: n))" }
+            if let n = mutateArgNumber("minutes") { return "+\(trimNum(n))\(GoalUnit.suffix("minutes", for: n))" }
             if let n = mutateArgNumber("amount") { return "+\(trimNum(n))" }
             return ""
         case "reassign":

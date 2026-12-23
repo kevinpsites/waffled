@@ -95,7 +95,7 @@ struct WeekHeatmapView: View {
             }
 
             (Text(GoalViewFmt.num(weekTotal)).font(WF.serif(15, .semibold)).foregroundStyle(WF.ink)
-                + Text(ctx.goal.unit.map { " \($0)" } ?? "").font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink2)
+                + Text(GoalUnit.suffix(ctx.goal.unit, for: weekTotal)).font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink2)
                 + Text(" this week").font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink2)
                 + (prevWeekTotal > 0 || weekTotal > 0
                     ? Text(" · \(delta >= 0 ? "+" : "")\(GoalViewFmt.num(delta)) vs last")

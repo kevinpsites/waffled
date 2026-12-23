@@ -1,5 +1,47 @@
 import Foundation
 
+/// A goal's unit is one free-text plural ("hours"), so a count of one has to derive its singular.
+enum GoalUnit {
+    private static let endInIe: Set<String> = ["movies", "cookies", "calories", "smoothies", "selfies"]
+
+    static func singular(_ unit: String) -> String {
+        let u = unit.lowercased()
+        if u.count < 2 || !u.hasSuffix("s") || u.hasSuffix("ss") || u == "series" { return unit }
+        if u.count > 4, u.hasSuffix("ies"), !endInIe.contains(u) { return unit.dropLast(3) + "y" }
+        if ["sses", "shes", "ches", "xes"].contains(where: u.hasSuffix) { return String(unit.dropLast(2)) }
+        return String(unit.dropLast())
+    }
+
+    /// " hours" to follow a number, " hour" when that number is one, "" with no unit. In
+    /// "2 of 10 hours", `n` is the 10.
+    static func suffix(_ unit: String?, for n: Double?) -> String {
+        guard let unit, !unit.isEmpty else { return "" }
+        return " " + (n.map { abs($0) == 1 } == true ? singular(unit) : unit)
+    }
+}
+
+enum GoalCopy {
+    static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
+
+    /// The heading over a list's remaining goals. Lists are often named "Family goals" already.
+    static func moreTitle(listName: String?) -> String {
+        let name = (listName ?? "").trimmingCharacters(in: .whitespaces)
+        if name.isEmpty { return "More goals · A–Z" }
+        return name.lowercased().hasSuffix("goals") ? "More \(name) · A–Z" : "More \(name) goals · A–Z"
+    }
+
+    /// The new-goal preview's progress line. A habit counts against its cadence, not a target.
+    static func previewProgress(goalType: String, target: String, unit: String,
+                                habitPer: String, habitPeriod: String) -> String {
+        let isHabit = goalType == "habit"
+        let number = (isHabit ? habitPer : target).trimmingCharacters(in: .whitespaces)
+        guard !number.isEmpty else { return "Just getting started" }
+        let what = isHabit ? (habitPeriod == "day" ? " today" : " this \(habitPeriod)")
+            : GoalUnit.suffix(unit.trimmingCharacters(in: .whitespaces), for: Double(number))
+        return "0 of \(number)\(what) · just getting started"
+    }
+}
+
 /// A goal that can be rendered — the fields every goal surface needs to pick its number.
 /// Both the list `Goal` and the full `GoalDetail` conform, so one helper serves both.
 protocol GoalDisplayable {
@@ -141,7 +183,7 @@ enum GoalDisplay {
         let base = "of \(fmt(target(g)))"
         if let period = periodLabel(g) { return "\(base) \(period)" }
         if g.goalType == "checklist" { return "\(base) steps" }
-        return base + (unit.map { " \($0)" } ?? "")
+        return base + GoalUnit.suffix(unit, for: target(g))
     }
 
     private static let weekDay: DateFormatter = {
@@ -160,7 +202,7 @@ enum GoalDisplay {
 
     /// "3 of 10 hours": a planned week's target against what was logged inside it.
     static func weekPlanAmount(_ t: WaffledAPI.Goal.WeekTarget, unit: String?) -> String {
-        "\(goalFmt(t.done)) of \(goalFmt(t.target))\(unit.map { " \($0)" } ?? "")"
+        "\(goalFmt(t.done)) of \(goalFmt(t.target))\(GoalUnit.suffix(unit, for: t.target))"
     }
 
     /// "This week: 3 of 10 hours", or before that week starts, "Week of Sep 21: 10 hours" — the
@@ -168,7 +210,7 @@ enum GoalDisplay {
     static func weekPlanLabel(_ t: WaffledAPI.Goal.WeekTarget, unit: String?) -> String {
         if t.current { return "This week: \(weekPlanAmount(t, unit: unit))" }
         let day = weekDay.date(from: t.weekStart).map { weekLabel.string(from: $0) } ?? t.weekStart
-        return "Week of \(day): \(goalFmt(t.target))\(unit.map { " \($0)" } ?? "")"
+        return "Week of \(day): \(goalFmt(t.target))\(GoalUnit.suffix(unit, for: t.target))"
     }
 
     static func weekTargetLabel(_ g: WaffledAPI.Goal) -> String? {

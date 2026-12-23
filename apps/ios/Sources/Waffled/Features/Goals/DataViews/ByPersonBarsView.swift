@@ -64,7 +64,7 @@ private struct FlowChips: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(goalFirstName(p.name)).font(.system(size: 12, weight: .bold)).foregroundStyle(WF.ink2)
                         (Text(GoalViewFmt.num(stats.byPerson[p.personId] ?? 0)).font(WF.serif(15, .semibold)).foregroundStyle(WF.ink)
-                            + Text(unit.map { " \($0)" } ?? "").font(.system(size: 11, weight: .semibold)).foregroundStyle(WF.ink3))
+                            + Text(GoalUnit.suffix(unit, for: stats.byPerson[p.personId] ?? 0)).font(.system(size: 11, weight: .semibold)).foregroundStyle(WF.ink3))
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 9)

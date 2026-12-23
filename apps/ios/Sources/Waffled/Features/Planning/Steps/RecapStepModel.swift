@@ -16,8 +16,7 @@ enum PlanningRecapText {
 
     /// "7 of 10 hours" — one of last week's targets against what was logged that week.
     static func targetLine(_ t: WaffledAPI.PlanningRecapWeekTarget) -> String {
-        let unit = t.unit.map { " \($0)" } ?? ""
-        return "\(goalFmt(t.done)) of \(goalFmt(t.target))\(unit)"
+        "\(goalFmt(t.done)) of \(goalFmt(t.target))\(GoalUnit.suffix(t.unit, for: t.target))"
     }
 
     /// The dinner line: "Lentil soup · Lottie". Mirrors the web's `mealLine`, including that a

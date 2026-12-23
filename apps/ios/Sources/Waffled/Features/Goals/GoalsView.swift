@@ -234,7 +234,7 @@ struct GoalsView: View {
                     }
                 }
                 if !model.more.isEmpty {
-                    SectionLabel(text: "More \(model.selectedList?.name ?? "") goals · A–Z")
+                    SectionLabel(text: GoalCopy.moreTitle(listName: model.selectedList?.name))
                         .padding(.top, 2)
                     if isKiosk {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 300, maximum: 460), spacing: 14, alignment: .top)],
@@ -345,7 +345,7 @@ struct GoalsView: View {
             AvatarStack(members: list.members, size: 30)
             VStack(alignment: .leading, spacing: 1) {
                 Text(list.name).font(WF.serif(20)).foregroundStyle(WF.ink)
-                Text("\(list.goalCount) goals · \(listSub(list))")
+                Text("\(GoalCopy.count(list.goalCount, "goal")) · \(listSub(list))")
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink3)
             }
             Spacer()
@@ -426,7 +426,7 @@ struct GoalsView: View {
                     heroPill("🌟 Spotlight · each tracks their own")
                     Text(g.title).font(WF.serif(26)).foregroundStyle(.white).lineLimit(2)
                         .minimumScaleFactor(0.7)
-                    Text(g.target.map { "\(goalFmt($0)) \(g.unit ?? "")".trimmingCharacters(in: .whitespaces) + " each" } ?? "Everyone tracks their own")
+                    Text(g.target.map { "\(goalFmt($0))\(GoalUnit.suffix(g.unit, for: $0)) each" } ?? "Everyone tracks their own")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
                     if let week = GoalDisplay.weekTargetLabel(g) {
                         Text(week).font(.system(size: 13, weight: .bold)).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
@@ -477,7 +477,7 @@ struct GoalsView: View {
                 }
             }
             .frame(height: 7)
-            Text("\(goalFmt(p.progress))\(unit.map { " \($0)" } ?? "")")
+            Text("\(goalFmt(p.progress))\(GoalUnit.suffix(unit, for: p.progress))")
                 .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
                 .frame(width: 66, alignment: .trailing).lineLimit(1).minimumScaleFactor(0.7)
         }
@@ -637,7 +637,6 @@ struct GoalLogSheet: View {
     private var durationLabel: String {
         hours > 0 && minutes > 0 ? "\(hours)h \(minutes)m" : hours > 0 ? "\(hours)h" : "\(minutes)m"
     }
-    private var unitSuffix: String { goal.unit.map { " \($0)" } ?? "" }
     private var eachAdds: Bool { goal.trackingMode == "each_tracks" }
     private var isSplit: Bool { goal.trackingMode == "shared_total" && (goal.participantMode ?? "count_once") == "split" }
     private var whoLabel: String { eachAdds ? "Who took part?" : isSplit ? "Split between" : "Who was there?" }
@@ -649,7 +648,7 @@ struct GoalLogSheet: View {
     }
     private var confirmLabel: String {
         if isHabit { return GoalDisplay.habitConfirmLabel(doneToday: blockedToday) }
-        return isTime ? "Log \(durationLabel)" : "Log \(goalFmt(logAmount))\(unitSuffix)"
+        return isTime ? "Log \(durationLabel)" : "Log \(goalFmt(logAmount))\(GoalUnit.suffix(goal.unit, for: logAmount))"
     }
     private var chips: [GoalLogChips.Chip] { GoalLogChips.chips(isHours: isHours, unit: goal.unit) }
 
@@ -799,7 +798,7 @@ struct GoalLogSheet: View {
                     stepButton("minus", disabled: max(1, amount.rounded()) <= 1) {
                         amount = max(1, amount.rounded() - 1); amountText = goalFmt(amount)
                     }
-                    Text("\(Int(max(1, amount.rounded())))\(unitSuffix)")
+                    Text("\(Int(max(1, amount.rounded())))\(GoalUnit.suffix(goal.unit, for: max(1, amount.rounded())))")
                         .font(WF.serif(22)).foregroundStyle(WF.ink).frame(minWidth: 90)
                     stepButton("plus", disabled: false) {
                         amount = amount.rounded() + 1; amountText = goalFmt(amount)
@@ -1786,8 +1785,8 @@ struct GoalCreateSheet: View {
         let u = unitOrDefault
         let pre: String, bold: String, post: String
         switch k {
-        case "full":  (pre, bold, post) = ("2 people, 1 \(singular(u)) each → ", "+2 \(u)", "")
-        case "split": (pre, bold, post) = ("1 \(singular(u)) together, 2 people → ", "+1 \(singular(u))", ", ½ each")
+        case "full":  (pre, bold, post) = ("2 people, 1 \(GoalUnit.singular(u)) each → ", "+2 \(u)", "")
+        case "split": (pre, bold, post) = ("1 \(GoalUnit.singular(u)) together, 2 people → ", "+1 \(GoalUnit.singular(u))", ", ½ each")
         case "each":  (pre, bold, post) = ("\(participantCount) at once → ", "+\(participantCount)", " (one each)")
         default:      (pre, bold, post) = ("\(participantCount) at once → ", "+1", ", they’re just who came")
         }
@@ -1808,9 +1807,9 @@ struct GoalCreateSheet: View {
         let icon: String, lead: String, delta: String, tail: String
         if goalType == "total" {
             if countChoice == "split" {
-                (icon, lead, delta, tail) = ("🌳", "\(two.isEmpty ? "Two people" : two), 1 \(singular(u)) outside together → total ", "+1 \(singular(u))", ", ½ each.")
+                (icon, lead, delta, tail) = ("🌳", "\(two.isEmpty ? "Two people" : two), 1 \(GoalUnit.singular(u)) outside together → total ", "+1 \(GoalUnit.singular(u))", ", ½ each.")
             } else {
-                (icon, lead, delta, tail) = ("🌳", "\(two.isEmpty ? "Two people" : two), 1 \(singular(u)) each → total ", "+2 \(u)", ".")
+                (icon, lead, delta, tail) = ("🌳", "\(two.isEmpty ? "Two people" : two), 1 \(GoalUnit.singular(u)) each → total ", "+2 \(u)", ".")
             }
         } else {
             if countChoice == "once" {
@@ -1838,7 +1837,6 @@ struct GoalCreateSheet: View {
         let u = unit.trimmingCharacters(in: .whitespaces)
         return u.isEmpty ? (goalType == "total" ? "hr" : "visit") : u
     }
-    private func singular(_ u: String) -> String { (u.count > 1 && u.hasSuffix("s")) ? String(u.dropLast()) : u }
 
     private var categoryChips: some View {
         ChipFlow(spacing: 8, lineSpacing: 8) {
@@ -2098,7 +2096,8 @@ struct GoalCreateSheet: View {
             }
             if !isChecklist {
                 Capsule().fill(WF.panel).frame(height: 9).padding(.top, 18)
-                Text("0 of \(target) \(unit.trimmingCharacters(in: .whitespaces)) · just getting started")
+                Text(GoalCopy.previewProgress(goalType: goalType, target: target, unit: unit,
+                                              habitPer: habitPer, habitPeriod: habitPeriod))
                     .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(WF.ink2).padding(.top, 9)
             }
         }
@@ -2326,7 +2325,6 @@ struct GoalEntryEditSheet: View {
     private var locked: Bool { entry.editable == false }
     private var numeric: Bool { !locked && (goalType == "total" || goalType == "count") }
     private var showWho: Bool { !locked && participants.count > 1 }
-    private var unitSuffix: String { unit.map { " \($0)" } ?? "" }
     private var logAmount: Double { isCount ? max(1, amount.rounded()) : amount }
     private var isKiosk: Bool { DeviceExperience.current == .kiosk }
 
@@ -2356,7 +2354,7 @@ struct GoalEntryEditSheet: View {
                             if isCount {
                                 HStack(spacing: 18) {
                                     stepBtn("minus", disabled: max(1, amount.rounded()) <= 1) { amount = max(1, amount.rounded() - 1) }
-                                    Text("\(Int(max(1, amount.rounded())))\(unitSuffix)").font(WF.serif(22)).foregroundStyle(WF.ink).frame(minWidth: 90)
+                                    Text("\(Int(max(1, amount.rounded())))\(GoalUnit.suffix(unit, for: max(1, amount.rounded())))").font(WF.serif(22)).foregroundStyle(WF.ink).frame(minWidth: 90)
                                     stepBtn("plus", disabled: false) { amount = amount.rounded() + 1 }
                                     Spacer(minLength: 0)
                                 }
@@ -2788,7 +2786,7 @@ struct GoalDetailView: View {
                 HStack(spacing: 4) {
                     Text("THIS WEEK").font(.system(size: 9, weight: .heavy)).tracking(0.5).foregroundStyle(.white.opacity(0.8))
                     Text(currentPlan.map { GoalDisplay.weekPlanAmount($0, unit: unit) }
-                         ?? "\(goalFmt(model.detail?.thisWeek ?? 0))\(unit.map { " \($0)" } ?? "")")
+                         ?? "\(goalFmt(model.detail?.thisWeek ?? 0))\(GoalUnit.suffix(unit, for: model.detail?.thisWeek ?? 0))")
                         .font(.system(size: 12, weight: .heavy)).foregroundStyle(.white)
                 }
                 ForEach(laterPlans, id: \.weekStart) { t in
@@ -2879,7 +2877,7 @@ struct GoalDetailView: View {
                                 Text(log.note?.isEmpty == false ? log.note! : "Logged progress")
                                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink).lineLimit(1)
                                 Spacer(minLength: 6)
-                                Text("+\(goalFmt(log.amount))\(unit.map { " \($0)" } ?? "")")
+                                Text("+\(goalFmt(log.amount))\(GoalUnit.suffix(unit, for: log.amount))")
                                     .font(.system(size: 13, weight: .bold)).foregroundStyle(FamilyColor.person3.solid)
                                 if canEditEntries {
                                     Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(WF.ink3)

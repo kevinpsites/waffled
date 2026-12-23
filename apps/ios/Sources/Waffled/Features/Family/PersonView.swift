@@ -533,7 +533,7 @@ struct PersonView: View {
                                     .background(c.opacity(0.14)).clipShape(Capsule())
                             }
                             Spacer(minLength: 6)
-                            Text("\(fmt(g.progress))/\(fmt(g.target))\(g.unit.map { " \($0)" } ?? "")")
+                            Text("\(fmt(g.progress))/\(fmt(g.target))\(GoalUnit.suffix(g.unit, for: g.target))")
                                 .font(.system(size: 12.5, weight: .bold)).foregroundStyle(WF.ink2).lineLimit(1)
                         }
                         ProgressBar(value: Double(g.pct ?? 0) / 100, tint: c, track: WF.hair)
