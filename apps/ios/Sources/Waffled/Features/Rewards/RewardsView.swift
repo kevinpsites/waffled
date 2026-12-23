@@ -1254,7 +1254,7 @@ struct RedeemShopSheet: View {
             .padding(.horizontal, 14).padding(.vertical, 7).background(WF.panel).clipShape(Capsule())
             Text("\(balance) \(sym) → \(left) \(sym) left").font(.system(size: 14, weight: .semibold)).foregroundStyle(WF.ink3)
             if reward.requiresApproval {
-                Label("Mom & Dad will get a ping to approve", systemImage: "checkmark.circle.fill")
+                Label("A parent will get a ping to approve", systemImage: "checkmark.circle.fill")
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink2)
                     .padding(.horizontal, 12).padding(.vertical, 8).background(WF.panel).clipShape(Capsule())
             }
@@ -1302,7 +1302,7 @@ struct ShopCelebrationView: View {
             .padding(.top, 30)
             Text("\(reward.title) unlocked! 🎉").font(WF.serif(24)).foregroundStyle(WF.ink).multilineTextAlignment(.center)
             Text("\(balanceBefore) \(sym) → \(left) \(sym) left").font(.system(size: 14, weight: .semibold)).foregroundStyle(WF.ink3)
-            Label(pending ? "We told Mom & Dad — enjoy!" : "Enjoy!", systemImage: "checkmark.circle.fill")
+            Label(pending ? "We told a parent — enjoy!" : "Enjoy!", systemImage: "checkmark.circle.fill")
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.primary)
                 .padding(.horizontal, 12).padding(.vertical, 8).background(WF.primary.opacity(0.12)).clipShape(Capsule())
             Spacer(minLength: 0)
