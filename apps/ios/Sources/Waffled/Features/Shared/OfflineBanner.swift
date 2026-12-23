@@ -18,7 +18,7 @@ struct OfflineBanner: View {
     var body: some View {
         Group {
             if gate.isShowingBanner {
-                bar(icon: "wifi.slash", bg: WF.ink2, text: sync.pendingUploads > 0
+                bar(icon: "wifi.slash", fg: Self.offlineColors.fg, bg: Self.offlineColors.bg, text: sync.pendingUploads > 0
                     ? "Offline · \(changeCount) saved, will sync when you're back"
                     : "Offline · showing your saved data")
             } else if sync.pendingUploads > 0 {
@@ -56,13 +56,15 @@ struct OfflineBanner: View {
         "\(sync.pendingUploads) change\(sync.pendingUploads == 1 ? "" : "s")"
     }
 
-    private func bar(icon: String, bg: Color, text: String) -> some View {
+    static let offlineColors = (fg: WF.onInk, bg: WF.ink2)
+
+    private func bar(icon: String, fg: Color = .white, bg: Color, text: String) -> some View {
         HStack(spacing: 7) {
             Image(systemName: icon).font(.system(size: 12, weight: .bold))
             Text(text).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
             Spacer(minLength: 0)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(fg)
         .padding(.horizontal, 16).padding(.vertical, 7)
         .frame(maxWidth: .infinity)
         .background(bg)

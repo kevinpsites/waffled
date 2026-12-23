@@ -80,7 +80,7 @@ struct JarView: View {
             }
             .frame(width: 48, height: 60)
             .overlay(Text("\(Int(f))%").font(.system(size: 13, weight: .heavy))
-                .foregroundStyle(f > 55 ? .white : WF.ink))
+                .foregroundStyle(f > 55 ? .white : WF.inkOnWhite))
             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(Color(white: 0.88), lineWidth: 2.5))
@@ -793,7 +793,7 @@ struct RewardShopView: View {
                     Text(cur?.symbol ?? "★").font(.system(size: 11))
                     Text("\(r.cost)").font(.system(size: 12, weight: .heavy))
                 }
-                .foregroundStyle(WF.ink)
+                .foregroundStyle(WF.inkOnWhite)
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background(.white).clipShape(Capsule())
                 .padding(7)
@@ -801,7 +801,7 @@ struct RewardShopView: View {
             .overlay(alignment: .bottomTrailing) {
                 if canManage, let onEdit {
                     Button { onEdit(r) } label: {
-                        Image(systemName: "pencil").font(.system(size: 12, weight: .bold)).foregroundStyle(WF.ink2)
+                        Image(systemName: "pencil").font(.system(size: 12, weight: .bold)).foregroundStyle(WF.inkOnWhite)
                             .frame(width: 28, height: 28).background(.white.opacity(0.9)).clipShape(Circle())
                     }
                     .buttonStyle(.plain).padding(6)
