@@ -88,6 +88,21 @@ import Testing
     }
 }
 
+@Suite struct RecipeEditorImportTests {
+    @Test func anImportedStepKeepsItsTimer() throws {
+        let p = try WaffledAPI.decoder.decode(WaffledAPI.ParsedRecipe.self, from: Data("""
+        {"recipe":{"title":"Rice"},"ingredients":[{"name":"rice","amount":2,"unit":"cups"}],
+         "steps":[{"instruction":"Simmer","ingredients":["2 cups rice"],"timerSeconds":1080},
+                  {"instruction":"Fluff","ingredients":[],"timerSeconds":null},
+                  {"instruction":"Serve"}]}
+        """.utf8))
+        let ings = p.ingredients.map { EditIng(parsed: $0) }
+        let steps = p.steps.map { EditStep(parsed: $0, ings: ings) }
+        #expect(steps.map(\.timerSeconds) == [1080, nil, nil])
+        #expect(steps[0].picks.map(\.amount) == ["2 cups"])
+    }
+}
+
 @Suite struct RecipeEditorSourceTests {
     @Test func anEditSendsTheSourceOnlyWhenChanged() {
         #expect(RecipeEditLogic.sourceFields(creating: false, source: "NYT Cooking", loaded: "NYT Cooking") == [:])

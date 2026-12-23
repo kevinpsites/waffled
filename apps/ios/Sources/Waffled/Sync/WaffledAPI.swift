@@ -688,7 +688,7 @@ struct WaffledAPI: Sendable {
         struct Ing: Decodable, Sendable {
             let name: String; let amount: Double?; let unit: String?; let prepNote: String?; let section: String?
         }
-        struct Step: Decodable, Sendable { let instruction: String; let ingredients: [String]? }
+        struct Step: Decodable, Sendable { let instruction: String; let ingredients: [String]?; let timerSeconds: Int? }
         let recipe: Meta; let ingredients: [Ing]; let steps: [Step]
     }
     func parseRecipeMarkdown(_ markdown: String) async throws -> ParsedRecipe {

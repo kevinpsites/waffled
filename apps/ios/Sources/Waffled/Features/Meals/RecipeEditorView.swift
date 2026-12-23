@@ -324,7 +324,7 @@ struct RecipeEditorView: View {
         if let s = p.recipe.sourceName, !s.isEmpty { source = s }
         let editIngs = p.ingredients.map { EditIng(parsed: $0) }
         ings = editIngs.isEmpty ? [EditIng()] : editIngs
-        let editSteps = p.steps.map { EditStep(instruction: $0.instruction, ingredientLines: $0.ingredients ?? [], ings: editIngs) }
+        let editSteps = p.steps.map { EditStep(parsed: $0, ings: editIngs) }
         steps = editSteps.isEmpty ? [EditStep()] : editSteps
     }
 
@@ -1067,6 +1067,10 @@ struct EditStep: Identifiable, Equatable {
     init(_ dto: WaffledAPI.RecipeStepDTO, ings: [EditIng]) {
         self.init(instruction: dto.instruction, ingredientLines: dto.ingredients, ings: ings,
                   timerSeconds: dto.timerSeconds)
+    }
+    init(parsed p: WaffledAPI.ParsedRecipe.Step, ings: [EditIng]) {
+        self.init(instruction: p.instruction, ingredientLines: p.ingredients ?? [], ings: ings,
+                  timerSeconds: p.timerSeconds)
     }
     /// Seed a step from saved/parsed data — match each "amount name" line back to an
     /// ingredient (best effort) so the per-step amount stays editable; unmatched lines
