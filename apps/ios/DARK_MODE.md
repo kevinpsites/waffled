@@ -137,6 +137,7 @@ from the source of truth: primary .18, ai .20, success/danger/warn/info .18–.2
 | ink | `#1D1D1F` | `#F3EEE4` |
 | ink-2 | `#6B6B70` | `#ADA69A` |
 | ink-3 | `#A6A29B` | `#726B5E` |
+| ink-on-white (iOS `WF.inkOnWhite`: text on a fill that stays white, e.g. reward price pill, savings jar) | `#1D1D1F` | same (fixed) |
 | hair | ink @ .08 | white @ .10 |
 | hair-2 | ink @ .045 | white @ .06 |
 | line | ink @ .18 | white @ .18 |

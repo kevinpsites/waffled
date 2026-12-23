@@ -909,15 +909,13 @@ final class SyncManager {
     /// redemption came straight back as "already decided", so a redemption that HAD succeeded
     /// reported failure, and an approval-required reward was walked past the parent queue.
     /// Bumps `rewardsRev`. Returns false on refusal; the reason surfaces via `lastError`.
-    @discardableResult
-    func giveReward(rewardId: String, personId: String) async -> Bool {
+    func giveReward(rewardId: String, personId: String) async throws {
         do {
             _ = try await api.redeemReward(rewardId: rewardId, personId: personId)
             rewardsRev += 1
-            return true
         } catch {
             lastError = String(describing: error)
-            return false
+            throw error
         }
     }
 

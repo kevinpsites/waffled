@@ -92,6 +92,8 @@ struct JarView: View {
 enum RedeemOffer: Equatable { case unavailable, offer, sending, waiting }
 
 enum RewardSpending {
+    static let waitingText = "⏳ Waiting for a parent’s OK"
+
     /// Spending your own balance is yours to decide; spending someone else's needs
     /// reward.manage. The server enforces the same rule.
     static func maySpend(personId: String, currentPersonId: String?, canManageRewards: Bool) -> Bool {
@@ -101,6 +103,10 @@ enum RewardSpending {
     /// A trade spends from a balance, so it follows the same rule as a redeem.
     static func offersTrade(hasConversions: Bool, maySpend: Bool) -> Bool { hasConversions && maySpend }
 
+    static func failureText(_ error: Error) -> String {
+        APIErrorText.message(for: error, fallback: "That didn't go through. Check your connection and try again.")
+    }
+
     static func redeemOffer(rewardId: String, maySpend: Bool, affordable: Bool,
                             pending: Set<String>?, sending: Bool) -> RedeemOffer {
         guard maySpend else { return .unavailable }
@@ -108,6 +114,51 @@ enum RewardSpending {
         guard let pending else { return .unavailable }
         if pending.contains(rewardId) { return .waiting }
         return affordable ? .offer : .unavailable
+    }
+}
+
+/// Asking for rewards: what is still waiting for a parent, and sending one request at a time.
+/// Shared by the reward shop and a person's page.
+@MainActor
+@Observable
+final class RewardRequests {
+    /// nil means not known, which offers no Redeem.
+    private var pending: [WaffledAPI.RewardRedemption]?
+    private(set) var sending = false
+    private var generation = 0
+    private let fetchPending: () async throws -> [WaffledAPI.RewardRedemption]
+
+    init(fetchPending: @escaping () async throws -> [WaffledAPI.RewardRedemption] = {
+        try await WaffledAPI().redemptions(status: "pending")
+    }) { self.fetchPending = fetchPending }
+
+    func pendingRewardIds(for personId: String) -> Set<String>? {
+        pending.map { Set($0.filter { $0.personId == personId }.map(\.rewardId)) }
+    }
+
+    func load() async {
+        generation += 1
+        let mine = generation
+        let rows = try? await fetchPending()
+        if mine == generation { pending = rows }
+    }
+
+    /// nil when a request is already on its way. Busy from the tap itself, not from when the
+    /// task first runs, and until `then` returns: that is where the caller shows the outcome
+    /// (nil, or why it failed) and reloads the balance the next offer depends on.
+    @discardableResult
+    func redeem(_ give: @escaping () async throws -> Void,
+                then: @escaping (String?) async -> Void) -> Task<Void, Never>? {
+        guard !sending else { return nil }
+        sending = true
+        return Task {
+            var failure: String?
+            do { try await give() } catch { failure = RewardSpending.failureText(error) }
+            pending = nil
+            await then(failure)
+            await load()
+            sending = false
+        }
     }
 }
 
@@ -170,7 +221,7 @@ struct SavingTowardCard: View {
                             .buttonStyle(.plain).disabled(redeem == .sending)
                             .opacity(redeem == .sending ? 0.6 : 1)
                     case .waiting:
-                        Text("⏳ Waiting for a parent’s OK")
+                        Text(RewardSpending.waitingText)
                             .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
                             .multilineTextAlignment(.center).frame(maxWidth: 110)
                     case .unavailable: EmptyView()
@@ -553,7 +604,7 @@ struct RewardShopView: View {
     @State private var redeemFor: WaffledAPI.Reward?     // redeem-confirm sheet
     @State private var celebrate: Celebrated?            // success sheet
     @State private var redeemError: String?             // a refused/failed redeem
-    @State private var giving = false
+    @State private var requests = RewardRequests()
     @State private var showSavingPicker = false
     @State private var showTrade = false
 
@@ -600,9 +651,9 @@ struct RewardShopView: View {
         .sheet(item: $redeemFor) { r in
             RedeemShopSheet(reward: r, category: ShopCategory.of(r.category),
                             currency: model.currency(r.currency), balance: balance(r.currency),
-                            busy: giving,
+                            busy: requests.sending,
                             onCancel: { redeemFor = nil },
-                            onConfirm: { Task { await redeem(r) } })
+                            onConfirm: { redeem(r) })
                 .presentationDetents([.height(440)])
         }
         .alert("Couldn't redeem", isPresented: Binding(
@@ -810,7 +861,12 @@ struct RewardShopView: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text(r.title).font(.system(size: 15, weight: .bold)).foregroundStyle(WF.ink).lineLimit(1)
                 Text(cat.label.uppercased()).font(.system(size: 10, weight: .heavy)).tracking(0.5).foregroundStyle(WF.ink3)
-                if can && maySpend {
+                let offer = redeemOffer(r)
+                if offer == .waiting {
+                    Text(RewardSpending.waitingText)
+                        .font(.system(size: 11, weight: .bold)).foregroundStyle(WF.ink2)
+                        .padding(.top, 2)
+                } else if offer == .offer || offer == .sending {
                     Button { redeemFor = r } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "star.fill").font(.system(size: 11, weight: .bold))
@@ -819,14 +875,14 @@ struct RewardShopView: View {
                         .foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 9)
                         .background(WF.primary).clipShape(Capsule())
                     }
-                    .buttonStyle(.plain).disabled(giving)
-                } else if can {
+                    .buttonStyle(.plain).disabled(offer == .sending)
+                } else if can && !maySpend {
                     // Affordable, but not yours to spend — say who can, rather than
                     // offering a button the server would refuse. Mirrors the web shop.
                     Text("Ask a parent to redeem for \(shopFirstName)")
                         .font(.system(size: 11, weight: .semibold)).foregroundStyle(WF.ink3)
                         .padding(.top, 2)
-                } else {
+                } else if !can {
                     VStack(alignment: .leading, spacing: 4) {
                         ZStack(alignment: .leading) {
                             Capsule().fill(WF.panel).frame(height: 6)
@@ -847,9 +903,16 @@ struct RewardShopView: View {
     }
 
     private func reload() async {
+        async let pending: () = requests.load()
         await model.load()
         overview = try? await api.personOverview(id: personId)
         conversions = (try? await api.conversions()) ?? []
+        await pending
+    }
+
+    private func redeemOffer(_ r: WaffledAPI.Reward) -> RedeemOffer {
+        RewardSpending.redeemOffer(rewardId: r.id, maySpend: maySpend, affordable: affordable(r),
+                                   pending: requests.pendingRewardIds(for: personId), sending: requests.sending)
     }
 
     private var maySpend: Bool {
@@ -860,22 +923,17 @@ struct RewardShopView: View {
         (overview?.person.name).flatMap { $0.split(separator: " ").first.map(String.init) } ?? "them"
     }
 
-    private func redeem(_ r: WaffledAPI.Reward) async {
-        giving = true
+    private func redeem(_ r: WaffledAPI.Reward) {
         let before = balance(r.currency)
-        let ok = await sync.giveReward(rewardId: r.id, personId: personId)
-        giving = false
-        redeemFor = nil
-        // Celebrating regardless of the result meant a refused redeem — no permission,
-        // offline, or the balance moving underneath us — still played the confetti and
-        // told the family they'd got a reward the server never granted.
-        guard ok else {
-            redeemError = "That didn't go through. Check your connection and try again."
-            return
+        requests.redeem {
+            try await sync.giveReward(rewardId: r.id, personId: personId)
+        } then: { failure in
+            redeemFor = nil
+            try? await Task.sleep(for: .milliseconds(350))   // let the confirm sheet dismiss first
+            if let failure { redeemError = failure }
+            else { celebrate = Celebrated(reward: r, pending: r.requiresApproval, balanceBefore: before) }
+            await reload()
         }
-        try? await Task.sleep(for: .milliseconds(350))   // let the confirm sheet dismiss first
-        celebrate = Celebrated(reward: r, pending: r.requiresApproval, balanceBefore: before)
-        await reload()
     }
 }
 
