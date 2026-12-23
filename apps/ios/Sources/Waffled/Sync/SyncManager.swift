@@ -60,6 +60,20 @@ struct SyncConnectionLifecycle: Sendable {
     ) -> Void
 }
 
+/// Holds a refetch until local writes have reached the server. A write to the mirror uploads
+/// later, so refetching straight after it returns the answer from before the change.
+struct RefreshAfterUpload {
+    private var armed = false
+    mutating func arm() { armed = true }
+
+    /// nil means the queue couldn't be read, which says nothing about whether it drained.
+    mutating func fires(pendingUploads: Int?) -> Bool {
+        guard armed, pendingUploads == 0 else { return false }
+        armed = false
+        return true
+    }
+}
+
 /// Owns the PowerSync database lifecycle and surfaces live state to SwiftUI.
 @MainActor
 @Observable
@@ -137,6 +151,7 @@ final class SyncManager {
     private(set) var goalsRev = 0
 
     func touchGoals() { goalsRev += 1 }
+    private var goalsAfterUpload = RefreshAfterUpload()
 
     /// Bumped when something that FEEDS a countdown changes — today, a rhythm. Both cards
     /// share a screen, so without this the chip beside a completed rhythm counts to the old date.
@@ -518,6 +533,7 @@ final class SyncManager {
 
         members = []; allEvents = []
         personCount = 0; eventCount = 0; pendingUploads = 0
+        goalsAfterUpload = RefreshAfterUpload()
         lastSyncedAt = nil
         lastError = stopped ? nil : "Couldn’t clear the previous account’s local data."
         status = stopped ? .idle : .offline
@@ -737,6 +753,7 @@ final class SyncManager {
         do {
             try await db.execute(sql: "DELETE FROM event_participants WHERE event_id = ?", parameters: [id])
             try await db.execute(sql: "DELETE FROM events WHERE id = ?", parameters: [id])
+            goalsAfterUpload.arm()   // the event may have counted toward a goal
             await refreshCounts()
             return true
         } catch { lastError = String(describing: error); return false }
@@ -1209,10 +1226,12 @@ final class SyncManager {
 
     private func refreshCounts() async {
         // ps_crud is PowerSync's internal upload queue — depth = unsynced writes.
-        pendingUploads = (try? await db.getOptional(
+        let queued = try? await db.getOptional(
             sql: "SELECT count(*) AS n FROM ps_crud", parameters: [],
             mapper: { try $0.getInt(name: "n") }
-        )) ?? 0
+        )
+        pendingUploads = queued ?? 0
+        if goalsAfterUpload.fires(pendingUploads: queued) { touchGoals() }
 
                 // Bucket the agenda by the household's timezone, device zone before first sync.
         if let row = try? await db.getOptional(
