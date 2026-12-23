@@ -17,6 +17,15 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
 
 ## Done ✅
 
+- **Android app (phone + tablet kiosk)** — a native Kotlin / Jetpack Compose app at
+  iOS parity: Today, Calendar (Month / Week / Day + agenda), Lists and the grocery board,
+  Chores, Rewards, Photos, Meals, Recipes + Cook Mode, Pantry, Goals + charts, Rhythms, Weekly
+  Planning, the family hub, "Add anything" capture with dictation, Waffled-Bites, Family Night,
+  on-device event reminders, and on a tablet the shared kiosk (rail, kiosk Today and calendar,
+  profile picker + PIN + pairing, screensaver). Same self-hosted server; plain HTTP only on
+  home-network addresses. `./waffled release` bumps its version. Health Connect auto-fill is
+  still planned (below). See [`android-port-plan.md`](./android-port-plan.md) and the
+  [install guide](../../website/docs/src/content/docs/guides/android-app.md).
 - **MCP server — connect an AI agent (preview)** — a `/mcp` endpoint inside the api
   (stateless JSON-RPC, no new service) so Claude (claude.ai connectors, Desktop, mobile,
   Code) or any MCP client can query a household and act on it: read tools, `find_*` + action
@@ -398,6 +407,8 @@ Legend: ✅ done · 🟡 partial / in progress · 🚧 planned · ⛔ dropped (s
 
 ## Planned 🚧
 
+- **Android: Health Connect → goals** — the counterpart of Apple Health auto-fill. Paused
+  for the first Android release (§7.2 of [`android-port-plan.md`](./android-port-plan.md)).
 - **"Sign out everything" on the password form** (potential). Changing your password or
   email already ends every other session on your login, but API keys and connected apps
   (Claude, via OAuth) deliberately keep working, so a routine password change doesn't break
