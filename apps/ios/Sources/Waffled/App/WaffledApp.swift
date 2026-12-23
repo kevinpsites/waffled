@@ -142,8 +142,9 @@ struct RootView: View {
                                     fireAt: .distantFuture, running: false,
                                     firing: false, pausedRemaining: 60))
         }
-        // A tapped cook-timer notification re-opens Cook Mode at the fired step.
-        .onChange(of: notifications.pendingCookTimer) { _, link in
+        // A tapped cook-timer notification re-opens Cook Mode at the fired step. `initial`
+        // because a tap that launches the app can land before this view exists.
+        .onChange(of: notifications.pendingCookTimer, initial: true) { _, link in
             guard let link else { return }
             cook.openFromNotification(link)
             notifications.pendingCookTimer = nil

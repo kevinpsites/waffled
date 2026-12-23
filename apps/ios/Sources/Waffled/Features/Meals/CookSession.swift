@@ -78,10 +78,8 @@ struct CookSession: Equatable {
 
     var isPlate: Bool { plateId != nil }
 
-    /// Started again, this time from the Plan. Naming no night keeps the one it has.
-    mutating func adoptNight(_ entryId: String?) {
-        if let entryId { self.entryId = entryId }
-    }
+    /// Started again, this time from the Plan.
+    mutating func adoptNight(_ entryId: String) { self.entryId = entryId }
 
     // MARK: finishing
 
@@ -375,6 +373,8 @@ struct CookTimerLink: Equatable {
     /// The plate that dish belongs to, when it has one, so re-opening restores the whole
     /// plate rather than just that one recipe.
     let plateId: String?
+    /// The planned night being cooked, so finishing after a relaunch still marks it cooked.
+    var entryId: String? = nil
 
     private static let dishKey = "cookDishId"
     /// The pre-plates key, still WRITTEN with the dish id: a notification queued by an
@@ -383,6 +383,7 @@ struct CookTimerLink: Equatable {
     private static let recipeKey = "cookRecipeId"
     private static let stepKey = "cookStepIndex"
     private static let plateKey = "cookPlateId"
+    private static let entryKey = "cookEntryId"
     private static let timerKey = "cookTimerId"
 
     /// The `userInfo` a scheduled timer notification carries.
@@ -390,6 +391,7 @@ struct CookTimerLink: Equatable {
         var info: [String: Any] = [Self.dishKey: dishId, Self.recipeKey: dishId,
                                    Self.stepKey: stepIndex, Self.timerKey: timerId]
         if let plateId { info[Self.plateKey] = plateId }
+        if let entryId { info[Self.entryKey] = entryId }
         return info
     }
 
@@ -399,6 +401,7 @@ struct CookTimerLink: Equatable {
         guard let dish = (userInfo[dishKey] as? String) ?? (userInfo[recipeKey] as? String)
         else { return nil }
         return CookTimerLink(dishId: dish, stepIndex: userInfo[stepKey] as? Int ?? 0,
-                             plateId: userInfo[plateKey] as? String)
+                             plateId: userInfo[plateKey] as? String,
+                             entryId: userInfo[entryKey] as? String)
     }
 }

@@ -49,6 +49,16 @@ final class CookSessionStore {
     private var pantryCandidate: (id: String, title: String)?
 
     private let api = WaffledAPI()
+    private let fetchRecipe: @Sendable (_ id: String) async throws -> WaffledAPI.RecipeDetailDTO
+    private let fetchMeal: @Sendable (_ id: String) async throws -> WaffledAPI.MealDTO
+
+    init(fetchRecipe: @escaping @Sendable (_ id: String) async throws -> WaffledAPI.RecipeDetailDTO
+            = { try await WaffledAPI().recipeDetail(id: $0) },
+         fetchMeal: @escaping @Sendable (_ id: String) async throws -> WaffledAPI.MealDTO
+            = { try await WaffledAPI().meal(id: $0) }) {
+        self.fetchRecipe = fetchRecipe
+        self.fetchMeal = fetchMeal
+    }
 
     /// A live session ⇒ present Cook Mode. Bound to the root `.fullScreenCover`.
     var isActive: Bool { session != nil }
@@ -115,10 +125,13 @@ final class CookSessionStore {
         loadNotes()
     }
 
-    /// Not once some dishes are logged one by one: logging the night too would count them twice.
+    /// Naming no night keeps the one it has. Refused once some dishes are logged one by
+    /// one: logging the night too would count them twice.
     private func adoptNight(_ entryId: String?) {
-        guard loggedDishIds.isEmpty else { return }
+        guard loggedDishIds.isEmpty, let entryId, session?.entryId != entryId else { return }
         session?.adoptNight(entryId)
+        // Alerts already queued carry the session as it was.
+        for t in timers where t.running && !t.firing { schedule(t) }
     }
 
     private func loadNotes() {
@@ -149,7 +162,7 @@ final class CookSessionStore {
     /// Same, given only the plate's id (a plate card, or a tapped timer notification).
     func startPlate(mealId: String, entryId: String? = nil) async {
         if session?.plateId == mealId { adoptNight(entryId); return }
-        guard let meal = try? await api.meal(id: mealId) else { return }
+        guard let meal = try? await fetchMeal(mealId) else { return }
         await startPlate(meal, entryId: entryId)
     }
 
@@ -158,12 +171,12 @@ final class CookSessionStore {
     /// call; in parallel, because a four-dish plate serially would be four round-trips of
     /// staring at a spinner.
     private func methods(for meal: WaffledAPI.MealDTO) async -> [String: CookMethod] {
-        let api = self.api
+        let fetchRecipe = self.fetchRecipe
         let ids = meal.recipes.map(\.recipeId)
         return await withTaskGroup(of: (String, CookMethod?).self) { group in
             for id in ids {
                 group.addTask {
-                    guard let d = try? await api.recipeDetail(id: id) else { return (id, nil) }
+                    guard let d = try? await fetchRecipe(id) else { return (id, nil) }
                     return (id, CookMethod(title: d.recipe.title, steps: d.steps,
                                            ingredients: d.ingredients))
                 }
@@ -224,8 +237,12 @@ final class CookSessionStore {
     /// Re-adding under the same notification id replaces, so those stay idempotent.
     func schedule(_ t: CookTimer) {
         alarm.scheduleNotification(id: t.notifId, fireAt: t.fireAt, name: t.displayName,
-                                   link: CookTimerLink(dishId: t.dishId, stepIndex: t.stepIndex,
-                                                       plateId: session?.plateId))
+                                   link: link(for: t))
+    }
+
+    func link(for t: CookTimer) -> CookTimerLink {
+        CookTimerLink(dishId: t.dishId, stepIndex: t.stepIndex,
+                      plateId: session?.plateId, entryId: session?.entryId)
     }
 
     /// Drop a timer and its pending alert (dock ✕ / alarm Dismiss).
@@ -245,21 +262,24 @@ final class CookSessionStore {
     /// beeped and jump to its step. If that dish is already in the live session we just
     /// move to it (keeping every other timer); otherwise we re-fetch — the whole plate when
     /// the timer named one, else the single recipe — and present that.
-    func openFromNotification(_ link: CookTimerLink) {
+    @discardableResult
+    func openFromNotification(_ link: CookTimerLink) -> Task<Void, Never>? {
         if session?.contains(link.dishId) == true {
+            if session?.entryId == nil, session?.plateId == link.plateId { adoptNight(link.entryId) }
             session?.jump(toDish: link.dishId, step: link.stepIndex)
-            return
+            return nil
         }
-        Task {
+        return Task {
             if let plateId = link.plateId {
-                await startPlate(mealId: plateId)
+                await startPlate(mealId: plateId, entryId: link.entryId)
                 if session?.contains(link.dishId) == true {
                     session?.jump(toDish: link.dishId, step: link.stepIndex)
                     return
                 }
             }
-            guard let d = try? await api.recipeDetail(id: link.dishId) else { return }
-            start(id: link.dishId, title: d.recipe.title, steps: d.steps, ingredients: d.ingredients)
+            guard let d = try? await fetchRecipe(link.dishId) else { return }
+            start(id: link.dishId, title: d.recipe.title, steps: d.steps, ingredients: d.ingredients,
+                  entryId: link.entryId)
             session?.jump(toDish: link.dishId, step: link.stepIndex)
         }
     }

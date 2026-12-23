@@ -230,6 +230,12 @@ struct CookTimerLinkTests {
         #expect(CookTimerLink.from(userInfo: info) == link)
     }
 
+    @Test("the planned night round-trips too")
+    func roundTripsTheNight() {
+        let link = CookTimerLink(dishId: "r1", stepIndex: 1, plateId: nil, entryId: "night-1")
+        #expect(CookTimerLink.from(userInfo: link.userInfo(timerId: "t")) == link)
+    }
+
     @Test("a lone recipe round-trips with no plate")
     func roundTripsSoloRecipe() {
         let link = CookTimerLink(dishId: "r1", stepIndex: 0, plateId: nil)
@@ -361,6 +367,52 @@ struct CookSessionStoreTests {
         let store = plateStore()
         store.start(id: "side", title: "Potato Salad", steps: [step(1, "Boil")], ingredients: [], entryId: "night-2")
         #expect(store.session?.logTarget == .recipes(["main", "side"]))
+    }
+
+    @Test("a timer's notification names the night being cooked, even one adopted later")
+    func timerLinksCarryTheNight() throws {
+        let store = CookSessionStore()
+        store.start(id: "r1", title: "Tacos", steps: [step(1, "a")], ingredients: [])
+        let t = try #require(store.startTimer(secs: 60, stepIndex: 0, stepNumber: 1))
+        #expect(store.link(for: t).entryId == nil)
+        store.start(id: "r1", title: "Tacos", steps: [step(1, "a")], ingredients: [], entryId: "night-1")
+        #expect(store.link(for: t) == CookTimerLink(dishId: "r1", stepIndex: 0, plateId: nil, entryId: "night-1"))
+    }
+
+    private func recipeDetail(_ id: String) -> WaffledAPI.RecipeDetailDTO {
+        WaffledAPI.RecipeDetailDTO(
+            recipe: .placeholder(id: id, title: id, emoji: nil, category: nil, cookTimeMinutes: nil, servings: nil),
+            ingredients: [], steps: [step(1, "a"), step(2, "b"), step(3, "c")])
+    }
+
+    @Test("a timer tapped after the app was killed reopens the recipe on its night")
+    func aColdOpenedRecipeKeepsItsNight() async {
+        let store = CookSessionStore(fetchRecipe: { [self] in await recipeDetail($0) })
+        await store.openFromNotification(CookTimerLink(dishId: "r1", stepIndex: 2, plateId: nil, entryId: "night-1"))?.value
+        #expect(store.session?.logTarget == .night("night-1"))
+        #expect(store.index == 2)
+    }
+
+    @Test("a timer from a planned night gives an open recipe with no night its own")
+    func anOpenRecipeTakesTheTimersNight() {
+        let store = CookSessionStore()
+        store.start(id: "r1", title: "Tacos", steps: [step(1, "a")], ingredients: [])
+        store.openFromNotification(CookTimerLink(dishId: "r1", stepIndex: 0, plateId: nil, entryId: "night-1"))
+        #expect(store.session?.logTarget == .night("night-1"))
+        // An older alert never moves a cook off the night it is already for.
+        store.openFromNotification(CookTimerLink(dishId: "r1", stepIndex: 0, plateId: nil, entryId: "night-0"))
+        #expect(store.session?.logTarget == .night("night-1"))
+    }
+
+    @Test("a timer tapped after the app was killed reopens the plate on its night")
+    func aColdOpenedPlateKeepsItsNight() async {
+        let plate = mealDTO([dishDTO("main", "BBQ Chicken", role: "main", sortOrder: 0),
+                             dishDTO("side", "Potato Salad", sortOrder: 1)])
+        let store = CookSessionStore(fetchRecipe: { [self] in await recipeDetail($0) }, fetchMeal: { _ in plate })
+        await store.openFromNotification(CookTimerLink(dishId: "side", stepIndex: 1, plateId: "plate-1", entryId: "night-1"))?.value
+        #expect(store.isPlate)
+        #expect(store.activeDishId == "side")
+        #expect(store.session?.logTarget == .night("night-1"))
     }
 
     @Test("a lone recipe's timers don't carry a dish name")
