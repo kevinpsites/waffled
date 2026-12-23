@@ -331,3 +331,37 @@ enum CollectionMembership {
         ["recipeIds": .array([.string(recipeId)])]
     }
 }
+
+/// The Add to collection sheet's ticks. Each toggle shows at once and saves on its own, so a
+/// failed one is put back alone, over whatever has been ticked since.
+@MainActor
+@Observable
+final class CollectionPicks {
+    private(set) var selected: [String]
+    var failed = false
+    private let onChange: ([String]) -> Void
+
+    init(selected: [String], onChange: @escaping ([String]) -> Void) {
+        self.selected = selected
+        self.onChange = onChange
+    }
+
+    /// `send` is told whether it is adding; nil saves later, with the recipe.
+    func toggle(_ id: String, send: ((Bool) async throws -> Void)?) async {
+        let next = CollectionMembership.toggled(selected, id)
+        update(next.ids)
+        failed = false
+        guard let send else { return }
+        do {
+            try await send(next.adding)
+        } catch {
+            if selected.contains(id) == next.adding { update(CollectionMembership.toggled(selected, id).ids) }
+            failed = true
+        }
+    }
+
+    private func update(_ ids: [String]) {
+        selected = ids
+        onChange(ids)
+    }
+}

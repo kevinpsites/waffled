@@ -512,6 +512,50 @@ private func recipeCard(_ id: String, title: String = "Dish", course: String = "
     }
 }
 
+@MainActor
+@Suite struct CollectionPicksTests {
+    private struct Offline: Error {}
+
+    @Test func aFailedToggleIsPutBackAlone() async {
+        var reported: [String] = []
+        let picks = CollectionPicks(selected: ["c1"]) { reported = $0 }
+        await picks.toggle("c2") { adding in
+            #expect(adding)
+            // While c2 is still saving, c3 goes on and c1 comes off.
+            await picks.toggle("c3") { _ in }
+            await picks.toggle("c1") { _ in }
+            throw Offline()
+        }
+        #expect(picks.selected == ["c3"])
+        #expect(reported == ["c3"])
+        #expect(picks.failed)
+    }
+
+    @Test func aFailedRemovalIsPutBack() async {
+        let picks = CollectionPicks(selected: ["c1", "c2"]) { _ in }
+        await picks.toggle("c1") { _ in throw Offline() }
+        #expect(Set(picks.selected) == ["c1", "c2"])
+    }
+
+    /// Ticked, then unticked before the first save failed: it is already back where it was.
+    @Test func aToggleUndoneMeanwhileIsNotFlippedAgain() async {
+        let picks = CollectionPicks(selected: []) { _ in }
+        await picks.toggle("c1") { _ in
+            await picks.toggle("c1") { _ in }
+            throw Offline()
+        }
+        #expect(picks.selected.isEmpty)
+    }
+
+    @Test func withoutASaveItOnlyReportsTheChoice() async {
+        var reported: [String] = []
+        let picks = CollectionPicks(selected: []) { reported = $0 }
+        await picks.toggle("c1", send: nil)
+        #expect(reported == ["c1"])
+        #expect(!picks.failed)
+    }
+}
+
 @Suite struct CollectionMembershipTests {
     @Test func togglingAddsOrRemovesAndSaysWhich() {
         let added = CollectionMembership.toggled(["c1"], "c2")
