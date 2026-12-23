@@ -23,7 +23,7 @@ import Testing
         ops.compactMap { if case let .rebuild(week) = $0 { return week } else { return nil } }
     }
     private func writes(_ ops: [MealPlanApply.Op]) -> [String] {
-        ops.compactMap { if case let .set(date, _, _, _) = $0 { return date } else { return nil } }
+        ops.compactMap { if case let .set(date, _, _, _, _) = $0 { return date } else { return nil } }
     }
     private func clears(_ ops: [MealPlanApply.Op]) -> [String] {
         ops.compactMap { if case let .clear(date, _) = $0 { return date } else { return nil } }
@@ -109,6 +109,36 @@ import Testing
         )
         #expect(ops.contains(.set(date: "2026-09-02", mealType: "dinner", recipeId: "r1", title: nil)))
         #expect(ops.contains(.set(date: "2026-09-03", mealType: "dinner", recipeId: nil, title: "Leftovers")))
+    }
+
+    /// The server's already-planned cards carry no kind, line or cook, so a planned night
+    /// dragged in the review would be rewritten without them.
+    @Test func aPlannedNightDraggedInTheReviewKeepsItsKindLineAndCook() {
+        let jerry = WaffledAPI.WeekEntryDTO.Cook(personId: "p1", name: "Jerry", avatarEmoji: nil, colorHex: nil)
+        var out = WaffledAPI.WeekEntryDTO(id: "a", date: "2026-09-02", mealType: "dinner", title: "Date night",
+                                          recipeId: nil, recipe: nil, cook: nil)
+        out.kind = "eating_out"
+        out.detail = "Monk’s Café"
+        let tacos = WaffledAPI.WeekEntryDTO(id: "b", date: "2026-09-03", mealType: "dinner", title: nil,
+                                            recipeId: "r1", recipe: nil, cook: jerry)
+        let cards = MealPlanApply.describing([card("2026-09-02", "Date night"), card("2026-09-03", "Tacos", recipeId: "r1")],
+                                             from: [out, tacos])
+        let ops = MealPlanApply.month(
+            suggestions: MealPlanApply.swapDishes(cards, "2026-09-02", "2026-09-03"),
+            plannedDates: ["2026-09-02", "2026-09-03"], dirty: ["2026-09-02", "2026-09-03"], skipped: [], firstDay: .sunday
+        )
+        #expect(ops.contains(.placeholder(date: "2026-09-03", mealType: "dinner", kind: "eating_out",
+                                          title: "Date night", detail: "Monk’s Café")))
+        #expect(ops.contains(.set(date: "2026-09-02", mealType: "dinner", recipeId: "r1", title: nil, cookPersonId: "p1")))
+    }
+
+    /// The planner behind the sheet may be out of date; its line belongs to another dish then.
+    @Test func aNightThatChangedSinceIsNotDescribedFromTheOldOne() {
+        var old = WaffledAPI.WeekEntryDTO(id: "a", date: "2026-09-02", mealType: "dinner", title: "Date night",
+                                          recipeId: nil, recipe: nil, cook: nil)
+        old.kind = "eating_out"
+        let cards = MealPlanApply.describing([card("2026-09-02", "Tacos", recipeId: "r1")], from: [old])
+        #expect(cards == [card("2026-09-02", "Tacos", recipeId: "r1")])
     }
 
     // MARK: week

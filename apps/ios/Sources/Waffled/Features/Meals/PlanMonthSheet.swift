@@ -13,6 +13,8 @@ struct PlanMonthSheet: View {
     let monthLabel: String
     let familySize: Int
     let recipes: RecipesModel
+    /// The nights the planner behind this sheet is showing (see `MealPlanApply.describing`).
+    let planned: [WaffledAPI.WeekEntryDTO]
     let onApplied: () -> Void
 
     @Environment(SyncManager.self) private var sync
@@ -430,7 +432,7 @@ struct PlanMonthSheet: View {
             if full {
                 // Show the WHOLE month: freshly-drafted empty nights + the nights
                 // that were already planned (editable, badged "Was planned").
-                let existing = result.existing ?? []
+                let existing = MealPlanApply.describing(result.existing ?? [], from: planned)
                 plannedDates = Set(existing.map(\.date))
                 dirty = []
                 suggestions = (result.suggestions + existing).sorted { $0.date < $1.date }

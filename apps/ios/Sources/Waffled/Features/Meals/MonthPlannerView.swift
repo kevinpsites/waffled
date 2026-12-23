@@ -64,7 +64,7 @@ struct MonthPlannerView: View {
         }
         .sheet(isPresented: $planningMonth) {
             PlanMonthSheet(monthStart: ymd(monthStart), monthLabel: fmt(monthStart, "MMMM"),
-                           familySize: max(1, sync.members.count), recipes: recipes) {
+                           familySize: max(1, sync.members.count), recipes: recipes, planned: entries) {
                 Task { await load() }
             }
         }

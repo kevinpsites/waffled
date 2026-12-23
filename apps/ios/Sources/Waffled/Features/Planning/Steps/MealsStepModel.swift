@@ -520,13 +520,13 @@ final class PlanningMealsModel {
     @discardableResult
     func planNight(weekStart: String, date: String, choice: PlanSlotPick.Choice) async -> Bool {
         switch choice.write(date: date, mealType: Self.mealType) {
-        case let .schedulePlate(mealId, _, _):
+        case let .schedulePlate(mealId, _, _, _):
             return await planNightAsPlate(weekStart: weekStart, date: date, mealId: mealId)
-        case let .placeholder(_, _, kind, title, detail):
+        case let .placeholder(_, _, kind, title, detail, _):
             return await handWrite(weekStart: weekStart, date: date, failure: "that night wasn’t planned") {
                 try await self.planSlot(date, nil, title, (kind, detail))
             }
-        case let .set(_, _, recipeId, title):
+        case let .set(_, _, recipeId, title, _):
             return await planNight(weekStart: weekStart, date: date, recipeId: recipeId, title: title)
         default:
             return false

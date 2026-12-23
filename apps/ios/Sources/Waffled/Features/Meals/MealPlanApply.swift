@@ -16,13 +16,13 @@ enum MealPlanApply {
     enum Op: Equatable, Sendable {
         /// Upsert one night. `recipeId` and `title` are mutually exclusive: a card backed
         /// by a recipe sends the id, a free-text card sends the words.
-        case set(date: String, mealType: String, recipeId: String?, title: String?)
+        case set(date: String, mealType: String, recipeId: String?, title: String?, cookPersonId: String? = nil)
         /// A night with no recipe (eating out, leftovers, try something new): its typed kind
         /// and one-line detail. A nil detail clears the line the night had.
-        case placeholder(date: String, mealType: String, kind: String, title: String, detail: String?)
+        case placeholder(date: String, mealType: String, kind: String, title: String, detail: String?, cookPersonId: String? = nil)
         /// Put a plate on a night through `POST /api/meals/:id/schedule`, which copies a SAVED
         /// plate so editing this night never rewrites the library one.
-        case schedulePlate(mealId: String, date: String, mealType: String)
+        case schedulePlate(mealId: String, date: String, mealType: String, cookPersonId: String? = nil)
         case clear(date: String, mealType: String)
         case rebuild(weekStart: String)
     }
@@ -91,9 +91,27 @@ enum MealPlanApply {
         func move(_ dish: WaffledAPI.PlanCardDTO, onto night: WaffledAPI.PlanCardDTO) -> WaffledAPI.PlanCardDTO {
             WaffledAPI.PlanCardDTO(date: night.date, mealType: night.mealType, title: dish.title, recipeId: dish.recipeId,
                                    emoji: dish.emoji, minutes: dish.minutes, servings: dish.servings, note: dish.note,
-                                   mealId: dish.mealId, kind: dish.kind, detail: dish.detail)
+                                   mealId: dish.mealId, kind: dish.kind, detail: dish.detail, cookPersonId: dish.cookPersonId)
         }
         return cards.map { $0.date == a ? move(cb, onto: $0) : $0.date == b ? move(ca, onto: $0) : $0 }
+    }
+
+    /// `plan-month` sends the nights already planned without their kind, line or cook; fill
+    /// those in from the planner's own entries, so moving one in the review keeps them.
+    static func describing(_ existing: [WaffledAPI.PlanCardDTO], from entries: [WaffledAPI.WeekEntryDTO]) -> [WaffledAPI.PlanCardDTO] {
+        let night = Dictionary(entries.map { ("\($0.date)|\($0.mealType)", $0) }, uniquingKeysWith: { a, _ in a })
+        return existing.map { card in
+            guard let e = night["\(card.date)|\(card.mealType)"], e.recipeId == card.recipeId, e.mealId == card.mealId
+            else { return card }
+            var out = card
+            if card.recipeId == nil && card.mealId == nil {
+                guard e.title == card.title else { return card }
+                out.kind = PlanEntryKind.of(e).rawValue
+                out.detail = e.detail
+            }
+            out.cookPersonId = e.cook?.personId
+            return out
+        }
     }
 
     /// "Plan my week": every drafted night is written, then the grocery weeks those dates
@@ -132,13 +150,15 @@ enum MealPlanApply {
     }
 
     private static func setOp(_ card: WaffledAPI.PlanCardDTO) -> Op {
-        if let mealId = card.mealId { return .schedulePlate(mealId: mealId, date: card.date, mealType: card.mealType) }
+        if let mealId = card.mealId { return .schedulePlate(mealId: mealId, date: card.date, mealType: card.mealType, cookPersonId: card.cookPersonId) }
         if card.recipeId == nil, let kind = card.kind {
-            return .placeholder(date: card.date, mealType: card.mealType, kind: kind, title: card.title, detail: card.detail)
+            return .placeholder(date: card.date, mealType: card.mealType, kind: kind, title: card.title, detail: card.detail,
+                                cookPersonId: card.cookPersonId)
         }
         return .set(date: card.date, mealType: card.mealType,
              recipeId: card.recipeId,
-             title: card.recipeId == nil ? card.title : nil)
+             title: card.recipeId == nil ? card.title : nil,
+             cookPersonId: card.cookPersonId)
     }
 
     /// Rebuilds always come after every write. Not cosmetic: a rebuild reads the plan back

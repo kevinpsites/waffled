@@ -356,6 +356,8 @@ struct WaffledAPI: Sendable {
         /// A night picked by hand with no recipe (eating out, a typed dish) and its one line.
         var kind: String? = nil
         var detail: String? = nil
+        /// Who cooks a night that was already planned; a drafted one has nobody yet.
+        var cookPersonId: String? = nil
         var id: String { "\(date)|\(mealType)|\(title)" }
     }
 
