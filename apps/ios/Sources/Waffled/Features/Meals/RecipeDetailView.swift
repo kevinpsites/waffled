@@ -133,6 +133,7 @@ struct RecipeDetailView: View {
         }
         // Separate so the cook log and pairings never hold up autoCook.
         .task { await loadCookbookExtras() }
+        .onChange(of: cook.loggedRev) { _, _ in Task { await refreshAfterCookMode() } }
         .fullScreenCover(item: $buildingMeal, onDismiss: { Task { await loadDetail() } }) { start in
             NavigationStack { MealBuilderView(start: start, recipes: model) }
         }
@@ -767,18 +768,28 @@ struct RecipeDetailView: View {
     private func loadDetail() async {
         loading = true
         do {
-            let d = try await api.recipeDetail(id: recipe.id)
-            recipe = d.recipe
-            ingredients = d.ingredients
-            writtenSystem = RecipeUnits.recipeSystem(d.ingredients.map(\.unit))
-            steps = d.steps
-            onHand = d.onHand
-            toBuy = d.toBuy
-            toBuyNames = d.toBuyNames ?? []
-            if userNotesDraft.isEmpty { userNotesDraft = d.recipe.userNotes ?? "" }
+            show(try await api.recipeDetail(id: recipe.id))
             self.error = false
         } catch { self.error = true }
         loading = false
+    }
+
+    private func show(_ d: WaffledAPI.RecipeDetailDTO) {
+        recipe = d.recipe
+        ingredients = d.ingredients
+        writtenSystem = RecipeUnits.recipeSystem(d.ingredients.map(\.unit))
+        steps = d.steps
+        onHand = d.onHand
+        toBuy = d.toBuy
+        toBuyNames = d.toBuyNames ?? []
+        if userNotesDraft.isEmpty { userNotesDraft = d.recipe.userNotes ?? "" }
+    }
+
+    /// Mark cooked in Cook Mode logs behind this page's back. The page is already full, so a
+    /// failed refresh leaves it as it is rather than replacing it with an error.
+    private func refreshAfterCookMode() async {
+        if let d = try? await api.recipeDetail(id: recipe.id) { show(d); model.apply(recipe) }
+        if let fresh = try? await api.recipeCooks(recipeId: recipe.id) { cooks = fresh }
     }
 
     private func loadCookbookExtras() async {
