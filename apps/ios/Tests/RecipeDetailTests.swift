@@ -531,6 +531,15 @@ private func recipeCard(_ id: String, title: String = "Dish", course: String = "
         #expect(picks.failed)
     }
 
+    @Test func theHostHearsAboutAFailedSave() async {
+        var failures = 0
+        let picks = CollectionPicks(selected: [], onChange: { _ in }, onFailure: { failures += 1 })
+        await picks.toggle("c1") { _ in }
+        #expect(failures == 0)
+        await picks.toggle("c2") { _ in throw Offline() }
+        #expect(failures == 1)
+    }
+
     @Test func aFailedRemovalIsPutBack() async {
         let picks = CollectionPicks(selected: ["c1", "c2"]) { _ in }
         await picks.toggle("c1") { _ in throw Offline() }

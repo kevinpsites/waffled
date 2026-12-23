@@ -138,15 +138,17 @@ struct AddToCollectionSheet: View {
     @State private var picks: CollectionPicks
     @State private var collections: [WaffledAPI.CollectionDTO] = []
     @State private var loading = true
+    @State private var loadFailed = false
     @State private var naming = false
     @State private var newName = ""
 
     private let api = WaffledAPI()
 
-    init(recipeId: String?, recipeTitle: String, selected: [String], onChange: @escaping ([String]) -> Void) {
+    init(recipeId: String?, recipeTitle: String, selected: [String], onChange: @escaping ([String]) -> Void,
+         onFailure: @escaping () -> Void = {}) {
         self.recipeId = recipeId
         self.recipeTitle = recipeTitle
-        _picks = State(initialValue: CollectionPicks(selected: selected, onChange: onChange))
+        _picks = State(initialValue: CollectionPicks(selected: selected, onChange: onChange, onFailure: onFailure))
     }
 
     var body: some View {
@@ -155,6 +157,9 @@ struct AddToCollectionSheet: View {
                 Section {
                     if loading {
                         WaffledLoading(top: 12).listRowBackground(WF.card)
+                    } else if loadFailed {
+                        Text("Couldn’t load your collections. Close this and try again.")
+                            .font(.system(size: 14)).foregroundStyle(WF.danger)
                     } else if collections.isEmpty {
                         Text("No collections yet. Start one below.").font(.system(size: 14)).foregroundStyle(WF.ink2)
                     }
@@ -206,7 +211,7 @@ struct AddToCollectionSheet: View {
     }
 
     private func load() async {
-        collections = (try? await api.collections()) ?? []
+        do { collections = try await api.collections() } catch { loadFailed = true }
         loading = false
     }
 

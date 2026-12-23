@@ -179,9 +179,13 @@ struct RecipeDetailView: View {
             }
         }
         .sheet(isPresented: $addingToCollection) {
-            AddToCollectionSheet(recipeId: recipe.id, recipeTitle: r.title, selected: r.collectionIds ?? []) { ids in
+            AddToCollectionSheet(recipeId: recipe.id, recipeTitle: r.title, selected: r.collectionIds ?? [], onChange: { ids in
                 recipe.collectionIds = ids
-            }
+            }, onFailure: {
+                // While the sheet is up it says so itself.
+                guard !addingToCollection else { return }
+                withAnimation { cookedMessage = "Couldn’t update that collection. Try again." }
+            })
         }
         .sheet(isPresented: $editingPairings) {
             if let pairings {
@@ -845,7 +849,8 @@ struct RecipeDetailView: View {
 
     private func keepToTry() {
         Task {
-            if let updated = try? await api.setRecipeToTry(id: recipe.id, toTry: false) { apply(updated) }
+            do { apply(try await api.setRecipeToTry(id: recipe.id, toTry: false)) }
+            catch { withAnimation { cookedMessage = "Couldn’t keep that. Try again." } }
         }
     }
 

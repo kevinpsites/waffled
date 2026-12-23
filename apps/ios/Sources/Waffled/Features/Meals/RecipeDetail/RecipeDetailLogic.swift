@@ -340,10 +340,13 @@ final class CollectionPicks {
     private(set) var selected: [String]
     var failed = false
     private let onChange: ([String]) -> Void
+    /// The sheet can be closed before a save fails, so its host is told too.
+    private let onFailure: () -> Void
 
-    init(selected: [String], onChange: @escaping ([String]) -> Void) {
+    init(selected: [String], onChange: @escaping ([String]) -> Void, onFailure: @escaping () -> Void = {}) {
         self.selected = selected
         self.onChange = onChange
+        self.onFailure = onFailure
     }
 
     /// `send` is told whether it is adding; nil saves later, with the recipe.
@@ -357,6 +360,7 @@ final class CollectionPicks {
         } catch {
             if selected.contains(id) == next.adding { update(CollectionMembership.toggled(selected, id).ids) }
             failed = true
+            onFailure()
         }
     }
 
