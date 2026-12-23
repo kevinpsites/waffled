@@ -21,6 +21,8 @@ struct MonthPlannerView: View {
     @State private var picking: WeekPlannerView.PlanTarget?
     /// The day currently under a drag (highlighted as the drop target).
     @State private var dropTarget: String?
+    /// Holds reloads back while a drop is being written (see `MealPlanSwap.Gate`).
+    @State private var gate = MealPlanSwap.Gate()
     @State private var planningMonth = false
     /// iPad: the planned night whose action sheet (Open / Change / Remove) is showing.
     @State private var actionTarget: WaffledAPI.WeekEntryDTO?
@@ -362,22 +364,37 @@ struct MonthPlannerView: View {
     }
 
     private func replace(_ fresh: WaffledAPI.WeekEntryDTO) {
+        guard gate.inFlight == 0 else { gate.requestSettleReload(); return }
         if let i = entries.firstIndex(where: { $0.id == fresh.id }) { entries[i] = fresh }
     }
 
-    /// Handle a dropped source day onto `target` — swap (or move) the two dinners.
+    /// Swap the dinners on two days (a move when the target is empty): shown at once, then
+    /// written in `MealPlanSwap`'s loss-safe order. One drop at a time, because a second
+    /// one's writes would be worked out from nights the first may still put back.
     private func drop(_ items: [String], on target: String) -> Bool {
         guard let src = items.first, src != target else { return false }
-        Task { await swap(src, target) }
+        guard gate.inFlight == 0 else {
+            message = "Still saving the last move. Try again in a moment."
+            return false
+        }
+        guard let swapped = MealPlanSwap.apply(entries, srcDate: src, srcSlot: "dinner", dstDate: target, dstSlot: "dinner"),
+              let plan = MealPlanSwap.writes(entries, srcDate: src, srcSlot: "dinner", dstDate: target, dstSlot: "dinner")
+        else { return false }
+        let snapshot = entries
+        withAnimation { entries = swapped; message = nil }
+        gate.begin()
+        Task {
+            if !(await MealPlanSwap.commit(plan, perform: { await sync.perform($0) })) {
+                message = "Couldn't move that dinner. Check your connection and try again."
+                if gate.mayApplyResult {
+                    withAnimation { entries = snapshot }
+                } else {
+                    gate.requestSettleReload()
+                }
+            }
+            if gate.finish() { await load() }
+        }
         return true
-    }
-
-    /// Swap the dinners on two days (a move when the target is empty).
-    private func swap(_ src: String, _ tgt: String) async {
-        let byDate = Dictionary(entries.map { ($0.date, $0) }, uniquingKeysWith: { a, _ in a })
-        _ = await sync.perform(MealPlanSwap.Op(date: src, mealType: "dinner", entry: byDate[tgt]))
-        _ = await sync.perform(MealPlanSwap.Op(date: tgt, mealType: "dinner", entry: byDate[src]))
-        await load()
     }
 
     private func plan(_ choice: PlanSlotPick.Choice, _ date: String, _ mealType: String) {
@@ -387,11 +404,13 @@ struct MonthPlannerView: View {
         }
     }
 
+    /// Never over a drop still being written; `gate` replays the reload once it settles.
     private func load() async {
+        guard gate.shouldReloadNow() else { return }
         let start = ymd(gridStart)
         do {
             let all = try await api.mealsWeek(start: start, days: 42)
-            guard start == ymd(gridStart) else { return }
+            guard start == ymd(gridStart), gate.shouldReloadNow() else { return }
             entries = all.filter { $0.mealType == "dinner" }
             loadedOnce = true
         } catch {

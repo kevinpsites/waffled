@@ -402,8 +402,8 @@ struct WeekPlannerView: View {
     /// to lean on), in `MealPlanSwap.writes`' loss-safe order: the dragged meal is
     /// upserted into the target slot FIRST (its own row untouched), and only then is the
     /// source slot rewritten — so a failure between the writes leaves the dragged meal
-    /// planned twice (recoverable), never zero times. On any failure a compensating
-    /// write best-effort-restores the target slot, the banner shows, and the entries
+    /// planned twice (recoverable), never zero times. On any failure `MealPlanSwap.commit`
+    /// best-effort-restores the target slot, the banner shows, and the entries
     /// either roll back locally (sole in-flight drop, server untouched) or are refetched
     /// from server truth by the settle reload the `gate` replays.
     private func moveMeal(srcDate: String, srcSlot: String, dstDate: String, dstSlot: String) -> Bool {
@@ -416,28 +416,11 @@ struct WeekPlannerView: View {
         withAnimation { entries = swapped; message = nil }
         gate.begin()
         Task {
-            var failed = false
-            // 1. Dragged meal → target slot. A failure here means the server never
-            //    changed (this op doesn't touch the meal's own row).
-            if await sync.perform(plan.ordered[0]) {
-                // 2. Rewrite the source slot (displaced meal back, or clear on a move).
-                if !(await sync.perform(plan.ordered[1])) {
-                    failed = true
-                    // The dragged meal now exists in both slots. Best-effort restore of
-                    // the target slot returns the server to its exact pre-drag state;
-                    // if even this fails, the duplicate is visible and fixable — the
-                    // meal is never lost.
-                    _ = await sync.perform(plan.compensation)
-                }
-            } else {
-                failed = true
-            }
-
-            if failed {
+            if !(await MealPlanSwap.commit(plan, perform: { await sync.perform($0) })) {
                 message = "Couldn't move that meal. Check your connection and try again."
                 if gate.mayApplyResult, ymd(weekStart) == week {
-                    // Sole in-flight drop and no reload was deferred behind it: the
-                    // server never changed, so the snapshot is a true rollback.
+                    // Sole in-flight drop and no reload was deferred behind it: no write
+                    // landed, so the snapshot is a true rollback.
                     withAnimation { entries = snapshot }
                 } else {
                     // Overlapping drops / a half-committed server: don't guess — let

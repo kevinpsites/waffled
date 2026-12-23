@@ -368,3 +368,46 @@ struct MealPlanSwapSlotWriteTests {
         #expect(MealPlanSwap.SlotWrite(plain("recipe", "Old stew", detail: nil)).kind == "note")
     }
 }
+
+@Suite("MealPlanSwap.commit — a drop that can't finish loses nothing")
+@MainActor
+struct MealPlanSwapCommitTests {
+    private let week = [entry("2026-07-13", "dinner", title: "Tacos", recipeId: "r1"),
+                        entry("2026-07-16", "dinner", title: "Curry", recipeId: "r2")]
+
+    /// Runs the Tacos ↔ Curry drop, failing the writes `fails` names (0-based). `lands` says
+    /// a failed write reached the server anyway: an answer lost to a timeout.
+    private func drop(fails: Set<Int>, lands: Bool = false) async throws -> (ok: Bool, server: FakeMealServer) {
+        let plan = try #require(MealPlanSwap.writes(week, srcDate: "2026-07-13", srcSlot: "dinner",
+                                                    dstDate: "2026-07-16", dstSlot: "dinner"))
+        var server = FakeMealServer(week)
+        var n = 0
+        let ok = await MealPlanSwap.commit(plan) { op in
+            defer { n += 1 }
+            let failed = fails.contains(n)
+            if !failed || lands { server.apply(op) }
+            return !failed
+        }
+        return (ok, server)
+    }
+
+    @Test func bothWritesLand() async throws {
+        let r = try await drop(fails: [])
+        #expect(r.ok)
+        #expect(r.server.meal("2026-07-16", "dinner")?.displayTitle == "Tacos")
+        #expect(r.server.meal("2026-07-13", "dinner")?.displayTitle == "Curry")
+    }
+
+    @Test(arguments: [0, 1]) func aFailedWritePutsBothNightsBack(_ which: Int) async throws {
+        let r = try await drop(fails: [which])
+        #expect(!r.ok)
+        #expect(r.server.meal("2026-07-13", "dinner")?.displayTitle == "Tacos")
+        #expect(r.server.meal("2026-07-16", "dinner")?.displayTitle == "Curry")
+    }
+
+    @Test func aFirstWriteThatLandedWithoutAnAnswerIsPutBackToo() async throws {
+        let r = try await drop(fails: [0], lands: true)
+        #expect(!r.ok)
+        #expect(r.server.titles == ["Tacos", "Curry"])
+    }
+}

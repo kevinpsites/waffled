@@ -89,6 +89,18 @@ enum MealPlanSwap {
                 compensation: Op(date: dstDate, mealType: dstSlot, entry: dst))
     }
 
+    /// Run a drop's writes in order. On a failure the target night is put back, after the
+    /// first write too: a request that timed out may still have replaced it. False when the
+    /// drop didn't happen.
+    @MainActor
+    static func commit(_ plan: (ordered: [Op], compensation: Op), perform: (Op) async -> Bool) async -> Bool {
+        for op in plan.ordered where !(await perform(op)) {
+            _ = await perform(plan.compensation)
+            return false
+        }
+        return true
+    }
+
     /// Serializes the planner's optimistic drops against its reload triggers, so every
     /// path that could refetch (`mealsRev` bumps, week paging, pull-to-refresh) obeys
     /// ONE discipline: while any drop's writes/rollback are unfinished, reloads are
