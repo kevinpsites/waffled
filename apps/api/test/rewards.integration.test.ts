@@ -226,6 +226,23 @@ describe('reward approval — per-reward flag + household default', () => {
     expect(auto.requiresApproval).toBe(false)
   })
 
+  it('a reward already waiting for approval cannot be asked for again until it is decided', async () => {
+    const r = JSON.parse((await call('POST', '/api/rewards', kevin, { title: 'Movie night', cost: 1, requiresApproval: true })).body).reward
+    const robin = await addMember('Robin', 'kid', false, 'dev|robin')
+    const ask = (personId: string) => call('POST', `/api/rewards/${r.id}/redeem`, kevin, { personId })
+    const waiting = async () =>
+      (JSON.parse((await call('GET', '/api/redemptions?status=pending', kevin)).body).redemptions as { id: string; rewardId: string; personId: string }[])
+        .filter((x) => x.rewardId === r.id && x.personId === kevinId)
+
+    const taps = await Promise.all([ask(kevinId), ask(kevinId), ask(kevinId)])
+    expect(taps.map((t) => t.statusCode).sort()).toEqual([201, 409, 409])
+    expect(await waiting()).toHaveLength(1)
+    expect((await ask(robin)).statusCode).toBe(201)
+
+    await call('POST', `/api/redemptions/${(await waiting())[0].id}/deny`, kevin)
+    expect((await ask(kevinId)).statusCode).toBe(201)
+  })
+
   it('PATCH can flip a reward’s approval flag', async () => {
     const r = JSON.parse((await call('POST', '/api/rewards', kevin, { title: 'Flip', cost: 1, requiresApproval: true })).body).reward
     const upd = JSON.parse((await call('PATCH', `/api/rewards/${r.id}`, kevin, { requiresApproval: false })).body).reward

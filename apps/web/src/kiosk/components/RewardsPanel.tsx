@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { rewardsApi, useRewardsHub, useHousehold, usePersonOverview, can, type Reward, type Currency } from '../../lib/api'
 import { SpotAwardModal } from './SpotAwardModal'
 import { PersonAv } from './Avatar'
+import { serverMessage } from './CookbookModals'
 import '../../styles/shop.css'
 
 // The five reward-shop categories (backend stores the key; the shop renders the
@@ -54,6 +55,7 @@ export function RewardsPanel() {
 
   const [category, setCategory] = useState<string>('all')
   const [redeemFor, setRedeemFor] = useState<Reward | null>(null)
+  const [redeemError, setRedeemError] = useState<string | null>(null)
   const [celebrate, setCelebrate] = useState<{ reward: Reward; pending: boolean } | null>(null)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<Reward | null>(null)
@@ -97,11 +99,14 @@ export function RewardsPanel() {
   async function redeem(reward: Reward) {
     if (!activeKid) return
     setBusy(reward.id)
+    setRedeemError(null)
     try {
       await rewardsApi.redeem(reward.id, activeKid.personId)
       setRedeemFor(null)
       setCelebrate({ reward, pending: reward.requiresApproval })
       refetch()
+    } catch (err) {
+      setRedeemError(serverMessage(err, 'Couldn’t redeem that. Try again.'))
     } finally {
       setBusy(null)
     }
@@ -309,7 +314,8 @@ export function RewardsPanel() {
           currency={curOf(redeemFor.currency)}
           balance={balanceOf(activeKid.personId, redeemFor.currency)}
           busy={busy === redeemFor.id}
-          onCancel={() => setRedeemFor(null)}
+          error={redeemError}
+          onCancel={() => { setRedeemFor(null); setRedeemError(null) }}
           onConfirm={() => redeem(redeemFor)}
         />
       )}
@@ -349,8 +355,8 @@ export function RewardsPanel() {
 
 // The redeem-confirm sheet: a centered modal with a big gradient well, the price,
 // a "balance → left" line, and Not yet / Redeem it! actions.
-function RedeemSheet({ reward, currency, balance, busy, onCancel, onConfirm }: {
-  reward: Reward; currency: Currency | undefined; balance: number; busy: boolean; onCancel: () => void; onConfirm: () => void
+function RedeemSheet({ reward, currency, balance, busy, error, onCancel, onConfirm }: {
+  reward: Reward; currency: Currency | undefined; balance: number; busy: boolean; error: string | null; onCancel: () => void; onConfirm: () => void
 }) {
   const cat = catOf(reward.category)
   const sym = currency?.symbol ?? '★'
@@ -365,6 +371,7 @@ function RedeemSheet({ reward, currency, balance, busy, onCancel, onConfirm }: {
         <div className="shop-sheet-title wf-serif">Redeem {reward.title}?</div>
         <div className="shop-sheet-price">{sym} {reward.cost}</div>
         <div className="shop-sheet-bal">{sym} {balance} → {sym} {left} left</div>
+        {error && <p className="tiny shop-sheet-error" role="alert">{error}</p>}
         <div className="shop-sheet-actions">
           <button type="button" className="btn btn-ghost" onClick={onCancel}>Not yet</button>
           <button type="button" className="btn btn-primary" disabled={busy} onClick={onConfirm}>
