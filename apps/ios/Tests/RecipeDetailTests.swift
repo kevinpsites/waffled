@@ -483,6 +483,12 @@ private func recipeCard(_ id: String, title: String = "Dish", course: String = "
         }
     }
 
+    @Test func editWaitsForTheWholeRecipe() {
+        #expect(!RecipeDetailLayout.canEdit(loading: true, error: false))
+        #expect(!RecipeDetailLayout.canEdit(loading: false, error: true))
+        #expect(RecipeDetailLayout.canEdit(loading: false, error: false))
+    }
+
     @Test func iPadShowsFiveActionsAndIPhoneTwo() {
         #expect(RecipeDetailLayout.topActions(compact: false) == [.favorite, .grocery, .edit, .schedule, .share])
         #expect(RecipeDetailLayout.topActions(compact: true) == [.favorite, .more])

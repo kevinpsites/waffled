@@ -64,6 +64,10 @@ enum RecipeDetailLayout {
         return Plan(columns: [[.ingredients, .method, .notes, .pairings, .meals]], below: [])
     }
 
+    /// Saving the editor replaces every field, the ingredients and the steps, so it opens only
+    /// on the recipe as the server has it, never on the card the page started from.
+    static func canEdit(loading: Bool, error: Bool) -> Bool { !loading && !error }
+
     /// iPhone keeps today's favorite + "more" menu; iPad and wider get five icon buttons.
     static func topActions(compact: Bool) -> [TopAction] {
         compact ? [.favorite, .more] : [.favorite, .grocery, .edit, .schedule, .share]

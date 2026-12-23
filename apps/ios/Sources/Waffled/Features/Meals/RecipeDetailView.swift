@@ -90,6 +90,7 @@ struct RecipeDetailView: View {
     private var ratio: Double { Double(currentServings) / Double(baseServings) }
     private var units: MeasureSystem { MeasureSystem(rawValue: storedUnits) ?? writtenSystem }
 
+    private var canEdit: Bool { RecipeDetailLayout.canEdit(loading: loading, error: error) }
     private var isWide: Bool { width >= RecipeDetailLayout.twoColumnMinWidth }
     private var compactActions: Bool { hSize == .compact }
     private var edge: CGFloat { CookbookLayout.edge(for: width) }
@@ -234,6 +235,7 @@ struct RecipeDetailView: View {
                     .accessibilityLabel("Add to grocery list")
             case .edit:
                 Button { editing = true } label: { Image(systemName: "pencil").foregroundStyle(WF.ink) }
+                    .disabled(!canEdit)
                     .accessibilityLabel("Edit recipe")
             case .schedule:
                 Button { scheduling = true } label: { Image(systemName: "calendar").foregroundStyle(WF.ink) }
@@ -247,6 +249,7 @@ struct RecipeDetailView: View {
                     Button { pickingGrocery = true } label: { Label("Add to grocery list", systemImage: "cart.badge.plus") }
                         .disabled(!RecipeGroceryPick.canAdd(ingredients))
                     Button { editing = true } label: { Label("Edit recipe", systemImage: "pencil") }
+                        .disabled(!canEdit)
                     Button { scheduling = true } label: { Label("Schedule…", systemImage: "calendar") }
                     Button { prepareShare() } label: {
                         Label(sharePreparing ? "Preparing…" : "Share recipe", systemImage: "square.and.arrow.up")
