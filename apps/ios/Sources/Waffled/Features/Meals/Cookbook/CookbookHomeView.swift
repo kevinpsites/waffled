@@ -670,7 +670,7 @@ struct PlanPickerSheet: View {
     var body: some View {
         CookbookPickStack(title: title, model: model, recipes: recipes,
                           pick: CookbookPickMode(onChoose: choose, onClear: onClear.map { clear in { clear(); dismiss() } }))
-        .alert(asking.map(\.label) ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
+        .alert(asking.map(PlanSlotPick.ask)?.label ?? "", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
             TextField(asking.map(PlanSlotPick.ask)?.hint ?? "", text: $answer)
             Button("Cancel", role: .cancel) { asking = nil }
             Button("Add to plan") {
