@@ -16,6 +16,7 @@ struct EventDetailView: View {
     @State private var insight: WaffledAPI.EventInsight?
     @State private var loadingInsight = true
     @State private var editing = false
+    @State private var deletedInEditor = false
     @State private var confirmDelete = false
     /// Recurring occurrences show a this/following chooser instead of tap-again.
     @State private var scopePrompt = false
@@ -63,9 +64,14 @@ struct EventDetailView: View {
                 }
             }
             .task { await load() }
-            .sheet(isPresented: $editing, onDismiss: { Task { await load() } }) {
+            .sheet(isPresented: $editing, onDismiss: {
+                // Closing from here, not from `onDeleted`: a sheet can't dismiss while the one
+                // above it is still up.
+                if deletedInEditor { dismiss() } else { Task { await load() } }
+            }) {
                 EventEditSheet(event: event, initialDate: start ?? Date(),
-                               prefillGoalId: detail?.goalId, prefillGoalStepId: detail?.goalStepId)
+                               prefillGoalId: detail?.goalId, prefillGoalStepId: detail?.goalStepId,
+                               onDeleted: { deletedInEditor = true })
             }
         }
         .modifier(KioskSheetPresentation(kiosk: isKiosk))

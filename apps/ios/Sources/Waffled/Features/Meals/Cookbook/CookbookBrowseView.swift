@@ -226,19 +226,20 @@ struct CookbookBrowseView: View {
         let cols = Array(repeating: GridItem(.flexible(), spacing: CookbookLayout.gap),
                          count: CookbookLayout.gridColumns(width: width))
         let items = (result?.set == set ? result?.items : nil) ?? []
+        let narrowed = filters.narrowsGrid(query: query, locked: locked)
         if loading && items.isEmpty {
             WaffledLoading()
         } else if failed && items.isEmpty {
             WaffledEmptyState(emoji: "📡", title: "Couldn’t load this shelf", message: "Pull down to try again.")
         } else if items.isEmpty && set.collectionId == nil {
             WaffledEmptyState(emoji: query.isEmpty ? "🍽️" : "🔍",
-                              title: query.isEmpty && !filters.isActive ? "Nothing here yet" : "Nothing matches",
-                              message: query.isEmpty && !filters.isActive ? emptyMessage : "Try another search or clear the filters.")
+                              title: narrowed ? "Nothing matches" : "Nothing here yet",
+                              message: narrowed ? "Try another search or clear the filters." : emptyMessage)
         } else {
             if items.isEmpty {
-                Text(query.isEmpty && !filters.isActive
-                     ? "This collection is empty. Add recipes or meals to start it off."
-                     : "Nothing in this collection matches.")
+                Text(narrowed ? "Nothing in this collection matches."
+                     : recipesOnly ? "No recipes in this collection yet."
+                     : "This collection is empty. Add recipes or meals to start it off.")
                     .font(.system(size: 14)).foregroundStyle(WF.ink3)
             }
             LazyVGrid(columns: cols, alignment: .leading, spacing: 16) {

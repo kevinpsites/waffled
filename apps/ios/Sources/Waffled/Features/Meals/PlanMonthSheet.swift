@@ -13,6 +13,8 @@ struct PlanMonthSheet: View {
     let monthLabel: String
     let familySize: Int
     let recipes: RecipesModel
+    /// The nights the planner behind this sheet is showing (see `MealPlanApply.describing`).
+    let planned: [WaffledAPI.WeekEntryDTO]
     let onApplied: () -> Void
 
     @Environment(SyncManager.self) private var sync
@@ -57,6 +59,10 @@ struct PlanMonthSheet: View {
     @State private var errorMessage: String?
     @State private var notice: String?
     @State private var applying = false
+    /// Nights the last save didn't reach, said above the button that tries again.
+    @State private var applyError: String?
+    /// Grocery weeks that save left unbuilt; the next one builds them.
+    @State private var owedWeeks: Set<String> = []
     @State private var dragOverDate: String?              // review card under a drag
 
     private let api = WaffledAPI()
@@ -308,6 +314,7 @@ struct PlanMonthSheet: View {
         if !plannedDates.isEmpty { parts.append("\(plannedDates.count) already planned") }
         return parts.joined(separator: " · ")
     }
+    private var lockedCards: [WaffledAPI.PlanCardDTO] { suggestions.filter { locked.contains($0.date) } }
     private var unlockedDates: [String] { suggestions.map(\.date).filter { !locked.contains($0) } }
 
     /// Every month night grouped by the Sunday that starts its week, in date order.
@@ -393,11 +400,17 @@ struct PlanMonthSheet: View {
     }
 
     private var applyBar: some View {
-        PlanApplyBar(isBusy: applying,
-                     isInactive: suggestions.isEmpty,
-                     isDisabled: suggestions.isEmpty || applying || redrafting,
-                     label: applying ? "Saving…" : "Save month & build list") {
-            Task { await apply() }
+        VStack(spacing: 8) {
+            if let applyError {
+                DismissibleErrorBanner(message: applyError) { withAnimation { self.applyError = nil } }
+                    .padding(.horizontal, 16)
+            }
+            PlanApplyBar(isBusy: applying,
+                         isInactive: suggestions.isEmpty,
+                         isDisabled: suggestions.isEmpty || applying || redrafting,
+                         label: applying ? "Saving…" : "Save month & build list") {
+                Task { await apply() }
+            }
         }
     }
 
@@ -409,7 +422,7 @@ struct PlanMonthSheet: View {
 
     private func suggest() async {
         addUseUp()
-        await draft(dates: [], avoid: Array(rejected), full: true)
+        await draft(dates: [], avoid: Array(rejected) + lockedCards.map(\.title), full: true)
     }
 
     private func draft(dates: [String], avoid: [String], full: Bool) async {
@@ -419,7 +432,7 @@ struct PlanMonthSheet: View {
             let result = try await api.planMonth(.init(
                 start: monthStart,
                 weekdays: full ? weekdays.sorted() : nil,
-                skipDates: full ? skipped.sorted() : nil,
+                skipDates: full ? skipped.union(lockedCards.map(\.date)).sorted() : nil,
                 dates: full ? nil : dates,
                 cookingFor: cookingFor > 0 ? cookingFor : nil,
                 keepInMind: keepInMind, useUp: Array(useUp.prefix(12)), avoidTitles: avoid,
@@ -430,10 +443,12 @@ struct PlanMonthSheet: View {
             if full {
                 // Show the WHOLE month: freshly-drafted empty nights + the nights
                 // that were already planned (editable, badged "Was planned").
-                let existing = result.existing ?? []
+                let existing = MealPlanApply.describing(result.existing ?? [], from: planned)
+                let next = MealPlanApply.replanned(drafted: result.suggestions, existing: existing, current: suggestions,
+                                                   locked: locked, plannedDates: plannedDates, dirty: dirty)
                 plannedDates = Set(existing.map(\.date))
-                dirty = []
-                suggestions = (result.suggestions + existing).sorted { $0.date < $1.date }
+                dirty = next.dirty
+                suggestions = next.cards
                 guard !suggestions.isEmpty else { phase = .empty; return }
                 phase = .review
             } else {
@@ -453,8 +468,7 @@ struct PlanMonthSheet: View {
     private func reshuffle() async {
         let dates = unlockedDates.sorted()
         for c in suggestions where dates.contains(c.date) { rejected.insert(c.title) }
-        let lockedTitles = suggestions.filter { locked.contains($0.date) }.map(\.title)
-        await draft(dates: dates, avoid: Array(rejected) + lockedTitles, full: false)
+        await draft(dates: dates, avoid: Array(rejected) + lockedCards.map(\.title), full: false)
     }
 
     private func swap(_ card: WaffledAPI.PlanCardDTO) async {
@@ -486,16 +500,25 @@ struct PlanMonthSheet: View {
 
     private func apply() async {
         applying = true
+        applyError = nil
         // What to send is decided in MealPlanApply and tested there — which weeks a month
         // touches, that a rebuild covers only ONE of them, and that rebuilds follow every
         // write. This is deliberately just the executor: with the derivation inline here it
         // was untestable, and a revert to a single rebuild call went unnoticed.
-        for op in MealPlanApply.month(suggestions: suggestions, plannedDates: plannedDates,
+        let ops = MealPlanApply.month(suggestions: suggestions, plannedDates: plannedDates,
                                       dirty: dirty, skipped: skipped,
-                                      firstDay: sync.householdWeekStart) {
-            await sync.perform(op)
-        }
+                                      firstDay: sync.householdWeekStart)
+        let result = await MealPlanApply.run(ops, owed: owedWeeks) { await sync.perform($0) }
         applying = false
+        owedWeeks = result.unbuilt
+        guard result.unsaved.isEmpty else {
+            // What landed is the plan now, so trying again sends only the nights that failed.
+            let shown = Set(suggestions.map(\.date))
+            plannedDates = plannedDates.union(result.saved.intersection(shown)).subtracting(result.saved.subtracting(shown))
+            dirty.subtract(result.saved)
+            applyError = MealPlanApply.unsavedNotice(result.unsaved.count)
+            return
+        }
         onApplied()
         dismiss()
     }

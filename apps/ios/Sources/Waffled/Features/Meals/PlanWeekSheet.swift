@@ -57,6 +57,10 @@ struct PlanWeekSheet: View {
     @State private var errorMessage: String?
     @State private var notice: String?                    // transient re-roll feedback
     @State private var applying = false
+    /// Nights the last save didn't reach, said above the button that tries again.
+    @State private var applyError: String?
+    /// Grocery weeks that save left unbuilt; the next one builds them.
+    @State private var owedWeeks: Set<String> = []
     @State private var dragOverDate: String?              // review card under a drag
 
     private let api = WaffledAPI()
@@ -384,11 +388,17 @@ struct PlanWeekSheet: View {
     }
 
     private var applyBar: some View {
-        PlanApplyBar(isBusy: applying,
-                     isInactive: suggestions.isEmpty,
-                     isDisabled: suggestions.isEmpty || applying || redrafting,
-                     label: applying ? "Adding…" : "Add \(suggestions.count) & build list") {
-            Task { await apply() }
+        VStack(spacing: 8) {
+            if let applyError {
+                DismissibleErrorBanner(message: applyError) { withAnimation { self.applyError = nil } }
+                    .padding(.horizontal, 16)
+            }
+            PlanApplyBar(isBusy: applying,
+                         isInactive: suggestions.isEmpty,
+                         isDisabled: suggestions.isEmpty || applying || redrafting,
+                         label: applying ? "Adding…" : "Add \(suggestions.count) & build list") {
+                Task { await apply() }
+            }
         }
     }
 
@@ -397,7 +407,13 @@ struct PlanWeekSheet: View {
     private func suggest() async {
         addUseUp()        // fold any half-typed entries into the chips
         addWantToTry()
-        await draft(dates: selectedDays.sorted(), avoid: Array(rejected), full: true)
+        let dates = MealPlanApply.nightsToDraft(selectedDays, current: suggestions, locked: locked, mealType: mealType)
+        guard !dates.isEmpty else {
+            notice = "Those nights are all locked. Unlock one to plan it again."
+            return
+        }
+        let lockedTitles = suggestions.filter { locked.contains($0.date) && !dates.contains($0.date) }.map(\.title)
+        await draft(dates: dates, avoid: Array(rejected) + lockedTitles, full: true)
     }
 
     /// Draft (or re-draft) the given nights. `full` drives the whole-screen loading state;
@@ -447,6 +463,8 @@ struct PlanWeekSheet: View {
             guard !resolved.isEmpty else { if full { phase = .empty }; return }
             let kept = suggestions.filter { !dates.contains($0.date) }
             suggestions = (kept + resolved).sorted { $0.date < $1.date }
+            // A lock belongs to its card; one replaced for another meal starts unlocked.
+            if full { locked.subtract(dates) }
             phase = .review
 
             if !full {
@@ -507,6 +525,7 @@ struct PlanWeekSheet: View {
 
     private func apply() async {
         applying = true
+        applyError = nil
         if let onApply {
             // THE HOST OWNS THE WRITE, and the per-slot path below is deliberately NOT also
             // run: those writes are what a host endpoint exists to replace.
@@ -518,10 +537,15 @@ struct PlanWeekSheet: View {
         // Decided and tested in MealPlanApply — including the case that bit us: the planner
         // grid is cut on the DEVICE's first day while groceries are keyed by the HOUSEHOLD's,
         // so a Sun–Sat grid can straddle two household weeks and both must be built.
-        for op in MealPlanApply.week(suggestions: suggestions, firstDay: sync.householdWeekStart) {
-            await sync.perform(op)
-        }
+        let ops = MealPlanApply.week(suggestions: suggestions, firstDay: sync.householdWeekStart)
+        let result = await MealPlanApply.run(ops, owed: owedWeeks) { await sync.perform($0) }
         applying = false
+        owedWeeks = result.unbuilt
+        guard result.unsaved.isEmpty else {
+            suggestions.removeAll { result.saved.contains($0.date) }
+            applyError = MealPlanApply.unsavedNotice(result.unsaved.count)
+            return
+        }
         onApplied()
         dismiss()
     }

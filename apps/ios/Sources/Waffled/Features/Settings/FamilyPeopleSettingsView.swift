@@ -374,7 +374,7 @@ struct PersonEditorSheet: View {
         _emoji = State(initialValue: editing?.avatarEmoji ?? "🙂")
         _memberType = State(initialValue: editing?.memberType ?? "kid")
         _colorHex = State(initialValue: editing?.colorHex ?? WaffledSwatch.all[0])
-        let parsed = Self.parse(editing?.birthday)
+        let parsed = PersonBirthday.parse(editing?.birthday)
         _hasBirthday = State(initialValue: parsed != nil)
         _birthday = State(initialValue: parsed ?? Date())
         _isAdmin = State(initialValue: editing?.isAdmin ?? false)
@@ -612,7 +612,7 @@ struct PersonEditorSheet: View {
             "showOnKiosk": .bool(showOnKiosk),
         ]
         b["avatarEmoji"] = emoji.isEmpty ? .null : .string(emoji)
-        if hasBirthday { b["birthday"] = .string(Self.format(birthday)) }
+        b["birthday"] = PersonBirthday.saved(hasBirthday ? birthday : nil, had: PersonBirthday.parse(editing?.birthday) != nil)
         return b
     }
 
@@ -693,9 +693,21 @@ struct PersonEditorSheet: View {
         pinBusy = false
     }
 
-    private static func parse(_ s: String?) -> Date? {
+}
+
+/// A birthday is a calendar day, read and written in the zone the DatePicker shows it in.
+enum PersonBirthday {
+    /// Noon, because some zones have days with no midnight.
+    static func parse(_ s: String?, tz: TimeZone = .current) -> Date? {
         guard let s, !s.isEmpty else { return nil }
-        return DateFmt.date(String(s.prefix(10)), "yyyy-MM-dd", DateFmt.utc)
+        return DateFmt.date("\(s.prefix(10)) 12:00", "yyyy-MM-dd HH:mm", tz)
     }
-    private static func format(_ d: Date) -> String { DateFmt.string(d, "yyyy-MM-dd", DateFmt.utc) }
+    static func format(_ d: Date, tz: TimeZone = .current) -> String { DateFmt.string(d, "yyyy-MM-dd", tz) }
+
+    /// What a save sends: the day, null to clear one that was there, or nil to leave the field
+    /// out, which changes nothing.
+    static func saved(_ d: Date?, had: Bool, tz: TimeZone = .current) -> JSONValue? {
+        guard let d else { return had ? .null : nil }
+        return .string(format(d, tz: tz))
+    }
 }

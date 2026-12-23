@@ -386,6 +386,13 @@ private func recipeCard(_ id: String, title: String = "Dish", course: String = "
         #expect(CookLogFormat.dateLabel("garbage", now: now) == "garbage")
     }
 
+    @Test func lastCookedCarriesTheYearWhenItIsntThisOne() {
+        #expect(CookLogFormat.lastCooked("2026-11-18T12:00:00.000Z", now: now) == "Nov 18")
+        #expect(CookLogFormat.lastCooked("2025-10-30T12:00:00.000Z", now: now) == "Oct 30, 2025")
+        #expect(CookLogFormat.lastCooked("2024-10-30T12:00:00Z", now: now) == "Oct 30, 2024")
+        #expect(CookLogFormat.lastCooked(nil, now: now) == nil)
+    }
+
     @Test func ratingsReadAsOneLine() {
         #expect(CookLogFormat.ratings(taste: 5, filling: nil, cost: 2) == "Taste 5 · Cost 2")
         #expect(CookLogFormat.ratings(taste: nil, filling: nil, cost: nil) == nil)
@@ -476,6 +483,12 @@ private func recipeCard(_ id: String, title: String = "Dish", course: String = "
         }
     }
 
+    @Test func editWaitsForTheWholeRecipe() {
+        #expect(!RecipeDetailLayout.canEdit(loading: true, error: false))
+        #expect(!RecipeDetailLayout.canEdit(loading: false, error: true))
+        #expect(RecipeDetailLayout.canEdit(loading: false, error: false))
+    }
+
     @Test func iPadShowsFiveActionsAndIPhoneTwo() {
         #expect(RecipeDetailLayout.topActions(compact: false) == [.favorite, .grocery, .edit, .schedule, .share])
         #expect(RecipeDetailLayout.topActions(compact: true) == [.favorite, .more])
@@ -509,6 +522,59 @@ private func recipeCard(_ id: String, title: String = "Dish", course: String = "
         #expect(RecipeDetailCopy.toTry(toTry: true, cookedCount: 1)?.title == "Keep it?")
         #expect(RecipeDetailCopy.toTry(toTry: true, cookedCount: 1)?.body.contains("once") == true)
         #expect(RecipeDetailCopy.toTry(toTry: true, cookedCount: 3)?.body.contains("3 times") == true)
+    }
+}
+
+@MainActor
+@Suite struct CollectionPicksTests {
+    private struct Offline: Error {}
+
+    @Test func aFailedToggleIsPutBackAlone() async {
+        var reported: [String] = []
+        let picks = CollectionPicks(selected: ["c1"]) { reported = $0 }
+        await picks.toggle("c2") { adding in
+            #expect(adding)
+            // While c2 is still saving, c3 goes on and c1 comes off.
+            await picks.toggle("c3") { _ in }
+            await picks.toggle("c1") { _ in }
+            throw Offline()
+        }
+        #expect(picks.selected == ["c3"])
+        #expect(reported == ["c3"])
+        #expect(picks.failed)
+    }
+
+    @Test func theHostHearsAboutAFailedSave() async {
+        var failures = 0
+        let picks = CollectionPicks(selected: [], onChange: { _ in }, onFailure: { failures += 1 })
+        await picks.toggle("c1") { _ in }
+        #expect(failures == 0)
+        await picks.toggle("c2") { _ in throw Offline() }
+        #expect(failures == 1)
+    }
+
+    @Test func aFailedRemovalIsPutBack() async {
+        let picks = CollectionPicks(selected: ["c1", "c2"]) { _ in }
+        await picks.toggle("c1") { _ in throw Offline() }
+        #expect(Set(picks.selected) == ["c1", "c2"])
+    }
+
+    /// Ticked, then unticked before the first save failed: it is already back where it was.
+    @Test func aToggleUndoneMeanwhileIsNotFlippedAgain() async {
+        let picks = CollectionPicks(selected: []) { _ in }
+        await picks.toggle("c1") { _ in
+            await picks.toggle("c1") { _ in }
+            throw Offline()
+        }
+        #expect(picks.selected.isEmpty)
+    }
+
+    @Test func withoutASaveItOnlyReportsTheChoice() async {
+        var reported: [String] = []
+        let picks = CollectionPicks(selected: []) { reported = $0 }
+        await picks.toggle("c1", send: nil)
+        #expect(reported == ["c1"])
+        #expect(!picks.failed)
     }
 }
 

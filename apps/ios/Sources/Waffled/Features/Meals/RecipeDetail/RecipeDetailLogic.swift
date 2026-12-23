@@ -64,6 +64,10 @@ enum RecipeDetailLayout {
         return Plan(columns: [[.ingredients, .method, .notes, .pairings, .meals]], below: [])
     }
 
+    /// Saving the editor replaces every field, the ingredients and the steps, so it opens only
+    /// on the recipe as the server has it, never on the card the page started from.
+    static func canEdit(loading: Bool, error: Bool) -> Bool { !loading && !error }
+
     /// iPhone keeps today's favorite + "more" menu; iPad and wider get five icon buttons.
     static func topActions(compact: Bool) -> [TopAction] {
         compact ? [.favorite, .more] : [.favorite, .grocery, .edit, .schedule, .share]
@@ -158,18 +162,25 @@ enum CookLogFormat {
         return f
     }()
 
-    private static let localShort: DateFormatter = {
+    private static func localFormatter(_ pattern: String) -> DateFormatter {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d"
+        f.dateFormat = pattern
         return f
-    }()
+    }
 
-    /// `lastCookedAt` is a timestamp, so it is shown in the device's day.
-    static func lastCooked(_ iso8601: String?) -> String? {
+    private static let localShort = localFormatter("MMM d")
+    private static let localLong = localFormatter("MMM d, yyyy")
+
+    /// `lastCookedAt` is a timestamp, so it is shown in the device's day, with the year when
+    /// it isn't this one.
+    static func lastCooked(_ iso8601: String?, now: Date = Date()) -> String? {
         guard let s = iso8601 else { return nil }
-        if let d = iso.date(from: s) ?? ISO8601DateFormatter().date(from: s) { return localShort.string(from: d) }
-        return dateLabel(s, now: Date())
+        if let d = iso.date(from: s) ?? ISO8601DateFormatter().date(from: s) {
+            let thisYear = Calendar.current.isDate(d, equalTo: now, toGranularity: .year)
+            return (thisYear ? localShort : localLong).string(from: d)
+        }
+        return dateLabel(s, now: now)
     }
 
     static func ratings(taste: Int?, filling: Int?, cost: Int?) -> String? {
@@ -329,5 +340,43 @@ enum CollectionMembership {
 
     static func body(recipeId: String) -> [String: JSONValue] {
         ["recipeIds": .array([.string(recipeId)])]
+    }
+}
+
+/// The Add to collection sheet's ticks. Each toggle shows at once and saves on its own, so a
+/// failed one is put back alone, over whatever has been ticked since.
+@MainActor
+@Observable
+final class CollectionPicks {
+    private(set) var selected: [String]
+    var failed = false
+    private let onChange: ([String]) -> Void
+    /// The sheet can be closed before a save fails, so its host is told too.
+    private let onFailure: () -> Void
+
+    init(selected: [String], onChange: @escaping ([String]) -> Void, onFailure: @escaping () -> Void = {}) {
+        self.selected = selected
+        self.onChange = onChange
+        self.onFailure = onFailure
+    }
+
+    /// `send` is told whether it is adding; nil saves later, with the recipe.
+    func toggle(_ id: String, send: ((Bool) async throws -> Void)?) async {
+        let next = CollectionMembership.toggled(selected, id)
+        update(next.ids)
+        failed = false
+        guard let send else { return }
+        do {
+            try await send(next.adding)
+        } catch {
+            if selected.contains(id) == next.adding { update(CollectionMembership.toggled(selected, id).ids) }
+            failed = true
+            onFailure()
+        }
+    }
+
+    private func update(_ ids: [String]) {
+        selected = ids
+        onChange(ids)
     }
 }

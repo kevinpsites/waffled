@@ -139,7 +139,7 @@ struct GoalHeroCard: View {
                 HStack {
                     Text(p.name).font(.system(size: kiosk ? 15 : 13, weight: .bold)).foregroundStyle(.white)
                     Spacer()
-                    Text("\(goalFmt(p.progress))\(p.target.map { " / \(goalFmt($0))" } ?? "")\(unit.map { " \($0)" } ?? "")")
+                    Text("\(goalFmt(p.progress))\(p.target.map { " / \(goalFmt($0))" } ?? "")\(GoalUnit.suffix(unit, for: p.target ?? p.progress))")
                         .font(.system(size: kiosk ? 14 : 12, weight: .heavy)).foregroundStyle(.white)
                 }
                 ProgressBar(value: max > 0 ? p.progress / max : 0, tint: .white,

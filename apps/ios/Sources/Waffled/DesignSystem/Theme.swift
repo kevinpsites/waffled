@@ -23,6 +23,8 @@ enum WF {
     /// a `.white` literal, which would stay white while `ink` flips to near-white in dark.
     /// Aliases `canvas` so the two cannot drift on a repalette.
     static let onInk = canvas
+    /// Text on a fill that is white in both themes, where `ink` would turn pale in dark.
+    static let inkOnWhite = Color(hex: 0x1D1D1F)
 
     // The alpha AMOUNT differs by mode for hair (.08 → .10) and hair-2 (.045 → .06), so they
     // can't use the single-opacity init. `line` is .18 in both modes, so the shared init is fine.

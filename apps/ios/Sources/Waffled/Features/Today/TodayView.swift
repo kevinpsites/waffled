@@ -875,6 +875,7 @@ struct CustomizeTodaySheet: View {
     @State private var hidden: Set<String>
     @State private var scope: String        // "user" | "family"
     @State private var busy = false
+    @State private var error: String?
 
     init(order: [String], hidden: Set<String>, canEditFamily: Bool,
          labels: [String: String], onSaved: @escaping () async -> Void) {
@@ -920,6 +921,9 @@ struct CustomizeTodaySheet: View {
                 }
             }
             .environment(\.editMode, .constant(.active))
+            .alert("Couldn’t save", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(error ?? "") }
             .navigationTitle("Customize Today")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -941,11 +945,19 @@ struct CustomizeTodaySheet: View {
 
     private func commit(_ op: @escaping () async throws -> Void) {
         busy = true
+        error = nil
         Task {
-            try? await op()
-            await onSaved()
-            dismiss()
+            error = await Self.attempt(op, onSaved: onSaved)
+            busy = false
+            if error == nil { dismiss() }
         }
+    }
+
+    /// The message to show when the write failed; nil once it saved and Today reloaded.
+    static func attempt(_ op: () async throws -> Void, onSaved: () async -> Void) async -> String? {
+        do { try await op() } catch { return "Your layout didn’t save. Check your connection and try again." }
+        await onSaved()
+        return nil
     }
 }
 

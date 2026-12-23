@@ -10,7 +10,7 @@ struct PlanningTodayCard: View {
     var kiosk = false
     /// Where tapping goes. The card does not navigate itself: Today and the Family hub host it
     /// in different `NavigationStack`s.
-    var onOpen: () -> Void = {}
+    let onOpen: () -> Void
 
     @Environment(SyncManager.self) private var sync
     @State private var model = PlanningModel()

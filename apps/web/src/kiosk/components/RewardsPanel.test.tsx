@@ -32,12 +32,13 @@ const overview = {
 const me = (capabilities: string[]) => ({ id: 'p9', name: 'Kevin', memberType: 'adult', isAdmin: false, capabilities })
 
 let redeemBody: unknown = null
-function mockApi(person: unknown) {
+function mockApi(person: unknown, redeemError?: string) {
   redeemBody = null
   globalThis.fetch = vi.fn(async (url: string, opts?: RequestInit) => {
     const u = String(url)
     if (u.includes('/api/rewards/') && u.endsWith('/redeem')) {
       redeemBody = opts?.body ? JSON.parse(String(opts.body)) : null
+      if (redeemError) return { ok: false, status: 409, json: async () => ({ error: 'Conflict', message: redeemError }) }
       return { ok: true, status: 201, json: async () => ({ redemption: { id: 'red1', rewardId: 'r1', personId: 'p1', status: 'approved', title: 'Ice cream', emoji: '🍦', cost: 5, currency: 'stars' } }) }
     }
     if (u.includes('/api/rewards/archived')) return { ok: true, json: async () => ({ rewards: [] }) }
@@ -128,6 +129,16 @@ describe('Reward Shop', () => {
     await waitFor(() => expect(redeemBody).toEqual({ personId: 'p1' }))
     expect(await screen.findByText(/unlocked!/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /back to shop/i })).toBeInTheDocument()
+  })
+
+  it('says why when the server refuses a redeem, and keeps the sheet open', async () => {
+    mockApi(me(['reward.manage']), 'This reward is already waiting for approval.')
+    renderShop()
+    await settled()
+    fireEvent.click(within(within(shopGrid()).getByText('Ice cream').closest('.shop-tile') as HTMLElement).getByRole('button', { name: /get/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /redeem it/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This reward is already waiting for approval.')
+    expect(screen.getByRole('button', { name: /redeem it/i })).toBeEnabled()
   })
 
   it('offers no "Get it" on someone else’s wallet without reward.manage', async () => {

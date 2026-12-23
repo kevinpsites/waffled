@@ -19,6 +19,7 @@ struct CaptureSheet: View {
     @State private var serverAltVia = ""
     @State private var error: String?
     @State private var dictation = Dictation()
+    @State private var dictationMerge = DictationMerge(startingFrom: "")
     // Inline-editable fields for the "Waffled understood" card (populated per intent).
     @State private var editKind = "event"       // the (re-classifiable) intent kind
     @State private var editName = ""            // event title / item / chore / meal
@@ -183,7 +184,12 @@ struct CaptureSheet: View {
                 }
                 .buttonStyle(.plain).padding(10)
             }
-            .onChange(of: dictation.transcript) { _, t in if !t.isEmpty { text = t } }
+            .onChange(of: dictation.isListening) { _, on in
+                if on { dictationMerge = DictationMerge(startingFrom: text) }
+            }
+            .onChange(of: dictation.transcript) { _, t in
+                if !t.isEmpty { text = dictationMerge.text(for: t, current: text) }
+            }
 
             WaffledPrimaryCTA(
                 label: phase == .parsing ? "Thinking…" : "Tell Waffled",
@@ -320,8 +326,8 @@ struct CaptureSheet: View {
                          mutateArgString("time").flatMap(mutateTimeLabel)].compactMap { $0 }
             return parts.isEmpty ? "" : "→ " + parts.joined(separator: " · ")
         case "log":
-            if let n = mutateArgNumber("hours") { return "+\(trimNum(n)) hours" }
-            if let n = mutateArgNumber("minutes") { return "+\(trimNum(n)) minutes" }
+            if let n = mutateArgNumber("hours") { return "+\(trimNum(n))\(GoalUnit.suffix("hours", for: n))" }
+            if let n = mutateArgNumber("minutes") { return "+\(trimNum(n))\(GoalUnit.suffix("minutes", for: n))" }
             if let n = mutateArgNumber("amount") { return "+\(trimNum(n))" }
             return ""
         case "reassign":
@@ -985,14 +991,23 @@ struct CaptureSheet: View {
         if let prev { serverAlt = prev; serverAltVia = prevVia } else { serverAlt = nil }
     }
 
+    private static func instant(_ s: String?) -> Date? {
+        guard let s else { return nil }
+        return isoDF.date(from: s) ?? isoFracDF.date(from: s)
+    }
+
+    /// The server names a meal's day as a bare YYYY-MM-DD; the on-device parse gives an instant.
+    /// Noon in the household's zone, so the picker shows that day in a nearby device zone too.
+    static func mealDay(_ s: String?, tz: TimeZone) -> Date? {
+        guard let s else { return nil }
+        return instant(s) ?? DateFmt.date("\(s) 12:00", "yyyy-MM-dd HH:mm", tz)
+    }
+
     /// Seed the inline-editable fields from the parsed intent. `editKind` drives which
     /// card is shown; the user can re-classify it and the other fields carry over.
     private func populate(_ i: CaptureIntent) {
         editing = false   // always land on the confident glance first
-        func date(_ s: String?) -> Date? {
-            guard let s else { return nil }
-            return Self.isoDF.date(from: s) ?? Self.isoFracDF.date(from: s)
-        }
+        let date = Self.instant
         switch i {
         case let .event(title, startsAt, allDay, personName, rrule, _, _):
             // Default a bare event's owner to the signed-in viewer (matches the web
@@ -1009,7 +1024,7 @@ struct CaptureSheet: View {
             taskStars = stars ?? 0; taskRrule = rrule
         case let .meal(title, d, mealType, _):
             editKind = "meal"; editName = title; mealSlot = mealType
-            mealDate = date(d) ?? Date()
+            mealDate = Self.mealDay(d, tz: sync.householdTz) ?? Date()
         case let .list(itemName, listName, quantity):
             editKind = "list"; editName = itemName; editQty = quantity ?? ""
             editListName = listName ?? (lists.first { $0.listType.lowercased() != "grocery" }?.name ?? "")
@@ -1106,9 +1121,10 @@ struct CaptureSheet: View {
             case "grocery":
                 ok = await sync.commitGrocery(name: name, quantity: qty)
             case "task":
+                let canSetReward = sync.can("chore.manage")
                 ok = await sync.commitTask(title: name, personName: evPerson,
-                                           stars: taskStars > 0 && sync.can("chore.manage") ? taskStars : nil,
-                                           rewardCurrency: taskCurrency, rrule: taskRrule)
+                                           stars: taskStars > 0 && canSetReward ? taskStars : nil,
+                                           rewardCurrency: canSetReward ? taskCurrency : nil, rrule: taskRrule)
             case "meal":
                 // The meals API wants a bare calendar day (YYYY-MM-DD). isoDF is a full
                 // ISO8601 date-TIME formatter ("…T00:00:00Z"), which the server rejects

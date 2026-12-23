@@ -75,7 +75,7 @@ struct YearRingView: View {
             }
             context.fill(Path(ellipseIn: CGRect(x: center.x - (Self.r0 - 4), y: center.y - (Self.r0 - 4), width: (Self.r0 - 4) * 2, height: (Self.r0 - 4) * 2)), with: .color(WF.panel))
             context.draw(Text(GoalViewFmt.num(total)).font(WF.serif(28, .semibold)).foregroundStyle(WF.ink), at: CGPoint(x: center.x, y: center.y - 6))
-            context.draw(Text("of \(GoalViewFmt.num(target))\(ctx.goal.unit.map { " \($0)" } ?? "")").font(.system(size: 11, weight: .bold)).foregroundStyle(WF.ink3), at: CGPoint(x: center.x, y: center.y + 14))
+            context.draw(Text("of \(GoalViewFmt.num(target))\(GoalUnit.suffix(ctx.goal.unit, for: target))").font(.system(size: 11, weight: .bold)).foregroundStyle(WF.ink3), at: CGPoint(x: center.x, y: center.y + 14))
         }
         .gesture(
             SpatialTapGesture().onEnded { value in
@@ -107,7 +107,7 @@ struct YearRingView: View {
                     Text(GoalViewFmt.num(ctx.stats.byMonth[m])).font(WF.serif(12.5, .semibold)).foregroundStyle(WF.ink).frame(width: 44, alignment: .trailing)
                 }
             }
-            Text("\(GoalViewFmt.num(max(0, target - total)))\(ctx.goal.unit.map { " \($0)" } ?? "") to go")
+            Text("\(GoalViewFmt.num(max(0, target - total)))\(GoalUnit.suffix(ctx.goal.unit, for: max(0, target - total))) to go")
                 .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(WF.ink3)
         }
     }

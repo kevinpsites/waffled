@@ -60,6 +60,20 @@ struct SyncConnectionLifecycle: Sendable {
     ) -> Void
 }
 
+/// Holds a refetch until local writes have reached the server. A write to the mirror uploads
+/// later, so refetching straight after it returns the answer from before the change.
+struct RefreshAfterUpload {
+    private var armed = false
+    mutating func arm() { armed = true }
+
+    /// nil means the queue couldn't be read, which says nothing about whether it drained.
+    mutating func fires(pendingUploads: Int?) -> Bool {
+        guard armed, pendingUploads == 0 else { return false }
+        armed = false
+        return true
+    }
+}
+
 /// Owns the PowerSync database lifecycle and surfaces live state to SwiftUI.
 @MainActor
 @Observable
@@ -137,6 +151,7 @@ final class SyncManager {
     private(set) var goalsRev = 0
 
     func touchGoals() { goalsRev += 1 }
+    private var goalsAfterUpload = RefreshAfterUpload()
 
     /// Bumped when something that FEEDS a countdown changes — today, a rhythm. Both cards
     /// share a screen, so without this the chip beside a completed rhythm counts to the old date.
@@ -518,6 +533,7 @@ final class SyncManager {
 
         members = []; allEvents = []
         personCount = 0; eventCount = 0; pendingUploads = 0
+        goalsAfterUpload = RefreshAfterUpload()
         lastSyncedAt = nil
         lastError = stopped ? nil : "Couldn’t clear the previous account’s local data."
         status = stopped ? .idle : .offline
@@ -737,6 +753,7 @@ final class SyncManager {
         do {
             try await db.execute(sql: "DELETE FROM event_participants WHERE event_id = ?", parameters: [id])
             try await db.execute(sql: "DELETE FROM events WHERE id = ?", parameters: [id])
+            goalsAfterUpload.arm()   // the event may have counted toward a goal
             await refreshCounts()
             return true
         } catch { lastError = String(describing: error); return false }
@@ -844,15 +861,20 @@ final class SyncManager {
     }
 
     /// Schedule a plate into a slot (a saved plate is copied server-side); bumps `mealsRev`.
-    func scheduleMealPlan(mealId: String, date: String, mealType: String) async -> Bool {
-        let ok = await restCommit { _ = try await api.scheduleMeal(id: mealId, date: date, mealType: mealType) }
+    func scheduleMealPlan(mealId: String, date: String, mealType: String, cookPersonId: String? = nil) async -> Bool {
+        let ok = await restCommit {
+            _ = try await api.scheduleMeal(id: mealId, date: date, mealType: mealType, cookPersonId: cookPersonId)
+        }
         if ok { mealsRev += 1 }
         return ok
     }
 
-    /// Clear a planned meal slot; bumps `mealsRev`.
+    /// Clear a planned meal slot; bumps `mealsRev`. A slot that was already empty counts.
     func clearMealPlan(date: String, mealType: String) async -> Bool {
-        let ok = await restCommit { try await api.clearMeal(date: date, mealType: mealType) }
+        let ok = await restCommit {
+            do { try await api.clearMeal(date: date, mealType: mealType) }
+            catch let error as WaffledAPI.APIError where error.isNotFound {}
+        }
         if ok { mealsRev += 1 }
         return ok
     }
@@ -865,21 +887,31 @@ final class SyncManager {
         return ok
     }
 
+    /// Execute one write of a planner drag: put the night in the slot, or clear it.
+    func perform(_ op: MealPlanSwap.Op) async -> Bool {
+        guard let entry = op.entry else { return await clearMealPlan(date: op.date, mealType: op.mealType) }
+        let w = MealPlanSwap.SlotWrite(entry)
+        return await setMealPlan(date: op.date, mealType: op.mealType, recipeId: w.recipeId, title: w.title,
+                                 cookPersonId: w.cookPersonId, mealId: w.mealId,
+                                 placeholder: (kind: w.kind, detail: w.detail))
+    }
+
     /// Execute one step of a planner apply. The sheets hand over a `MealPlanApply`, so which
     /// nights are written and which weeks rebuilt is decided (and tested) in one place.
-    func perform(_ op: MealPlanApply.Op) async {
+    func perform(_ op: MealPlanApply.Op) async -> Bool {
         switch op {
-        case let .set(date, mealType, recipeId, title):
-            _ = await setMealPlan(date: date, mealType: mealType, recipeId: recipeId, title: title)
-        case let .placeholder(date, mealType, kind, title, detail):
-            _ = await setMealPlan(date: date, mealType: mealType, recipeId: nil, title: title,
-                                  placeholder: (kind: kind, detail: detail))
-        case let .schedulePlate(mealId, date, mealType):
-            _ = await scheduleMealPlan(mealId: mealId, date: date, mealType: mealType)
+        case let .set(date, mealType, recipeId, title, cookPersonId):
+            return await setMealPlan(date: date, mealType: mealType, recipeId: recipeId, title: title,
+                                     cookPersonId: cookPersonId)
+        case let .placeholder(date, mealType, kind, title, detail, cookPersonId):
+            return await setMealPlan(date: date, mealType: mealType, recipeId: nil, title: title,
+                                     cookPersonId: cookPersonId, placeholder: (kind: kind, detail: detail))
+        case let .schedulePlate(mealId, date, mealType, cookPersonId):
+            return await scheduleMealPlan(mealId: mealId, date: date, mealType: mealType, cookPersonId: cookPersonId)
         case let .clear(date, mealType):
-            _ = await clearMealPlan(date: date, mealType: mealType)
+            return await clearMealPlan(date: date, mealType: mealType)
         case let .rebuild(weekStart):
-            await rebuildGroceryFromWeek(weekStart: weekStart)
+            return await rebuildGroceryFromWeek(weekStart: weekStart)
         }
     }
 
@@ -892,15 +924,13 @@ final class SyncManager {
     /// redemption came straight back as "already decided", so a redemption that HAD succeeded
     /// reported failure, and an approval-required reward was walked past the parent queue.
     /// Bumps `rewardsRev`. Returns false on refusal; the reason surfaces via `lastError`.
-    @discardableResult
-    func giveReward(rewardId: String, personId: String) async -> Bool {
+    func giveReward(rewardId: String, personId: String) async throws {
         do {
             _ = try await api.redeemReward(rewardId: rewardId, personId: personId)
             rewardsRev += 1
-            return true
         } catch {
             lastError = String(describing: error)
-            return false
+            throw error
         }
     }
 
@@ -1209,10 +1239,12 @@ final class SyncManager {
 
     private func refreshCounts() async {
         // ps_crud is PowerSync's internal upload queue — depth = unsynced writes.
-        pendingUploads = (try? await db.getOptional(
+        let queued = try? await db.getOptional(
             sql: "SELECT count(*) AS n FROM ps_crud", parameters: [],
             mapper: { try $0.getInt(name: "n") }
-        )) ?? 0
+        )
+        pendingUploads = queued ?? 0
+        if goalsAfterUpload.fires(pendingUploads: queued) { touchGoals() }
 
                 // Bucket the agenda by the household's timezone, device zone before first sync.
         if let row = try? await db.getOptional(

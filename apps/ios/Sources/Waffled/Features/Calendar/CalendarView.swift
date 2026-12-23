@@ -530,6 +530,9 @@ struct EventEditSheet: View {
     /// cancel?" is otherwise unanswerable from outside, and Weekly Planning's parked-note handoff
     /// turns on that distinction: a CANCELLED composer must leave the note.
     var onSaved: (() -> Void)?
+    /// Called once, after a confirmed delete, BEFORE the sheet dismisses, so a screen showing
+    /// this event can close with it.
+    var onDeleted: (() -> Void)?
 
     /// A recurring occurrence's row id doesn't exist in the `events` table — it lives on the
     /// master — so resolve through `seriesId`. For a single event `seriesId == id`.
@@ -598,12 +601,13 @@ struct EventEditSheet: View {
     init(event: SyncedEvent?, initialDate: Date, prefillGoalId: String? = nil,
          prefillGoalStepId: String? = nil, prefillParticipantIds: [String]? = nil,
          prefillTitle: String? = nil, prefillStart: Date? = nil,
-         onSaved: (() -> Void)? = nil) {
+         onSaved: (() -> Void)? = nil, onDeleted: (() -> Void)? = nil) {
         self.event = event
         self.initialDate = initialDate
         // Explicit init, so the memberwise one is suppressed: without this parameter a
         // caller can only reach `onSaved` by mutating the value after construction.
         self.onSaved = onSaved
+        self.onDeleted = onDeleted
         self.prefillGoalId = prefillGoalId
         self.prefillGoalStepId = prefillGoalStepId
         self.prefillParticipantIds = prefillParticipantIds
@@ -1445,6 +1449,7 @@ struct EventEditSheet: View {
                 return
             }
             if wasRecurring { sync.touchGoals() }
+            onDeleted?()
             dismiss() // only after confirmed deletion
         }
     }

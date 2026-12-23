@@ -35,6 +35,12 @@ struct CookbookFilters: Hashable, Sendable {
         locked == nil ? isActive : course != nil || cuisine != nil || tag != nil || minTaste != nil
     }
 
+    /// Whether an empty grid is down to what was asked for ("Nothing matches") rather than
+    /// to the set having nothing in it.
+    func narrowsGrid(query: String, locked: Kind?) -> Bool {
+        !query.isEmpty || isNarrowed(locked: locked)
+    }
+
     func cleared(locked: Kind?) -> CookbookFilters {
         var f = CookbookFilters()
         if let locked { f.type = locked }
@@ -414,6 +420,27 @@ struct CookbookFacets: Equatable {
     }
 }
 
+/// What the Cookbook home draws under its filter row, from the rows this home offers: a
+/// picker held to recipes shows no meal row; one filling a collection doesn't offer it.
+enum CookbookHomeContent: Equatable {
+    case rows([WaffledAPI.CookbookRow])
+    case nothingMatches
+    /// The library has something, but no shelf holds it (all hidden, or every recipe kept
+    /// and cooked lately).
+    case noShelves
+    case emptyLibrary
+
+    static func of(_ rows: [WaffledAPI.CookbookRow], recipesOnly: Bool = false, hiding: String? = nil,
+                   narrowed: Bool, librarySize: Int) -> CookbookHomeContent {
+        let visible = rows.filter { row in
+            !(recipesOnly && row.kind == "meals") && (hiding == nil || row.collectionId != hiding)
+        }
+        if !visible.isEmpty { return .rows(visible) }
+        if narrowed { return .nothingMatches }
+        return librarySize > 0 ? .noShelves : .emptyLibrary
+    }
+}
+
 /// Card and grid sizing from the measured content width (the iPad rail eats some screen).
 enum CookbookLayout {
     static let edge: CGFloat = 16
@@ -468,18 +495,37 @@ final class CookbookCollectState {
     }
 
     func add(_ card: WaffledAPI.CookbookCard, using send: (WaffledAPI.CookbookCard) async throws -> Void) async {
-        guard !inside.contains(card.id), !adding.contains(card.id) else { return }
-        adding.insert(card.id)
-        defer { adding.remove(card.id) }
+        await add(card.id, title: card.title) { try await send(card) }
+    }
+
+    /// A recipe written from inside the picker goes in as if its card had been tapped.
+    func add(created recipe: WaffledAPI.RecipeSummary, using send: (String) async throws -> Void) async {
+        await add("recipe:\(recipe.id)", title: recipe.title) { try await send(recipe.id) }
+    }
+
+    private func add(_ cardId: String, title: String, send: () async throws -> Void) async {
+        guard !inside.contains(cardId), !adding.contains(cardId) else { return }
+        adding.insert(cardId)
+        defer { adding.remove(cardId) }
         do {
-            try await send(card)
-            inside.insert(card.id)
-            status = "Added \(card.title)"
+            try await send()
+            inside.insert(cardId)
+            status = "Added \(title)"
             failed = false
         } catch {
-            status = "Couldn’t add \(card.title) to \(name)."
+            status = "Couldn’t add \(title) to \(name)."
             failed = true
         }
+    }
+}
+
+extension WaffledAPI.CookbookRecipeCard {
+    /// The card's two pills: its course, then its tags. A recipe is often tagged with its
+    /// own course too.
+    var pills: [String] {
+        guard let course, !course.isEmpty else { return Array(tags.prefix(2)) }
+        let others = tags.filter { $0.caseInsensitiveCompare(course) != .orderedSame }
+        return Array(([course.capitalized] + others).prefix(2))
     }
 }
 

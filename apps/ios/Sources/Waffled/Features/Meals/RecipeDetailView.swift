@@ -90,6 +90,7 @@ struct RecipeDetailView: View {
     private var ratio: Double { Double(currentServings) / Double(baseServings) }
     private var units: MeasureSystem { MeasureSystem(rawValue: storedUnits) ?? writtenSystem }
 
+    private var canEdit: Bool { RecipeDetailLayout.canEdit(loading: loading, error: error) }
     private var isWide: Bool { width >= RecipeDetailLayout.twoColumnMinWidth }
     private var compactActions: Bool { hSize == .compact }
     private var edge: CGFloat { CookbookLayout.edge(for: width) }
@@ -133,6 +134,7 @@ struct RecipeDetailView: View {
         }
         // Separate so the cook log and pairings never hold up autoCook.
         .task { await loadCookbookExtras() }
+        .onChange(of: cook.loggedRev) { _, _ in Task { await refreshAfterCookMode() } }
         .fullScreenCover(item: $buildingMeal, onDismiss: { Task { await loadDetail() } }) { start in
             NavigationStack { MealBuilderView(start: start, recipes: model) }
         }
@@ -179,9 +181,13 @@ struct RecipeDetailView: View {
             }
         }
         .sheet(isPresented: $addingToCollection) {
-            AddToCollectionSheet(recipeId: recipe.id, recipeTitle: r.title, selected: r.collectionIds ?? []) { ids in
+            AddToCollectionSheet(recipeId: recipe.id, recipeTitle: r.title, selected: r.collectionIds ?? [], onChange: { ids in
                 recipe.collectionIds = ids
-            }
+            }, onFailure: {
+                // While the sheet is up it says so itself.
+                guard !addingToCollection else { return }
+                withAnimation { cookedMessage = "Couldn’t update that collection. Try again." }
+            })
         }
         .sheet(isPresented: $editingPairings) {
             if let pairings {
@@ -229,6 +235,7 @@ struct RecipeDetailView: View {
                     .accessibilityLabel("Add to grocery list")
             case .edit:
                 Button { editing = true } label: { Image(systemName: "pencil").foregroundStyle(WF.ink) }
+                    .disabled(!canEdit)
                     .accessibilityLabel("Edit recipe")
             case .schedule:
                 Button { scheduling = true } label: { Image(systemName: "calendar").foregroundStyle(WF.ink) }
@@ -242,6 +249,7 @@ struct RecipeDetailView: View {
                     Button { pickingGrocery = true } label: { Label("Add to grocery list", systemImage: "cart.badge.plus") }
                         .disabled(!RecipeGroceryPick.canAdd(ingredients))
                     Button { editing = true } label: { Label("Edit recipe", systemImage: "pencil") }
+                        .disabled(!canEdit)
                     Button { scheduling = true } label: { Label("Schedule…", systemImage: "calendar") }
                     Button { prepareShare() } label: {
                         Label(sharePreparing ? "Preparing…" : "Share recipe", systemImage: "square.and.arrow.up")
@@ -763,18 +771,28 @@ struct RecipeDetailView: View {
     private func loadDetail() async {
         loading = true
         do {
-            let d = try await api.recipeDetail(id: recipe.id)
-            recipe = d.recipe
-            ingredients = d.ingredients
-            writtenSystem = RecipeUnits.recipeSystem(d.ingredients.map(\.unit))
-            steps = d.steps
-            onHand = d.onHand
-            toBuy = d.toBuy
-            toBuyNames = d.toBuyNames ?? []
-            if userNotesDraft.isEmpty { userNotesDraft = d.recipe.userNotes ?? "" }
+            show(try await api.recipeDetail(id: recipe.id))
             self.error = false
         } catch { self.error = true }
         loading = false
+    }
+
+    private func show(_ d: WaffledAPI.RecipeDetailDTO) {
+        recipe = d.recipe
+        ingredients = d.ingredients
+        writtenSystem = RecipeUnits.recipeSystem(d.ingredients.map(\.unit))
+        steps = d.steps
+        onHand = d.onHand
+        toBuy = d.toBuy
+        toBuyNames = d.toBuyNames ?? []
+        if userNotesDraft.isEmpty { userNotesDraft = d.recipe.userNotes ?? "" }
+    }
+
+    /// Mark cooked in Cook Mode logs behind this page's back. The page is already full, so a
+    /// failed refresh leaves it as it is rather than replacing it with an error.
+    private func refreshAfterCookMode() async {
+        if let d = try? await api.recipeDetail(id: recipe.id) { show(d); model.apply(recipe) }
+        if let fresh = try? await api.recipeCooks(recipeId: recipe.id) { cooks = fresh }
     }
 
     private func loadCookbookExtras() async {
@@ -845,7 +863,8 @@ struct RecipeDetailView: View {
 
     private func keepToTry() {
         Task {
-            if let updated = try? await api.setRecipeToTry(id: recipe.id, toTry: false) { apply(updated) }
+            do { apply(try await api.setRecipeToTry(id: recipe.id, toTry: false)) }
+            catch { withAnimation { cookedMessage = "Couldn’t keep that. Try again." } }
         }
     }
 

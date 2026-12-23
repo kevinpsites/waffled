@@ -15,11 +15,14 @@ final class PersonOverviewModel {
     private(set) var conversions: [WaffledAPI.Conversion] = []
     private(set) var loading = true
     private(set) var error = false
+    let requests = RewardRequests()
 
     private let api = WaffledAPI()
+
     init(personId: String) { self.personId = personId }
 
     func load() async {
+        async let pending: () = requests.load()
         async let o = api.personOverview(id: personId)
         async let c = api.choreInstances(date: ChoreDates.today())
         async let cv = api.conversions()
@@ -29,6 +32,7 @@ final class PersonOverviewModel {
             error = false
         } catch { self.error = true }
         conversions = (try? await cv) ?? []
+        await pending
         loading = false
     }
 
@@ -120,7 +124,7 @@ struct PersonView: View {
                         let cur = ov.currencies.first { $0.key == ov.savingToward?.currency }
                         SavingTowardCard(saving: ov.savingToward, colorHex: cur?.color, symbol: cur?.symbol,
                                          canPick: !ov.rewardShop.isEmpty,
-                                         canRedeem: maySpend,
+                                         redeem: redeemOffer(ov.savingToward),
                                          onChange: { showSavingPicker = true },
                                          onRedeem: redeemSaving)
                     }
@@ -222,7 +226,7 @@ struct PersonView: View {
                 let cur = ov.currencies.first { $0.key == ov.savingToward?.currency }
                 SavingTowardCard(saving: ov.savingToward, colorHex: cur?.color, symbol: cur?.symbol,
                                  canPick: !ov.rewardShop.isEmpty,
-                                 canRedeem: maySpend,
+                                 redeem: redeemOffer(ov.savingToward),
                                  onChange: { showSavingPicker = true },
                                  onRedeem: redeemSaving)
                 if !ov.redemptions.isEmpty { redemptionsCard(ov) }
@@ -236,15 +240,24 @@ struct PersonView: View {
     /// Redeem the pinned saving-toward reward directly (only shown when affordable).
     /// Spending your own balance is yours to decide; spending someone else's needs
     /// reward.manage — the same rule the server enforces and the reward shop shows.
-    private var maySpend: Bool { sync.can("reward.manage") || personId == sync.currentPersonId }
+    private var maySpend: Bool {
+        RewardSpending.maySpend(personId: personId, currentPersonId: sync.currentPersonId,
+                                canManageRewards: sync.can("reward.manage"))
+    }
+
+    private func redeemOffer(_ saving: WaffledAPI.PersonOverview.SavingToward?) -> RedeemOffer {
+        guard let s = saving else { return .unavailable }
+        return RewardSpending.redeemOffer(rewardId: s.id, maySpend: maySpend, affordable: s.have >= s.cost,
+                                          pending: model.requests.pendingRewardIds(for: personId),
+                                          sending: model.requests.sending)
+    }
 
     private func redeemSaving() {
         guard let s = model.overview?.savingToward else { return }
-        Task {
-            // Discarding this used to swallow a refusal whole: no redemption, no message,
-            // just a button that re-enabled as if nothing had been asked.
-            let ok = await sync.giveReward(rewardId: s.id, personId: personId)
-            if !ok { redeemError = "That didn't go through. Check your connection and try again." }
+        model.requests.redeem {
+            try await sync.giveReward(rewardId: s.id, personId: personId)
+        } then: { failure in
+            redeemError = failure
             await model.load()
         }
     }
@@ -483,7 +496,7 @@ struct PersonView: View {
                                     .background(c.opacity(0.14)).clipShape(Capsule())
                             }
                             Spacer(minLength: 6)
-                            Text("\(fmt(g.progress))/\(fmt(g.target))\(g.unit.map { " \($0)" } ?? "")")
+                            Text("\(fmt(g.progress))/\(fmt(g.target))\(GoalUnit.suffix(g.unit, for: g.target))")
                                 .font(.system(size: 12.5, weight: .bold)).foregroundStyle(WF.ink2).lineLimit(1)
                         }
                         ProgressBar(value: Double(g.pct ?? 0) / 100, tint: c, track: WF.hair)
@@ -527,7 +540,7 @@ struct PersonView: View {
                     }
                     .buttonStyle(.plain).fixedSize()
                 }
-                if !model.conversions.isEmpty {
+                if RewardSpending.offersTrade(hasConversions: !model.conversions.isEmpty, maySpend: maySpend) {
                     Button { showTrade = true } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.left.arrow.right").font(.system(size: 12, weight: .bold))

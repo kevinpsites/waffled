@@ -268,7 +268,7 @@ export async function balancesSummary(householdId: string) {
 // this is a *pending* request a parent must OK; otherwise it's auto-approved and the debit
 // is written immediately — but a balance guard still applies, so a kid can never redeem
 // what they haven't earned. Returns the redemption row, an `{ error }` (can't afford the
-// auto path), or null (reward not found).
+// auto path, or this person's request for it is still pending), or null (reward not found).
 export async function requestRedemption(tenant: Tenant, rewardId: string, personId: string): Promise<RedemptionRow | { error: string } | null> {
   const { rows } = await query<RewardRow>(
     `select * from rewards where household_id=$1 and id=$2 and deleted_at is null`,
@@ -279,13 +279,22 @@ export async function requestRedemption(tenant: Tenant, rewardId: string, person
 
   // This reward needs a parent → a pending request for the approval queue.
   if (reward.requires_approval) {
-    const { rows: ins } = await query<RedemptionRow>(
-      `insert into reward_redemptions
-         (household_id, reward_id, person_id, title, emoji, cost, currency, status, requested_by)
-       values ($1,$2,$3,$4,$5,$6,$7,'pending',$8) returning *`,
-      [tenant.householdId, rewardId, personId, reward.title, reward.emoji, reward.cost, reward.currency, tenant.personId]
-    )
-    return ins[0]
+    return withTransaction(async (client) => {
+      await lockBalance(client, tenant.householdId, personId, reward.currency)
+      const waiting = await client.query(
+        `select 1 from reward_redemptions
+          where household_id=$1 and reward_id=$2 and person_id=$3 and status='pending' and deleted_at is null limit 1`,
+        [tenant.householdId, rewardId, personId]
+      )
+      if (waiting.rows.length) return rollback({ error: 'This reward is already waiting for approval.' })
+      const { rows: ins } = await client.query<RedemptionRow>(
+        `insert into reward_redemptions
+           (household_id, reward_id, person_id, title, emoji, cost, currency, status, requested_by)
+         values ($1,$2,$3,$4,$5,$6,$7,'pending',$8) returning *`,
+        [tenant.householdId, rewardId, personId, reward.title, reward.emoji, reward.cost, reward.currency, tenant.personId]
+      )
+      return ins[0]
+    })
   }
 
   // Gate off → auto-approve: insert as approved + write the debit, transactionally, so a

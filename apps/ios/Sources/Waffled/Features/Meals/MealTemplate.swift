@@ -18,6 +18,8 @@ enum SlotRole: String, CaseIterable, Identifiable, Hashable, Sendable {
         case .dessert: return "Dessert"
         }
     }
+    /// "a side", "an extra".
+    var withArticle: String { (self == .extra ? "an " : "a ") + label.lowercased() }
     var hint: String? { self == .extra ? "sauce, dressing, bread" : nil }
 
     static func of(_ raw: String?) -> SlotRole { raw.flatMap(SlotRole.init(rawValue:)) ?? .side }
@@ -27,7 +29,7 @@ enum SlotRole: String, CaseIterable, Identifiable, Hashable, Sendable {
     static func forSuggestion(course: String?) -> SlotRole { course == "dessert" ? .dessert : .side }
 
     /// The existing add-a-dish sheet speaks `PlateRole`.
-    var plateRole: PlateRole { PlateRole(key: rawValue, label: label, addLabel: "Add a \(label.lowercased())") }
+    var plateRole: PlateRole { PlateRole(key: rawValue, label: label, addLabel: "Add \(withArticle)") }
 }
 
 /// Where a shuffle slot draws from.

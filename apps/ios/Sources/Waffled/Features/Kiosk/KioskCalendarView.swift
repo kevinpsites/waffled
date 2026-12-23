@@ -1,5 +1,23 @@
 import SwiftUI
 
+/// Where the calendar moves when the day changes under it. Only a page left on today follows
+/// the clock; a day or month somebody browsed to stays put.
+enum KioskCalendarRollover {
+    struct Position: Equatable {
+        var selectedDay: String
+        var monthAnchor: Date
+        var miniAnchor: Date
+    }
+
+    static func roll(_ p: Position, from old: String, to new: String, tz: TimeZone) -> Position {
+        guard old != new, p.selectedDay == old, let day = DateFmt.date(new, "yyyy-MM-dd", tz) else { return p }
+        func follow(_ anchor: Date) -> Date {
+            EventTime.dayKey(anchor, tz).prefix(7) == old.prefix(7) ? day : anchor
+        }
+        return Position(selectedDay: new, monthAnchor: follow(p.monthAnchor), miniAnchor: follow(p.miniAnchor))
+    }
+}
+
 /// The iPad Calendar page — web-like Month / Week / Day views. Month is a width-
 /// filling grid with event chips + a side day panel; Week and Day are time-grids
 /// (hour axis + positioned event blocks). Reuses the shared data, sheets
@@ -7,6 +25,7 @@ import SwiftUI
 /// is untouched. See `apps/ios/IPAD_ROADMAP.md` (Phase 3 — web-ify pages).
 struct KioskCalendarView: View {
     @Environment(SyncManager.self) private var sync
+    @Environment(\.scenePhase) private var scenePhase
 
     enum Mode: String, CaseIterable { case month, week, day, people, agenda
         var label: String { rawValue.capitalized }
@@ -16,6 +35,8 @@ struct KioskCalendarView: View {
     @State private var monthAnchor = Date()
     @State private var miniAnchor = Date()
     @State private var selectedDay = Agenda.todayKey(TimeZone.current)
+    /// State rather than a clock read, so the new day redraws a page nobody has touched.
+    @State private var today = Agenda.todayKey(TimeZone.current)
     @State private var filterPerson: String?
     @State private var editing: CalendarView.EventEditTarget?
     @State private var detailEvent: SyncedEvent?
@@ -74,7 +95,15 @@ struct KioskCalendarView: View {
                 },
                 onRemove: { try await countdowns.remove(c) })
         }
-        .task { await countdowns.load() }
+        .task(id: today) { await countdowns.load() }
+        .task(id: tz.identifier) {
+            while !Task.isCancelled {
+                rollToToday()
+                try? await Task.sleep(for: .seconds(Agenda.secondsUntilNextDay(after: Date(), tz: tz)))
+            }
+        }
+        // Also on waking: a display suspended across midnight shouldn’t wait for that sleep to end.
+        .onChange(of: scenePhase) { _, phase in if phase == .active { rollToToday() } }
         .task {
             guard DemoHooks.kioskOpenEvent || DemoHooks.kioskOpenEdit else { return }
             for _ in 0..<40 { if !sync.events.isEmpty { break }; try? await Task.sleep(nanoseconds: 150_000_000) }
@@ -150,7 +179,7 @@ struct KioskCalendarView: View {
                         onPickDay: { _ in },
                         // The column keys are person ids, so the grid's own
                         // "do the visible days include today" test can never match.
-                        showsNowLine: selectedDay == Agenda.todayKey(tz),
+                        showsNowLine: selectedDay == today,
                         scrollToHour: peopleScrollHour())
         }
     }
@@ -167,7 +196,7 @@ struct KioskCalendarView: View {
                 if mode != .agenda {
                     Button { step(-1) } label: { chevron("chevron.left") }
                     Button { step(1) } label: { chevron("chevron.right") }
-                    Button { withAnimation { monthAnchor = Date(); selectedDay = Agenda.todayKey(tz) } } label: {
+                    Button { withAnimation { monthAnchor = Date(); selectedDay = today } } label: {
                         Text("Today").font(.system(size: 14, weight: .bold)).foregroundStyle(WF.ink2)
                             .fixedSize()   // never wrap to "Toda / y" when the row is tight
                             .padding(.horizontal, 14).padding(.vertical, 8)
@@ -213,7 +242,7 @@ struct KioskCalendarView: View {
             guard let d = dayKeyToDate(selectedDay) else { return selectedDay }
             return DateFmt.string(d, "EEEE, MMM d", tz)
         case .agenda:
-            return DateFmt.string(Date(), "EEE, MMMM d", tz)
+            return DateFmt.string(dayKeyToDate(today) ?? Date(), "EEE, MMMM d", tz)
         }
     }
 
@@ -286,7 +315,6 @@ struct KioskCalendarView: View {
 
     private func monthGrid(_ byDay: [String: [SyncedEvent]]) -> some View {
         let cells = monthCells(monthAnchor)
-        let today = Agenda.todayKey(tz)
         return VStack(spacing: 6) {
             HStack(spacing: 6) {
                 ForEach(Array(Cal.rotated(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], from: firstDay).enumerated()), id: \.offset) { _, d in
@@ -421,7 +449,6 @@ struct KioskCalendarView: View {
                     Text("What's coming up").font(WF.serif(28)).foregroundStyle(WF.ink)
                     // Merge event days with countdown days (today forward) so a day that has
                     // only a countdown still shows up — parity with the phone agenda.
-                    let today = Agenda.todayKey(tz)
                     let eventsByDay = Dictionary(uniqueKeysWithValues:
                         Agenda.upcoming(byDay: byDay, from: today).map { ($0.day, $0.items) })
                     let cdDays = countdowns.byDate.filter { $0.key >= today && !$0.value.isEmpty }.keys
@@ -453,7 +480,7 @@ struct KioskCalendarView: View {
             }
             .frame(width: 360)
         }
-        .task(id: sync.events.count) { await loadHeadsUp() }
+        .task(id: "\(sync.events.count)|\(today)") { await loadHeadsUp() }
     }
 
     private func agendaDateLabel(_ key: String) -> String {
@@ -463,7 +490,6 @@ struct KioskCalendarView: View {
 
     private func miniMonth(_ byDay: [String: [SyncedEvent]]) -> some View {
         let cells = monthCells(miniAnchor)
-        let today = Agenda.todayKey(tz)
         return VStack(spacing: 8) {
             HStack {
                 Text(DateFmt.string(miniAnchor, "MMMM", tz)).font(WF.serif(20)).foregroundStyle(WF.ink)
@@ -564,7 +590,7 @@ struct KioskCalendarView: View {
 
     private func busyRows(_ byDay: [String: [SyncedEvent]]) -> [(member: SyncedMember, count: Int)] {
         var counts: [String: Int] = [:]
-        for day in weekDays(Agenda.todayKey(tz)) {
+        for day in weekDays(today) {
             for e in byDay[day] ?? [] {
                 var ids = Set(e.participantIds)
                 if let p = e.personId { ids.insert(p) }
@@ -599,12 +625,22 @@ struct KioskCalendarView: View {
     }
 
     private func loadHeadsUp() async {
-        let week = weekDays(Agenda.todayKey(tz))
+        let week = weekDays(today)
         guard let from = week.first, let to = week.last else { return }
         headsUp = try? await WaffledAPI().headsUp(from: from, to: to)
     }
 
     // MARK: helpers
+
+    private func rollToToday() {
+        let now = Agenda.todayKey(tz)
+        guard now != today else { return }
+        let p = KioskCalendarRollover.roll(
+            .init(selectedDay: selectedDay, monthAnchor: monthAnchor, miniAnchor: miniAnchor),
+            from: today, to: now, tz: tz)
+        today = now
+        selectedDay = p.selectedDay; monthAnchor = p.monthAnchor; miniAnchor = p.miniAnchor
+    }
 
     private func dayKeyToDate(_ key: String) -> Date? { DateFmt.date(key, "yyyy-MM-dd", tz) }
 
@@ -618,8 +654,8 @@ struct KioskCalendarView: View {
 
     private func relativeLabel(_ key: String) -> String {
         let cal = Cal.gregorian(tz)
-        let tomorrow = EventTime.dayKey(cal.date(byAdding: .day, value: 1, to: Date()) ?? Date(), tz)
-        if key == Agenda.todayKey(tz) { return "Today" }
+        let tomorrow = EventTime.dayKey(cal.date(byAdding: .day, value: 1, to: dayKeyToDate(today) ?? Date()) ?? Date(), tz)
+        if key == today { return "Today" }
         if key == tomorrow { return "Tomorrow" }
         guard let d = dayKeyToDate(key) else { return key }
         return DateFmt.string(d, "EEEE", tz)

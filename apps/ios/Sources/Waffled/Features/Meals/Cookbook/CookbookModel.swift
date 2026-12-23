@@ -20,9 +20,17 @@ final class CookbookModel {
     private(set) var error = false
 
     private let api = WaffledAPI()
+    private let fetchHome: (CookbookFilters) async throws -> WaffledAPI.CookbookHome
+    /// Loads are numbered as they start; `applied` is the newest one on screen.
+    private var started = 0
+    private var applied = 0
+    /// The filters `home` answered.
+    private var answered: CookbookFilters?
 
-    init(filters: CookbookFilters = CookbookFilters()) {
+    init(filters: CookbookFilters = CookbookFilters(),
+         fetchHome: @escaping (CookbookFilters) async throws -> WaffledAPI.CookbookHome = { try await WaffledAPI().cookbookHome(filters: $0) }) {
         self.filters = filters
+        self.fetchHome = fetchHome
     }
 
     var rows: [WaffledAPI.CookbookRow] { home?.rows ?? [] }
@@ -35,15 +43,22 @@ final class CookbookModel {
 
     func load() async {
         let asked = filters
+        // Rows for other filters stay up while these load, but no rows is not their answer.
+        if asked != answered { loading = true }
+        started += 1
+        let number = started
         do {
-            let h = try await api.cookbookHome(filters: asked)
-            // A filter tapped while this was in flight has its own load coming.
-            if asked == filters {
-                apply(h)
-                error = false
-            }
+            let h = try await fetchHome(asked)
+            // A filter tapped while this was in flight has its own load coming, which also
+            // ends `loading`: until then there is nothing to show yet, not an empty cookbook.
+            guard asked == filters, number > applied else { return }
+            applied = number
+            answered = asked
+            apply(h)
+            error = false
         } catch {
-            if home == nil { self.error = true }
+            guard asked == filters, number == started else { return }
+            if home == nil || (rows.isEmpty && asked != answered) { self.error = true }
         }
         loading = false
     }

@@ -491,6 +491,18 @@ private let mealCardJSON = """
         #expect(CookbookFormat.minutes(nil) == nil)
     }
 
+    @Test func aCardNamesItsCourseOnce() throws {
+        func pills(_ course: String, _ tags: String) throws -> [String] {
+            try decode(WaffledAPI.CookbookRecipeCard.self, """
+            {"id":"r1","title":"Rice","course":\(course),"tags":\(tags)}
+            """).pills
+        }
+        #expect(try pills("\"side\"", "[\"side\",\"Quick\"]") == ["Side", "Quick"])
+        #expect(try pills("\"main\"", "[\"Seafood\",\"Main\"]") == ["Main", "Seafood"])
+        #expect(try pills("\"main\"", "[\"Main\"]") == ["Main"])
+        #expect(try pills("null", "[\"Quick\",\"Kids\",\"Rice\"]") == ["Quick", "Kids"])
+    }
+
     @Test func recipeMetaLine() {
         #expect(CookbookFormat.meta(minutes: 30, cookedCount: 0) == "30 min · Not cooked yet")
         #expect(CookbookFormat.meta(minutes: nil, cookedCount: 12) == "Cooked 12×")
@@ -713,6 +725,43 @@ private let mealCardJSON = """
         #expect(CookbookSet.meals.limited(recipesOnly: false) == .meals)
     }
 
+    private func row(_ key: String, _ kind: String, collection: String? = nil) throws -> WaffledAPI.CookbookRow {
+        try decode(WaffledAPI.CookbookRow.self, """
+        {"key":"\(key)","kind":"\(kind)","title":"\(key)","collectionId":\(collection.map { "\"\($0)\"" } ?? "null"),"count":0,"items":[]}
+        """)
+    }
+
+    /// A picker that leaves out every row it was sent says so instead of drawing nothing.
+    @Test func aPickerWithNoRowsLeftIsNeverBlank() throws {
+        let meals = try row("meals", "meals"), filling = try row("collection:c1", "collection", collection: "c1")
+        #expect(CookbookHomeContent.of([meals], recipesOnly: true, narrowed: false, librarySize: 3) == .noShelves)
+        #expect(CookbookHomeContent.of([meals], recipesOnly: true, narrowed: true, librarySize: 3) == .nothingMatches)
+        #expect(CookbookHomeContent.of([filling], hiding: "c1", narrowed: false, librarySize: 0) == .emptyLibrary)
+    }
+
+    /// Recipes that are all kept and cooked lately sit on no shelf; that isn't an empty cookbook.
+    @Test func aLibraryOnNoShelfIsNotCalledEmpty() throws {
+        #expect(CookbookHomeContent.of([], recipesOnly: true, narrowed: false, librarySize: 3) == .noShelves)
+        #expect(CookbookHomeContent.of([], narrowed: false, librarySize: 0) == .emptyLibrary)
+    }
+
+    @Test func aPickerDrawsTheRowsItOffers() throws {
+        let meals = try row("meals", "meals"), toTry = try row("to_try", "shelf")
+        #expect(CookbookHomeContent.of([meals, toTry], recipesOnly: true, narrowed: false, librarySize: 3) == .rows([toTry]))
+        #expect(CookbookHomeContent.of([meals, toTry], narrowed: false, librarySize: 3) == .rows([meals, toTry]))
+    }
+
+    /// An empty shelf in a recipes-only picker is empty, not "Nothing matches".
+    @Test func theRecipesOnlyLockDoesNotNarrowTheGrid() {
+        var f = CookbookFilters()
+        f.type = .recipes
+        #expect(!f.narrowsGrid(query: "", locked: .recipes))
+        #expect(f.narrowsGrid(query: "", locked: nil))
+        #expect(f.narrowsGrid(query: "rice", locked: .recipes))
+        f.tag = "quick"
+        #expect(f.narrowsGrid(query: "", locked: .recipes))
+    }
+
     /// Clear keeps the lock, and the lock alone is not a filter to clear.
     @Test func clearKeepsARecipesOnlyLock() {
         var f = CookbookFilters()
@@ -725,6 +774,104 @@ private let mealCardJSON = """
         #expect(cleared.type == .recipes)
         #expect(cleared.course == nil)
         #expect(f.cleared(locked: nil) == CookbookFilters())
+    }
+}
+
+// Loads overlap (a filter tap, a reload on return), and their answers can land in any order.
+@MainActor
+@Suite struct CookbookModelLoadTests {
+    /// Holds each load until the test answers it, in whatever order it likes.
+    @MainActor private final class Server {
+        var waiting: [CheckedContinuation<WaffledAPI.CookbookHome, Error>] = []
+        func home(_: CookbookFilters) async throws -> WaffledAPI.CookbookHome {
+            try await withCheckedThrowingContinuation { waiting.append($0) }
+        }
+        func waitFor(_ n: Int) async { while waiting.count < n { await Task.yield() } }
+    }
+
+    private struct Offline: Error {}
+
+    private func home(_ title: String) throws -> WaffledAPI.CookbookHome {
+        try decode(WaffledAPI.CookbookHome.self, """
+        {"today":"2026-12-02","hero":null,"rowOptions":[],
+         "rows":[{"key":"to_try","kind":"shelf","title":"\(title)","count":1,"items":[\(recipeCardJSON)]}]}
+        """)
+    }
+
+    @Test func anAnswerForOldFiltersKeepsLoadingInsteadOfLookingEmpty() async throws {
+        let server = Server()
+        let model = CookbookModel(fetchHome: server.home)
+        let first = Task { await model.load() }
+        await server.waitFor(1)
+        model.filters.course = "side"
+        let second = Task { await model.load() }
+        await server.waitFor(2)
+
+        server.waiting[0].resume(returning: try home("Everything"))
+        await first.value
+        #expect(model.home == nil)
+        #expect(model.loading)
+
+        server.waiting[1].resume(returning: try home("Sides"))
+        await second.value
+        #expect(model.rows.map(\.title) == ["Sides"])
+        #expect(!model.loading)
+    }
+
+    @Test func aFailureForOldFiltersIsNotAnError() async throws {
+        let server = Server()
+        let model = CookbookModel(fetchHome: server.home)
+        let first = Task { await model.load() }
+        await server.waitFor(1)
+        model.filters.course = "side"
+        let second = Task { await model.load() }
+        await server.waitFor(2)
+
+        server.waiting[0].resume(throwing: Offline())
+        await first.value
+        #expect(!model.error)
+        #expect(model.loading)
+
+        server.waiting[1].resume(throwing: Offline())
+        await second.value
+        #expect(model.error)
+        #expect(!model.loading)
+    }
+
+    /// Clearing a filter that matched nothing: the old empty rows are not the new answer.
+    @Test func newFiltersLoadAgainOverAnEmptyAnswer() async throws {
+        let server = Server()
+        let model = CookbookModel(fetchHome: server.home)
+        model.filters.course = "snack"
+        let first = Task { await model.load() }
+        await server.waitFor(1)
+        server.waiting[0].resume(returning: try decode(WaffledAPI.CookbookHome.self, #"{"rows":[],"rowOptions":[]}"#))
+        await first.value
+        #expect(!model.loading)
+
+        model.filters.course = nil
+        let second = Task { await model.load() }
+        await server.waitFor(2)
+        #expect(model.loading)
+        server.waiting[1].resume(throwing: Offline())
+        await second.value
+        #expect(!model.loading)
+        #expect(model.error)
+    }
+
+    @Test func anOlderAnswerNeverReplacesANewerOne() async throws {
+        let server = Server()
+        let model = CookbookModel(fetchHome: server.home)
+        let first = Task { await model.load() }
+        await server.waitFor(1)
+        let second = Task { await model.load() }
+        await server.waitFor(2)
+
+        server.waiting[1].resume(returning: try home("New"))
+        await second.value
+        server.waiting[0].resume(returning: try home("Old"))
+        await first.value
+        #expect(model.rows.map(\.title) == ["New"])
     }
 }
 
@@ -755,6 +902,18 @@ private let mealCardJSON = """
         // Already in: a second tap sends nothing.
         await state.add(meal) { sent.append($0.id) }
         #expect(sent == ["meal:m1"])
+    }
+
+    @Test func aRecipeMadeInThePickerGoesIntoTheCollection() async throws {
+        let (card, _) = try cards()
+        let state = CookbookCollectState(name: "Rice dishes")
+        var sent: [String] = []
+        let made = WaffledAPI.RecipeSummary.placeholder(id: "r1", title: "Miso glazed salmon", emoji: nil, category: nil,
+                                                        cookTimeMinutes: nil, servings: nil)
+        await state.add(created: made) { sent.append($0) }
+        #expect(sent == ["r1"])
+        #expect(state.mark(card) == "✓ Added")
+        #expect(state.status == "Added Miso glazed salmon")
     }
 
     @Test func saysSoWhenAddingFailsAndLeavesTheCardToTryAgain() async throws {

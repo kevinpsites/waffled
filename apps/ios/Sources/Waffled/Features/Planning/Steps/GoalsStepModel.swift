@@ -209,11 +209,10 @@ enum PlanningGoalsText {
 
     /// The line beside the week's target box: "3 of 10 hours this week".
     static func weekLine(_ item: WaffledAPI.PlanningGoalGoal) -> String {
-        let unit = item.goal.unit.map { " \($0)" } ?? ""
         if let target = item.weekTarget {
-            return "\(goalFmt(item.weekDone)) of \(goalFmt(target))\(unit) this week"
+            return "\(goalFmt(item.weekDone)) of \(goalFmt(target))\(GoalUnit.suffix(item.goal.unit, for: target)) this week"
         }
-        return item.weekDone > 0 ? "\(goalFmt(item.weekDone))\(unit) so far this week" : "No target for this week"
+        return item.weekDone > 0 ? "\(goalFmt(item.weekDone))\(GoalUnit.suffix(item.goal.unit, for: item.weekDone)) so far this week" : "No target for this week"
     }
 
     enum TargetEntry: Equatable { case set(Double), clear, invalid }

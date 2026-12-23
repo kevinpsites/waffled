@@ -277,12 +277,14 @@ describe('redemptions', () => {
     ok(await h.tool(bearer(kevin), 'award_balance', { personId: wally.id, amount: 30 }))
     const r1 = await h.tool(bearer(wally.token), 'redeem_reward', { id: rewardId })
     ok(r1)
-    const r2 = await h.tool(bearer(wally.token), 'redeem_reward', { id: rewardId })
+    refused(await h.tool(bearer(wally.token), 'redeem_reward', { id: rewardId }), /already waiting/)
+    const otherId = await makeReward({ title: 'Game night', cost: 10, requiresApproval: true })
+    const r2 = await h.tool(bearer(wally.token), 'redeem_reward', { id: otherId })
     ok(r2)
 
     const pending = await h.tool(bearer(wally.token), 'list_redemptions', { status: 'pending' })
     ok(pending)
-    const mine = pending.structuredContent.items.filter((r: { rewardId: string }) => r.rewardId === rewardId)
+    const mine = pending.structuredContent.items.filter((r: { rewardId: string }) => [rewardId, otherId].includes(r.rewardId))
     expect(mine).toHaveLength(2)
     expect(mine[0]).toMatchObject({ status: 'pending', person: { id: wally.id, name: 'Wally' }, cost: 10 })
 
@@ -616,8 +618,9 @@ describe('concurrent spends never take a balance below zero', () => {
   it('two approvals racing for one balance: one wins, one is refused', async () => {
     const kid = await freshKid('Racer', 10)
     const rewardId = await makeReward({ title: 'Big treat', cost: 10, requiresApproval: true })
+    const otherId = await makeReward({ title: 'Other big treat', cost: 10, requiresApproval: true })
     const a = await h.tool(bearer(kid.token), 'redeem_reward', { id: rewardId })
-    const b = await h.tool(bearer(kid.token), 'redeem_reward', { id: rewardId })
+    const b = await h.tool(bearer(kid.token), 'redeem_reward', { id: otherId })
     ok(a)
     ok(b)
     const ids = (await h.tool(bearer(kevin), 'list_redemptions', { status: 'pending' })).structuredContent.items

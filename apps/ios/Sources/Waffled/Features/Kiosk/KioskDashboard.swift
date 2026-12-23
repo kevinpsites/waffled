@@ -286,7 +286,7 @@ struct KioskDashboard: View {
                 // This column is a fixed-height `GeometryReader` over an unbounded
                 // `VStack`, so an oversized card is CLIPPED with no scroll to reach it —
                 // hence a card that stays small and hides unless a session is live.
-                if sync.module(.weeklyPlanning) { PlanningTodayCard(kiosk: true) }
+                if sync.module(.weeklyPlanning) { PlanningTodayCard(kiosk: true) { navigate(.planning) } }
             }
             .padding(.bottom, 8)
         }

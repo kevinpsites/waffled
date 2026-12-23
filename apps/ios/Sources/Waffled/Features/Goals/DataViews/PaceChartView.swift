@@ -73,7 +73,7 @@ struct PaceChartView: View {
                     .foregroundStyle(WF.successD)
                     .symbolSize(80)
                     .annotation(position: .top) {
-                        Text("\(GoalViewFmt.num(total)) \(ctx.goal.unit ?? "")")
+                        Text("\(GoalViewFmt.num(total))\(GoalUnit.suffix(ctx.goal.unit, for: total))")
                             .font(WF.serif(13, .bold)).foregroundStyle(WF.successInk)
                     }
             }
@@ -98,7 +98,7 @@ struct PaceChartView: View {
 
     @ViewBuilder private var paceBadge: some View {
         if let pace {
-            Text("\(pace.delta >= 0 ? "+" : "")\(GoalViewFmt.num(pace.delta)) \(ctx.goal.unit ?? "") vs pace")
+            Text("\(pace.delta >= 0 ? "+" : "")\(GoalViewFmt.num(pace.delta))\(GoalUnit.suffix(ctx.goal.unit, for: pace.delta)) vs pace")
                 .font(.system(size: 12, weight: .heavy))
                 .foregroundStyle(pace.delta >= 0 ? WF.success : WF.danger)
                 .padding(.horizontal, 11).padding(.vertical, 5)
@@ -113,7 +113,7 @@ struct PaceChartView: View {
         if let pace {
             legendDot(WF.ink3, "Pace to hit \(GoalViewFmt.num(target)) by \(GoalViewFmt.monthDay(pace.endLabel))")
         } else {
-            legendDot(WF.ink3, "Target · \(GoalViewFmt.num(target)) \(ctx.goal.unit ?? "")")
+            legendDot(WF.ink3, "Target · \(GoalViewFmt.num(target))\(GoalUnit.suffix(ctx.goal.unit, for: target))")
         }
     }
 
@@ -123,7 +123,7 @@ struct PaceChartView: View {
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink2)
                 + Text(GoalViewFmt.monthDay(pf)).font(WF.serif(12, .semibold)).foregroundStyle(WF.success))
         } else if pace == nil {
-            Text("Keep going — \(GoalViewFmt.num(max(0, target - total))) \(ctx.goal.unit ?? "") to go")
+            Text("Keep going — \(GoalViewFmt.num(max(0, target - total)))\(GoalUnit.suffix(ctx.goal.unit, for: max(0, target - total))) to go")
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink2)
         }
     }
