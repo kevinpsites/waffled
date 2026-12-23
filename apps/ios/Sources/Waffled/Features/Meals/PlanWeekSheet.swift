@@ -407,7 +407,13 @@ struct PlanWeekSheet: View {
     private func suggest() async {
         addUseUp()        // fold any half-typed entries into the chips
         addWantToTry()
-        await draft(dates: selectedDays.sorted(), avoid: Array(rejected), full: true)
+        let dates = MealPlanApply.nightsToDraft(selectedDays, current: suggestions, locked: locked, mealType: mealType)
+        guard !dates.isEmpty else {
+            notice = "Those nights are all locked. Unlock one to plan it again."
+            return
+        }
+        let lockedTitles = suggestions.filter { locked.contains($0.date) && !dates.contains($0.date) }.map(\.title)
+        await draft(dates: dates, avoid: Array(rejected) + lockedTitles, full: true)
     }
 
     /// Draft (or re-draft) the given nights. `full` drives the whole-screen loading state;
@@ -457,6 +463,8 @@ struct PlanWeekSheet: View {
             guard !resolved.isEmpty else { if full { phase = .empty }; return }
             let kept = suggestions.filter { !dates.contains($0.date) }
             suggestions = (kept + resolved).sorted { $0.date < $1.date }
+            // A lock belongs to its card; one replaced for another meal starts unlocked.
+            if full { locked.subtract(dates) }
             phase = .review
 
             if !full {

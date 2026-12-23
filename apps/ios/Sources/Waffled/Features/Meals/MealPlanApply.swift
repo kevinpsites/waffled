@@ -128,6 +128,26 @@ enum MealPlanApply {
         return cards.map { $0.date == a ? move(cb, onto: $0) : $0.date == b ? move(ca, onto: $0) : $0 }
     }
 
+    /// The week's nights to draft: the chosen ones, less any holding a locked card for this meal.
+    static func nightsToDraft(_ chosen: Set<String>, current: [WaffledAPI.PlanCardDTO],
+                              locked: Set<String>, mealType: String) -> [String] {
+        let kept = current.filter { locked.contains($0.date) && $0.mealType == mealType }.map(\.date)
+        return chosen.subtracting(kept).sorted()
+    }
+
+    /// The month's review after planning it again: locked cards stay as they are, the rest is
+    /// what the server sent. `dirty` keeps the locked cards that still have to be written over
+    /// a planned night.
+    static func replanned(drafted: [WaffledAPI.PlanCardDTO], existing: [WaffledAPI.PlanCardDTO],
+                          current: [WaffledAPI.PlanCardDTO], locked: Set<String>,
+                          plannedDates: Set<String>, dirty: Set<String>) -> (cards: [WaffledAPI.PlanCardDTO], dirty: Set<String>) {
+        let kept = current.filter { locked.contains($0.date) }
+        let keptDates = Set(kept.map(\.date))
+        let cards = kept + (drafted + existing).filter { !keptDates.contains($0.date) }
+        return (cards.sorted { $0.date < $1.date },
+                keptDates.filter { dirty.contains($0) || !plannedDates.contains($0) })
+    }
+
     /// `plan-month` sends the nights already planned without their kind, line or cook; fill
     /// those in from the planner's own entries, so moving one in the review keeps them.
     static func describing(_ existing: [WaffledAPI.PlanCardDTO], from entries: [WaffledAPI.WeekEntryDTO]) -> [WaffledAPI.PlanCardDTO] {

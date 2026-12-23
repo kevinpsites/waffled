@@ -314,6 +314,7 @@ struct PlanMonthSheet: View {
         if !plannedDates.isEmpty { parts.append("\(plannedDates.count) already planned") }
         return parts.joined(separator: " · ")
     }
+    private var lockedCards: [WaffledAPI.PlanCardDTO] { suggestions.filter { locked.contains($0.date) } }
     private var unlockedDates: [String] { suggestions.map(\.date).filter { !locked.contains($0) } }
 
     /// Every month night grouped by the Sunday that starts its week, in date order.
@@ -421,7 +422,7 @@ struct PlanMonthSheet: View {
 
     private func suggest() async {
         addUseUp()
-        await draft(dates: [], avoid: Array(rejected), full: true)
+        await draft(dates: [], avoid: Array(rejected) + lockedCards.map(\.title), full: true)
     }
 
     private func draft(dates: [String], avoid: [String], full: Bool) async {
@@ -431,7 +432,7 @@ struct PlanMonthSheet: View {
             let result = try await api.planMonth(.init(
                 start: monthStart,
                 weekdays: full ? weekdays.sorted() : nil,
-                skipDates: full ? skipped.sorted() : nil,
+                skipDates: full ? skipped.union(lockedCards.map(\.date)).sorted() : nil,
                 dates: full ? nil : dates,
                 cookingFor: cookingFor > 0 ? cookingFor : nil,
                 keepInMind: keepInMind, useUp: Array(useUp.prefix(12)), avoidTitles: avoid,
@@ -443,9 +444,11 @@ struct PlanMonthSheet: View {
                 // Show the WHOLE month: freshly-drafted empty nights + the nights
                 // that were already planned (editable, badged "Was planned").
                 let existing = MealPlanApply.describing(result.existing ?? [], from: planned)
+                let next = MealPlanApply.replanned(drafted: result.suggestions, existing: existing, current: suggestions,
+                                                   locked: locked, plannedDates: plannedDates, dirty: dirty)
                 plannedDates = Set(existing.map(\.date))
-                dirty = []
-                suggestions = (result.suggestions + existing).sorted { $0.date < $1.date }
+                dirty = next.dirty
+                suggestions = next.cards
                 guard !suggestions.isEmpty else { phase = .empty; return }
                 phase = .review
             } else {
@@ -465,8 +468,7 @@ struct PlanMonthSheet: View {
     private func reshuffle() async {
         let dates = unlockedDates.sorted()
         for c in suggestions where dates.contains(c.date) { rejected.insert(c.title) }
-        let lockedTitles = suggestions.filter { locked.contains($0.date) }.map(\.title)
-        await draft(dates: dates, avoid: Array(rejected) + lockedTitles, full: false)
+        await draft(dates: dates, avoid: Array(rejected) + lockedCards.map(\.title), full: false)
     }
 
     private func swap(_ card: WaffledAPI.PlanCardDTO) async {

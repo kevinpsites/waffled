@@ -141,6 +141,44 @@ import Testing
         #expect(cards == [card("2026-09-02", "Tacos", recipeId: "r1")])
     }
 
+    // MARK: planning again around locked nights
+
+    /// Planning the month again drafts around a locked night: its card stays, whether the
+    /// server drafted over it or sent back what was planned there before the edit.
+    @Test func planningTheMonthAgainKeepsLockedNights() {
+        let out = MealPlanApply.replanned(
+            drafted: [card("2026-09-02", "New A"), card("2026-09-03", "New B")],
+            existing: [card("2026-09-04", "Planned"), card("2026-09-07", "Was here")],
+            current: [card("2026-09-02", "Loved it"), card("2026-09-03", "Meh"), card("2026-09-04", "My edit"), card("2026-09-07", "Was here")],
+            locked: ["2026-09-02", "2026-09-04"], plannedDates: ["2026-09-04", "2026-09-07"], dirty: ["2026-09-04"]
+        )
+        #expect(out.cards.map(\.title) == ["Loved it", "New B", "My edit", "Was here"])
+        // The locked edit still has to be written over what is planned there.
+        #expect(out.dirty.contains("2026-09-04"))
+        #expect(!out.dirty.contains("2026-09-07"))
+    }
+
+    /// A drafted night that got planned elsewhere meanwhile: the locked card wins and is written.
+    @Test func aLockedDraftIsWrittenOverANightPlannedSince() {
+        let out = MealPlanApply.replanned(
+            drafted: [], existing: [card("2026-09-02", "Someone else’s")], current: [card("2026-09-02", "Loved it")],
+            locked: ["2026-09-02"], plannedDates: [], dirty: []
+        )
+        let ops = MealPlanApply.month(suggestions: out.cards, plannedDates: ["2026-09-02"], dirty: out.dirty,
+                                      skipped: [], firstDay: .sunday)
+        #expect(out.cards.map(\.title) == ["Loved it"])
+        #expect(writes(ops) == ["2026-09-02"])
+    }
+
+    @Test func planningTheWeekAgainLeavesLockedNightsOut() {
+        let cards = [card("2026-09-07", "Loved it"), card("2026-09-08", "Meh")]
+        let days: Set = ["2026-09-07", "2026-09-08", "2026-09-09"]
+        #expect(MealPlanApply.nightsToDraft(days, current: cards, locked: ["2026-09-07"], mealType: "dinner")
+                == ["2026-09-08", "2026-09-09"])
+        // A locked dinner doesn't stand in the way of planning lunches.
+        #expect(MealPlanApply.nightsToDraft(days, current: cards, locked: ["2026-09-07"], mealType: "lunch") == days.sorted())
+    }
+
     // MARK: running it
 
     /// One night that won't save doesn't stop the others, and the weeks that did change still
