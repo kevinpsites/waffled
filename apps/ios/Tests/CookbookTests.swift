@@ -739,6 +739,17 @@ private let mealCardJSON = """
         #expect(CookbookHomeContent.of([meals, toTry], narrowed: false, librarySize: 3) == .rows([meals, toTry]))
     }
 
+    /// An empty shelf in a recipes-only picker is empty, not "Nothing matches".
+    @Test func theRecipesOnlyLockDoesNotNarrowTheGrid() {
+        var f = CookbookFilters()
+        f.type = .recipes
+        #expect(!f.narrowsGrid(query: "", locked: .recipes))
+        #expect(f.narrowsGrid(query: "", locked: nil))
+        #expect(f.narrowsGrid(query: "rice", locked: .recipes))
+        f.tag = "quick"
+        #expect(f.narrowsGrid(query: "", locked: .recipes))
+    }
+
     /// Clear keeps the lock, and the lock alone is not a filter to clear.
     @Test func clearKeepsARecipesOnlyLock() {
         var f = CookbookFilters()

@@ -35,6 +35,12 @@ struct CookbookFilters: Hashable, Sendable {
         locked == nil ? isActive : course != nil || cuisine != nil || tag != nil || minTaste != nil
     }
 
+    /// Whether an empty grid is down to what was asked for ("Nothing matches") rather than
+    /// to the set having nothing in it.
+    func narrowsGrid(query: String, locked: Kind?) -> Bool {
+        !query.isEmpty || isNarrowed(locked: locked)
+    }
+
     func cleared(locked: Kind?) -> CookbookFilters {
         var f = CookbookFilters()
         if let locked { f.type = locked }
