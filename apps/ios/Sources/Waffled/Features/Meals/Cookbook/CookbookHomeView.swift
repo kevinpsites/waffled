@@ -29,7 +29,7 @@ struct CookbookHomeView: View {
     @State private var creatingRecipe = false
     @State private var buildingMeal: MealBuilderStart?
     /// Made in the picker: handed back once its cover is gone (two dismissals in one frame drop the animation).
-    @State private var createdRecipe: String?
+    @State private var createdRecipe: WaffledAPI.RecipeSummary?
     @State private var createdMeal: String?
     @State private var message: String?
 
@@ -73,11 +73,11 @@ struct CookbookHomeView: View {
             Text("Group recipes and meals your way. Add to it from any collection row.")
         }
         .fullScreenCover(isPresented: $creatingRecipe, onDismiss: {
-            if let id = createdRecipe { createdRecipe = nil; pick?.onChoose(.recipe(id)) }
+            if let made = createdRecipe { createdRecipe = nil; pick?.created(made) }
         }) {
             RecipeEditorView(mode: .create) { saved in
                 Task { await recipes.load(); await model.load() }
-                if pick != nil { createdRecipe = saved.id }
+                if pick != nil { createdRecipe = saved }
             }
         }
         .fullScreenCover(item: $buildingMeal, onDismiss: {
@@ -537,12 +537,18 @@ struct CookbookPickMode {
     var hiding: String? = nil
     /// Takes the whole card, where `onChoose` needs only what it is.
     var onCard: ((WaffledAPI.CookbookCard) -> Void)? = nil
+    /// Takes a recipe written from inside the picker, where `onChoose` doesn't.
+    var onCreated: ((WaffledAPI.RecipeSummary) -> Void)? = nil
 
     var recipesOnly: Bool { style == .recipe }
     var locked: CookbookFilters.Kind? { recipesOnly ? .recipes : nil }
 
     func pick(_ card: WaffledAPI.CookbookCard) {
         if let onCard { onCard(card) } else { onChoose(PlanSlotPick.Choice(card)) }
+    }
+
+    func created(_ recipe: WaffledAPI.RecipeSummary) {
+        if let onCreated { onCreated(recipe) } else { onChoose(.recipe(recipe.id)) }
     }
 }
 
@@ -620,7 +626,8 @@ struct CookbookCollectSheet: View {
 
     var body: some View {
         CookbookPickStack(title: "Add to \(target.name)", model: model, recipes: recipes,
-                          pick: CookbookPickMode(onChoose: { _ in }, style: .collect, hiding: target.id, onCard: add))
+                          pick: CookbookPickMode(onChoose: { _ in }, style: .collect, hiding: target.id, onCard: add,
+                                                 onCreated: addCreated))
             .environment(state)
             .task {
                 do {
@@ -642,6 +649,13 @@ struct CookbookCollectSheet: View {
                 case .meal(let m): try await WaffledAPI().addToCollection(id: id, mealIds: [m.id])
                 }
             }
+        }
+    }
+
+    private func addCreated(_ recipe: WaffledAPI.RecipeSummary) {
+        let id = target.id
+        Task {
+            await state.add(created: recipe) { try await WaffledAPI().addToCollection(id: id, recipeIds: [$0]) }
         }
     }
 }

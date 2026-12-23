@@ -881,6 +881,18 @@ private let mealCardJSON = """
         #expect(sent == ["meal:m1"])
     }
 
+    @Test func aRecipeMadeInThePickerGoesIntoTheCollection() async throws {
+        let (card, _) = try cards()
+        let state = CookbookCollectState(name: "Rice dishes")
+        var sent: [String] = []
+        let made = WaffledAPI.RecipeSummary.placeholder(id: "r1", title: "Miso glazed salmon", emoji: nil, category: nil,
+                                                        cookTimeMinutes: nil, servings: nil)
+        await state.add(created: made) { sent.append($0) }
+        #expect(sent == ["r1"])
+        #expect(state.mark(card) == "✓ Added")
+        #expect(state.status == "Added Miso glazed salmon")
+    }
+
     @Test func saysSoWhenAddingFailsAndLeavesTheCardToTryAgain() async throws {
         let (recipe, _) = try cards()
         let state = CookbookCollectState(name: "Rice dishes")

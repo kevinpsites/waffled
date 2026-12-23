@@ -489,16 +489,25 @@ final class CookbookCollectState {
     }
 
     func add(_ card: WaffledAPI.CookbookCard, using send: (WaffledAPI.CookbookCard) async throws -> Void) async {
-        guard !inside.contains(card.id), !adding.contains(card.id) else { return }
-        adding.insert(card.id)
-        defer { adding.remove(card.id) }
+        await add(card.id, title: card.title) { try await send(card) }
+    }
+
+    /// A recipe written from inside the picker goes in as if its card had been tapped.
+    func add(created recipe: WaffledAPI.RecipeSummary, using send: (String) async throws -> Void) async {
+        await add("recipe:\(recipe.id)", title: recipe.title) { try await send(recipe.id) }
+    }
+
+    private func add(_ cardId: String, title: String, send: () async throws -> Void) async {
+        guard !inside.contains(cardId), !adding.contains(cardId) else { return }
+        adding.insert(cardId)
+        defer { adding.remove(cardId) }
         do {
-            try await send(card)
-            inside.insert(card.id)
-            status = "Added \(card.title)"
+            try await send()
+            inside.insert(cardId)
+            status = "Added \(title)"
             failed = false
         } catch {
-            status = "Couldn’t add \(card.title) to \(name)."
+            status = "Couldn’t add \(title) to \(name)."
             failed = true
         }
     }
