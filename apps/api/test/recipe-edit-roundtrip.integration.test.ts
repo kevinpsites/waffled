@@ -133,15 +133,22 @@ describe('malformed tag overrides', () => {
     expect([...card.tags].sort()).toEqual(tags)
   })
 
-  it('a recipe stored with nulls before still opens', async () => {
+  it.each([
+    ['a null list', '{"addedTags":null,"removedTags":null}', ['rt-stored']],
+    ['an object for a list', '{"addedTags":{"a":1},"removedTags":{"b":1}}', ['rt-stored']],
+    ['nulls in the lists', '{"addedTags":["rt-extra",null],"removedTags":[null]}', ['rt-extra', 'rt-stored']],
+    ['numbers in the lists', '{"addedTags":[7],"removedTags":[7]}', ['rt-stored']],
+  ])('already stored with %s: the page and browse agree', async (name, overrides, tags) => {
     const [{ id }] = await h.sql<{ id: string }>(
-      `insert into recipes (household_id, title, tags, overrides)
-       values ($1, 'Rt stored odd', array['rt-stored'], '{"addedTags":[null],"removedTags":[null]}') returning id`,
-      [h.householdId]
+      `insert into recipes (household_id, title, tags, overrides) values ($1, $2, array['rt-stored'], $3) returning id`,
+      [h.householdId, `Rt stored ${name}`, overrides]
     )
-    const res = await h.call('GET', `/api/recipes/${id}`)
-    expect(res.statusCode).toBe(200)
-    expect(json(res).recipe.tags).toEqual(['rt-stored'])
+    const page = await h.call('GET', `/api/recipes/${id}`)
+    expect(page.statusCode).toBe(200)
+    expect([...json(page).recipe.tags].sort()).toEqual(tags)
+    const card = (await browse()).items.find((c) => c.id === id)!
+    expect([...card.tags].sort()).toEqual(tags)
+    await h.sql(`delete from recipes where id = $1`, [id])
   })
 })
 
