@@ -491,6 +491,18 @@ private let mealCardJSON = """
         #expect(CookbookFormat.minutes(nil) == nil)
     }
 
+    @Test func aCardNamesItsCourseOnce() throws {
+        func pills(_ course: String, _ tags: String) throws -> [String] {
+            try decode(WaffledAPI.CookbookRecipeCard.self, """
+            {"id":"r1","title":"Rice","course":\(course),"tags":\(tags)}
+            """).pills
+        }
+        #expect(try pills("\"side\"", "[\"side\",\"Quick\"]") == ["Side", "Quick"])
+        #expect(try pills("\"main\"", "[\"Seafood\",\"Main\"]") == ["Main", "Seafood"])
+        #expect(try pills("\"main\"", "[\"Main\"]") == ["Main"])
+        #expect(try pills("null", "[\"Quick\",\"Kids\",\"Rice\"]") == ["Quick", "Kids"])
+    }
+
     @Test func recipeMetaLine() {
         #expect(CookbookFormat.meta(minutes: 30, cookedCount: 0) == "30 min · Not cooked yet")
         #expect(CookbookFormat.meta(minutes: nil, cookedCount: 12) == "Cooked 12×")

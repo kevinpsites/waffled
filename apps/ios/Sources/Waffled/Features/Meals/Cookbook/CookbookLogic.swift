@@ -519,6 +519,16 @@ final class CookbookCollectState {
     }
 }
 
+extension WaffledAPI.CookbookRecipeCard {
+    /// The card's two pills: its course, then its tags. A recipe is often tagged with its
+    /// own course too.
+    var pills: [String] {
+        guard let course, !course.isEmpty else { return Array(tags.prefix(2)) }
+        let others = tags.filter { $0.caseInsensitiveCompare(course) != .orderedSame }
+        return Array(([course.capitalized] + others).prefix(2))
+    }
+}
+
 extension WaffledAPI.CookbookCard {
     var title: String {
         switch self {
