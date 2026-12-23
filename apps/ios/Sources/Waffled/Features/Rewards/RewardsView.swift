@@ -98,6 +98,9 @@ enum RewardSpending {
         canManageRewards || personId == currentPersonId
     }
 
+    /// A trade spends from a balance, so it follows the same rule as a redeem.
+    static func offersTrade(hasConversions: Bool, maySpend: Bool) -> Bool { hasConversions && maySpend }
+
     static func redeemOffer(rewardId: String, maySpend: Bool, affordable: Bool,
                             pending: Set<String>?, sending: Bool) -> RedeemOffer {
         guard maySpend else { return .unavailable }
@@ -702,7 +705,7 @@ struct RewardShopView: View {
                 .buttonStyle(.plain)
             }
             Spacer(minLength: 4)
-            if !conversions.isEmpty {
+            if RewardSpending.offersTrade(hasConversions: !conversions.isEmpty, maySpend: maySpend) {
                 Button { showTrade = true } label: {
                     Image(systemName: "arrow.left.arrow.right").font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white).frame(width: 34, height: 34)

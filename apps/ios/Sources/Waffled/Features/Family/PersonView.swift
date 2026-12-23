@@ -577,7 +577,7 @@ struct PersonView: View {
                     }
                     .buttonStyle(.plain).fixedSize()
                 }
-                if !model.conversions.isEmpty {
+                if RewardSpending.offersTrade(hasConversions: !model.conversions.isEmpty, maySpend: maySpend) {
                     Button { showTrade = true } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.left.arrow.right").font(.system(size: 12, weight: .bold))
