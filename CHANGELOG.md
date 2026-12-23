@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repeating event used to drop its link to the rhythm it was booked for, so the rhythm asked
   you to schedule it again.
 - **A recipe with a malformed tag edit opens again.** An empty value in a recipe's added or
-  removed tags, sent through the API, could stop that recipe from loading.
+  removed tags, sent through the API, could stop that recipe, or the
+  whole Cookbook, from loading.
 - **A reward can't be asked for twice while the first request is waiting.** The second request
   is refused until a parent decides on the first, and the web shop now says why when a redeem
   is refused.
