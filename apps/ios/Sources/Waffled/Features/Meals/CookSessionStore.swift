@@ -151,19 +151,22 @@ final class CookSessionStore {
     /// The methods are fetched concurrently up front so the dish tabs are ready the moment
     /// Cook Mode opens. Re-starting the plate already cooking is a no-op (timers + per-dish
     /// progress kept); a dish whose recipe won't load is skipped by `CookSession.plate`.
-    /// `entryId` is the planned night, when started from the Plan.
-    func startPlate(_ meal: WaffledAPI.MealDTO, entryId: String? = nil) async {
-        if session?.plateId == meal.id { adoptNight(entryId); return }
+    /// `entryId` is the planned night, when started from the Plan. False when no dish loaded.
+    @discardableResult
+    func startPlate(_ meal: WaffledAPI.MealDTO, entryId: String? = nil) async -> Bool {
+        if session?.plateId == meal.id { adoptNight(entryId); return true }
         let meal = meal.withPoolPicks
-        guard let s = CookSession.plate(meal, methods: await methods(for: meal), entryId: entryId) else { return }
+        guard let s = CookSession.plate(meal, methods: await methods(for: meal), entryId: entryId) else { return false }
         start(s)
+        return true
     }
 
     /// Same, given only the plate's id (a plate card, or a tapped timer notification).
-    func startPlate(mealId: String, entryId: String? = nil) async {
-        if session?.plateId == mealId { adoptNight(entryId); return }
-        guard let meal = try? await fetchMeal(mealId) else { return }
-        await startPlate(meal, entryId: entryId)
+    @discardableResult
+    func startPlate(mealId: String, entryId: String? = nil) async -> Bool {
+        if session?.plateId == mealId { adoptNight(entryId); return true }
+        guard let meal = try? await fetchMeal(mealId) else { return false }
+        return await startPlate(meal, entryId: entryId)
     }
 
     /// Fetch every dish's steps + ingredients at once. `MealDishDTO` carries the plate's

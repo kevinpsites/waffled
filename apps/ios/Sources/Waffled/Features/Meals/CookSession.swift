@@ -305,6 +305,17 @@ struct CookSession: Equatable {
     }
 }
 
+/// Why Cook Mode can't open on a dish.
+enum CookStart {
+    static let mealNotLoaded = "Couldn’t load this meal’s recipes. Check your connection and try again."
+
+    /// `steps` is nil when the recipe couldn't be fetched. nil means it can start.
+    static func problem(steps: [WaffledAPI.RecipeStepDTO]?) -> String? {
+        guard let steps else { return "Couldn’t load that recipe. Check your connection and try again." }
+        return steps.isEmpty ? "That recipe has no method steps to cook yet." : nil
+    }
+}
+
 /// "Note from last time" in Cook mode: the newest cook that left a note.
 struct LastCookNote: Equatable, Sendable {
     let text: String

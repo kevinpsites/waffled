@@ -415,6 +415,27 @@ struct CookSessionStoreTests {
         #expect(store.session?.logTarget == .night("night-1"))
     }
 
+    @Test("a recipe that couldn't load is not called a recipe without steps")
+    func startProblemTellsOfflineFromNoSteps() {
+        #expect(CookStart.problem(steps: nil) == "Couldn’t load that recipe. Check your connection and try again.")
+        #expect(CookStart.problem(steps: []) == "That recipe has no method steps to cook yet.")
+        #expect(CookStart.problem(steps: [step(1, "a")]) == nil)
+    }
+
+    @Test("a plate that couldn't load reports it")
+    func startPlateReportsFailure() async {
+        struct Offline: Error {}
+        let plate = mealDTO([dishDTO("main", "BBQ Chicken", role: "main", sortOrder: 0)])
+        let offline = CookSessionStore(fetchRecipe: { _ in throw Offline() })
+        let failed = await offline.startPlate(plate)
+        #expect(!failed)
+        #expect(!offline.isActive)
+
+        let online = CookSessionStore(fetchRecipe: { [self] in await recipeDetail($0) })
+        let started = await online.startPlate(plate)
+        #expect(started)
+    }
+
     @Test("a lone recipe's timers don't carry a dish name")
     func soloTimersAreUnqualified() {
         let store = CookSessionStore()
