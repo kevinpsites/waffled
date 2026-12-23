@@ -369,7 +369,7 @@ struct CookbookHomeView: View {
     // MARK: rows
 
     @ViewBuilder private var content: some View {
-        if model.loading && model.home == nil {
+        if model.loading && model.rows.isEmpty {
             WaffledLoading()
         } else if model.error {
             WaffledEmptyState(emoji: "📡", title: "Couldn’t load your cookbook", message: "Pull down to try again.")

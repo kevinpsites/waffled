@@ -728,6 +728,104 @@ private let mealCardJSON = """
     }
 }
 
+// Loads overlap (a filter tap, a reload on return), and their answers can land in any order.
+@MainActor
+@Suite struct CookbookModelLoadTests {
+    /// Holds each load until the test answers it, in whatever order it likes.
+    @MainActor private final class Server {
+        var waiting: [CheckedContinuation<WaffledAPI.CookbookHome, Error>] = []
+        func home(_: CookbookFilters) async throws -> WaffledAPI.CookbookHome {
+            try await withCheckedThrowingContinuation { waiting.append($0) }
+        }
+        func waitFor(_ n: Int) async { while waiting.count < n { await Task.yield() } }
+    }
+
+    private struct Offline: Error {}
+
+    private func home(_ title: String) throws -> WaffledAPI.CookbookHome {
+        try decode(WaffledAPI.CookbookHome.self, """
+        {"today":"2026-12-02","hero":null,"rowOptions":[],
+         "rows":[{"key":"to_try","kind":"shelf","title":"\(title)","count":1,"items":[\(recipeCardJSON)]}]}
+        """)
+    }
+
+    @Test func anAnswerForOldFiltersKeepsLoadingInsteadOfLookingEmpty() async throws {
+        let server = Server()
+        let model = CookbookModel(fetchHome: server.home)
+        let first = Task { await model.load() }
+        await server.waitFor(1)
+        model.filters.course = "side"
+        let second = Task { await model.load() }
+        await server.waitFor(2)
+
+        server.waiting[0].resume(returning: try home("Everything"))
+        await first.value
+        #expect(model.home == nil)
+        #expect(model.loading)
+
+        server.waiting[1].resume(returning: try home("Sides"))
+        await second.value
+        #expect(model.rows.map(\.title) == ["Sides"])
+        #expect(!model.loading)
+    }
+
+    @Test func aFailureForOldFiltersIsNotAnError() async throws {
+        let server = Server()
+        let model = CookbookModel(fetchHome: server.home)
+        let first = Task { await model.load() }
+        await server.waitFor(1)
+        model.filters.course = "side"
+        let second = Task { await model.load() }
+        await server.waitFor(2)
+
+        server.waiting[0].resume(throwing: Offline())
+        await first.value
+        #expect(!model.error)
+        #expect(model.loading)
+
+        server.waiting[1].resume(throwing: Offline())
+        await second.value
+        #expect(model.error)
+        #expect(!model.loading)
+    }
+
+    /// Clearing a filter that matched nothing: the old empty rows are not the new answer.
+    @Test func newFiltersLoadAgainOverAnEmptyAnswer() async throws {
+        let server = Server()
+        let model = CookbookModel(fetchHome: server.home)
+        model.filters.course = "snack"
+        let first = Task { await model.load() }
+        await server.waitFor(1)
+        server.waiting[0].resume(returning: try decode(WaffledAPI.CookbookHome.self, #"{"rows":[],"rowOptions":[]}"#))
+        await first.value
+        #expect(!model.loading)
+
+        model.filters.course = nil
+        let second = Task { await model.load() }
+        await server.waitFor(2)
+        #expect(model.loading)
+        server.waiting[1].resume(throwing: Offline())
+        await second.value
+        #expect(!model.loading)
+        #expect(model.error)
+    }
+
+    @Test func anOlderAnswerNeverReplacesANewerOne() async throws {
+        let server = Server()
+        let model = CookbookModel(fetchHome: server.home)
+        let first = Task { await model.load() }
+        await server.waitFor(1)
+        let second = Task { await model.load() }
+        await server.waitFor(2)
+
+        server.waiting[1].resume(returning: try home("New"))
+        await second.value
+        server.waiting[0].resume(returning: try home("Old"))
+        await first.value
+        #expect(model.rows.map(\.title) == ["New"])
+    }
+}
+
 @MainActor
 @Suite struct CookbookCollectStateTests {
     private func cards() throws -> (WaffledAPI.CookbookCard, WaffledAPI.CookbookCard) {
