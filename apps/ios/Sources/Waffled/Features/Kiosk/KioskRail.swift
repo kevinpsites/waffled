@@ -29,8 +29,9 @@ enum KioskRail {
     /// The stored raw string's default (comma-joined rawValues).
     static var defaultRaw: String { defaultItems.map(\.rawValue).joined(separator: ",") }
 
-    /// Parse a stored comma-joined string into a valid, de-duped, capped list of
-    /// choosable items (drops anything unknown / not choosable / beyond the cap).
+    /// Parse a stored comma-joined string into a valid, de-duped list of choosable items
+    /// (drops anything unknown / not choosable). Not capped: it includes pins whose module
+    /// is off, and those take up none of the rail's slots.
     static func parse(_ raw: String) -> [KioskNav] {
         var seen = Set<KioskNav>()
         var out: [KioskNav] = []
@@ -39,7 +40,6 @@ enum KioskRail {
                   choosable.contains(nav), !seen.contains(nav) else { continue }
             seen.insert(nav)
             out.append(nav)
-            if out.count >= maxItems { break }
         }
         return out
     }
@@ -72,7 +72,21 @@ enum KioskRail {
     /// drops it here without touching storage.
     @MainActor
     static func pinned(raw: String, sync: SyncManager) -> [KioskNav] {
-        parse(raw).filter { moduleEnabled($0, sync: sync) }
+        pinned(raw: raw) { moduleEnabled($0, sync: sync) }
+    }
+
+    static func pinned(raw: String, isEnabled: (KioskNav) -> Bool) -> [KioskNav] {
+        Array(parse(raw).filter(isEnabled).prefix(maxItems))
+    }
+
+    /// The stored string after an edit that left `shown` on the rail. The editor can't see
+    /// pins whose module is off, so they keep their places while the rest fill in around them.
+    static func updating(raw: String, shown: [KioskNav], isEnabled: (KioskNav) -> Bool) -> String {
+        let wasShown = Set(pinned(raw: raw, isEnabled: isEnabled))
+        var next = shown[...]
+        let kept = parse(raw).filter { wasShown.contains($0) || !shown.contains($0) }
+            .compactMap { wasShown.contains($0) ? next.popFirst() : $0 }
+        return serialize(kept + next)
     }
 
     /// Whether a rail / bottom-bar tile should render as selected. Normally the tile
@@ -90,8 +104,12 @@ enum KioskRail {
     /// it from More; unpinning drops it back in.
     @MainActor
     static func overflow(raw: String, sync: SyncManager) -> [KioskNav] {
-        let pinnedSet = Set(parse(raw))
-        return choosable.filter { !pinnedSet.contains($0) && moduleEnabled($0, sync: sync) }
+        overflow(raw: raw) { moduleEnabled($0, sync: sync) }
+    }
+
+    static func overflow(raw: String, isEnabled: (KioskNav) -> Bool) -> [KioskNav] {
+        let shown = Set(pinned(raw: raw, isEnabled: isEnabled))
+        return choosable.filter { !shown.contains($0) && isEnabled($0) }
     }
 }
 
@@ -108,14 +126,9 @@ struct KioskRailPickerCard: View {
     @AppStorage(KioskRail.storageKey) private var railItemsRaw = KioskRail.defaultRaw
 
     /// The pinned destinations in stored order, filtered to enabled modules.
-    private var pinned: [KioskNav] {
-        KioskRail.parse(railItemsRaw).filter { KioskRail.moduleEnabled($0, sync: sync) }
-    }
+    private var pinned: [KioskNav] { KioskRail.pinned(raw: railItemsRaw, sync: sync) }
     /// Enabled choosable pages that aren't pinned — the "add" list.
-    private var available: [KioskNav] {
-        let pins = Set(pinned)
-        return KioskRail.choosable.filter { !pins.contains($0) && KioskRail.moduleEnabled($0, sync: sync) }
-    }
+    private var available: [KioskNav] { KioskRail.overflow(raw: railItemsRaw, sync: sync) }
     private var atCap: Bool { pinned.count >= KioskRail.maxItems }
 
     var body: some View {
@@ -214,16 +227,20 @@ struct KioskRailPickerCard: View {
 
     // MARK: mutations (write the pinned order back to @AppStorage)
 
+    private func save(_ pins: [KioskNav]) {
+        railItemsRaw = KioskRail.updating(raw: railItemsRaw, shown: pins) { KioskRail.moduleEnabled($0, sync: sync) }
+    }
+
     private func move(from source: IndexSet, to destination: Int) {
         var pins = pinned
         pins.move(fromOffsets: source, toOffset: destination)
-        railItemsRaw = KioskRail.serialize(pins)
+        save(pins)
     }
 
     private func delete(at offsets: IndexSet) {
         var pins = pinned
         pins.remove(atOffsets: offsets)
-        railItemsRaw = KioskRail.serialize(pins)
+        save(pins)
     }
 
     private func pin(_ nav: KioskNav) {
@@ -231,6 +248,6 @@ struct KioskRailPickerCard: View {
         var pins = pinned
         guard !pins.contains(nav) else { return }
         pins.append(nav)
-        railItemsRaw = KioskRail.serialize(pins)
+        save(pins)
     }
 }
