@@ -62,6 +62,11 @@ func plateFixture(_ id: String = "plate-1", name: String = "BBQ Sunday", serving
         #expect(PlateRoles.dishes(dishes, in: PlateRoles.dessert).isEmpty)
     }
 
+    @Test func addLabelsUseTheRightArticle() {
+        #expect(SlotRole.allCases.map(\.plateRole.addLabel)
+                == ["Add a main", "Add a side", "Add an extra", "Add a dessert"])
+    }
+
     /// An empty group still renders — its "＋ Add a main" slot is the ONLY way to add
     /// a main, so hiding empty sections (the mobile instinct) removes the affordance.
     @Test func everyRoleGroupIsShownEvenWhenEmpty() {
