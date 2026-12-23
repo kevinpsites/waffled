@@ -18,15 +18,32 @@ final class ChoresModel {
     var date: String
 
     let api = WaffledAPI()
+    private let fetchInstances: (String) async throws -> [WaffledAPI.ChoreInstanceDTO]
+    /// The day `instances` belongs to, which trails `date` while a new day loads.
+    private var instancesDate: String?
 
-    init(date: String) { self.date = date }
+    init(date: String, fetchInstances: ((String) async throws -> [WaffledAPI.ChoreInstanceDTO])? = nil) {
+        self.date = date
+        let api = api
+        self.fetchInstances = fetchInstances ?? { try await api.choreInstances(date: $0) }
+    }
 
     func load() async {
         loading = true
+        let day = date
         // Sort once here (not in the `columns` computed property, which a render reads
         // N× per pass): incomplete first, then due time ascending, then title A–Z.
-        do { instances = ChoresModel.sortChores(try await api.choreInstances(date: date)); error = false }
-        catch { self.error = true }
+        let result: Result<[WaffledAPI.ChoreInstanceDTO], Error>
+        do { result = .success(ChoresModel.sortChores(try await fetchInstances(day))) }
+        catch { result = .failure(error) }
+        // The person has moved on to another day, whose own load is in charge now.
+        guard day == date else { return }
+        switch result {
+        case let .success(rows): instances = rows; instancesDate = day; error = false
+        case .failure:
+            if instancesDate != day { instances = [] }
+            error = true
+        }
         loading = false
     }
 
@@ -440,6 +457,11 @@ struct ChoresView: View {
             dateNav.frame(maxWidth: 440)
             if model.loading && model.instances.isEmpty {
                 WaffledLoading(top: 32); Spacer()
+            } else if model.error && model.instances.isEmpty {
+                WaffledEmptyState(emoji: "😕", title: "Couldn’t load chores", top: 32)
+                Button("Try again") { Task { await model.load() } }
+                    .font(.system(size: 15, weight: .bold)).foregroundStyle(WF.primary)
+                Spacer()
             } else {
                 ScrollView(showsIndicators: false) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 240, maximum: 380), spacing: 14, alignment: .top)],
