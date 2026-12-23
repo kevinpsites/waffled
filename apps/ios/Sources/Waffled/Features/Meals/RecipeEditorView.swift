@@ -179,7 +179,7 @@ struct RecipeEditorView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button(saving ? "Saving…" : "Save") { Task { await save() } }
-                        .fontWeight(.semibold).disabled(saving || title.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .fontWeight(.semibold).disabled(!canSave)
                 }
             }
             // Debounced AI Details auto-fill — restarts whenever the signature changes.
@@ -569,6 +569,7 @@ struct RecipeEditorView: View {
                             .frame(width: 40, height: 40).background(WF.dangerT).clipShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(uploadingPhoto)   // the upload would bring the photo back
                     .accessibilityLabel("Remove photo")
                 }
             }
@@ -881,6 +882,7 @@ struct RecipeEditorView: View {
         guard let item else { return }
         uploadingPhoto = true
         defer { uploadingPhoto = false }
+        let previous = photoPreview
         do {
             guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
             photoPreview = image
@@ -889,6 +891,7 @@ struct RecipeEditorView: View {
             contentType = up.contentType
             imageUrl = ""
         } catch {
+            photoPreview = previous   // the failed one won't be saved, so don't show it
             errorText = "Couldn’t upload that photo."
         }
     }
@@ -946,8 +949,10 @@ struct RecipeEditorView: View {
         return body
     }
 
+    private var canSave: Bool { RecipeEditLogic.canSave(title: title, saving: saving, uploadingPhoto: uploadingPhoto) }
+
     private func save() async {
-        guard !title.trimmingCharacters(in: .whitespaces).isEmpty, !saving else { return }
+        guard canSave else { return }
         saving = true
         defer { saving = false }
         do {
@@ -969,6 +974,11 @@ enum RecipeEditLogic {
     static let courses: [(key: String, label: String)] = [
         ("main", "Main"), ("side", "Side"), ("dessert", "Dessert"), ("snack", "Snack"),
     ]
+
+    /// A photo joins the recipe only once its upload has finished, so Save waits for it.
+    static func canSave(title: String, saving: Bool, uploadingPhoto: Bool) -> Bool {
+        !saving && !uploadingPhoto && !title.trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     static func label(forCourse key: String) -> String {
         courses.first { $0.key == key }?.label ?? key.capitalized

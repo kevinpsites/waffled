@@ -79,6 +79,15 @@ import Testing
     }
 }
 
+@Suite struct RecipeEditorSaveTests {
+    @Test func saveWaitsForAPhotoStillUploading() {
+        #expect(!RecipeEditLogic.canSave(title: "Rice", saving: false, uploadingPhoto: true))
+        #expect(RecipeEditLogic.canSave(title: "Rice", saving: false, uploadingPhoto: false))
+        #expect(!RecipeEditLogic.canSave(title: " ", saving: false, uploadingPhoto: false))
+        #expect(!RecipeEditLogic.canSave(title: "Rice", saving: true, uploadingPhoto: false))
+    }
+}
+
 @Suite struct RecipeEditorSourceTests {
     @Test func anEditSendsTheSourceOnlyWhenChanged() {
         #expect(RecipeEditLogic.sourceFields(creating: false, source: "NYT Cooking", loaded: "NYT Cooking") == [:])
