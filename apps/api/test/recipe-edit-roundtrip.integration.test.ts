@@ -120,6 +120,31 @@ describe('editing tags and meta round-trips', () => {
   })
 })
 
+describe('malformed tag overrides', () => {
+  it.each([
+    ['nulls in the lists', { addedTags: ['rt-odd', null], removedTags: [null] }, ['rt-base', 'rt-odd']],
+    ['objects instead of lists', { addedTags: { a: null }, removedTags: { b: 'x' } }, ['rt-base']],
+  ])('%s: the recipe page and browse still load', async (_name, overrides, tags) => {
+    const id = json(await h.call('POST', '/api/recipes', { title: `Rt odd ${_name}`, tags: ['rt-base'] })).recipe.id
+    const patched = await h.call('PATCH', `/api/recipes/${id}`, { overrides })
+    expect(patched.statusCode).toBe(200)
+    expect([...json(await h.call('GET', `/api/recipes/${id}`)).recipe.tags].sort()).toEqual(tags)
+    const card = (await browse()).items.find((c) => c.id === id)!
+    expect([...card.tags].sort()).toEqual(tags)
+  })
+
+  it('a recipe stored with nulls before still opens', async () => {
+    const [{ id }] = await h.sql<{ id: string }>(
+      `insert into recipes (household_id, title, tags, overrides)
+       values ($1, 'Rt stored odd', array['rt-stored'], '{"addedTags":[null],"removedTags":[null]}') returning id`,
+      [h.householdId]
+    )
+    const res = await h.call('GET', `/api/recipes/${id}`)
+    expect(res.statusCode).toBe(200)
+    expect(json(res).recipe.tags).toEqual(['rt-stored'])
+  })
+})
+
 describe('course from a legacy mealType', () => {
   it.each([
     ['side', 'side'],
