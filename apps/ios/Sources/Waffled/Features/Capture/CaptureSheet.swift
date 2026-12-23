@@ -985,14 +985,23 @@ struct CaptureSheet: View {
         if let prev { serverAlt = prev; serverAltVia = prevVia } else { serverAlt = nil }
     }
 
+    private static func instant(_ s: String?) -> Date? {
+        guard let s else { return nil }
+        return isoDF.date(from: s) ?? isoFracDF.date(from: s)
+    }
+
+    /// The server names a meal's day as a bare YYYY-MM-DD; the on-device parse gives an instant.
+    /// Noon in the household's zone, so the picker shows that day in a nearby device zone too.
+    static func mealDay(_ s: String?, tz: TimeZone) -> Date? {
+        guard let s else { return nil }
+        return instant(s) ?? DateFmt.date("\(s) 12:00", "yyyy-MM-dd HH:mm", tz)
+    }
+
     /// Seed the inline-editable fields from the parsed intent. `editKind` drives which
     /// card is shown; the user can re-classify it and the other fields carry over.
     private func populate(_ i: CaptureIntent) {
         editing = false   // always land on the confident glance first
-        func date(_ s: String?) -> Date? {
-            guard let s else { return nil }
-            return Self.isoDF.date(from: s) ?? Self.isoFracDF.date(from: s)
-        }
+        let date = Self.instant
         switch i {
         case let .event(title, startsAt, allDay, personName, rrule, _, _):
             // Default a bare event's owner to the signed-in viewer (matches the web
@@ -1009,7 +1018,7 @@ struct CaptureSheet: View {
             taskStars = stars ?? 0; taskRrule = rrule
         case let .meal(title, d, mealType, _):
             editKind = "meal"; editName = title; mealSlot = mealType
-            mealDate = date(d) ?? Date()
+            mealDate = Self.mealDay(d, tz: sync.householdTz) ?? Date()
         case let .list(itemName, listName, quantity):
             editKind = "list"; editName = itemName; editQty = quantity ?? ""
             editListName = listName ?? (lists.first { $0.listType.lowercased() != "grocery" }?.name ?? "")
