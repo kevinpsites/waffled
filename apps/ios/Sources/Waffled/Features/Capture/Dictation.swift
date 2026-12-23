@@ -2,6 +2,27 @@ import Foundation
 import Speech
 import AVFoundation
 
+/// Folds the running transcript into a field the person can also type in. Anything the field
+/// holds that this didn't write is theirs: it is kept, and only words spoken after it are added.
+struct DictationMerge {
+    private var kept: String
+    private var wordsBeforeKept = 0
+    private var written: String
+    private var transcriptWords = 0
+
+    init(startingFrom text: String) { kept = text; written = text }
+
+    mutating func text(for transcript: String, current: String) -> String {
+        let words = transcript.split(whereSeparator: \.isWhitespace)
+        if current != written { kept = current; wordsBeforeKept = transcriptWords }
+        transcriptWords = words.count
+        let spoken = words.dropFirst(wordsBeforeKept).joined(separator: " ")
+        let base = kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        written = spoken.isEmpty ? kept : (base.isEmpty ? spoken : "\(base) \(spoken)")
+        return written
+    }
+}
+
 /// Live, on-device voice dictation via Apple's Speech framework. Toggling the mic
 /// streams a running transcript into `transcript`; callers mirror that into their
 /// text field. Used by the AI capture sheet's mic button.
@@ -56,7 +77,9 @@ final class Dictation {
 
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             Task { @MainActor in
-                guard let self else { return }
+                // `stop()` cancels the task, but a result already queued would still land on
+                // text the person has since taken over.
+                guard let self, self.isListening else { return }
                 if let result { self.transcript = result.bestTranscription.formattedString }
                 if error != nil || (result?.isFinal ?? false) { self.stop() }
             }

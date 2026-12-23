@@ -19,6 +19,7 @@ struct CaptureSheet: View {
     @State private var serverAltVia = ""
     @State private var error: String?
     @State private var dictation = Dictation()
+    @State private var dictationMerge = DictationMerge(startingFrom: "")
     // Inline-editable fields for the "Waffled understood" card (populated per intent).
     @State private var editKind = "event"       // the (re-classifiable) intent kind
     @State private var editName = ""            // event title / item / chore / meal
@@ -183,7 +184,12 @@ struct CaptureSheet: View {
                 }
                 .buttonStyle(.plain).padding(10)
             }
-            .onChange(of: dictation.transcript) { _, t in if !t.isEmpty { text = t } }
+            .onChange(of: dictation.isListening) { _, on in
+                if on { dictationMerge = DictationMerge(startingFrom: text) }
+            }
+            .onChange(of: dictation.transcript) { _, t in
+                if !t.isEmpty { text = dictationMerge.text(for: t, current: text) }
+            }
 
             WaffledPrimaryCTA(
                 label: phase == .parsing ? "Thinking…" : "Tell Waffled",
