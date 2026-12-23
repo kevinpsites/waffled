@@ -69,6 +69,16 @@ import Testing
         #expect(rebuilds(ops).contains("2026-08-30"))   // the written night's week
     }
 
+    /// Skipping a planned night and then planning again brings the night back on screen; a
+    /// night the review shows must never be cleared.
+    @Test func aSkippedNightThatIsBackInTheReviewIsNotCleared() {
+        let ops = MealPlanApply.month(
+            suggestions: [card("2026-09-16", "Back again")],
+            plannedDates: ["2026-09-16"], dirty: [], skipped: ["2026-09-16"], firstDay: .sunday
+        )
+        #expect(ops.isEmpty)
+    }
+
     /// A night that was already planned and wasn't edited is left alone — rewriting it
     /// would be pointless traffic, and its groceries are already on the list.
     @Test func anUntouchedExistingNightIsNotRewritten() {

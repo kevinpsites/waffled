@@ -120,7 +120,9 @@ enum MealPlanApply {
             ops.append(setOp(card))
             touched.append(card.date)
         }
-        for date in skipped.sorted() where plannedDates.contains(date) {
+        // Planning again brings a skipped night back as a card, and a night on screen is kept.
+        let shown = Set(suggestions.map(\.date))
+        for date in skipped.sorted() where plannedDates.contains(date) && !shown.contains(date) {
             ops.append(.clear(date: date, mealType: "dinner"))
             // A cleared night's shopping has to come back OFF the list, so its week is
             // every bit as "touched" as one that gained a dinner.
