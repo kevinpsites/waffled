@@ -425,6 +425,7 @@ struct TasksStepView: View {
                     // `onDelete` below is unreachable — kept only to satisfy the
                     // initialiser.
                     canDelete: false,
+                    canSetReward: sync.can("chore.manage"),
                     onSave: { choreId, body in await model.saveFromComposer(choreId: choreId, body: body) },
                     // Unreachable (canDelete: false removes the button), but the
                     // signature stays honest rather than silently deleting from a step

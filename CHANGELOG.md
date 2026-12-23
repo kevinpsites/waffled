@@ -32,6 +32,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Changing "this and all following" keeps an event's rhythm.** Editing the later part of a
+  repeating event used to drop its link to the rhythm it was booked for, so the rhythm asked
+  you to schedule it again.
+- **A recipe with a malformed tag edit opens again.** An empty value in a recipe's added or
+  removed tags, sent through the API, could stop that recipe, or the
+  whole Cookbook, from loading.
+- **A reward can't be asked for twice while the first request is waiting.** The second request
+  is refused until a parent decides on the first, and the web shop now says why when a redeem
+  is refused.
+- **iPhone and iPad: rewards.** A person's page and the reward shop show "Waiting for a
+  parent's OK" while a request is open, a double tap asks only once, and a refused reward tells
+  you why. Trade is hidden on balances you may not spend, and approvals say "a parent" rather
+  than "Mom & Dad".
+- **iPhone and iPad: people and chores.** A birthday no longer shows or saves a day off, and
+  turning it off removes it. A chore day that can't load shows an error, not the previous day's
+  chores, and saving a chore without permission to set rewards leaves its reward alone.
+- **iPhone and iPad: calendar and goals.** Deleting an event from its editor closes its details,
+  and goals update after you delete an event that counted toward one. Goal wording reads
+  properly ("1 hour", no "Goals goals"), and a new habit's preview shows its real target.
+- **iPhone and iPad: Add anything.** A meal for a named day lands on that day instead of today,
+  and dictation keeps text you type while it is listening.
+- **iPhone and iPad: planning meals.** Moving or swapping nights keeps leftovers, eating-out
+  notes and who's cooking, and a failed swap puts both nights back. Plan my week and Plan my
+  month tell you which nights didn't save, leave locked nights alone, and no longer clear a
+  dinner you had skipped.
+- **iPhone and iPad: cooking.** Finishing a recipe that was already open, or opened from its
+  timer, marks its planned night cooked. Opening one offline says it couldn't load instead of
+  "no steps", and a half-finished recipe change shows what was really saved.
+- **iPhone and iPad: recipes.** Edit waits until the whole recipe has loaded, so saving can't
+  wipe it. Save waits for a photo that is still uploading, a pasted image link replaces an
+  uploaded photo, and imported recipes keep their step timers. The page updates after cooking
+  and shows the year for older cooks.
+- **iPhone and iPad: Cookbook.** Pickers are never blank or wrongly say "Nothing matches", a
+  recipe made while filling a collection joins it, eating-out nights ask their question, and
+  Keep and collection changes tell you when they fail.
+- **iPad kiosk.** The calendar moves to the new day at midnight, the Weekly Planning card opens
+  the session, and editing the rail keeps pins for modules that are off.
+- **iPhone and iPad: dark mode and Today.** The offline strip, reward prices and savings jar are
+  readable in dark mode, and Customize Today stays open when saving fails.
+
 ## [0.18.3] - 2026-12-11
 
 ### Added

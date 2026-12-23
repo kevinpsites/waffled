@@ -174,7 +174,7 @@ struct GoalDayDetailSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("\(GoalViewFmt.num(dayEntry.total))\(goal.unit.map { " \($0)" } ?? "") logged")
+                    Text("\(GoalViewFmt.num(dayEntry.total))\(GoalUnit.suffix(goal.unit, for: dayEntry.total)) logged")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink2)
 
                     if dayEntry.total == 0, matches.isEmpty {
@@ -192,7 +192,7 @@ struct GoalDayDetailSheet: View {
                             }
                             Text(entry.note?.isEmpty == false ? entry.note! : "Logged progress").font(.system(size: 14, weight: .semibold)).foregroundStyle(WF.ink)
                             Spacer()
-                            Text("+\(GoalViewFmt.num(entry.amount))\(goal.unit.map { " \($0)" } ?? "")").font(.system(size: 13, weight: .bold)).foregroundStyle(WF.ink2)
+                            Text("+\(GoalViewFmt.num(entry.amount))\(GoalUnit.suffix(goal.unit, for: entry.amount))").font(.system(size: 13, weight: .bold)).foregroundStyle(WF.ink2)
                         }
                     }
 
@@ -203,7 +203,7 @@ struct GoalDayDetailSheet: View {
                                 Avatar(colorHex: p?.colorHex, emoji: p?.avatarEmoji ?? "🙂", size: 26)
                                 Text(p.map { goalFirstName($0.name) } ?? "Someone").font(.system(size: 13, weight: .bold)).foregroundStyle(WF.ink)
                                 Spacer()
-                                Text("\(GoalViewFmt.num(dayEntry.perMember[pid] ?? 0))\(goal.unit.map { " \($0)" } ?? "")").font(.system(size: 12, weight: .bold)).foregroundStyle(WF.ink2)
+                                Text("\(GoalViewFmt.num(dayEntry.perMember[pid] ?? 0))\(GoalUnit.suffix(goal.unit, for: dayEntry.perMember[pid] ?? 0))").font(.system(size: 12, weight: .bold)).foregroundStyle(WF.ink2)
                             }
                         }
                         Text("Individual entries aren't kept in the recent log this far back — showing the day's totals only.")
@@ -246,7 +246,7 @@ struct GoalMonthDetailSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("\(GoalViewFmt.num(total))\(goal.unit.map { " \($0)" } ?? "") logged")
+                    Text("\(GoalViewFmt.num(total))\(GoalUnit.suffix(goal.unit, for: total)) logged")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(WF.ink2)
 
                     if total == 0, matches.isEmpty {
@@ -264,7 +264,7 @@ struct GoalMonthDetailSheet: View {
                             }
                             Text(entry.note?.isEmpty == false ? entry.note! : "Logged progress").font(.system(size: 14, weight: .semibold)).foregroundStyle(WF.ink)
                             Spacer()
-                            Text("+\(GoalViewFmt.num(entry.amount))\(goal.unit.map { " \($0)" } ?? "")").font(.system(size: 13, weight: .bold)).foregroundStyle(WF.ink2)
+                            Text("+\(GoalViewFmt.num(entry.amount))\(GoalUnit.suffix(goal.unit, for: entry.amount))").font(.system(size: 13, weight: .bold)).foregroundStyle(WF.ink2)
                         }
                     }
 
@@ -275,7 +275,7 @@ struct GoalMonthDetailSheet: View {
                                 Avatar(colorHex: p?.colorHex, emoji: p?.avatarEmoji ?? "🙂", size: 26)
                                 Text(p.map { goalFirstName($0.name) } ?? "Someone").font(.system(size: 13, weight: .bold)).foregroundStyle(WF.ink)
                                 Spacer()
-                                Text("\(GoalViewFmt.num(perMember[pid] ?? 0))\(goal.unit.map { " \($0)" } ?? "")").font(.system(size: 12, weight: .bold)).foregroundStyle(WF.ink2)
+                                Text("\(GoalViewFmt.num(perMember[pid] ?? 0))\(GoalUnit.suffix(goal.unit, for: perMember[pid] ?? 0))").font(.system(size: 12, weight: .bold)).foregroundStyle(WF.ink2)
                             }
                         }
                         Text("Individual entries aren't kept in the recent log this far back — showing the month's totals only.")

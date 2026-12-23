@@ -31,7 +31,7 @@ struct CookbookRecipeTile: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .topLeading)
                 Text(CookbookFormat.meta(minutes: card.totalMinutes, cookedCount: card.cookedCount))
                     .font(.system(size: 12.5)).foregroundStyle(WF.ink2).lineLimit(1)
-                CookbookTagLine(tags: Array(([card.course?.capitalized].compactMap { $0 } + card.tags).prefix(2)))
+                CookbookTagLine(tags: card.pills)
             }
             .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 12)
         }

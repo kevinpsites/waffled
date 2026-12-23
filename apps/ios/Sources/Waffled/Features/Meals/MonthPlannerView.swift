@@ -21,6 +21,8 @@ struct MonthPlannerView: View {
     @State private var picking: WeekPlannerView.PlanTarget?
     /// The day currently under a drag (highlighted as the drop target).
     @State private var dropTarget: String?
+    /// Holds reloads back while a drop is being written (see `MealPlanSwap.Gate`).
+    @State private var gate = MealPlanSwap.Gate()
     @State private var planningMonth = false
     /// iPad: the planned night whose action sheet (Open / Change / Remove) is showing.
     @State private var actionTarget: WaffledAPI.WeekEntryDTO?
@@ -56,7 +58,7 @@ struct MonthPlannerView: View {
             PlanPickerSheet(title: PlanSlotPick.title(mealType: target.mealType, date: target.date, change: target.change),
                             mealType: target.mealType, current: current.map(PlanSlotPick.Current.init), recipes: recipes,
                             onClear: current == nil ? nil : {
-                                Task { _ = await sync.clearMealPlan(date: target.date, mealType: target.mealType); await load() }
+                                remove(target.date)
                             }) { plan($0, target.date, target.mealType) }
         }
         .sheet(item: $markingCooked) { e in
@@ -64,7 +66,7 @@ struct MonthPlannerView: View {
         }
         .sheet(isPresented: $planningMonth) {
             PlanMonthSheet(monthStart: ymd(monthStart), monthLabel: fmt(monthStart, "MMMM"),
-                           familySize: max(1, sync.members.count), recipes: recipes) {
+                           familySize: max(1, sync.members.count), recipes: recipes, planned: entries) {
                 Task { await load() }
             }
         }
@@ -81,7 +83,7 @@ struct MonthPlannerView: View {
             }
             Button("Change") { picking = .init(date: e.date, mealType: "dinner", change: true) }
             Button("Remove", role: .destructive) {
-                Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() }
+                remove(e.date)
             }
         }
     }
@@ -347,7 +349,7 @@ struct MonthPlannerView: View {
             reroll: { pick in nightWrite(e, pick, failure: "Couldn't reroll that. Try again.") { await PlanCommands.reroll(e, pick) } },
             toggleLock: { pick in nightWrite(e, pick, failure: "Couldn't change that lock. Try again.") { await PlanCommands.toggleLock(e, pick) } },
             change: { picking = .init(date: e.date, mealType: "dinner", change: true) },
-            remove: { Task { _ = await sync.clearMealPlan(date: e.date, mealType: "dinner"); await load() } },
+            remove: { remove(e.date) },
             swap: { pick in swappingPick = PlanPickSwap(entry: e, pick: pick) })
     }
 
@@ -362,52 +364,66 @@ struct MonthPlannerView: View {
     }
 
     private func replace(_ fresh: WaffledAPI.WeekEntryDTO) {
+        guard gate.inFlight == 0 else { gate.requestSettleReload(); return }
         if let i = entries.firstIndex(where: { $0.id == fresh.id }) { entries[i] = fresh }
     }
 
-    /// Handle a dropped source day onto `target` — swap (or move) the two dinners.
+    /// Swap the dinners on two days (a move when the target is empty): shown at once, then
+    /// written in `MealPlanSwap`'s loss-safe order. One drop at a time, because a second
+    /// one's writes would be worked out from nights the first may still put back.
     private func drop(_ items: [String], on target: String) -> Bool {
         guard let src = items.first, src != target else { return false }
-        Task { await swap(src, target) }
+        guard gate.inFlight == 0 else {
+            message = "Still saving the last move. Try again in a moment."
+            return false
+        }
+        guard let swapped = MealPlanSwap.apply(entries, srcDate: src, srcSlot: "dinner", dstDate: target, dstSlot: "dinner"),
+              let plan = MealPlanSwap.writes(entries, srcDate: src, srcSlot: "dinner", dstDate: target, dstSlot: "dinner")
+        else { return false }
+        let snapshot = entries
+        withAnimation { entries = swapped; message = nil }
+        gate.begin()
+        Task {
+            if !(await MealPlanSwap.commit(plan, perform: { await sync.perform($0) })) {
+                message = "Couldn't move that dinner. Check your connection and try again."
+                if gate.mayApplyResult {
+                    withAnimation { entries = snapshot }
+                } else {
+                    gate.requestSettleReload()
+                }
+            }
+            if gate.finish() { await load() }
+        }
         return true
     }
 
-    /// Swap the dinners on two days (a move when the target is empty).
-    private func swap(_ src: String, _ tgt: String) async {
-        let byDate = Dictionary(entries.map { ($0.date, $0) }, uniquingKeysWith: { a, _ in a })
-        await place(byDate[tgt], on: src)
-        await place(byDate[src], on: tgt)
-        await load()
-    }
-
-    private func place(_ entry: WaffledAPI.WeekEntryDTO?, on date: String) async {
-        if let e = entry {
-            // Same rule as the week planner: a slot is backed by a recipe, a plate, or
-            // neither. Only a genuinely free-text night carries a title — dropping the
-            // plate id here would land a dragged plate as a bare name with no dishes.
-            let freeText = e.recipeId == nil && !e.isMealBacked
-            _ = await sync.setMealPlan(date: date, mealType: "dinner",
-                                       recipeId: e.recipeId,
-                                       title: freeText ? (e.title ?? e.displayTitle) : nil,
-                                       cookPersonId: e.cook?.personId,
-                                       mealId: e.mealId)
-        } else {
-            _ = await sync.clearMealPlan(date: date, mealType: "dinner")
-        }
-    }
-
     private func plan(_ choice: PlanSlotPick.Choice, _ date: String, _ mealType: String) {
+        message = nil
         Task {
-            await sync.perform(choice.write(date: date, mealType: mealType))
+            if !(await sync.perform(choice.write(date: date, mealType: mealType))) {
+                message = "Couldn't plan that dinner. Check your connection and try again."
+            }
             await load()
         }
     }
 
+    private func remove(_ date: String) {
+        message = nil
+        Task {
+            if !(await sync.clearMealPlan(date: date, mealType: "dinner")) {
+                message = "Couldn't remove that dinner. Check your connection and try again."
+            }
+            await load()
+        }
+    }
+
+    /// Never over a drop still being written; `gate` replays the reload once it settles.
     private func load() async {
+        guard gate.shouldReloadNow() else { return }
         let start = ymd(gridStart)
         do {
             let all = try await api.mealsWeek(start: start, days: 42)
-            guard start == ymd(gridStart) else { return }
+            guard start == ymd(gridStart), gate.shouldReloadNow() else { return }
             entries = all.filter { $0.mealType == "dinner" }
             loadedOnce = true
         } catch {

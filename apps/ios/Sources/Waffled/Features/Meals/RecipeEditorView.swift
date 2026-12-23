@@ -179,7 +179,7 @@ struct RecipeEditorView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button(saving ? "Saving…" : "Save") { Task { await save() } }
-                        .fontWeight(.semibold).disabled(saving || title.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .fontWeight(.semibold).disabled(!canSave)
                 }
             }
             // Debounced AI Details auto-fill — restarts whenever the signature changes.
@@ -324,7 +324,7 @@ struct RecipeEditorView: View {
         if let s = p.recipe.sourceName, !s.isEmpty { source = s }
         let editIngs = p.ingredients.map { EditIng(parsed: $0) }
         ings = editIngs.isEmpty ? [EditIng()] : editIngs
-        let editSteps = p.steps.map { EditStep(instruction: $0.instruction, ingredientLines: $0.ingredients ?? [], ings: editIngs) }
+        let editSteps = p.steps.map { EditStep(parsed: $0, ings: editIngs) }
         steps = editSteps.isEmpty ? [EditStep()] : editSteps
     }
 
@@ -538,7 +538,7 @@ struct RecipeEditorView: View {
     private var photoRow: some View {
         field("PHOTO (OPTIONAL)") {
             HStack(spacing: 10) {
-                if let photoPreview {
+                if let photoPreview, uploadingPhoto || imageUrl.trimmingCharacters(in: .whitespaces).isEmpty {
                     Image(uiImage: photoPreview).resizable().scaledToFill()
                         .frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 } else if let url = MediaURL.resolve(imageUrl.isEmpty ? nil : imageUrl) {
@@ -569,6 +569,7 @@ struct RecipeEditorView: View {
                             .frame(width: 40, height: 40).background(WF.dangerT).clipShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(uploadingPhoto)   // the upload would bring the photo back
                     .accessibilityLabel("Remove photo")
                 }
             }
@@ -881,6 +882,7 @@ struct RecipeEditorView: View {
         guard let item else { return }
         uploadingPhoto = true
         defer { uploadingPhoto = false }
+        let previous = photoPreview
         do {
             guard let data = try await item.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
             photoPreview = image
@@ -889,6 +891,7 @@ struct RecipeEditorView: View {
             contentType = up.contentType
             imageUrl = ""
         } catch {
+            photoPreview = previous   // the failed one won't be saved, so don't show it
             errorText = "Couldn’t upload that photo."
         }
     }
@@ -941,25 +944,15 @@ struct RecipeEditorView: View {
         // Membership and the source change elsewhere too, so an edit sends them only when they moved.
         body.merge(RecipeEditLogic.collectionFields(creating: creating, selected: collectionIds, loaded: loaded?.collectionIds ?? [])) { _, new in new }
         body.merge(RecipeEditLogic.sourceFields(creating: creating, source: source, loaded: loaded?.sourceName)) { _, new in new }
-        if let storageKey {
-            body["storageKey"] = .string(storageKey)
-            if let contentType { body["contentType"] = .string(contentType) }
-        } else if imageUrl.trimmingCharacters(in: .whitespaces).isEmpty {
-            // No uploaded blob and no link → clear the image. Sending storageKey:null
-            // (not just imageUrl:null) is what makes the server drop a previously
-            // uploaded blob — otherwise the stored photo keeps winning and "removing"
-            // the image does nothing.
-            body["imageUrl"] = .null
-            body["storageKey"] = .null
-            body["contentType"] = .null
-        } else {
-            body["imageUrl"] = .string(imageUrl.trimmingCharacters(in: .whitespaces))
-        }
+        body.merge(RecipeEditLogic.photoFields(link: imageUrl, loadedLink: loaded?.imageUrl,
+                                               storageKey: storageKey, contentType: contentType)) { _, new in new }
         return body
     }
 
+    private var canSave: Bool { RecipeEditLogic.canSave(title: title, saving: saving, uploadingPhoto: uploadingPhoto) }
+
     private func save() async {
-        guard !title.trimmingCharacters(in: .whitespaces).isEmpty, !saving else { return }
+        guard canSave else { return }
         saving = true
         defer { saving = false }
         do {
@@ -981,6 +974,11 @@ enum RecipeEditLogic {
     static let courses: [(key: String, label: String)] = [
         ("main", "Main"), ("side", "Side"), ("dessert", "Dessert"), ("snack", "Snack"),
     ]
+
+    /// A photo joins the recipe only once its upload has finished, so Save waits for it.
+    static func canSave(title: String, saving: Bool, uploadingPhoto: Bool) -> Bool {
+        !saving && !uploadingPhoto && !title.trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     static func label(forCourse key: String) -> String {
         courses.first { $0.key == key }?.label ?? key.capitalized
@@ -1013,6 +1011,21 @@ enum RecipeEditLogic {
     static func collectionFields(creating: Bool, selected: [String], loaded: [String]) -> [String: JSONValue] {
         if !creating && Set(selected) == Set(loaded) { return [:] }
         return ["collectionIds": .array(selected.map(JSONValue.string))]
+    }
+
+    /// The server shows an uploaded photo over a link, so a new link has to clear the upload
+    /// (which deletes it). `loadedLink` is the uploaded photo's own address when there is one:
+    /// left untouched, nothing is sent. An upload blanks the link, so one typed after it wins.
+    static func photoFields(link: String, loadedLink: String?, storageKey: String?, contentType: String?) -> [String: JSONValue] {
+        let link = link.trimmingCharacters(in: .whitespaces)
+        if !link.isEmpty {
+            if link == loadedLink { return [:] }
+            return ["imageUrl": .string(link), "storageKey": .null, "contentType": .null]
+        }
+        guard let storageKey else { return ["imageUrl": .null, "storageKey": .null, "contentType": .null] }
+        var out: [String: JSONValue] = ["storageKey": .string(storageKey)]
+        if let contentType { out["contentType"] = .string(contentType) }
+        return out
     }
 
     static func sourceFields(creating: Bool, source: String, loaded: String?) -> [String: JSONValue] {
@@ -1054,6 +1067,10 @@ struct EditStep: Identifiable, Equatable {
     init(_ dto: WaffledAPI.RecipeStepDTO, ings: [EditIng]) {
         self.init(instruction: dto.instruction, ingredientLines: dto.ingredients, ings: ings,
                   timerSeconds: dto.timerSeconds)
+    }
+    init(parsed p: WaffledAPI.ParsedRecipe.Step, ings: [EditIng]) {
+        self.init(instruction: p.instruction, ingredientLines: p.ingredients ?? [], ings: ings,
+                  timerSeconds: p.timerSeconds)
     }
     /// Seed a step from saved/parsed data — match each "amount name" line back to an
     /// ingredient (best effort) so the per-step amount stays editable; unmatched lines

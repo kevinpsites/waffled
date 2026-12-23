@@ -63,7 +63,7 @@ struct CookSession: Equatable {
 
     /// The planned night being cooked, when Cook mode was started from the Plan. Its
     /// presence decides how the cook is logged — see `logTarget`.
-    let entryId: String?
+    private(set) var entryId: String?
 
     /// nil when there's nothing to cook — a session always has at least one dish.
     init?(plateId: String?, title: String, dishes: [CookDish], entryId: String? = nil) {
@@ -77,6 +77,9 @@ struct CookSession: Equatable {
     }
 
     var isPlate: Bool { plateId != nil }
+
+    /// Started again, this time from the Plan.
+    mutating func adoptNight(_ entryId: String) { self.entryId = entryId }
 
     // MARK: finishing
 
@@ -302,6 +305,17 @@ struct CookSession: Equatable {
     }
 }
 
+/// Why Cook Mode can't open on a dish.
+enum CookStart {
+    static let mealNotLoaded = "Couldn’t load this meal’s recipes. Check your connection and try again."
+
+    /// `steps` is nil when the recipe couldn't be fetched. nil means it can start.
+    static func problem(steps: [WaffledAPI.RecipeStepDTO]?) -> String? {
+        guard let steps else { return "Couldn’t load that recipe. Check your connection and try again." }
+        return steps.isEmpty ? "That recipe has no method steps to cook yet." : nil
+    }
+}
+
 /// "Note from last time" in Cook mode: the newest cook that left a note.
 struct LastCookNote: Equatable, Sendable {
     let text: String
@@ -370,6 +384,8 @@ struct CookTimerLink: Equatable {
     /// The plate that dish belongs to, when it has one, so re-opening restores the whole
     /// plate rather than just that one recipe.
     let plateId: String?
+    /// The planned night being cooked, so finishing after a relaunch still marks it cooked.
+    var entryId: String? = nil
 
     private static let dishKey = "cookDishId"
     /// The pre-plates key, still WRITTEN with the dish id: a notification queued by an
@@ -378,6 +394,7 @@ struct CookTimerLink: Equatable {
     private static let recipeKey = "cookRecipeId"
     private static let stepKey = "cookStepIndex"
     private static let plateKey = "cookPlateId"
+    private static let entryKey = "cookEntryId"
     private static let timerKey = "cookTimerId"
 
     /// The `userInfo` a scheduled timer notification carries.
@@ -385,6 +402,7 @@ struct CookTimerLink: Equatable {
         var info: [String: Any] = [Self.dishKey: dishId, Self.recipeKey: dishId,
                                    Self.stepKey: stepIndex, Self.timerKey: timerId]
         if let plateId { info[Self.plateKey] = plateId }
+        if let entryId { info[Self.entryKey] = entryId }
         return info
     }
 
@@ -394,6 +412,7 @@ struct CookTimerLink: Equatable {
         guard let dish = (userInfo[dishKey] as? String) ?? (userInfo[recipeKey] as? String)
         else { return nil }
         return CookTimerLink(dishId: dish, stepIndex: userInfo[stepKey] as? Int ?? 0,
-                             plateId: userInfo[plateKey] as? String)
+                             plateId: userInfo[plateKey] as? String,
+                             entryId: userInfo[entryKey] as? String)
     }
 }

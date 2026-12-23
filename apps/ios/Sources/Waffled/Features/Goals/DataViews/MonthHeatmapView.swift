@@ -43,7 +43,7 @@ struct MonthHeatmapView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(year == GoalDateKey.calendar.component(.year, from: todayDate) ? GoalViewFmt.monthName(month) : "\(GoalViewFmt.monthName(month)) \(year)")
                         .font(WF.serif(17, .semibold)).foregroundStyle(WF.ink)
-                    Text("\(GoalViewFmt.num(monthTotal))\(ctx.goal.unit.map { " \($0)" } ?? "") this month")
+                    Text("\(GoalViewFmt.num(monthTotal))\(GoalUnit.suffix(ctx.goal.unit, for: monthTotal)) this month")
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink3)
                 }
                 Spacer(minLength: 8)
@@ -115,7 +115,7 @@ struct MonthHeatmapView: View {
                 Spacer()
                 if let bestDay {
                     Text("Best day · ").font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink2)
-                        + Text("\(GoalViewFmt.num(bestDay.total))\(ctx.goal.unit.map { " \($0)" } ?? "")").font(WF.serif(12, .semibold)).foregroundStyle(WF.ink)
+                        + Text("\(GoalViewFmt.num(bestDay.total))\(GoalUnit.suffix(ctx.goal.unit, for: bestDay.total))").font(WF.serif(12, .semibold)).foregroundStyle(WF.ink)
                 }
             }
             .padding(.top, 8)

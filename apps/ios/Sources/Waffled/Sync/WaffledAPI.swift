@@ -58,6 +58,10 @@ struct WaffledAPI: Sendable {
     enum APIError: Error {
         case http(Int, String)
         case invalidServerURL
+        var isNotFound: Bool {
+            if case .http(404, _) = self { return true }
+            return false
+        }
         /// True for the 422 a photo-required chore returns when completed without proof
         /// (`{ error: "ProofRequired" }`) — lets the capture flow prompt for a photo.
         var isProofRequired: Bool {
@@ -316,7 +320,8 @@ struct WaffledAPI: Sendable {
     /// puts a Meal Builder plate in the slot instead of a recipe, and is how a planner
     /// drag relocates a plate (`scheduleMeal` deliberately *copies* a saved plate
     /// instead). A slot holds one or the other, never both.
-    /// `placeholder` types a no-recipe night and always sends its detail, so nil clears the line.
+    /// `placeholder` types a no-recipe night (the server ignores the kind beside a recipe or
+    /// plate) and always sends its detail, so nil clears the line.
     func planMeal(date: String, mealType: String, recipeId: String?, title: String?,
                   cookPersonId: String? = nil, mealId: String? = nil,
                   placeholder: (kind: String, detail: String?)? = nil) async throws {
@@ -355,6 +360,8 @@ struct WaffledAPI: Sendable {
         /// A night picked by hand with no recipe (eating out, a typed dish) and its one line.
         var kind: String? = nil
         var detail: String? = nil
+        /// Who cooks a night that was already planned; a drafted one has nobody yet.
+        var cookPersonId: String? = nil
         var id: String { "\(date)|\(mealType)|\(title)" }
     }
 
@@ -688,7 +695,7 @@ struct WaffledAPI: Sendable {
         struct Ing: Decodable, Sendable {
             let name: String; let amount: Double?; let unit: String?; let prepNote: String?; let section: String?
         }
-        struct Step: Decodable, Sendable { let instruction: String; let ingredients: [String]? }
+        struct Step: Decodable, Sendable { let instruction: String; let ingredients: [String]?; let timerSeconds: Int? }
         let recipe: Meta; let ingredients: [Ing]; let steps: [Step]
     }
     func parseRecipeMarkdown(_ markdown: String) async throws -> ParsedRecipe {

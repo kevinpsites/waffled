@@ -134,7 +134,7 @@ struct MealDetailView: View {
                 // tonight had no way to be cooked at all).
                 if !meal.recipes.isEmpty {
                     Button {
-                        Task { await cook.startPlate(meal) }
+                        Task { if !(await cook.startPlate(meal)) { message = CookStart.mealNotLoaded } }
                     } label: {
                         HStack(spacing: 7) {
                             Text("👨‍🍳")
@@ -216,10 +216,9 @@ struct MealDetailView: View {
         busyDish = dish.recipeId
         Task {
             defer { busyDish = nil }
-            guard let d = try? await api.recipeDetail(id: dish.recipeId), !d.steps.isEmpty else {
-                message = "That recipe has no method steps to cook yet."
-                return
-            }
+            let detail = try? await api.recipeDetail(id: dish.recipeId)
+            if let problem = CookStart.problem(steps: detail?.steps) { message = problem; return }
+            guard let d = detail else { return }
             cook.start(id: d.recipe.id, title: d.recipe.title, steps: d.steps, ingredients: d.ingredients)
         }
     }

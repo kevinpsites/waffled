@@ -254,7 +254,7 @@ export async function updateRecipe(
   if (typeof patch.isFavorite === 'boolean') set('is_favorite', patch.isFavorite)
   if (typeof patch.title === 'string' && patch.title.trim()) set('title', patch.title.trim())
   if (typeof patch.userNotes === 'string') set('user_notes', patch.userNotes.trim() || null)
-  const patchOverrides = patch.overrides && typeof patch.overrides === 'object' ? patch.overrides : null
+  const patchOverrides = patch.overrides && typeof patch.overrides === 'object' ? cleanOverrides(patch.overrides) : null
   for (const [key, col] of RECIPE_UPDATE_COLUMNS) {
     if (patch[key] !== undefined) set(col, patch[key] ?? null)
   }
@@ -501,7 +501,20 @@ export async function listSteps(
 }
 
 export function getOverrides(r: RecipeRow): RecipeOverrides {
-  return ((r as { overrides?: unknown }).overrides ?? {}) as RecipeOverrides
+  return cleanOverrides(((r as { overrides?: unknown }).overrides ?? {}) as RecipeOverrides)
+}
+
+// overrides is free-form JSON. The tag lists are read here and by recipe_effective_tags in
+// SQL, and both need arrays of strings: one bad value there breaks the household's browse.
+function cleanOverrides(ov: RecipeOverrides): RecipeOverrides {
+  const out = { ...ov }
+  for (const k of ['addedTags', 'removedTags'] as const) {
+    if (!(k in out)) continue
+    const list: unknown = out[k]
+    if (Array.isArray(list)) out[k] = list.filter((t): t is string => typeof t === 'string')
+    else delete out[k]
+  }
+  return out
 }
 
 // Merge user overrides over the markdown source — overrides win, so in-app edits

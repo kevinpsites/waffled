@@ -50,6 +50,20 @@ enum MealPlanSwap {
         let entry: WaffledAPI.WeekEntryDTO?
     }
 
+    /// Everything a relocated night tells `POST /api/meals/plan`. That endpoint clears what
+    /// it isn't sent, but keeps the replaced night's detail when the kinds match, so kind
+    /// and detail go along on every move, the empty ones too.
+    struct SlotWrite: Equatable {
+        let recipeId: String?
+        let mealId: String?
+        /// Only for a night with no recipe or plate: a plate's name frozen here would stop
+        /// following a later rename.
+        let title: String?
+        let cookPersonId: String?
+        let kind: String
+        let detail: String?
+    }
+
     /// The ordered, loss-safe server writes for a drop, plus the compensating write for
     /// a failure between them.
     ///
@@ -73,6 +87,18 @@ enum MealPlanSwap {
         return (ordered: [Op(date: dstDate, mealType: dstSlot, entry: src),
                           Op(date: srcDate, mealType: srcSlot, entry: dst)],
                 compensation: Op(date: dstDate, mealType: dstSlot, entry: dst))
+    }
+
+    /// Run a drop's writes in order. On a failure the target night is put back, after the
+    /// first write too: a request that timed out may still have replaced it. False when the
+    /// drop didn't happen.
+    @MainActor
+    static func commit(_ plan: (ordered: [Op], compensation: Op), perform: (Op) async -> Bool) async -> Bool {
+        for op in plan.ordered where !(await perform(op)) {
+            _ = await perform(plan.compensation)
+            return false
+        }
+        return true
     }
 
     /// Serializes the planner's optimistic drops against its reload triggers, so every
@@ -115,6 +141,16 @@ enum MealPlanSwap {
             pendingReload = false
             return true
         }
+    }
+}
+
+extension MealPlanSwap.SlotWrite {
+    init(_ e: WaffledAPI.WeekEntryDTO) {
+        let freeText = e.recipeId == nil && !e.isMealBacked
+        self.init(recipeId: e.recipeId, mealId: e.mealId,
+                  title: freeText ? (e.title ?? e.displayTitle) : nil,
+                  cookPersonId: e.cook?.personId,
+                  kind: PlanEntryKind.of(e).rawValue, detail: e.detail)
     }
 }
 

@@ -133,23 +133,22 @@ struct RateAndNoteSheet: View {
 struct AddToCollectionSheet: View {
     let recipeId: String?
     let recipeTitle: String
-    let onChange: ([String]) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var selected: [String]
+    @State private var picks: CollectionPicks
     @State private var collections: [WaffledAPI.CollectionDTO] = []
     @State private var loading = true
-    @State private var failed = false
+    @State private var loadFailed = false
     @State private var naming = false
     @State private var newName = ""
 
     private let api = WaffledAPI()
 
-    init(recipeId: String?, recipeTitle: String, selected: [String], onChange: @escaping ([String]) -> Void) {
+    init(recipeId: String?, recipeTitle: String, selected: [String], onChange: @escaping ([String]) -> Void,
+         onFailure: @escaping () -> Void = {}) {
         self.recipeId = recipeId
         self.recipeTitle = recipeTitle
-        self.onChange = onChange
-        _selected = State(initialValue: selected)
+        _picks = State(initialValue: CollectionPicks(selected: selected, onChange: onChange, onFailure: onFailure))
     }
 
     var body: some View {
@@ -158,11 +157,14 @@ struct AddToCollectionSheet: View {
                 Section {
                     if loading {
                         WaffledLoading(top: 12).listRowBackground(WF.card)
+                    } else if loadFailed {
+                        Text("Couldn’t load your collections. Close this and try again.")
+                            .font(.system(size: 14)).foregroundStyle(WF.danger)
                     } else if collections.isEmpty {
                         Text("No collections yet. Start one below.").font(.system(size: 14)).foregroundStyle(WF.ink2)
                     }
                     ForEach(collections) { c in
-                        let on = selected.contains(c.id)
+                        let on = picks.selected.contains(c.id)
                         Button { toggle(c.id) } label: {
                             HStack(spacing: 12) {
                                 Text(c.emoji ?? "📁").font(.system(size: 20))
@@ -181,7 +183,7 @@ struct AddToCollectionSheet: View {
                     Text("Collections hold recipes you group yourself. A recipe can be in many.")
                         .textCase(nil).font(.system(size: 13)).foregroundStyle(WF.ink2)
                 } footer: {
-                    if failed {
+                    if picks.failed {
                         Text("Couldn’t update that collection. Try again.").foregroundStyle(WF.danger)
                     }
                 }
@@ -209,25 +211,16 @@ struct AddToCollectionSheet: View {
     }
 
     private func load() async {
-        collections = (try? await api.collections()) ?? []
+        do { collections = try await api.collections() } catch { loadFailed = true }
         loading = false
     }
 
     private func toggle(_ id: String) {
-        let before = selected
-        let next = CollectionMembership.toggled(selected, id)
-        selected = next.ids
-        onChange(next.ids)
-        failed = false
-        guard let recipeId else { return }
         Task {
-            do {
-                if next.adding { try await api.addToCollection(id: id, recipeIds: [recipeId]) }
+            guard let recipeId else { return await picks.toggle(id, send: nil) }
+            await picks.toggle(id) { adding in
+                if adding { try await api.addToCollection(id: id, recipeIds: [recipeId]) }
                 else { try await api.removeFromCollection(id: id, body: CollectionMembership.body(recipeId: recipeId)) }
-            } catch {
-                selected = before
-                onChange(before)
-                failed = true
             }
         }
     }
@@ -242,7 +235,7 @@ struct AddToCollectionSheet: View {
                 collections.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
                 toggle(c.id)
             } catch {
-                failed = true
+                picks.failed = true
             }
         }
     }

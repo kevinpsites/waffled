@@ -169,6 +169,12 @@ describe('POST /api/persons', () => {
     expect(roster.find((p: { name: string }) => p.name === 'Birthday Kid').birthday).toBe('2015-11-02')
   })
 
+  it('PATCH birthday null clears it, and leaving it out keeps it', async () => {
+    const id = JSON.parse((await call('POST', '/api/persons', kevin, { name: 'No Birthday', memberType: 'kid', birthday: '2015-11-02' })).body).person.id
+    expect(JSON.parse((await call('PATCH', `/api/persons/${id}`, kevin, { name: 'Still Has One' })).body).person.birthday).toBe('2015-11-02')
+    expect(JSON.parse((await call('PATCH', `/api/persons/${id}`, kevin, { birthday: null })).body).person.birthday).toBeNull()
+  })
+
   it('rejects a missing or invalid memberType (400)', async () => {
     expect((await call('POST', '/api/persons', kevin, { name: 'NoType' })).statusCode).toBe(400)
     expect(

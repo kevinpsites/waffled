@@ -160,6 +160,34 @@ describe('a rhythm-linked event, written over REST', () => {
 // (person, goal, goal step, calendar): from this household's side the row genuinely does
 // not exist, and saying so doesn't confirm that someone else's rhythm does.
 describe('the link is household-scoped', () => {
+  it('keeps the link on both halves of a "this and following" edit', async () => {
+    const made = await call('POST', '/api/events', kevin, {
+      title: 'Split outing',
+      startsAt: '2027-03-06T18:00:00Z',
+      endsAt: '2027-03-06T20:00:00Z',
+      rrule: 'FREQ=MONTHLY;COUNT=4',
+      rhythmId: outingId,
+    })
+    expect(made.statusCode).toBe(201)
+    const seriesId = JSON.parse(made.body).event.id
+    const split = await call('PATCH', `/api/events/${seriesId}`, kevin, {
+      scope: 'following',
+      occurrenceStart: '2027-05-06T18:00:00.000Z',
+      title: 'Split outing (new place)',
+    })
+    expect(split.statusCode).toBe(200)
+    const laterId = JSON.parse(split.body).event.id
+    expect(laterId).not.toBe(seriesId)
+    expect(await rhythmIdOf(seriesId)).toBe(outingId)
+    expect(await rhythmIdOf(laterId)).toBe(outingId)
+    const unlinked = await call('PATCH', `/api/events/${laterId}`, kevin, {
+      scope: 'following',
+      occurrenceStart: '2027-06-06T18:00:00.000Z',
+      rhythmId: null,
+    })
+    expect(await rhythmIdOf(JSON.parse(unlinked.body).event.id)).toBeNull()
+  })
+
   it('refuses an event pointed at another household rhythm', async () => {
     const res = await call('POST', '/api/events', kevin, {
       title: 'Not mine to satisfy',

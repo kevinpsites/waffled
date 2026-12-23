@@ -23,7 +23,7 @@ import Testing
         ops.compactMap { if case let .rebuild(week) = $0 { return week } else { return nil } }
     }
     private func writes(_ ops: [MealPlanApply.Op]) -> [String] {
-        ops.compactMap { if case let .set(date, _, _, _) = $0 { return date } else { return nil } }
+        ops.compactMap { if case let .set(date, _, _, _, _) = $0 { return date } else { return nil } }
     }
     private func clears(_ ops: [MealPlanApply.Op]) -> [String] {
         ops.compactMap { if case let .clear(date, _) = $0 { return date } else { return nil } }
@@ -69,6 +69,16 @@ import Testing
         #expect(rebuilds(ops).contains("2026-08-30"))   // the written night's week
     }
 
+    /// Skipping a planned night and then planning again brings the night back on screen; a
+    /// night the review shows must never be cleared.
+    @Test func aSkippedNightThatIsBackInTheReviewIsNotCleared() {
+        let ops = MealPlanApply.month(
+            suggestions: [card("2026-09-16", "Back again")],
+            plannedDates: ["2026-09-16"], dirty: [], skipped: ["2026-09-16"], firstDay: .sunday
+        )
+        #expect(ops.isEmpty)
+    }
+
     /// A night that was already planned and wasn't edited is left alone — rewriting it
     /// would be pointless traffic, and its groceries are already on the list.
     @Test func anUntouchedExistingNightIsNotRewritten() {
@@ -99,6 +109,137 @@ import Testing
         )
         #expect(ops.contains(.set(date: "2026-09-02", mealType: "dinner", recipeId: "r1", title: nil)))
         #expect(ops.contains(.set(date: "2026-09-03", mealType: "dinner", recipeId: nil, title: "Leftovers")))
+    }
+
+    /// The server's already-planned cards carry no kind, line or cook, so a planned night
+    /// dragged in the review would be rewritten without them.
+    @Test func aPlannedNightDraggedInTheReviewKeepsItsKindLineAndCook() {
+        let jerry = WaffledAPI.WeekEntryDTO.Cook(personId: "p1", name: "Jerry", avatarEmoji: nil, colorHex: nil)
+        var out = WaffledAPI.WeekEntryDTO(id: "a", date: "2026-09-02", mealType: "dinner", title: "Date night",
+                                          recipeId: nil, recipe: nil, cook: nil)
+        out.kind = "eating_out"
+        out.detail = "Monk’s Café"
+        let tacos = WaffledAPI.WeekEntryDTO(id: "b", date: "2026-09-03", mealType: "dinner", title: nil,
+                                            recipeId: "r1", recipe: nil, cook: jerry)
+        let cards = MealPlanApply.describing([card("2026-09-02", "Date night"), card("2026-09-03", "Tacos", recipeId: "r1")],
+                                             from: [out, tacos])
+        let ops = MealPlanApply.month(
+            suggestions: MealPlanApply.swapDishes(cards, "2026-09-02", "2026-09-03"),
+            plannedDates: ["2026-09-02", "2026-09-03"], dirty: ["2026-09-02", "2026-09-03"], skipped: [], firstDay: .sunday
+        )
+        #expect(ops.contains(.placeholder(date: "2026-09-03", mealType: "dinner", kind: "eating_out",
+                                          title: "Date night", detail: "Monk’s Café")))
+        #expect(ops.contains(.set(date: "2026-09-02", mealType: "dinner", recipeId: "r1", title: nil, cookPersonId: "p1")))
+    }
+
+    /// The planner behind the sheet may be out of date; its line belongs to another dish then.
+    @Test func aNightThatChangedSinceIsNotDescribedFromTheOldOne() {
+        var old = WaffledAPI.WeekEntryDTO(id: "a", date: "2026-09-02", mealType: "dinner", title: "Date night",
+                                          recipeId: nil, recipe: nil, cook: nil)
+        old.kind = "eating_out"
+        let cards = MealPlanApply.describing([card("2026-09-02", "Tacos", recipeId: "r1")], from: [old])
+        #expect(cards == [card("2026-09-02", "Tacos", recipeId: "r1")])
+    }
+
+    // MARK: planning again around locked nights
+
+    /// Planning the month again drafts around a locked night: its card stays, whether the
+    /// server drafted over it or sent back what was planned there before the edit.
+    @Test func planningTheMonthAgainKeepsLockedNights() {
+        let out = MealPlanApply.replanned(
+            drafted: [card("2026-09-02", "New A"), card("2026-09-03", "New B")],
+            existing: [card("2026-09-04", "Planned"), card("2026-09-07", "Was here")],
+            current: [card("2026-09-02", "Loved it"), card("2026-09-03", "Meh"), card("2026-09-04", "My edit"), card("2026-09-07", "Was here")],
+            locked: ["2026-09-02", "2026-09-04"], plannedDates: ["2026-09-04", "2026-09-07"], dirty: ["2026-09-04"]
+        )
+        #expect(out.cards.map(\.title) == ["Loved it", "New B", "My edit", "Was here"])
+        // The locked edit still has to be written over what is planned there.
+        #expect(out.dirty.contains("2026-09-04"))
+        #expect(!out.dirty.contains("2026-09-07"))
+    }
+
+    /// A drafted night that got planned elsewhere meanwhile: the locked card wins and is written.
+    @Test func aLockedDraftIsWrittenOverANightPlannedSince() {
+        let out = MealPlanApply.replanned(
+            drafted: [], existing: [card("2026-09-02", "Someone else’s")], current: [card("2026-09-02", "Loved it")],
+            locked: ["2026-09-02"], plannedDates: [], dirty: []
+        )
+        let ops = MealPlanApply.month(suggestions: out.cards, plannedDates: ["2026-09-02"], dirty: out.dirty,
+                                      skipped: [], firstDay: .sunday)
+        #expect(out.cards.map(\.title) == ["Loved it"])
+        #expect(writes(ops) == ["2026-09-02"])
+    }
+
+    @Test func planningTheWeekAgainLeavesLockedNightsOut() {
+        let cards = [card("2026-09-07", "Loved it"), card("2026-09-08", "Meh")]
+        let days: Set = ["2026-09-07", "2026-09-08", "2026-09-09"]
+        #expect(MealPlanApply.nightsToDraft(days, current: cards, locked: ["2026-09-07"], mealType: "dinner")
+                == ["2026-09-08", "2026-09-09"])
+        // A locked dinner doesn't stand in the way of planning lunches.
+        #expect(MealPlanApply.nightsToDraft(days, current: cards, locked: ["2026-09-07"], mealType: "lunch") == days.sorted())
+    }
+
+    // MARK: running it
+
+    /// One night that won't save doesn't stop the others, and the weeks that did change still
+    /// get their shopping. The caller learns which nights to keep on screen.
+    @MainActor
+    @Test func aFailedNightIsReportedAndTheRestStillSave() async {
+        let ops = MealPlanApply.month(
+            suggestions: ["2026-09-02", "2026-09-09"].map { card($0, "Dish \($0)") },
+            plannedDates: ["2026-09-16"], dirty: [], skipped: ["2026-09-16"], firstDay: .sunday
+        )
+        var sent: [MealPlanApply.Op] = []
+        let result = await MealPlanApply.run(ops) { op in
+            sent.append(op)
+            return op.night != "2026-09-02"
+        }
+        #expect(result.unsaved == ["2026-09-02"])
+        #expect(result.saved == ["2026-09-09", "2026-09-16"])
+        #expect(sent == ops)
+    }
+
+    /// Nothing changed, so rebuilding would only un-tick a shopper's list.
+    @MainActor
+    @Test func whenNothingSavesNoListIsRebuilt() async {
+        let ops = MealPlanApply.week(suggestions: [card("2026-09-07", "Dish")], firstDay: .monday)
+        var sent: [MealPlanApply.Op] = []
+        let result = await MealPlanApply.run(ops) { op in sent.append(op); return false }
+        #expect(result.unsaved == ["2026-09-07"])
+        #expect(rebuilds(sent).isEmpty)
+    }
+
+    /// The connection drops halfway: a night saves, then another and every rebuild fail.
+    /// Trying again sends only the unsaved night, but the saved one's week is still owed.
+    @MainActor
+    @Test func aRebuildThatFailedIsOwedToTheNextTry() async {
+        let first = MealPlanApply.week(suggestions: ["2026-09-07", "2026-09-14"].map { card($0, "Dish") }, firstDay: .monday)
+        let result = await MealPlanApply.run(first) { $0.night == "2026-09-07" }
+        #expect(result.unbuilt == ["2026-09-07", "2026-09-14"])
+
+        let retry = MealPlanApply.week(suggestions: [card("2026-09-14", "Dish")], firstDay: .monday)
+        var sent: [MealPlanApply.Op] = []
+        let again = await MealPlanApply.run(retry, owed: result.unbuilt) { op in sent.append(op); return true }
+        #expect(rebuilds(sent).sorted() == ["2026-09-07", "2026-09-14"])
+        #expect(again.unbuilt.isEmpty)
+    }
+
+    /// A list that didn't rebuild isn't a night that didn't save.
+    @MainActor
+    @Test func aFailedRebuildIsNotAnUnsavedNight() async {
+        let ops = MealPlanApply.week(suggestions: [card("2026-09-07", "Dish")], firstDay: .monday)
+        let result = await MealPlanApply.run(ops) { $0.night != nil }
+        #expect(result.unsaved.isEmpty)
+    }
+
+    @Test func theNoticeCountsTheNights() {
+        #expect(MealPlanApply.unsavedNotice(1) == "One night didn’t save. Check your connection and try again.")
+        #expect(MealPlanApply.unsavedNotice(3) == "3 nights didn’t save. Check your connection and try again.")
+    }
+
+    @Test func onlyA404MeansTheNightWasAlreadyEmpty() {
+        #expect(WaffledAPI.APIError.http(404, "").isNotFound)
+        #expect(!WaffledAPI.APIError.http(500, "").isNotFound)
     }
 
     // MARK: week

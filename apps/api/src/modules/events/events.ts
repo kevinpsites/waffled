@@ -795,9 +795,9 @@ export async function splitSeries(
       `insert into events
          (household_id, calendar_id, title, description, location, starts_at, ends_at, all_day, timezone,
           person_id, goal_id, goal_step_id, rrule, rdate, exdate, recurrence_end_at, origin, sync_state,
-          is_countdown, visibility, owner_person_id)
+          is_countdown, visibility, owner_person_id, rhythm_id)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::timestamptz[],$15::timestamptz[],$16,'manual','local_only',
-               $17,$18,$19)
+               $17,$18,$19,$20)
        returning *`,
       [
         m.household_id,
@@ -819,6 +819,7 @@ export async function splitSeries(
         'isCountdown' in patch ? Boolean(patch.isCountdown) : m.is_countdown ?? false,
         m.visibility,
         m.owner_person_id,
+        'rhythmId' in patch ? (patch.rhythmId as string | null) : m.rhythm_id ?? null,
       ]
     )
     const created = ins.rows[0]

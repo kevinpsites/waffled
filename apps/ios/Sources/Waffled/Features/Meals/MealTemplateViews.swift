@@ -183,7 +183,7 @@ struct PoolEditorSheet: View {
                         prompt: source == .collection ? "Search collections" : "Search tags")
             .scrollContentBackground(.hidden)
             .background(WF.canvas)
-            .navigationTitle("Shuffle a \(role.label.lowercased())")
+            .navigationTitle("Shuffle \(role.withArticle)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

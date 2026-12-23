@@ -168,6 +168,7 @@
 .shop-sheet-title, .shop-celebrate-title { font-size: 22px; font-weight: 600; color: var(--ink); }
 .shop-sheet-price { margin-top: 8px; font-weight: 800; font-size: 20px; color: var(--gold); }
 .shop-sheet-bal { margin-top: 10px; color: var(--ink-2); font-weight: 700; }
+.shop-sheet-error { margin-top: 10px; color: var(--danger); }
 .shop-sheet-actions { display: flex; gap: 10px; justify-content: center; margin-top: 20px; }
 .shop-sheet-actions .btn { flex: 1; }
 

@@ -44,7 +44,7 @@ struct YearGridView: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("The whole year").font(WF.serif(17, .semibold)).foregroundStyle(WF.ink)
-                Text("\(activeDaysInViewCount) active days · every square is a day")
+                Text("\(GoalCopy.count(activeDaysInViewCount, "active day")) · every square is a day")
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(WF.ink3)
             }
 
@@ -70,7 +70,7 @@ struct YearGridView: View {
     @ViewBuilder private var stats: some View {
         statColumn("🔥 \(ctx.stats.currentStreak)", "current streak", WF.primary)
         statColumn("\(ctx.stats.longestStreak)", "longest streak", WF.ink)
-        statColumn("\(activeDaysInViewCount)", "active days", WF.ink)
+        statColumn("\(activeDaysInViewCount)", activeDaysInViewCount == 1 ? "active day" : "active days", WF.ink)
         statColumn("\(pct)%", "of days", WF.ink)
     }
 
