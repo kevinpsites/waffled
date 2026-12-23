@@ -386,6 +386,13 @@ private func recipeCard(_ id: String, title: String = "Dish", course: String = "
         #expect(CookLogFormat.dateLabel("garbage", now: now) == "garbage")
     }
 
+    @Test func lastCookedCarriesTheYearWhenItIsntThisOne() {
+        #expect(CookLogFormat.lastCooked("2026-11-18T12:00:00.000Z", now: now) == "Nov 18")
+        #expect(CookLogFormat.lastCooked("2025-10-30T12:00:00.000Z", now: now) == "Oct 30, 2025")
+        #expect(CookLogFormat.lastCooked("2024-10-30T12:00:00Z", now: now) == "Oct 30, 2024")
+        #expect(CookLogFormat.lastCooked(nil, now: now) == nil)
+    }
+
     @Test func ratingsReadAsOneLine() {
         #expect(CookLogFormat.ratings(taste: 5, filling: nil, cost: 2) == "Taste 5 · Cost 2")
         #expect(CookLogFormat.ratings(taste: nil, filling: nil, cost: nil) == nil)

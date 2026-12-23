@@ -158,18 +158,25 @@ enum CookLogFormat {
         return f
     }()
 
-    private static let localShort: DateFormatter = {
+    private static func localFormatter(_ pattern: String) -> DateFormatter {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d"
+        f.dateFormat = pattern
         return f
-    }()
+    }
 
-    /// `lastCookedAt` is a timestamp, so it is shown in the device's day.
-    static func lastCooked(_ iso8601: String?) -> String? {
+    private static let localShort = localFormatter("MMM d")
+    private static let localLong = localFormatter("MMM d, yyyy")
+
+    /// `lastCookedAt` is a timestamp, so it is shown in the device's day, with the year when
+    /// it isn't this one.
+    static func lastCooked(_ iso8601: String?, now: Date = Date()) -> String? {
         guard let s = iso8601 else { return nil }
-        if let d = iso.date(from: s) ?? ISO8601DateFormatter().date(from: s) { return localShort.string(from: d) }
-        return dateLabel(s, now: Date())
+        if let d = iso.date(from: s) ?? ISO8601DateFormatter().date(from: s) {
+            let thisYear = Calendar.current.isDate(d, equalTo: now, toGranularity: .year)
+            return (thisYear ? localShort : localLong).string(from: d)
+        }
+        return dateLabel(s, now: now)
     }
 
     static func ratings(taste: Int?, filling: Int?, cost: Int?) -> String? {
