@@ -713,6 +713,32 @@ private let mealCardJSON = """
         #expect(CookbookSet.meals.limited(recipesOnly: false) == .meals)
     }
 
+    private func row(_ key: String, _ kind: String, collection: String? = nil) throws -> WaffledAPI.CookbookRow {
+        try decode(WaffledAPI.CookbookRow.self, """
+        {"key":"\(key)","kind":"\(kind)","title":"\(key)","collectionId":\(collection.map { "\"\($0)\"" } ?? "null"),"count":0,"items":[]}
+        """)
+    }
+
+    /// A picker that leaves out every row it was sent says so instead of drawing nothing.
+    @Test func aPickerWithNoRowsLeftIsNeverBlank() throws {
+        let meals = try row("meals", "meals"), filling = try row("collection:c1", "collection", collection: "c1")
+        #expect(CookbookHomeContent.of([meals], recipesOnly: true, narrowed: false, librarySize: 3) == .noShelves)
+        #expect(CookbookHomeContent.of([meals], recipesOnly: true, narrowed: true, librarySize: 3) == .nothingMatches)
+        #expect(CookbookHomeContent.of([filling], hiding: "c1", narrowed: false, librarySize: 0) == .emptyLibrary)
+    }
+
+    /// Recipes that are all kept and cooked lately sit on no shelf; that isn't an empty cookbook.
+    @Test func aLibraryOnNoShelfIsNotCalledEmpty() throws {
+        #expect(CookbookHomeContent.of([], recipesOnly: true, narrowed: false, librarySize: 3) == .noShelves)
+        #expect(CookbookHomeContent.of([], narrowed: false, librarySize: 0) == .emptyLibrary)
+    }
+
+    @Test func aPickerDrawsTheRowsItOffers() throws {
+        let meals = try row("meals", "meals"), toTry = try row("to_try", "shelf")
+        #expect(CookbookHomeContent.of([meals, toTry], recipesOnly: true, narrowed: false, librarySize: 3) == .rows([toTry]))
+        #expect(CookbookHomeContent.of([meals, toTry], narrowed: false, librarySize: 3) == .rows([meals, toTry]))
+    }
+
     /// Clear keeps the lock, and the lock alone is not a filter to clear.
     @Test func clearKeepsARecipesOnlyLock() {
         var f = CookbookFilters()

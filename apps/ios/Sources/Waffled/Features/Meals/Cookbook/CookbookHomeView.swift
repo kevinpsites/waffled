@@ -373,30 +373,36 @@ struct CookbookHomeView: View {
             WaffledLoading()
         } else if model.error {
             WaffledEmptyState(emoji: "📡", title: "Couldn’t load your cookbook", message: "Pull down to try again.")
-        } else if model.rows.isEmpty {
-            emptyState
         } else {
-            ForEach(visibleRows) { row in shelf(row) }
-            if pick == nil { footer.padding(.horizontal, edge) }
+            let recipesOnly = pick?.recipesOnly == true
+            switch CookbookHomeContent.of(model.rows, recipesOnly: recipesOnly, hiding: pick?.hiding,
+                                          narrowed: model.filters.isNarrowed(locked: pick?.locked),
+                                          librarySize: recipes.recipes.count + (recipesOnly ? 0 : recipes.meals.count)) {
+            case .rows(let rows):
+                ForEach(rows) { row in shelf(row) }
+                if pick == nil { footer.padding(.horizontal, edge) }
+            case let empty:
+                emptyState(empty)
+            }
         }
     }
 
-    /// A picker held to recipes shows no meal row; one filling a collection doesn't offer it.
-    private var visibleRows: [WaffledAPI.CookbookRow] {
-        model.rows.filter { row in
-            !(pick?.recipesOnly == true && row.kind == "meals")
-                && (pick?.hiding == nil || row.collectionId != pick?.hiding)
-        }
-    }
-
-    @ViewBuilder private var emptyState: some View {
-        if model.filters.isNarrowed(locked: pick?.locked) {
+    @ViewBuilder private func emptyState(_ kind: CookbookHomeContent) -> some View {
+        switch kind {
+        case .nothingMatches:
             VStack(spacing: 14) {
                 WaffledEmptyState(emoji: "🔍", title: "Nothing matches", message: "No recipe or meal fits these filters.")
                 WaffledPillButton(label: "Clear filters") { model.filters = model.filters.cleared(locked: pick?.locked) }
             }
             .frame(maxWidth: .infinity)
-        } else {
+        case .noShelves:
+            VStack(spacing: 14) {
+                WaffledEmptyState(emoji: "📖", title: "Nothing on these shelves",
+                                  message: "Everything in your cookbook is still under Browse all.")
+                WaffledPillButton(label: "Browse all") { path.append(.browse(searchSet)) }
+            }
+            .frame(maxWidth: .infinity)
+        default:
             VStack(spacing: 14) {
                 WaffledEmptyState(emoji: "📖", title: "Your cookbook is empty",
                                   message: "Add a recipe and it shows up here, along with shelves like To try and Never cooked.")

@@ -414,6 +414,27 @@ struct CookbookFacets: Equatable {
     }
 }
 
+/// What the Cookbook home draws under its filter row, from the rows this home offers: a
+/// picker held to recipes shows no meal row; one filling a collection doesn't offer it.
+enum CookbookHomeContent: Equatable {
+    case rows([WaffledAPI.CookbookRow])
+    case nothingMatches
+    /// The library has something, but no shelf holds it (all hidden, or every recipe kept
+    /// and cooked lately).
+    case noShelves
+    case emptyLibrary
+
+    static func of(_ rows: [WaffledAPI.CookbookRow], recipesOnly: Bool = false, hiding: String? = nil,
+                   narrowed: Bool, librarySize: Int) -> CookbookHomeContent {
+        let visible = rows.filter { row in
+            !(recipesOnly && row.kind == "meals") && (hiding == nil || row.collectionId != hiding)
+        }
+        if !visible.isEmpty { return .rows(visible) }
+        if narrowed { return .nothingMatches }
+        return librarySize > 0 ? .noShelves : .emptyLibrary
+    }
+}
+
 /// Card and grid sizing from the measured content width (the iPad rail eats some screen).
 enum CookbookLayout {
     static let edge: CGFloat = 16
